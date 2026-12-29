@@ -10,11 +10,13 @@
 
 namespace MWRender
 {
+    class VsgFrames;
     struct SceneGraphs
     {
         vsg::CommandGraph& mMain;
         vsg::CommandGraph& mReflection;
         const vsg::CommandGraphs& mShadows;
+        VsgFrames& mFrames;
     };
 
     // Each world view selects both its pipeline stages and its range of indirect draws.

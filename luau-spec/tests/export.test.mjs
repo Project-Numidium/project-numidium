@@ -155,3 +155,15 @@ test('performance snapshots expose read-only timings and application shortcuts',
     assert.ok(member('UserInputService', 'properties', 'ReservedKeyDown'));
     assert.ok(member('UIService', 'methods', 'UsePassiveOverlayLayer'));
 });
+
+test('the shader inspector exposes ordered passes, diagnostics and game-local settings', () => {
+    assert.equal(types.get('ShaderService').kind, 'Service');
+    for (const name of ['GetEffects', 'SetChain', 'GetPreferences', 'SavePreferences', 'SetProfiling', 'GetTimings']) {
+        assert.ok(member('ShaderService', 'methods', name));
+    }
+    assert.equal(member('ShaderService', 'methods', 'GetTimings').returns.length, 2);
+    assert.ok(member('LightingService', 'methods', 'GetProfile'));
+    for (const name of ['Parameters', 'Stage', 'Revision', 'Error']) {
+        assert.ok(member('ShaderEffect', 'properties', name));
+    }
+});

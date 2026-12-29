@@ -1,4 +1,5 @@
 #include "client.hpp"
+#include "classes/services/shaderservice.hpp"
 #include "actorpresentation.hpp"
 #include <components/luav2/activation.hpp>
 #include <components/luav2/simulation.hpp>
@@ -176,7 +177,10 @@ namespace LuaV2
         , mUi(&vfs)
     {
         if (auto* scene = dynamic_cast<MWRender::InteriorPresenter*>(&presenter))
+        {
             mLightingProfile = &scene->mLightingProfile;
+            mShaders = std::make_unique<ShaderService>(vfs, content, scene->mEffectsChain, scene->mEffectMetrics);
+        }
         mCast = [this](const Physics::Query& query) {
             if (mNetwork.usesReplicaScene())
                 return mNetwork.sceneCast(query);
@@ -268,6 +272,8 @@ namespace LuaV2
         mUi.endWorld();
         if (mLightingProfile)
             *mLightingProfile = {};
+        if (mShaders)
+            mShaders->clear();
         if (entered)
             mRuntime.withState([&](lua_State* lua) {
                 for (const auto& screen : mUi.mScreens)

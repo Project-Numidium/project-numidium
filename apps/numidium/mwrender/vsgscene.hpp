@@ -48,7 +48,7 @@ namespace MWRender
         bool exterior() const;
         vsg::ref_ptr<vsg::Group> mapRoot() const;
         bool prepareEffects(VkExtent2D extent, bool drawMap, unsigned slot, const Render::LightingProfile& profile,
-            Misc::Performance* stats = nullptr);
+            const EffectChain& effects, double time, Misc::Performance* stats = nullptr);
         void attach(const SceneGraphs& graphs, vsg::RenderGraph& output);
         struct Change
         {

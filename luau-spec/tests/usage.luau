@@ -332,3 +332,15 @@ service.DefaultCursor = service:RegisterCursor(options)
 
 local size: PixelVector = Numidium.Services.FontService:MeasureText("test")
 print(size.X)
+
+local shaders = Numidium.Services.ShaderService
+if shaders then
+    local effects: { ShaderEffect } = shaders:GetEffects(false)
+    local passes: { ShaderPass } = {}
+    if #effects > 0 and effects[1].Stage then
+        table.insert(passes, { Id = effects[1].Id, Values = {} })
+    end
+    shaders:SetChain(passes)
+    local total: number?, times: { number } = shaders:GetTimings()
+    print(total, times[1])
+end

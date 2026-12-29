@@ -525,7 +525,7 @@ namespace MWRender
     }
 
     bool VsgScene::prepareEffects(VkExtent2D extent, bool drawMap, unsigned slot,
-        const Render::LightingProfile& profile, Misc::Performance* stats)
+        const Render::LightingProfile& profile, const EffectChain& effects, double time, Misc::Performance* stats)
     {
         auto& impl = *mImpl;
         impl.mProjection->aspectRatio = double(extent.width) / extent.height;
@@ -540,7 +540,7 @@ namespace MWRender
         if (impl.mExterior)
             impl.mExterior->setLighting(lighting);
         const bool changed = impl.mEffects.prepare(
-            extent, *impl.mCamera, *impl.mLights, impl.mExterior.get(), lighting, impl.mActors != nullptr);
+            extent, *impl.mCamera, *impl.mLights, impl.mExterior.get(), lighting, impl.mActors != nullptr, effects, time);
         auto auxiliary = impl.mEffects.auxiliary();
         auxiliary.mMap = drawMap;
         auxiliary.mStats = stats;

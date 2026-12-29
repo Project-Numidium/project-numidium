@@ -26,7 +26,8 @@ function(numidium_add_vsg)
         SYSTEM EXCLUDE_FROM_ALL
     )
 
-    # SDL owns the native window. Compile shaders at build time and omit the runtime compiler.
+    # SDL owns the native window. The client uses glslang directly for NFX.
+    # Built-in VSG shaders remain precompiled.
     # Keep upstream developer targets (including git clean) out of the parent build.
     set(CMAKE_DISABLE_FIND_PACKAGE_Git ON)
     set(Git_FOUND FALSE)
@@ -54,6 +55,10 @@ function(numidium_add_vsg)
 
     file(READ "${numidium_vsg_SOURCE_DIR}/LICENSE.md" license)
     file(READ "${numidium_vsg_SOURCE_DIR}/LICENSE.Vulkan-Headers.md" headers_license)
-    file(GENERATE OUTPUT "${Numidium_BINARY_DIR}/VSG-Licenses.txt" CONTENT "${license}\n${headers_license}")
+    set(compiler_notice "${CMAKE_SOURCE_DIR}/deps/vulkan-vcpkg/installed/x64-windows/share/glslang/copyright")
+    if(EXISTS "${compiler_notice}")
+        file(READ "${compiler_notice}" glslang_license)
+    endif()
+    file(GENERATE OUTPUT "${Numidium_BINARY_DIR}/VSG-Licenses.txt" CONTENT "${license}\n${headers_license}\n${glslang_license}")
     set(NUMIDIUM_VSG_NOTICES "${Numidium_BINARY_DIR}/VSG-Licenses.txt" PARENT_SCOPE)
 endfunction()

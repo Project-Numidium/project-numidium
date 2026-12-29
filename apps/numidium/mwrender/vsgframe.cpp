@@ -14,6 +14,7 @@ namespace MWRender
     namespace
     {
         constexpr auto queryCount = VsgFrames::timestampCount;
+        constexpr auto stride = queryCount + 2 * maxEffectPasses;
 
         struct Timestamp final : vsg::Inherit<vsg::Command, Timestamp>
         {
@@ -34,10 +35,10 @@ namespace MWRender
                     return;
                 const bool start = mPoint == VsgFrames::TimestampPoint::Start;
                 if (start)
-                    vkCmdResetQueryPool(cmd.vk(), mPool, mSlot * queryCount, queryCount);
+                    vkCmdResetQueryPool(cmd.vk(), mPool, mSlot * stride, stride);
                 vkCmdWriteTimestamp(cmd.vk(),
                     start ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT : VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, mPool,
-                    mSlot * queryCount + static_cast<unsigned>(mPoint));
+                    mSlot * stride + static_cast<unsigned>(mPoint));
             }
         };
     }
@@ -85,7 +86,7 @@ namespace MWRender
         VkQueryPoolCreateInfo info{};
         info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
         info.queryType = VK_QUERY_TYPE_TIMESTAMP;
-        info.queryCount = queryCount * static_cast<uint32_t>(mSlots.size());
+        info.queryCount = stride * static_cast<uint32_t>(mSlots.size());
         if (vkCreateQueryPool(mDevice->vk(), &info, nullptr, &mQueries) != VK_SUCCESS)
             Log(Debug::Warning) << "VSG GPU timestamps unavailable";
     }
@@ -102,6 +103,12 @@ namespace MWRender
             graph.addChild(Timestamp::create(mQueries, mIndex, point, mMeasure));
     }
 
+    void VsgFrames::stampEffect(vsg::Group& graph, unsigned index, bool end)
+    {
+        if (mQueries)
+            graph.addChild(Timestamp::create(mQueries, mIndex, static_cast<TimestampPoint>(queryCount + 2 * index + end), mTimeEffects));
+    }
+
     void VsgFrames::wait(unsigned slot)
     {
         auto& fence = mSlots[slot].mFence;
@@ -113,7 +120,7 @@ namespace MWRender
         mSlots[slot].mRetired.clear();
         uint64_t ticks[queryCount]{};
         if (mQueries && std::exchange(mSlots[slot].mTimed, false)
-            && vkGetQueryPoolResults(mDevice->vk(), mQueries, slot * queryCount, queryCount, sizeof(ticks), ticks,
+            && vkGetQueryPoolResults(mDevice->vk(), mQueries, slot * stride, queryCount, sizeof(ticks), ticks,
                    sizeof(uint64_t), VK_QUERY_RESULT_64_BIT)
                 == VK_SUCCESS)
         {
@@ -155,16 +162,33 @@ namespace MWRender
                 mCpu[Present], mGpu };
     }
 
-    unsigned VsgFrames::begin(bool trackPresent, bool detailed)
+    unsigned VsgFrames::begin(bool trackPresent, bool detailed, EffectMetrics& metrics)
     {
         // begin is called after joining the previous recording. These flags stay
         // constant through all parallel views even if the UI toggles mid-packet.
-        mMeasure = mProfile || detailed;
+        mTimeEffects = metrics.mEnabled;
+        mMeasure = mProfile || detailed || mTimeEffects;
         mTrackPresent = mProfile || trackPresent;
         mGpu.reset();
         if (mMeasure)
             mLast = Clock::now();
         wait(mIndex);
+        metrics.mTotal.reset();
+        metrics.mPasses.fill(std::nullopt);
+        if (mTimeEffects && mGpu)
+        {
+            metrics.mTotal = mGpu->mTotal;
+            // Read only completed pairs from this frame slot. Inactive passes
+            // leave their queries unavailable. Never wait for a profiling sample.
+            for (unsigned i = 0; i < maxEffectPasses; ++i)
+            {
+                uint64_t ticks[2]{};
+                if (vkGetQueryPoolResults(mDevice->vk(), mQueries, mIndex * stride + queryCount + 2 * i, 2,
+                        sizeof(ticks), ticks, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
+                    break;
+                metrics.mPasses[i] = ((ticks[1] - ticks[0]) & mTimestampMask) * mPeriod;
+            }
+        }
         mSlots[mIndex].mTimed = mMeasure;
         mark(Wait);
         return mIndex;

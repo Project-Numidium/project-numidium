@@ -20,6 +20,27 @@ namespace LuaV2
 
     namespace
     {
+        int getLightingProfile(lua_State* lua)
+        {
+            const auto& p = *static_cast<Render::LightingProfile*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            if (p.mExposure <= 0)
+            {
+                lua_pushnil(lua);
+                return 1;
+            }
+            lua_newtable(lua);
+            const auto field = [&](const char* name, float value) {
+                lua_pushnumber(lua, value);
+                lua_setfield(lua, -2, name);
+            };
+            field("Exposure", p.mExposure);
+            field("AmbientOcclusion", p.mAmbientOcclusion);
+            field("ContactShadows", p.mContactShadows);
+            field("ShadowSoftness", p.mShadowSoftness);
+            field("SunScattering", p.mSunScattering);
+            field("SkyLight", p.mSkyLight);
+            return 1;
+        }
         int setLightingProfile(lua_State* lua);
         int presentWeather(lua_State* lua);
         int supportsClusteredLighting(lua_State* state);
@@ -33,6 +54,8 @@ namespace LuaV2
         lua_newtable(lua);
         lua_pushlightuserdata(lua, &profile);
         setFunction<setLightingProfile>(lua, "SetProfile", 1);
+        lua_pushlightuserdata(lua, &profile);
+        setFunction<getLightingProfile>(lua, "GetProfile", 1);
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, -2, "LightingService");
     }

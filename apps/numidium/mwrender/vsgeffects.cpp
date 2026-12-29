@@ -5,6 +5,7 @@
 #include "shadow.frag.hpp"
 #include "vsgactors.hpp"
 #include "vsgexterior.hpp"
+#include "vsgframe.hpp"
 #include "vsgpages.hpp"
 #include "vsgviews.hpp"
 
@@ -400,10 +401,11 @@ namespace MWRender
         {
             Combined,
             Water,
-            Post
+            Post,
+            Copy
         };
 
-        vsg::ref_ptr<vsg::StateGroup> composite(const vsg::Descriptors& descriptors, CompositeStage stage)
+        vsg::ref_ptr<vsg::StateGroup> composite(const vsg::Descriptors& descriptors, CompositeStage stage, const EffectProgram* program = nullptr)
         {
             vsg::DescriptorSetLayoutBindings bindings;
             for (const auto& d : descriptors)
@@ -415,8 +417,9 @@ namespace MWRender
                                                  vsg::ShaderModule::SPIRV(
                                                      std::begin(composite_vert), std::end(composite_vert))),
                 vsg::ShaderStage::create(VK_SHADER_STAGE_FRAGMENT_BIT, "main",
-                    vsg::ShaderModule::SPIRV(std::begin(composite_frag), std::end(composite_frag))) };
-            stages.back()->specializationConstants[0] = vsg::intValue::create(static_cast<int>(stage));
+                    program ? program->mCode : vsg::ShaderModule::SPIRV(std::begin(composite_frag), std::end(composite_frag))) };
+            if (!program)
+                stages.back()->specializationConstants[0] = vsg::intValue::create(static_cast<int>(stage));
             auto raster = vsg::RasterizationState::create();
             raster->cullMode = VK_CULL_MODE_NONE;
             auto depth = vsg::DepthStencilState::create();
@@ -674,7 +677,7 @@ namespace MWRender
     }
 
     bool VsgEffects::prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::vec4Array& lights,
-        const VsgExterior* exterior, const Render::LightingProfile& profile, bool separateDepth)
+        const VsgExterior* exterior, const Render::LightingProfile& profile, bool separateDepth, const EffectChain& effects, double time)
     {
         Configuration config;
         // Keep world depth in the scene target. The window depth attachment is
@@ -691,7 +694,10 @@ namespace MWRender
         config.mWater = exterior && exterior->surfaceMap();
         const auto& water = Settings::water();
         const auto& shadows = Settings::shadows();
-        config.mPost = Settings::postProcessing().mEnabled && !Settings::postProcessing().mChain.get().empty();
+        for (const auto& pass : effects)
+            config.mPrograms.push_back(pass.mProgram);
+        config.mPost = !effects.empty()
+            || (Settings::postProcessing().mEnabled && !Settings::postProcessing().mChain.get().empty());
         // Keep attachments across surface crossings. An empty mirror region skips
         // recording underwater, and the fog uniform disables sky sampling.
         const bool underwater = exterior && (*exterior->water())[3].z != 0;
@@ -746,6 +752,13 @@ namespace MWRender
             if (mForegroundData)
                 mForegroundData->properties.dataVariance = vsg::DYNAMIC_DATA;
             mViewData->properties.dataVariance = mMirrorData->properties.dataVariance = vsg::DYNAMIC_DATA;
+            mParameters.clear();
+            for (size_t i = 0; i < effects.size(); ++i)
+            {
+                auto params = vsg::vec4Array::create(5u, vsg::vec4{});
+                params->properties.dataVariance = vsg::DYNAMIC_DATA;
+                mParameters.push_back(params);
+            }
             mData = vsg::vec4Array::create(19u);
             mData->properties.dataVariance = vsg::DYNAMIC_DATA;
         }
@@ -847,6 +860,14 @@ namespace MWRender
             config.mShadow && outside ? profile.mContactShadows : 0.f);
         mPreviousClip = clip;
         mPreviousEye = look.eye;
+        for (size_t i = 0; i < effects.size(); ++i)
+        {
+            auto& params = *mParameters[i];
+            for (size_t k = 0; k < effects[i].mValues.size(); ++k)
+                params[k / 4][k % 4] = effects[i].mValues[k];
+            params[4].x = static_cast<float>(time);
+            params.dirty();
+        }
         postSettings(data);
         mData->dirty();
         return changed;
@@ -998,7 +1019,10 @@ namespace MWRender
         };
         auto screen = vsg::Camera::create(camera->projectionMatrix, camera->viewMatrix,
             vsg::ViewportState::create(0, 0, config.mOutputWidth, config.mOutputHeight));
-        if (config.mWater)
+        const bool hdrEffects = !config.mPrograms.empty() && config.mPrograms.front()->mHdr;
+        const bool displayEffects = !config.mPrograms.empty() && !config.mPrograms.back()->mHdr;
+        // Split the combined shader at the tone mapper only when a linear input is needed.
+        if (config.mWater || hdrEffects)
         {
             // VSG collects the visible transparent draws and their transforms once. Replay
             // the same bin in the same command graph, after the water surface writes depth.
@@ -1008,19 +1032,67 @@ namespace MWRender
             water.mGraph->addChild(
                 sceneView(camera, litView(makePass(world, CompositeStage::Water), mViewData, shadows, sky)));
 
-            auto foreground = vsg::StateGroup::create();
-            foreground->add(foregroundBinding);
-            foreground->addChild(sorted);
-            auto replay = sceneView(camera, foreground);
-            replay->share(*mainView);
-            replay->mask = foregroundMask;
-            water.mGraph->addChild(replay);
+            if (config.mWater)
+            {
+                auto foreground = vsg::StateGroup::create();
+                foreground->add(foregroundBinding);
+                foreground->addChild(sorted);
+                auto replay = sceneView(camera, foreground);
+                replay->share(*mainView);
+                replay->mask = foregroundMask;
+                water.mGraph->addChild(replay);
+            }
             graphs.mMain.addChild(water.mGraph);
-            output.addChild(sceneView(screen, litView(makePass(water, CompositeStage::Post), mViewData, shadows, sky)));
+            world = std::move(water);
         }
+
+        // Carry the same full-resolution scene depth through the chain. A scaled
+        // pass changes only the colour input of its successor.
+        const auto execute = [&](bool hdr) {
+            for (unsigned i = 0; i < config.mPrograms.size(); ++i)
+            {
+                const auto& program = *config.mPrograms[i];
+                if (program.mHdr != hdr)
+                    continue;
+                auto draw = composite({ vsg::DescriptorImage::create(world.mColor, 0),
+                    vsg::DescriptorImage::create(world.mDepth, 1), vsg::DescriptorBuffer::create(mParameters[i], 2) },
+                    CompositeStage::Post, &program);
+                if (!hdr && i + 1 == config.mPrograms.size() && program.mDivisor == 1)
+                {
+                    graphs.mFrames.stampEffect(output, i, false);
+                    output.addChild(sceneView(screen, draw));
+                    graphs.mFrames.stampEffect(output, i, true);
+                    return true;
+                }
+                const auto w = std::max(1u, (hdr ? config.mWidth : config.mOutputWidth) / program.mDivisor);
+                const auto h = std::max(1u, (hdr ? config.mHeight : config.mOutputHeight) / program.mDivisor);
+                Target next(window, w, h, hdr ? format : window.surfaceFormat().format);
+                auto viewport = vsg::Camera::create(camera->projectionMatrix, camera->viewMatrix,
+                    vsg::ViewportState::create(0, 0, w, h));
+                next.mGraph->addChild(sceneView(viewport, draw));
+                graphs.mFrames.stampEffect(graphs.mMain, i, false);
+                graphs.mMain.addChild(next.mGraph);
+                graphs.mFrames.stampEffect(graphs.mMain, i, true);
+                world.mColor = next.mColor;
+            }
+            return false;
+        };
+        execute(true);
+        const auto stage = config.mWater || hdrEffects ? CompositeStage::Post : CompositeStage::Combined;
+        auto post = sceneView(screen, litView(makePass(world, stage), mViewData, shadows, sky));
+        if (!displayEffects)
+            output.addChild(post);
         else
-            output.addChild(
-                sceneView(screen, litView(makePass(world, CompositeStage::Combined), mViewData, shadows, sky)));
+        {
+            Target display(window, config.mOutputWidth, config.mOutputHeight, window.surfaceFormat().format);
+            display.mGraph->addChild(post);
+            graphs.mMain.addChild(display.mGraph);
+            world.mColor = display.mColor;
+            if (!execute(false))
+                output.addChild(sceneView(screen, litView(makePass(world, CompositeStage::Copy), mViewData, shadows, sky)));
+        }
+        if (!config.mPrograms.empty())
+            Log(Debug::Verbose) << "VSG NFX passes: " << config.mPrograms.size();
         Log(Debug::Verbose) << "VSG effects: water=" << config.mWater << " reflection=" << config.mReflection
                             << " shadow=" << config.mShadow << " post=" << config.mPost
                             << " cascades=" << config.mCascades << " sky=" << config.mSkyWidth << "x"

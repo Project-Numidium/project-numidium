@@ -22,6 +22,7 @@
 #include "classes/services/saveservice.hpp"
 #include "classes/services/scriptsettingsservice.hpp"
 #include "classes/services/settingsservice.hpp"
+#include "classes/services/shaderservice.hpp"
 #include "classes/services/soundservice.hpp"
 #include "classes/services/uiservice.hpp"
 #include "classes/services/userinputservice.hpp"
@@ -140,6 +141,11 @@ namespace LuaV2
         lua_setreadonly(lua, -1, false);
         registerMenuService(lua);
         registerPerformanceService(lua, client.performance());
+        if (auto* shaders = client.shaders())
+        {
+            shaders->registerService(lua);
+            registerLightingService(lua, *client.lightingProfile());
+        }
         if (!client.network().usesReplicaScene())
         {
             registerRenderService(lua);

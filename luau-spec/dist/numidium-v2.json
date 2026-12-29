@@ -24639,10 +24639,28 @@
       "properties": [],
       "methods": [
         {
-          "name": "SetProfile",
+          "name": "GetProfile",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
             "line": 16
+          },
+          "description": "Current world lighting, or nil in classic mode. Returns a detached copy.",
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "LightingProfile"
+              }
+            }
+          ]
+        },
+        {
+          "name": "SetProfile",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 18
           },
           "description": "CLIENT. Configure world lighting. Pass nil for classic rendering. UI and previews are unaffected.",
           "parameters": [
@@ -31014,6 +31032,424 @@
         "file": "src/classes/services/SettingsService.d.luau",
         "line": 1
       }
+    },
+    {
+      "name": "ShaderParameter",
+      "kind": "Service",
+      "exported": true,
+      "properties": [
+        {
+          "name": "Id",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 2
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Label",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 3
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Minimum",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 4
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Maximum",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 5
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Default",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 6
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Step",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 7
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/services/ShaderService.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "ShaderEffect",
+      "kind": "Service",
+      "exported": true,
+      "properties": [
+        {
+          "name": "Id",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 11
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Name",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 12
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Revision",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 13
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Stage",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 14
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Union",
+              "types": [
+                {
+                  "kind": "Literal",
+                  "value": "hdr"
+                },
+                {
+                  "kind": "Literal",
+                  "value": "display"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Divisor",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 15
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Author",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 16
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "Description",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 17
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "Error",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 18
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "Parameters",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 19
+          },
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Reference",
+              "name": "ShaderParameter"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/services/ShaderService.d.luau",
+        "line": 10
+      }
+    },
+    {
+      "name": "ShaderPass",
+      "kind": "Service",
+      "exported": true,
+      "properties": [
+        {
+          "name": "Id",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 23
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Values",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 24
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Table",
+              "fields": [],
+              "indexer": {
+                "key": {
+                  "kind": "Primitive",
+                  "name": "string"
+                },
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/services/ShaderService.d.luau",
+        "line": 22
+      }
+    },
+    {
+      "name": "ShaderService",
+      "kind": "Service",
+      "exported": true,
+      "properties": [],
+      "methods": [
+        {
+          "name": "GetEffects",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 31
+          },
+          "description": "Refresh VFS effects and compile changed sources. A failed edit keeps the last working program.\nPass false to skip files with unchanged timestamps when polling.",
+          "parameters": [
+            {
+              "name": "force",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "boolean"
+                }
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Array",
+              "element": {
+                "kind": "Reference",
+                "name": "ShaderEffect"
+              }
+            }
+          ]
+        },
+        {
+          "name": "SetChain",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 33
+          },
+          "description": "Replace the ordered chain atomically. Up to eight distinct passes, HDR before display.",
+          "parameters": [
+            {
+              "name": "passes",
+              "type": {
+                "kind": "Array",
+                "element": {
+                  "kind": "Reference",
+                  "name": "ShaderPass"
+                }
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "SetProfiling",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 35
+          },
+          "description": "Enable GPU timestamps independently from F3/F4. Disable when the panel is closed.",
+          "parameters": [
+            {
+              "name": "enabled",
+              "type": {
+                "kind": "Primitive",
+                "name": "boolean"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "GetTimings",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 37
+          },
+          "description": "Completed GPU frame and ordered pass times in ms. Unavailable samples are omitted.",
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "kind": "Array",
+              "element": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ]
+        },
+        {
+          "name": "GetPreferences",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 39
+          },
+          "description": "The active game's local preset data. Missing until the first save.",
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ]
+        },
+        {
+          "name": "SavePreferences",
+          "source": {
+            "file": "src/classes/services/ShaderService.d.luau",
+            "line": 41
+          },
+          "description": "Store up to 64 KiB for the active game.",
+          "parameters": [
+            {
+              "name": "data",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        }
+      ],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/services/ShaderService.d.luau",
+        "line": 28
+      },
+      "description": "Application CLIENT only, available at EngineReady. Local graphics preferences never enter a save or server."
     },
     {
       "name": "SimulationService",
@@ -38749,10 +39185,24 @@
           }
         },
         {
+          "name": "ShaderService",
+          "source": {
+            "file": "src/Services.d.luau",
+            "line": 57
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "ShaderService"
+            }
+          }
+        },
+        {
           "name": "SoundService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 58
+            "line": 59
           },
           "description": "Available to application scripts after RunService.ContentLoaded.",
           "type": {

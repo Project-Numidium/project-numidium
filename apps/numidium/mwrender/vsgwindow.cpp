@@ -518,7 +518,7 @@ namespace MWRender
                     mUploads->children.clear();
                     mFrames->attach(*mUploads, VsgFrames::TimestampPoint::Start);
                     mPass
-                        = addUiPass(*mAdapter, *mUploads, { *mGraph, *mReflection, mShadows }, scene, mPreviews, mPass);
+                        = addUiPass(*mAdapter, *mUploads, { *mGraph, *mReflection, mShadows, *mFrames }, scene, mPreviews, mPass);
                     mFrames->attach(*mUploads, VsgFrames::TimestampPoint::Prepared);
                     mFrames->attach(*mShadows.back(), VsgFrames::TimestampPoint::Shadows);
                     mFrames->attach(*mReflection, VsgFrames::TimestampPoint::Reflection);
@@ -778,7 +778,7 @@ namespace MWRender
                     mRebuild = false;
                     Log(Debug::Verbose) << "VSG UI resize: " << size.width << "x" << size.height;
                 }
-                const auto slot = mFrames->begin(mPerformance.mFrames, mPerformance.mDetailed);
+                const auto slot = mFrames->begin(mPerformance.mFrames, mPerformance.mDetailed, mEffectMetrics);
                 auto* stats = mPerformance.mDetailed || mPerformance.mResources ? &mPerformance : nullptr;
                 if (stats)
                 {
@@ -796,7 +796,7 @@ namespace MWRender
                         mBatches.push_back({ .mTexture = request.first });
                 const bool previewsChanged = mPreviews.update(*mAdapter, scene.get(), mBatches, frameTime.mFrame);
                 const bool passesChanged = scene
-                    && scene->prepareEffects(mAdapter->extent2D(), mPreviews.needsMap(), slot, mLightingProfile, stats);
+                    && scene->prepareEffects(mAdapter->extent2D(), mPreviews.needsMap(), slot, mLightingProfile, mEffectsChain, frameTime.mReference, stats);
                 mFrames->mark(VsgFrames::Scene);
                 const bool rebuild
                     = passesChanged || previewsChanged || mDisplayed.get() != (scene ? scene->root().get() : nullptr);

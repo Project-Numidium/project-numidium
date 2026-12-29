@@ -150,7 +150,11 @@ add_library(numidium-lib STATIC
     ${NUMIDIUM_SOURCES}
 )
 
-target_link_libraries(numidium-lib numidium-network)
+# Only the client needs a runtime GLSL compiler. The server and editor do not load NFX.
+find_package(glslang CONFIG REQUIRED HINTS "$ENV{VULKAN_SDK}" "${CMAKE_SOURCE_DIR}/deps/vulkan-vcpkg/installed/x64-windows")
+add_library(numidium-nfx STATIC mwrender/nfx.cpp mwrender/nfx.hpp)
+target_link_libraries(numidium-nfx PRIVATE components glslang::SPIRV glslang::glslang glslang::glslang-default-resource-limits)
+target_link_libraries(numidium-lib numidium-network numidium-nfx)
 
 if (BUILD_TESTING AND NOT ANDROID)
     numidium_add_executable(numidium-physics-worker ../numidium_server/physicsparity/worker.cpp)
@@ -160,7 +164,7 @@ if (BUILD_TESTING AND NOT ANDROID)
     add_test(NAME numidium-physics-extra-motion COMMAND numidium-physics-worker --extra-motion)
 endif()
 target_sources(numidium-lib PRIVATE mwluav2/classes/services/worldsaves.cpp mwluav2/classes/services/worldsaves.hpp
-    mwluav2/classes/services/scenemodel.cpp)
+    mwluav2/classes/services/scenemodel.cpp mwluav2/classes/services/shaderservice.cpp)
 
 if (MSVC)
     # these TUs take a lot of memory for codegen

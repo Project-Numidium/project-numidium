@@ -310,6 +310,12 @@ void main()
     vec3 camera = fx.inverseView[3].xyz;
     vec3 ray = mat3(fx.inverseView)*vec3((2*uv-1+fx.offset.xy)/fx.projection.xy,-1);
     float depth = texture(worldDepth,uv).r;
+    if (stage == 3)
+    {
+        outColor = texture(worldColor,uv);
+        gl_FragDepth = depth;
+        return;
+    }
     if (stage == 2)
     {
         gl_FragDepth = depth;

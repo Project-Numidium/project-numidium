@@ -12,6 +12,8 @@ export type LightingProfile = {
 }
 
 export type LightingService = {
+    --- Current world lighting, or nil in classic mode. Returns a detached copy.
+    GetProfile: (self: LightingService) -> LightingProfile?,
     --- CLIENT. Configure world lighting. Pass nil for classic rendering. UI and previews are unaffected.
     SetProfile: (self: LightingService, profile: LightingProfile?) -> (),
 }

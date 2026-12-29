@@ -54,6 +54,7 @@ export type Services = {
     RenderService: RenderService?,
     --- CLIENT. Available in an admitted world with a scene presenter.
     LightingService: LightingService?,
+    ShaderService: ShaderService?,
     --- Available to application scripts after RunService.ContentLoaded.
     SoundService: SoundService?,
 }

@@ -40,6 +40,7 @@ namespace LuaV2
 {
     class ActorPresentation;
     class LoadingService;
+    class ShaderService;
 
     class Client
     {
@@ -49,6 +50,7 @@ namespace LuaV2
         ~Client();
 
         Render::LightingProfile* lightingProfile() { return mLightingProfile; }
+        ShaderService* shaders() { return mShaders.get(); }
         Misc::Performance& performance() { return mPerformance; }
         Runtime& runtime() { return mRuntime; }
         Physics::Cast& cast() { return mCast; }
@@ -77,6 +79,7 @@ namespace LuaV2
     private:
         Misc::Performance& mPerformance;
         Render::LightingProfile* mLightingProfile = nullptr;
+        std::unique_ptr<ShaderService> mShaders;
         const VFS::Manager& mVfs;
         std::filesystem::path mResources;
         std::shared_ptr<const Bundle> mScripts;

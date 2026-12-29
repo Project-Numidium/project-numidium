@@ -1,6 +1,8 @@
 #ifndef NUMIDIUM_MWRENDER_VSGFRAME_HPP
 #define NUMIDIUM_MWRENDER_VSGFRAME_HPP
 
+#include "nfx.hpp"
+
 #include <components/misc/performance.hpp>
 #include <vsg/app/Viewer.h>
 #include <vsg/vk/Fence.h>
@@ -29,6 +31,7 @@ namespace MWRender
         unsigned mIndex = 0;
         bool mProfile;
         bool mMeasure = false;
+        bool mTimeEffects = false;
         bool mTrackPresent = false;
         std::array<double, 7> mCpu{};
         std::optional<Misc::Performance::RenderTimes::Gpu> mGpu;
@@ -85,7 +88,7 @@ namespace MWRender
         ~VsgFrames();
         void retire(std::vector<vsg::ref_ptr<vsg::Node>> resources);
         void drain();
-        unsigned begin(bool trackPresent = false, bool detailed = false);
+        unsigned begin(bool trackPresent, bool detailed, EffectMetrics& metrics);
         void publish(Misc::Performance& performance) const;
         void mark(Stage stage);
         enum class TimestampPoint : unsigned
@@ -99,6 +102,7 @@ namespace MWRender
         };
         static constexpr unsigned timestampCount = static_cast<unsigned>(TimestampPoint::Count);
         void attach(vsg::CommandGraph& graph, TimestampPoint point);
+        void stampEffect(vsg::Group& graph, unsigned index, bool end);
         VkResult submit(vsg::RecordAndSubmitTask& task, vsg::ref_ptr<vsg::FrameStamp> stamp);
         void finish(bool capture);
 
