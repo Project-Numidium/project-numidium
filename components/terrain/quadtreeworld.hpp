@@ -1,68 +1,81 @@
 #ifndef COMPONENTS_TERRAIN_QUADTREEWORLD_H
 #define COMPONENTS_TERRAIN_QUADTREEWORLD_H
 
-#include "terraingrid.hpp"
+#include "world.hpp"
 
 #include <atomic>
+#include <glm/vec4.hpp>
+#include <map>
 #include <memory>
 #include <mutex>
-#include <osg/Group>
+#include <osg/Vec2f>
 
 #include <components/esm/refid.hpp>
+#include <components/esm3/refnum.hpp>
 
-namespace osg
+namespace SceneUtil
 {
-    class NodeVisitor;
-    class Group;
-    class Stats;
+    class Placement;
 }
 
 namespace Terrain
 {
-    class RootNode;
+    class QuadTreeNode;
     class ViewDataMap;
     class ViewData;
     struct ViewDataEntry;
+    class LandCache;
 
-    class DebugChunkManager;
+    struct ObjectPage
+    {
+        std::shared_ptr<SceneUtil::Placement> mRoot;
+        // Active references include disabled objects. Only visible placements are pickable.
+        std::vector<ESM::RefNum> mReferences;
+        std::vector<std::pair<ESM::RefNum, std::shared_ptr<SceneUtil::Placement>>> mPickable;
+    };
+    using ObjectPagePtr = std::shared_ptr<const ObjectPage>;
 
-    // A caller-owned snapshot of the selected, stitched pages. Never
-    // populated as a side effect of a render or intersection traversal.
+    struct Land
+    {
+        std::shared_ptr<SceneUtil::Placement> mRoot;
+        std::vector<glm::u8vec4> mColors;
+    };
+
+    struct Page
+    {
+        osg::Vec2f mCenter;
+        float mSize;
+        std::shared_ptr<const Land> mLand;
+        std::vector<ObjectPagePtr> mObjects;
+    };
+
+    struct ViewKey
+    {
+    };
     struct PageView
     {
-        struct Page
-        {
-            osg::ref_ptr<osg::Group> mRoot;
-            osg::Vec2f mCenter;
-            float mSize;
-        };
-        osg::ref_ptr<osg::Object> mViewKey = new osg::Group;
-        std::vector<Page> mPages;
+        std::shared_ptr<ViewKey> mViewKey = std::make_shared<ViewKey>();
+        std::vector<std::shared_ptr<const Page>> mPages;
     };
 
     /// @brief Terrain implementation that loads cells into a Quad Tree, with geometry LOD and texture LOD.
-    class QuadTreeWorld
-        : public TerrainGrid // note: derived from TerrainGrid is only to render default cells (see loadCell)
+    class QuadTreeWorld : public World
     {
     public:
-        QuadTreeWorld(osg::Group* parent, Resource::ResourceSystem* resourceSystem, Storage* storage,
-            unsigned int nodeMask, unsigned int borderMask, float lodFactor, int vertexLodMod, bool debugChunks,
-            ESM::RefId worldspace, double expiryDelay);
+        QuadTreeWorld(Resource::ResourceSystem* resourceSystem, Storage* storage, float lodFactor, int vertexLodMod,
+            bool debugChunks, ESM::RefId worldspace, double expiryDelay);
+        bool debugChunks() const { return mDebugChunks; }
 
         ~QuadTreeWorld();
 
-        void accept(osg::NodeVisitor& nv);
-
+        bool enabled() const { return mEnabled; }
+        void clearAssociatedCaches() override;
+        void loadCell(int x, int y) override;
+        void unloadCell(int x, int y) override;
         void enable(bool enabled) override;
 
         /// Zero restricts traversal to the active grid, including when the camera is outside it.
         void setViewDistance(float distance) override;
-
-        void cacheCell(View* view, int x, int y) override {}
-        /// @note Not thread safe.
-        void loadCell(int x, int y) override;
-        /// @note Not thread safe.
-        void unloadCell(int x, int y) override;
 
         std::unique_ptr<View> createView() override;
         void preload(View* view, const osg::Vec3f& eyePoint, const osg::Vec4i& cellgrid, std::atomic<bool>& abort,
@@ -80,10 +93,9 @@ namespace Terrain
             {
                 mWorldspace = worldspace;
             }
-            virtual osg::ref_ptr<osg::Node> getChunk(float size, const osg::Vec2f& center, unsigned char lod,
-                unsigned int lodFlags, bool activeGrid, const osg::Vec3f& viewPoint, bool compile)
+            virtual ObjectPagePtr getChunk(float size, const osg::Vec2f& center, unsigned char lod,
+                unsigned int lodFlags, bool activeGrid, const osg::Vec3f& viewPoint)
                 = 0;
-            virtual unsigned int getNodeMask() { return 0; }
 
             void setViewDistance(float viewDistance) { mViewDistance = viewDistance; }
             float getViewDistance() const { return mViewDistance; }
@@ -100,17 +112,18 @@ namespace Terrain
             unsigned int mMaxLodLevel = ~0u;
         };
         void addChunkManager(ChunkManager*);
-        osg::Node* activePageRoot();
+
         void selectPages(PageView& pages, const osg::Vec3f& eye, double referenceTime);
 
     private:
-        void visitPages(osg::Object* viewer, const osg::Vec3f& viewPoint, double referenceTime,
-            osg::NodeVisitor* visitor, PageView* pages);
         void ensureQuadTreeBuilt();
-        void loadRenderingNode(
-            ViewDataEntry& entry, ViewData* vd, float cellWorldSize, const osg::Vec4i& gridbounds, bool compile);
+        void loadPage(ViewDataEntry& entry, ViewData* vd, const osg::Vec4i& gridbounds);
 
-        osg::ref_ptr<RootNode> mRootNode;
+        std::unique_ptr<QuadTreeNode> mRootNode;
+        std::unique_ptr<LandCache> mLand;
+        std::map<std::pair<int, int>, std::shared_ptr<const Page>> mDefaultPages;
+        bool mEnabled = false;
+        bool mDebugChunks;
 
         std::unique_ptr<ViewDataMap> mViewDataMap;
 
@@ -122,8 +135,6 @@ namespace Terrain
         int mVertexLodMod;
         std::atomic<float> mViewDistance;
         float mMinSize;
-        bool mDebugTerrainChunks;
-        std::unique_ptr<DebugChunkManager> mDebugChunkManager;
     };
 
 }

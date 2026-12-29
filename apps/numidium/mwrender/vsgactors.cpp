@@ -502,7 +502,8 @@ namespace MWRender
             if (alive)
                 std::memcpy(data.dataPointer(), sprites.data(), sprites.size_bytes());
             if (alive && !part.mSprites->instanceCount)
-                Log(Debug::Verbose) << "VSG live particles: " << alive;
+                Log(Debug::Verbose) << "VSG live particles: " << alive
+                                    << (path.front()->mMask == Mask_WeatherParticles ? " weather" : "");
             part.mSprites->instanceCount = alive;
             if (alive)
                 data.dirty();

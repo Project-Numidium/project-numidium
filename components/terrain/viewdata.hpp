@@ -5,7 +5,9 @@
 #include <memory>
 #include <vector>
 
-#include <osg/Node>
+#include <map>
+#include <osg/Vec3f>
+#include <osg/Vec4i>
 
 #include "view.hpp"
 
@@ -13,6 +15,8 @@ namespace Terrain
 {
 
     class QuadTreeNode;
+    struct ViewKey;
+    struct Page;
 
     struct ViewDataEntry
     {
@@ -23,7 +27,7 @@ namespace Terrain
         QuadTreeNode* mNode;
 
         unsigned int mLodFlags;
-        osg::ref_ptr<osg::Node> mRenderingNode;
+        std::shared_ptr<const Page> mPage;
     };
 
     class ViewData : public View
@@ -51,8 +55,8 @@ namespace Terrain
         void setLastUsageTimeStamp(double timeStamp) { mLastUsageTimeStamp = timeStamp; }
 
         /// Indicates at least one mNode of mEntries has changed.
-        /// @note Such changes may necessitate a revalidation of cached mRenderingNodes elsewhere depending
-        /// on the parameters that affect the creation of mRenderingNode.
+        /// @note Such changes may necessitate a revalidation of cached mPages elsewhere depending
+        /// on the parameters that affect the creation of mPage.
         bool hasChanged() const { return mChanged; }
         void resetChanged() { mChanged = false; }
 
@@ -105,8 +109,8 @@ namespace Terrain
         {
         }
 
-        ViewData* getViewData(
-            osg::Object* viewer, const osg::Vec3f& viewPoint, const osg::Vec4i& activeGrid, bool& needsUpdate);
+        ViewData* getViewData(const std::shared_ptr<ViewKey>& viewer, const osg::Vec3f& viewPoint,
+            const osg::Vec4i& activeGrid, bool& needsUpdate);
 
         ViewData* createOrReuseView();
         std::unique_ptr<ViewData> createIndependentView() const;
@@ -119,7 +123,7 @@ namespace Terrain
     private:
         std::list<ViewData> mViewVector;
 
-        typedef std::map<osg::ref_ptr<osg::Object>, ViewData*> ViewerMap;
+        typedef std::map<std::shared_ptr<ViewKey>, ViewData*> ViewerMap;
         ViewerMap mViewers;
 
         float mReuseDistance;

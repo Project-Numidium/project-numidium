@@ -2,7 +2,6 @@
 #include "../mwworld/worldmodel.hpp"
 #include "worldscene.hpp"
 #include <components/render/hierarchy.hpp>
-#include <components/sceneutil/frameextractor.hpp>
 #include <components/sceneutil/frameloop.hpp>
 
 #include <cstdlib>
@@ -12,7 +11,6 @@
 #include <osg/Group>
 #include <osg/Image>
 #include <osg/Matrix>
-#include <osg/UserDataContainer>
 
 #include <components/misc/convert.hpp>
 #include <glm/matrix.hpp>
@@ -40,7 +38,6 @@
 #include <components/sceneutil/placement.hpp>
 #include <components/sceneutil/renderdata.hpp>
 #include <components/sceneutil/texmat.hpp>
-#include <components/sceneutil/userdata.hpp>
 #include <components/sceneutil/visitor.hpp>
 #include <components/sceneutil/workqueue.hpp>
 
@@ -268,8 +265,7 @@ namespace MWRender
 
         mFog = std::make_unique<FogManager>();
 
-        mSky = std::make_unique<SkyManager>(
-            sceneRoot, mViewer->getCamera(), resourceSystem->getSceneManager());
+        mSky = std::make_unique<SkyManager>(resourceSystem->getSceneManager());
 
         osg::Camera::CullingMode cullingMode = osg::Camera::DEFAULT_CULLING | osg::Camera::FAR_PLANE_CULLING;
 
@@ -651,10 +647,7 @@ namespace MWRender
 
         mWater->update(dt, paused);
         if (!paused)
-        {
             mEffectManager->update(dt);
-            mSky->update(dt);
-        }
 
         updateNavMesh();
         updateRecastMesh();
@@ -672,6 +665,8 @@ namespace MWRender
             mPlayerAnimation->updatePose(stamp->getSimulationTime(), stamp->getFrameNumber());
 
         mCamera->updateCamera(mViewer->getCamera());
+        if (!paused)
+            mSky->update(dt, mCamera->getPosition());
         float fogStart = mFog->getFogStart(false);
         float fogEnd = mFog->getFogEnd(false);
         osg::Vec4f fogColor = mFog->getFogColor(false);
@@ -696,7 +691,7 @@ namespace MWRender
             mWater->describeSurface(exterior);
             exterior.mUnderwater = isUnderwater;
             exterior.mSunSpecular = color(mSunLight->getSpecular());
-            mSky->describeSky(exterior);
+            mSky->describeSky(exterior, mViewer->getCamera()->getCullMask());
             scene->update(mCamera->getRenderView(), getPerspective(), color(mAmbientColor),
                 color(mSunLight->getDiffuse()), mSunLight->getPosition(),
                 color(isUnderwater ? fogUnderwaterColor : fogColor), isUnderwater ? fogUnderwaterStart : fogStart,
@@ -769,14 +764,12 @@ namespace MWRender
     void RenderingManager::setWaterEnabled(bool enabled)
     {
         mWater->setEnabled(enabled);
-        mSky->setWaterEnabled(enabled);
 
     }
 
     void RenderingManager::setWaterHeight(float height)
     {
         mWater->setHeight(height);
-        mSky->setWaterHeight(height);
 
     }
 
@@ -815,20 +808,6 @@ namespace MWRender
             mask &= ~Mask_Terrain;
 
         const auto* stamp = mViewer->getFrameStamp();
-        SceneUtil::QueryPages pages;
-        if (auto* world = dynamic_cast<Terrain::QuadTreeWorld*>(mTerrain))
-        {
-            pages.mBranch = world->activePageRoot();
-            if (pages.mBranch && (!ignoreTerrain || mObjectPaging))
-            {
-                if (!mQueryPages)
-                    mQueryPages = std::make_unique<Terrain::PageView>();
-                world->selectPages(*mQueryPages, origin, stamp->getReferenceTime());
-                for (const auto& page : mQueryPages->mPages)
-                    pages.mRoots.push_back(page.mRoot.get());
-            }
-        }
-
         using namespace Misc::Convert;
         const auto from = toGlmDouble(osg::Vec3d(origin));
         const auto to = toGlmDouble(osg::Vec3d(dest));
@@ -853,31 +832,26 @@ namespace MWRender
         if (mPlayerAnimation)
             test(mPlayerAnimation->getPtr());
 
-        // Only terrain and merged page refnums still use the page adapter.
-        std::vector<SceneUtil::SceneHit> hits;
-        if (pages.mBranch && !pages.mRoots.empty())
-            hits = SceneUtil::querySegment(*pages.mBranch, from, to, mask, stamp->getFrameNumber(), pages);
-        for (const auto& hit : hits)
+        if (auto* world = dynamic_cast<Terrain::QuadTreeWorld*>(mTerrain);
+            world && world->enabled() && (!ignoreTerrain || mObjectPaging))
         {
-            RayResult result{};
-            bool terrain = false;
-            unsigned offset = 0;
-            for (auto* node : hit.mPath)
+            if (!mQueryPages)
+                mQueryPages = std::make_unique<Terrain::PageView>();
+            world->selectPages(*mQueryPages, origin, stamp->getReferenceTime());
+            for (const auto& page : mQueryPages->mPages)
             {
-                terrain |= (node->getNodeMask() & (Mask_Terrain | Mask_Water)) != 0;
-                SceneUtil::forEachUserData<MWWorld::Ptr>(*node, [&](const MWWorld::Ptr& ptr) {
-                    result.mHitObject = ptr;
-                });
-                SceneUtil::forEachUserData<RefnumMarker>(*node, [&](const RefnumMarker& marker) {
-                    if (!result.mHitRefnum.isSet() && (!marker.mNumVertices
-                            || (hit.mFirstVertex >= offset && hit.mFirstVertex - offset < marker.mNumVertices)))
-                        result.mHitRefnum = marker.mRefnum;
-                    offset += marker.mNumVertices;
-                });
+                if (!ignoreTerrain)
+                    if (auto hit = page->mLand->mRoot->pick(from, to, mask))
+                        add(RayResult{}, *hit);
+                for (const auto& objects : page->mObjects)
+                    for (const auto& [ref, placement] : objects->mPickable)
+                        if (auto hit = placement->pick(from, to, mask))
+                        {
+                            RayResult result{};
+                            result.mHitRefnum = ref;
+                            add(std::move(result), *hit);
+                        }
             }
-            if (!terrain && result.mHitObject.isEmpty() && !result.mHitRefnum.isSet())
-                continue;
-            add(std::move(result), hit);
         }
         std::stable_sort(
             candidates.begin(), candidates.end(), [](const auto& a, const auto& b) { return a.mRatio < b.mRatio; });
@@ -1138,9 +1112,8 @@ namespace MWRender
         const double expiryDelay = Settings::cells().mCacheExpiryDelay;
         const int vertexLodMod = Settings::terrain().mVertexLodMod;
         const bool debugChunks = Settings::terrain().mDebugChunks;
-        auto quadTreeWorld
-            = std::make_unique<Terrain::QuadTreeWorld>(mSceneRoot, mResourceSystem, mTerrainStorage.get(), Mask_Terrain,
-                Mask_Debug, lodFactor, vertexLodMod, debugChunks, worldspace, expiryDelay);
+        auto quadTreeWorld = std::make_unique<Terrain::QuadTreeWorld>(
+            mResourceSystem, mTerrainStorage.get(), lodFactor, vertexLodMod, debugChunks, worldspace, expiryDelay);
         // Keep the tracker alive even with paging off so moved and disabled objects stay excluded.
         newChunkMgr.mObjectPaging = std::make_unique<ObjectPaging>(mResourceSystem->getSceneManager(), worldspace);
         quadTreeWorld->addChunkManager(newChunkMgr.mObjectPaging.get());
@@ -1157,7 +1130,6 @@ namespace MWRender
         }
         newChunkMgr.mTerrain = std::move(quadTreeWorld);
         configureTerrain(newChunkMgr);
-        newChunkMgr.mTerrain->enableHeightCullCallback(Settings::terrain().mWaterCulling);
 
         return mWorldspaceChunks.emplace(worldspace, std::move(newChunkMgr)).first->second;
     }

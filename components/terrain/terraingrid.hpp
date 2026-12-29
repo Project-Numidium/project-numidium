@@ -5,6 +5,7 @@
 
 #include <osg/Vec2f>
 
+#include "cellborder.hpp"
 #include "world.hpp"
 
 namespace osg
@@ -21,14 +22,15 @@ namespace Resource
 namespace Terrain
 {
     class Storage;
+    class TextureManager;
+    class ChunkManager;
 
     /// @brief Simple terrain implementation that loads cells in a grid, with no LOD. Only requested cells are loaded.
     class TerrainGrid : public Terrain::World
     {
     public:
         explicit TerrainGrid(osg::Group* parent, Resource::ResourceSystem* resourceSystem, Storage* storage,
-            unsigned int nodeMask, ESM::RefId worldspace, double expiryDelay,
-            Materials materials = Materials::DrawablePasses, unsigned int borderMask = 0);
+            unsigned int nodeMask, ESM::RefId worldspace, double expiryDelay, unsigned int borderMask = 0);
         TerrainGrid(osg::Group* parent, Storage* storage, ESM::RefId worldspace, unsigned int nodeMask = ~0u);
         ~TerrainGrid();
 
@@ -42,12 +44,17 @@ namespace Terrain
 
         std::unique_ptr<View> createView() override;
 
-    protected:
-        bool isGridEmpty() const { return mGrid.empty(); }
+        void updateTextureFiltering() override;
+        void clearAssociatedCaches() override;
+        void setBordersVisible(bool visible) override;
 
     private:
+        osg::ref_ptr<osg::Group> mParent, mTerrainRoot;
+        std::unique_ptr<TextureManager> mTextureManager;
+        std::unique_ptr<ChunkManager> mChunkManager;
+        std::unique_ptr<CellBorder> mCellBorder;
+
         osg::ref_ptr<osg::Node> buildTerrain(osg::Group* parent, float chunkSize, const osg::Vec2f& chunkCenter);
-        void updateWaterCulling();
 
         // split each ESM::Cell into mNumSplits*mNumSplits terrain chunks
         unsigned int mNumSplits;

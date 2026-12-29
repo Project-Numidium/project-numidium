@@ -12,14 +12,23 @@
 namespace Render
 {
     struct Hierarchy;
+    struct Mesh;
 }
 
 namespace Terrain
 {
     class QuadTreeWorld;
+    void buildTerrainTopology(unsigned width, unsigned flags, Render::Mesh& mesh);
 
     struct BlendMap
     {
+        BlendMap() = default;
+        explicit BlendMap(unsigned size)
+            : mWidth(size)
+            , mHeight(size)
+            , mPixels(size_t(size) * size)
+        {
+        }
         unsigned mWidth = 0, mHeight = 0;
         std::vector<std::uint8_t> mPixels;
     };
@@ -42,6 +51,7 @@ namespace Terrain
         double mRadius;
         int mRegions;
         float mRepeat;
+        glm::vec3 mGrid;
         bool mCentered;
         std::vector<LandLayer> mLayers;
     };

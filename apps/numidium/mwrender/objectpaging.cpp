@@ -5,14 +5,6 @@
 #include <unordered_map>
 #include <vector>
 
-#include <osg/Geometry>
-#include <osg/LOD>
-#include <osg/MatrixTransform>
-#include <osg/Sequence>
-#include <osg/Switch>
-#include <osgParticle/ParticleProcessor>
-#include <osgParticle/ParticleSystemUpdater>
-
 #include <components/esm/gameformat.hpp>
 #include <components/esm/path.hpp>
 #include <components/esm3/esmreader.hpp>
@@ -34,19 +26,9 @@
 #include <components/misc/pathhelpers.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/rng.hpp>
-#include <components/nifosg/autotransform.hpp>
 #include <components/resource/scenemanager.hpp>
-#include <components/sceneutil/billboardgeometry.hpp>
-#include <components/sceneutil/lightmanager.hpp>
-#include <components/sceneutil/material.hpp>
-#include <components/sceneutil/morphgeometry.hpp>
-#include <components/sceneutil/optimizer.hpp>
-#include <components/sceneutil/positionattitudetransform.hpp>
-#include <components/sceneutil/riggeometry.hpp>
-#include <components/sceneutil/riggeometryosgaextension.hpp>
-#include <components/sceneutil/templateref.hpp>
-#include <components/sceneutil/userdata.hpp>
-#include <components/sceneutil/util.hpp>
+#include <components/resource/scenemodel.hpp>
+#include <components/sceneutil/placement.hpp>
 #include <components/settings/values.hpp>
 #include <components/vfs/manager.hpp>
 
@@ -177,382 +159,29 @@ namespace MWRender
         }
     }
 
-    osg::ref_ptr<osg::Node> ObjectPaging::getChunk(float size, const osg::Vec2f& center, unsigned char /*lod*/,
-        unsigned int lodFlags, bool activeGrid, const osg::Vec3f& viewPoint, bool /*compile*/)
+    Terrain::ObjectPagePtr ObjectPaging::getChunk(float size, const osg::Vec2f& center, unsigned char /*lod*/,
+        unsigned int lodFlags, bool activeGrid, const osg::Vec3f& viewPoint)
     {
         if (!mEnabled || (activeGrid && !mActiveGrid))
             return nullptr;
 
         const ChunkId id = std::make_tuple(center, size, activeGrid);
 
-        if (const osg::ref_ptr<osg::Object> obj = mCache->getRefFromObjectCache(id))
-            return static_cast<osg::Node*>(obj.get());
+        if (const Terrain::ObjectPagePtr obj = mCache->getRefFromObjectCache(id))
+            return obj;
 
         const unsigned char lod = static_cast<unsigned char>(lodFlags >> (4 * 4));
-        osg::ref_ptr<osg::Node> node = createChunk(size, center, activeGrid, viewPoint, lod);
-        mCache->addEntryToObjectCache(id, node.get());
+        Terrain::ObjectPagePtr node = createChunk(size, center, activeGrid, viewPoint, lod);
+        mCache->addEntryToObjectCache(id, node);
         return node;
     }
 
-    namespace
-    {
-        class CanOptimizeCallback : public SceneUtil::Optimizer::IsOperationPermissibleForObjectCallback
-        {
-        public:
-            bool isOperationPermissibleForObjectImplementation(
-                const SceneUtil::Optimizer* optimizer, const osg::Drawable* node, unsigned int option) const override
-            {
-                return true;
-            }
-            bool isOperationPermissibleForObjectImplementation(
-                const SceneUtil::Optimizer* optimizer, const osg::Node* node, unsigned int option) const override
-            {
-                return (node->getDataVariance() != osg::Object::DYNAMIC);
-            }
-        };
-
-        using LODRange = osg::LOD::MinMaxPair;
-
-        LODRange intersection(const LODRange& left, const LODRange& right)
-        {
-            return { std::max(left.first, right.first), std::min(left.second, right.second) };
-        }
-
-        bool empty(const LODRange& r)
-        {
-            return r.first >= r.second;
-        }
-
-        LODRange operator/(const LODRange& r, float div)
-        {
-            return { r.first / div, r.second / div };
-        }
-
-        class CopyOp : public osg::CopyOp
-        {
-        public:
-            bool mActiveGrid = false;
-            LODRange mDistances = { 0.f, 0.f };
-            osg::Node::NodeMask mCopyMask = ~0u;
-
-            CopyOp(bool activeGrid, osg::Node::NodeMask copyMask)
-                : mActiveGrid(activeGrid)
-                , mCopyMask(copyMask)
-            {
-            }
-
-            void copy(const osg::Node* toCopy, osg::Group* attachTo)
-            {
-                const osg::Group* groupToCopy = toCopy->asGroup();
-                if (toCopy->getStateSet() || toCopy->asTransform() || !groupToCopy)
-                    attachTo->addChild(operator()(toCopy));
-                else
-                {
-                    for (unsigned int i = 0; i < groupToCopy->getNumChildren(); ++i)
-                        attachTo->addChild(operator()(groupToCopy->getChild(i)));
-                }
-            }
-
-            osg::Node* operator()(const osg::Node* node) const override
-            {
-                if (!(node->getNodeMask() & mCopyMask))
-                    return nullptr;
-
-                if (const osg::Drawable* d = node->asDrawable())
-                    return operator()(d);
-
-                if (dynamic_cast<const osgParticle::ParticleProcessor*>(node))
-                    return nullptr;
-                if (dynamic_cast<const osgParticle::ParticleSystemUpdater*>(node))
-                    return nullptr;
-
-                if (const osg::Switch* sw = node->asSwitch())
-                {
-                    osg::Group* n = new osg::Group;
-                    for (unsigned int i = 0; i < sw->getNumChildren(); ++i)
-                        if (sw->getValue(i))
-                            n->addChild(operator()(sw->getChild(i)));
-                    n->setDataVariance(osg::Object::STATIC);
-                    return n;
-                }
-                if (const osg::LOD* lod = dynamic_cast<const osg::LOD*>(node))
-                {
-                    std::vector<std::pair<osg::ref_ptr<osg::Node>, LODRange>> children;
-                    for (unsigned int i = 0; i < lod->getNumChildren(); ++i)
-                        if (const auto r = intersection(lod->getRangeList()[i], mDistances); !empty(r))
-                            children.emplace_back(operator()(lod->getChild(i)), lod->getRangeList()[i]);
-                    if (children.empty())
-                        return nullptr;
-
-                    if (children.size() == 1)
-                        return children.front().first.release();
-                    else
-                    {
-                        osg::LOD* n = new osg::LOD;
-                        for (const auto& [child, range] : children)
-                            n->addChild(child, range.first, range.second);
-                        n->setRangeMode(lod->getRangeMode());
-                        n->setCenterMode(lod->getCenterMode());
-                        n->setCenter(lod->getCenter());
-                        n->setRadius(lod->getRadius());
-                        n->setDataVariance(osg::Object::STATIC);
-                        return n;
-                    }
-                }
-                if (const osg::Sequence* sq = dynamic_cast<const osg::Sequence*>(node))
-                {
-                    osg::Group* n = new osg::Group;
-                    n->addChild(operator()(sq->getChild(sq->getValue() != -1 ? sq->getValue() : 0)));
-                    n->setDataVariance(osg::Object::STATIC);
-                    return n;
-                }
-
-                if (!mActiveGrid)
-                {
-                    if (const auto* autoTransform = dynamic_cast<const NifOsg::AutoTransform*>(node))
-                    {
-                        osg::MatrixTransform* n = new osg::MatrixTransform();
-                        n->setMatrix(autoTransform->computeMatrix(nullptr));
-
-                        for (unsigned int i = 0; i < autoTransform->getNumChildren(); ++i)
-                            if (osg::Node* clonedChild = operator()(autoTransform->getChild(i)))
-                                n->addChild(clonedChild);
-
-                        n->setDataVariance(osg::Object::STATIC);
-
-                        handleCallbacks(node, n);
-
-                        return n;
-                    }
-                }
-
-                osg::Node* cloned = static_cast<osg::Node*>(node->clone(*this));
-                if (!mActiveGrid)
-                    cloned->setDataVariance(osg::Object::STATIC);
-                cloned->setUserDataContainer(nullptr);
-                cloned->setName("");
-
-                handleCallbacks(node, cloned);
-
-                return cloned;
-            }
-
-            void handleCallbacks(const osg::Node* node, osg::Node* cloned) const
-            {
-                for (const osg::Callback* callback = node->getCullCallback(); callback != nullptr;
-                     callback = callback->getNestedCallback())
-                {
-                    if (node->getCullCallback()->getNestedCallback())
-                    {
-                        osg::Callback* clonedCallback = osg::clone(callback, osg::CopyOp::SHALLOW_COPY);
-                        clonedCallback->setNestedCallback(nullptr);
-                        cloned->addCullCallback(clonedCallback);
-                    }
-                    else
-                        cloned->addCullCallback(const_cast<osg::Callback*>(callback));
-                }
-            }
-            // The legacy distant-object merger takes rigid geometry in the undeformed pose.
-            static osg::Geometry* pageGeometry(const Render::Mesh& mesh)
-            {
-                osg::ref_ptr<osg::Geometry> geometry = new osg::Geometry;
-                geometry->setDataVariance(osg::Object::STATIC);
-                osg::ref_ptr<osg::Vec3Array> points = new osg::Vec3Array;
-                for (const auto& point : mesh.mPositions)
-                    points->push_back(Misc::Convert::toOsg(point));
-                geometry->setVertexArray(points);
-                if (!mesh.mNormals.empty())
-                {
-                    osg::ref_ptr<osg::Vec3Array> normals = new osg::Vec3Array;
-                    for (const auto& normal : mesh.mNormals)
-                        normals->push_back(Misc::Convert::toOsg(normal));
-                    geometry->setNormalArray(normals, osg::Array::BIND_PER_VERTEX);
-                }
-                if (!mesh.mColors.empty())
-                {
-                    osg::ref_ptr<osg::Vec4Array> colors = new osg::Vec4Array;
-                    for (const auto& color : mesh.mColors)
-                        colors->push_back(Misc::Convert::toOsg(color));
-                    geometry->setColorArray(colors, osg::Array::BIND_PER_VERTEX);
-                }
-                if (!mesh.mUV.empty())
-                {
-                    osg::ref_ptr<osg::Vec2Array> uv = new osg::Vec2Array;
-                    for (const auto& point : mesh.mUV)
-                        uv->push_back(Misc::Convert::toOsg(point));
-                    geometry->setTexCoordArray(0, uv);
-                }
-                geometry->addPrimitiveSet(
-                    new osg::DrawElementsUInt(GL_TRIANGLES, mesh.mIndices.begin(), mesh.mIndices.end()));
-                return geometry.release();
-            }
-
-            osg::Drawable* operator()(const osg::Drawable* drawable) const override
-            {
-                if (!(drawable->getNodeMask() & mCopyMask))
-                    return nullptr;
-
-                if (dynamic_cast<const osgParticle::ParticleSystem*>(drawable))
-                    return nullptr;
-
-                if (dynamic_cast<const SceneUtil::OsgaRigGeometry*>(drawable))
-                    return nullptr;
-                if (const SceneUtil::RigGeometry* rig = dynamic_cast<const SceneUtil::RigGeometry*>(drawable))
-                    return pageGeometry(*rig->mesh());
-                if (const SceneUtil::MorphGeometry* morph = dynamic_cast<const SceneUtil::MorphGeometry*>(drawable))
-                    return pageGeometry(*morph->mesh());
-
-                if (getCopyFlags() & DEEP_COPY_DRAWABLES)
-                {
-                    osg::Drawable* d = static_cast<osg::Drawable*>(drawable->clone(*this));
-                    d->setDataVariance(osg::Object::STATIC);
-                    d->setUserDataContainer(nullptr);
-                    d->setName("");
-                    return d;
-                }
-                else
-                    return const_cast<osg::Drawable*>(drawable);
-            }
-            osg::Callback* operator()(const osg::Callback* callback) const override { return nullptr; }
-        };
-
-        class AnalyzeVisitor : public osg::NodeVisitor
-        {
-        public:
-            AnalyzeVisitor(osg::Node::NodeMask analyzeMask)
-                : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
-                , mCurrentStateSet(nullptr)
-            {
-                setTraversalMask(analyzeMask);
-            }
-
-            typedef std::unordered_map<osg::StateSet*, unsigned int> StateSetCounter;
-            struct Result
-            {
-                StateSetCounter mStateSetCounter;
-                unsigned int mNumVerts = 0;
-            };
-
-            void apply(osg::Node& node) override
-            {
-                if (node.getStateSet())
-                    mCurrentStateSet = node.getStateSet();
-
-                if (osg::Switch* sw = node.asSwitch())
-                {
-                    for (unsigned int i = 0; i < sw->getNumChildren(); ++i)
-                        if (sw->getValue(i))
-                            traverse(*sw->getChild(i));
-                    return;
-                }
-                if (osg::LOD* lod = dynamic_cast<osg::LOD*>(&node))
-                {
-                    for (unsigned int i = 0; i < lod->getNumChildren(); ++i)
-                        if (const auto r = intersection(lod->getRangeList()[i], mDistances); !empty(r))
-                            traverse(*lod->getChild(i));
-                    return;
-                }
-                if (osg::Sequence* sq = dynamic_cast<osg::Sequence*>(&node))
-                {
-                    traverse(*sq->getChild(sq->getValue() != -1 ? sq->getValue() : 0));
-                    return;
-                }
-
-                traverse(node);
-            }
-            void apply(osg::Geometry& geom) override
-            {
-                if (osg::Array* array = geom.getVertexArray())
-                    mResult.mNumVerts += array->getNumElements();
-
-                ++mResult.mStateSetCounter[mCurrentStateSet];
-                ++mGlobalStateSetCounter[mCurrentStateSet];
-            }
-            Result retrieveResult()
-            {
-                Result result = mResult;
-                mResult = Result();
-                mCurrentStateSet = nullptr;
-                return result;
-            }
-            void addInstance(const Result& result)
-            {
-                for (auto pair : result.mStateSetCounter)
-                    mGlobalStateSetCounter[pair.first] += pair.second;
-            }
-            float getMergeBenefit(const Result& result)
-            {
-                if (result.mStateSetCounter.empty())
-                    return 1;
-                float mergeBenefit = 0;
-                for (auto pair : result.mStateSetCounter)
-                {
-                    mergeBenefit += mGlobalStateSetCounter[pair.first];
-                }
-                mergeBenefit /= result.mStateSetCounter.size();
-                return mergeBenefit;
-            }
-
-            Result mResult;
-            osg::StateSet* mCurrentStateSet;
-            StateSetCounter mGlobalStateSetCounter;
-            LODRange mDistances = { 0.f, 0.f };
-        };
-
-        class DebugVisitor : public osg::NodeVisitor
-        {
-        public:
-            DebugVisitor()
-                : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
-            {
-            }
-            void apply(osg::Drawable& node) override
-            {
-                osg::ref_ptr<SceneUtil::Material> m(new SceneUtil::Material);
-                osg::Vec4f color(
-                    Misc::Rng::rollProbability(), Misc::Rng::rollProbability(), Misc::Rng::rollProbability(), 0.f);
-                color.normalize();
-                m->setDiffuse(osg::Vec4f(0.1f, 0.1f, 0.1f, 1.f));
-                m->setAmbient(osg::Vec4f(0.1f, 0.1f, 0.1f, 1.f));
-                m->setEmission(osg::Vec4f(color));
-                m->setVertexColorMode(SceneUtil::VertexColorModes::None);
-                osg::ref_ptr<osg::StateSet> stateset = node.getStateSet()
-                    ? osg::clone(node.getStateSet(), osg::CopyOp::SHALLOW_COPY)
-                    : new osg::StateSet;
-                stateset->setAttribute(m);
-                m->updateStateSet(stateset);
-                node.setStateSet(stateset);
-            }
-        };
-
-        class AddRefnumMarkerVisitor : public osg::NodeVisitor
-        {
-        public:
-            AddRefnumMarkerVisitor(ESM::RefNum refnum)
-                : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
-                , mRefnum(refnum)
-            {
-            }
-            ESM::RefNum mRefnum;
-            void apply(osg::Geometry& node) override
-            {
-                RefnumMarker marker;
-                marker.mRefnum = mRefnum;
-                if (osg::Array* array = node.getVertexArray())
-                    marker.mNumVertices = array->getNumElements();
-                SceneUtil::addUserData(node, marker);
-            }
-        };
-    }
-
     ObjectPaging::ObjectPaging(Resource::SceneManager* sceneManager, ESM::RefId worldspace)
-        : Resource::NodeResourceManager<ChunkId>(nullptr, Settings::cells().mCacheExpiryDelay)
+        : Resource::GenericResourceManager<ChunkId, Terrain::ObjectPagePtr>(
+            nullptr, Settings::cells().mCacheExpiryDelay)
         , Terrain::QuadTreeWorld::ChunkManager(worldspace)
         , mSceneManager(sceneManager)
-        , mDebugBatches(Settings::terrain().mDebugChunks)
-        , mMergeFactor(Settings::terrain().mObjectPagingMergeFactor)
         , mMinSizeMergeFactor(Settings::terrain().mObjectPagingMinSizeMergeFactor)
-        , mMinSizeCostMultiplier(Settings::terrain().mObjectPagingMinSizeCostMultiplier)
         , mRefTrackerLocked(false)
     {
     }
@@ -578,32 +207,6 @@ namespace MWRender
         {
             return osg::Quat(rotation.z(), osg::Vec3f(0, 0, -1)) * osg::Quat(rotation.y(), osg::Vec3f(0, -1, 0))
                 * osg::Quat(rotation.x(), osg::Vec3f(-1, 0, 0));
-        }
-
-        const SceneUtil::BillboardGeometry* findBillboard(const osg::Node& node)
-        {
-            const osg::Group* group = node.asGroup();
-            if (group == nullptr || group->getNumChildren() != 1)
-                return nullptr;
-            return dynamic_cast<const SceneUtil::BillboardGeometry*>(group->getChild(0));
-        }
-
-        // One instanced draw for every copy of a billboard in the chunk, the objects shader turns each to face the
-        // camera
-        osg::ref_ptr<osg::Node> createBillboardInstances(const SceneUtil::BillboardGeometry& billboard,
-            const std::vector<const PagedCellRef*>& refs, const osg::Vec3f& worldCenter)
-        {
-            std::vector<SceneUtil::BillboardGeometry::Instance> instances;
-            instances.reserve(refs.size());
-            for (const PagedCellRef* ref : refs)
-            {
-                instances.push_back({
-                    .mOrigin = ref->mPosition - worldCenter,
-                    .mWidth = ref->mScale.x(),
-                    .mUp = makeAttitude(ref->mRotation) * osg::Vec3f(0, 0, ref->mScale.z()),
-                });
-            }
-            return billboard.createInstances(instances);
         }
 
         PagedCellRef makePagedCellRef(const ESM::CellRef& value)
@@ -747,7 +350,7 @@ namespace MWRender
         }
     }
 
-    osg::ref_ptr<osg::Node> ObjectPaging::createChunk(
+    Terrain::ObjectPagePtr ObjectPaging::createChunk(
         float size, const osg::Vec2f& center, bool activeGrid, const osg::Vec3f& viewPoint, unsigned char lod)
     {
         const osg::Vec2i startCell(static_cast<int>(std::floor(center.x() - size / 2.f)),
@@ -787,29 +390,13 @@ namespace MWRender
             static_cast<int>(std::floor(minBound.x())), static_cast<int>(std::floor(minBound.y())));
         const osg::Vec2i ceilMaxBound(
             static_cast<int>(std::ceil(maxBound.x())), static_cast<int>(std::ceil(maxBound.y())));
-        struct InstanceList
-        {
-            std::vector<const PagedCellRef*> mInstances;
-            AnalyzeVisitor::Result mAnalyzeResult;
-        };
-        typedef std::map<osg::ref_ptr<const osg::Node>, InstanceList> NodeMap;
-        NodeMap nodes;
-        std::vector<ESM::RefNum> refnums;
-
-        // Mask_UpdateVisitor is used in such cases in NIF loader:
-        // 1. For collision nodes, which is not supposed to be rendered.
-        // 2. For nodes masked via Flag_Hidden (VisController can change this flag value at runtime).
-        // Since ObjectPaging does not handle VisController, we can just ignore both types of nodes.
-        constexpr auto copyMask = ~Mask_UpdateVisitor;
+        auto page = std::make_shared<Terrain::ObjectPage>();
+        page->mRoot = std::make_shared<SceneUtil::Placement>();
+        page->mRoot->setNodeMask(Mask_Static);
+        std::map<std::shared_ptr<const Resource::SceneModel>, std::vector<const PagedCellRef*>> billboards;
 
         const int cellSize = getCellSize(mWorldspace);
         const float smallestDistanceToChunk = (size > 1 / 8.f) ? (size * cellSize) : 0.f;
-        const float higherDistanceToChunk
-            = activeGrid ? ((size < 1) ? 5 : 3) * cellSize * size + 1 : smallestDistanceToChunk + 1;
-        const LODRange lodDistances = activeGrid ? LODRange{ 0.f, std::numeric_limits<float>::max() }
-                                                 : LODRange{ smallestDistanceToChunk, higherDistanceToChunk };
-
-        AnalyzeVisitor analyzeVisitor(copyMask);
         const float minSize = mMinSizeMergeFactor ? mMinSize * mMinSizeMergeFactor : mMinSize;
         for (const auto& [refNum, ref] : refs)
         {
@@ -898,16 +485,13 @@ namespace MWRender
                 }
             }
 
-            osg::ref_ptr<const osg::Node> cnode = mSceneManager->getTemplate(model, false);
-
+            const auto source = mSceneManager->getSceneModel(model);
             if (activeGrid)
             {
-                if (cnode->getNumChildrenRequiringUpdateTraversal() > 0
-                    || SceneUtil::hasUserDescription(cnode, Constants::NightDayLabel)
-                    || SceneUtil::hasUserDescription(cnode, Constants::HerbalismLabel))
+                // Stateful switches, animation and skinning must keep a live owner.
+                if (source->animated() || source->requiresRig() || !source->mSwitches.empty())
                     continue;
-                else
-                    refnums.push_back(refNum);
+                page->mReferences.push_back(refNum);
             }
 
             {
@@ -916,173 +500,58 @@ namespace MWRender
                     continue;
             }
 
-            const float radius2 = cnode->getBound().radius2() * ref.getMaxScale() * ref.getMaxScale();
+            const auto extent = source->mMax - source->mMin;
+            const float radius2
+                = static_cast<float>(.25 * glm::dot(extent, extent)) * ref.getMaxScale() * ref.getMaxScale();
             if (radius2 < dSqr * minSize * minSize && !activeGrid)
             {
                 std::lock_guard<std::mutex> lock(mSizeCacheMutex);
                 mSizeCache[refNum] = radius2;
                 continue;
             }
-
-            const auto emplaced = nodes.emplace(std::move(cnode), InstanceList());
-            if (emplaced.second)
-            {
-                analyzeVisitor.mDistances = lodDistances / ref.getMaxScale();
-                const osg::Node* const nodePtr = emplaced.first->first.get();
-                // const-trickery required because there is no const version of NodeVisitor
-                const_cast<osg::Node*>(nodePtr)->accept(analyzeVisitor);
-                emplaced.first->second.mAnalyzeResult = analyzeVisitor.retrieveResult();
-            }
+            auto placement = std::make_shared<SceneUtil::Placement>();
+            placement->setPosition(ref.mPosition);
+            placement->setScale(ref.mScale);
+            placement->setAttitude(makeAttitude(ref.mRotation));
+            placement->setStaticModel(source, true);
+            if (activeGrid)
+                page->mPickable.emplace_back(refNum, placement);
+            if (source->mBillboard)
+                billboards[source].push_back(&ref);
             else
-                analyzeVisitor.addInstance(emplaced.first->second.mAnalyzeResult);
-            emplaced.first->second.mInstances.push_back(&ref);
+                page->mRoot->addChild(placement);
         }
 
-        const osg::Vec3f worldCenter
-            = osg::Vec3f(center.x(), center.y(), 0) * static_cast<float>(getCellSize(mWorldspace));
-        osg::ref_ptr<osg::Group> group = new osg::Group;
-        osg::ref_ptr<osg::Group> mergeGroup = new osg::Group;
-        std::vector<osg::ref_ptr<const osg::Node>> templateRefs;
-        CopyOp copyop(activeGrid, copyMask);
-        for (const auto& pair : nodes)
+        const osg::Vec3f origin = osg::Vec3f(center.x(), center.y(), 0) * static_cast<float>(cellSize);
+        for (const auto& [source, instances] : billboards)
         {
-            const osg::Node* cnode = pair.first;
-
-            if (const SceneUtil::BillboardGeometry* billboard = findBillboard(*cnode))
+            auto model = source->instantiate();
+            auto& node = model->mScene.mNodes.front();
+            auto mesh = std::make_shared<Render::Mesh>(*node.mMesh);
+            mesh->mOrigins.clear();
+            mesh->mAxes.clear();
+            osg::BoundingBox box;
+            for (const auto* ref : instances)
             {
-                group->addChild(createBillboardInstances(*billboard, pair.second.mInstances, worldCenter));
-                templateRefs.emplace_back(cnode);
-                continue;
+                const auto position = ref->mPosition - origin;
+                const auto up = makeAttitude(ref->mRotation) * osg::Vec3f(0, 0, ref->mScale.z());
+                mesh->mOrigins.emplace_back(position.x(), position.y(), position.z(), ref->mScale.x());
+                mesh->mAxes.emplace_back(up.x(), up.y(), up.z());
+                box.expandBy(osg::BoundingSphere(position + up * .5f, ref->getMaxScale()));
             }
-
-            const AnalyzeVisitor::Result& analyzeResult = pair.second.mAnalyzeResult;
-
-            const float mergeCost = analyzeResult.mNumVerts * size;
-            const float mergeBenefit = analyzeVisitor.getMergeBenefit(analyzeResult) * mMergeFactor;
-            const bool merge = mergeBenefit > mergeCost;
-
-            const float factor2
-                = mergeBenefit > 0 ? std::min(1.f, mergeCost * mMinSizeCostMultiplier / mergeBenefit) : 1;
-            const float minSizeMergeFactor2 = (1 - factor2) * mMinSizeMergeFactor + factor2;
-            const float minSizeMerged = minSizeMergeFactor2 > 0 ? mMinSize * minSizeMergeFactor2 : mMinSize;
-
-            unsigned int numinstances = 0;
-            for (const PagedCellRef* refPtr : pair.second.mInstances)
-            {
-                const PagedCellRef& ref = *refPtr;
-
-                if (!activeGrid && minSizeMerged != minSize
-                    && cnode->getBound().radius2() * ref.getMaxScale() * ref.getMaxScale()
-                        < (viewPoint - ref.mPosition).length2() * minSizeMerged * minSizeMerged)
-                    continue;
-
-                const osg::Vec3f nodePos = ref.mPosition - worldCenter;
-                const osg::Quat nodeAttitude = makeAttitude(ref.mRotation);
-                const osg::Vec3f& nodeScale = ref.mScale;
-
-                osg::ref_ptr<osg::Group> trans;
-                if (merge)
-                {
-                    // Optimizer currently supports only MatrixTransforms.
-                    osg::Matrixf matrix;
-                    matrix.preMultTranslate(nodePos);
-                    matrix.preMultRotate(nodeAttitude);
-                    matrix.preMultScale(nodeScale);
-                    trans = new osg::MatrixTransform(matrix);
-                    trans->setDataVariance(osg::Object::STATIC);
-                }
-                else
-                {
-                    trans = new SceneUtil::PositionAttitudeTransform;
-                    SceneUtil::PositionAttitudeTransform* pat
-                        = static_cast<SceneUtil::PositionAttitudeTransform*>(trans.get());
-                    pat->setPosition(nodePos);
-                    pat->setScale(nodeScale);
-                    pat->setAttitude(nodeAttitude);
-                }
-
-                // DO NOT COPY AND PASTE THIS CODE. Cloning osg::Geometry without also cloning its contained Arrays is
-                // generally unsafe. In this specific case the operation is safe under the following two assumptions:
-                // - When Arrays are removed or replaced in the cloned geometry, the original Arrays in their place must
-                // outlive the cloned geometry regardless. (ensured by the templateRefs vector below)
-                // - Arrays that we add or replace in the cloned geometry must be explicitely forbidden from reusing
-                // BufferObjects of the original geometry. (ensured by needvbo() in optimizer.cpp)
-                copyop.setCopyFlags(merge ? osg::CopyOp::DEEP_COPY_NODES | osg::CopyOp::DEEP_COPY_DRAWABLES
-                                          : osg::CopyOp::DEEP_COPY_NODES);
-                copyop.mDistances = lodDistances / ref.getMaxScale();
-                copyop.copy(cnode, trans);
-
-                if (activeGrid)
-                {
-                    if (merge)
-                    {
-                        AddRefnumMarkerVisitor visitor(ref.mRefNum);
-                        trans->accept(visitor);
-                    }
-                    else
-                    {
-                        RefnumMarker marker;
-                        marker.mRefnum = ref.mRefNum;
-                        SceneUtil::addUserData(*trans, marker);
-                    }
-                }
-
-                osg::Group* const attachTo = merge ? mergeGroup : group;
-                attachTo->addChild(trans);
-                ++numinstances;
-            }
-            if (numinstances > 0)
-            {
-                // add a ref to the original template to help verify the safety of shallow cloning operations
-                // in addition, we hint to the cache that it's still being used and should be kept in cache
-                templateRefs.emplace_back(cnode);
-            }
+            const auto c = box.center();
+            mesh->mBounds = { { c.x(), c.y(), c.z() }, box.radius() };
+            node.mMesh = mesh;
+            model->mMin = { box.xMin(), box.yMin(), box.zMin() };
+            model->mMax = { box.xMax(), box.yMax(), box.zMax() };
+            auto placement = std::make_shared<SceneUtil::Placement>();
+            placement->setPosition(origin);
+            placement->setStaticModel(model, true);
+            page->mRoot->addChild(placement);
         }
-
-        const osg::Vec3f relativeViewPoint = viewPoint - worldCenter;
-
-        if (mergeGroup->getNumChildren())
-        {
-            SceneUtil::Optimizer optimizer;
-            if (size > 1 / 8.f)
-            {
-                optimizer.setViewPoint(relativeViewPoint);
-                optimizer.setMergeAlphaBlending(true);
-            }
-            optimizer.setIsOperationPermissibleForObjectCallback(new CanOptimizeCallback);
-            const unsigned int options = SceneUtil::Optimizer::FLATTEN_STATIC_TRANSFORMS
-                | SceneUtil::Optimizer::REMOVE_REDUNDANT_NODES | SceneUtil::Optimizer::MERGE_GEOMETRY;
-
-            optimizer.optimize(mergeGroup, options);
-
-            group->addChild(mergeGroup);
-
-            if (mDebugBatches)
-            {
-                DebugVisitor dv;
-                mergeGroup->accept(dv);
-            }
-        }
-
-        group->getBound();
-        group->setNodeMask(Mask_Static);
-        if (activeGrid)
-        {
-            std::sort(refnums.begin(), refnums.end());
-            refnums.erase(std::unique(refnums.begin(), refnums.end()), refnums.end());
-            SceneUtil::addUserData(*group, std::move(refnums));
-            group->addCullCallback(new SceneUtil::LightListCallback);
-        }
-        for (const auto& ref : templateRefs)
-            SceneUtil::addTemplateRef(*group, ref.get());
-
-        return group;
+        return page;
     }
 
-    unsigned int ObjectPaging::getNodeMask()
-    {
-        return Mask_Static;
-    }
 
     namespace
     {
@@ -1102,7 +571,7 @@ namespace MWRender
             {
             }
 
-            void operator()(const ChunkId& id, osg::Object* /*obj*/)
+            void operator()(const ChunkId& id, const Terrain::ObjectPage* /*obj*/)
             {
                 if (mActiveGridOnly && !std::get<2>(id))
                     return;
@@ -1185,7 +654,7 @@ namespace MWRender
         else
         {
             std::vector<ChunkId> invalid;
-            mCache->call([&](const ChunkId& id, osg::Object*) {
+            mCache->call([&](const ChunkId& id, const Terrain::ObjectPage*) {
                 if (std::get<2>(id) ? !activeGrid : minSize != mMinSize)
                     invalid.push_back(id);
             });
@@ -1229,7 +698,7 @@ namespace MWRender
                 : mOutput(output)
             {
             }
-            void operator()(MWRender::ChunkId chunkId, osg::Object* obj)
+            void operator()(MWRender::ChunkId chunkId, const Terrain::ObjectPage* obj)
             {
                 if (!std::get<2>(chunkId))
                     return;
@@ -1239,8 +708,7 @@ namespace MWRender
                 if (!activeGrid)
                     return;
 
-                if (const auto* refnums = SceneUtil::findUserData<std::vector<ESM::RefNum>>(*obj))
-                    mOutput.insert(mOutput.end(), refnums->begin(), refnums->end());
+                mOutput.insert(mOutput.end(), obj->mReferences.begin(), obj->mReferences.end());
             }
             osg::Vec4i mActiveGrid;
             std::vector<ESM::RefNum>& mOutput;

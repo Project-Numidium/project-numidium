@@ -1,16 +1,20 @@
 #include "buffercache.hpp"
 
 #include <cassert>
+#include <stdexcept>
 
 #include <osg/PrimitiveSet>
 
+#include <components/render/hierarchy.hpp>
+
 #include "defs.hpp"
+#include "pagesource.hpp"
 
 namespace
 {
 
     template <typename IndexArrayType>
-    osg::ref_ptr<IndexArrayType> createIndexBuffer(unsigned int flags, unsigned int verts)
+    void stitch(IndexArrayType* indices, unsigned int flags, unsigned int verts)
     {
         using IndexType = IndexArrayType::value_type;
         // LOD level n means every 2^n-th vertex is kept, but we currently handle LOD elsewhere.
@@ -26,7 +30,6 @@ namespace
         size_t increment = static_cast<size_t>(1) << lodLevel;
         assert(increment < verts);
 
-        osg::ref_ptr<IndexArrayType> indices(new IndexArrayType(osg::PrimitiveSet::TRIANGLES));
         indices->reserve((verts - 1) * (verts - 1) * 2 * 3 / increment);
 
         size_t rowStart = 0, colStart = 0, rowEnd = verts - 1, colEnd = verts - 1;
@@ -169,14 +172,32 @@ namespace
                 }
             }
         }
-
-        return indices;
     }
 
+    template <class IndexArrayType>
+    osg::ref_ptr<IndexArrayType> createIndexBuffer(unsigned flags, unsigned verts)
+    {
+        osg::ref_ptr<IndexArrayType> indices(new IndexArrayType(osg::PrimitiveSet::TRIANGLES));
+        stitch(indices.get(), flags, verts);
+        return indices;
+    }
 }
 
 namespace Terrain
 {
+
+    void buildTerrainTopology(unsigned width, unsigned flags, Render::Mesh& mesh)
+    {
+        if (width < 2)
+            throw std::invalid_argument("Terrain requires at least two vertices per edge");
+        mesh.mIndices.clear();
+        mesh.mUV.clear();
+        stitch(&mesh.mIndices, flags, width);
+        mesh.mUV.reserve(size_t(width) * width);
+        for (unsigned col = 0; col < width; ++col)
+            for (unsigned row = 0; row < width; ++row)
+                mesh.mUV.emplace_back(col / static_cast<float>(width - 1), row / static_cast<float>(width - 1));
+    }
 
     osg::ref_ptr<osg::Vec2Array> BufferCache::getUVBuffer(unsigned int numVerts)
     {

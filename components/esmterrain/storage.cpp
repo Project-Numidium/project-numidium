@@ -4,7 +4,6 @@
 #include <optional>
 #include <stdexcept>
 
-#include <osg/Image>
 #include <osg/Plane>
 
 #include <components/bgsm/file.hpp>
@@ -240,7 +239,7 @@ namespace ESMTerrain
     }
 
     void Storage::fillVertexBuffers(int lodLevel, float size, const osg::Vec2f& center, ESM::RefId worldspace,
-        osg::Vec3Array& positions, osg::Vec3Array& normals, osg::Vec4ubArray& colours)
+        std::vector<glm::vec3>& positions, std::vector<glm::vec3>& normals, std::vector<glm::u8vec4>& colours)
     {
         if (lodLevel < 0 || 63 < lodLevel)
             throw std::invalid_argument("Invalid terrain lod level: " + std::to_string(lodLevel));
@@ -312,9 +311,8 @@ namespace ESMTerrain
 
             const std::size_t vertIndex = vertX * numVerts + vertY;
 
-            positions[vertIndex]
-                = osg::Vec3f((vertX / static_cast<float>(numVerts - 1) - 0.5f) * size * landSizeInUnits,
-                    (vertY / static_cast<float>(numVerts - 1) - 0.5f) * size * landSizeInUnits, height);
+            positions[vertIndex] = glm::vec3((vertX / static_cast<float>(numVerts - 1) - 0.5f) * size * landSizeInUnits,
+                (vertY / static_cast<float>(numVerts - 1) - 0.5f) * size * landSizeInUnits, height);
 
             const std::size_t srcArrayIndex = col * cellSize * 3 + row * 3;
 
@@ -338,7 +336,7 @@ namespace ESMTerrain
 
             assert(normal.z() > 0);
 
-            normals[vertIndex] = normal;
+            normals[vertIndex] = { normal.x(), normal.y(), normal.z() };
 
             osg::Vec4ub color(255, 255, 255, 255);
 
@@ -354,7 +352,7 @@ namespace ESMTerrain
             if (col == cellSize - 1 || row == cellSize - 1)
                 fixColour(color, cellLocation, static_cast<int>(col), static_cast<int>(row), cache);
 
-            colours[vertIndex] = color;
+            colours[vertIndex] = { color.r(), color.g(), color.b(), color.a() };
         };
 
         const std::size_t beginX = static_cast<std::size_t>((origin.x() - startCellX) * cellSize);
@@ -364,7 +362,7 @@ namespace ESMTerrain
         sampleCellGrid(cellSize, sampleSize, beginX, beginY, distance, handleSample);
 
         if (!validHeightDataExists && ESM::isEsm4Ext(worldspace))
-            std::fill(positions.begin(), positions.end(), osg::Vec3f());
+            std::fill(positions.begin(), positions.end(), glm::vec3(0.f));
     }
 
     VFS::Path::Normalized Storage::getTextureName(UniqueTextureId id)
@@ -410,16 +408,13 @@ namespace ESMTerrain
         auto getOrCreateBlendmap = [&](ESM::FormId texId) -> unsigned char* {
             auto found = textureIndicesMap.find(texId);
             if (found != textureIndicesMap.end())
-                return blendmaps[found->second]->data();
+                return blendmaps[found->second].mPixels.data();
             Terrain::LayerInfo info
                 = texId.isZeroOrUnset() ? land->getEsm4DefaultLayerInfo() : getLandTextureLayerInfo(texId);
-            osg::ref_ptr<osg::Image> image(new osg::Image);
-            image->allocateImage(blendmapSize, blendmapSize, 1, GL_ALPHA, GL_UNSIGNED_BYTE);
-            std::memset(image->data(), 0, image->getTotalDataSize());
             textureIndicesMap.emplace(texId, blendmaps.size());
-            blendmaps.push_back(std::move(image));
+            blendmaps.emplace_back(static_cast<unsigned>(blendmapSize));
             layerList.push_back(std::move(info));
-            return blendmaps.back()->data();
+            return blendmaps.back().mPixels.data();
         };
 
         const auto handleSample = [&](const CellSample& sample) {
@@ -540,16 +535,12 @@ namespace ESMTerrain
 
                     if (layerIndex >= layerList.size())
                     {
-                        osg::ref_ptr<osg::Image> image(new osg::Image);
-                        image->allocateImage(static_cast<int>(blendmapImageSize), static_cast<int>(blendmapImageSize),
-                            1, GL_ALPHA, GL_UNSIGNED_BYTE);
-                        std::memset(image->data(), 0, image->getTotalDataSize());
-                        blendmaps.push_back(std::move(image));
+                        blendmaps.emplace_back(static_cast<unsigned>(blendmapImageSize));
                         layerList.push_back(std::move(info));
                     }
                 }
                 const std::size_t layerIndex = found->second;
-                unsigned char* const data = blendmaps[layerIndex]->data();
+                unsigned char* const data = blendmaps[layerIndex].mPixels.data();
                 const std::size_t realY = y * imageScaleFactor;
                 const std::size_t realX = x * imageScaleFactor;
                 data[((realY + 0) * blendmapImageSize + realX + 0)] = 255;

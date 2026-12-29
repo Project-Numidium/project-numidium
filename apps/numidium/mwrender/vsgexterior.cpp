@@ -9,6 +9,7 @@
 #include <components/debug/debuglog.hpp>
 #include <components/render/hierarchy.hpp>
 #include <components/terrain/pagesource.hpp>
+#include <components/terrain/quadtreeworld.hpp>
 
 #include <vsg/all.h>
 
@@ -167,6 +168,7 @@ namespace MWRender
         std::map<std::uint64_t, vsg::ref_ptr<vsg::Node>> mTiles;
         unsigned mMask = 0;
         bool mDirty = true;
+        bool mBorders = false, mDebugChunks = false;
         vsg::ref_ptr<vsg::Group> mRoot = vsg::Group::create();
         vsg::ref_ptr<vsg::Group> mLand = vsg::Group::create();
         vsg::ref_ptr<vsg::Group> mClouds = vsg::Group::create();
@@ -174,12 +176,13 @@ namespace MWRender
         Render::TexturePtr mLastFrame;
         bool mAnimated = false;
         vsg::ref_ptr<vsg::DescriptorBuffer> mLights;
-        vsg::ref_ptr<vsg::PipelineLayout> mLayout;
+        vsg::ref_ptr<vsg::PipelineLayout> mLayout, mSkyLayout;
         Pipeline mBase, mAdd, mSurface;
         Image mWhite = blendMap(nullptr);
         std::string mCurrent, mNext;
+        std::array<std::string_view, 2> mPhases{};
         bool mDrawWater = false, mDrawSky = false, mUnderwater = false;
-        vsg::ref_ptr<vsg::vec4Array> mSkyData = vsg::vec4Array::create(7u);
+        vsg::ref_ptr<vsg::vec4Array> mSkyData = vsg::vec4Array::create(13u);
         vsg::ref_ptr<vsg::vec4Array> mWaterData = vsg::vec4Array::create(39u);
 
         Impl(const VFS::Manager& vfs, vsg::ref_ptr<vsg::vec4Array> lights)
@@ -197,7 +200,13 @@ namespace MWRender
                 vsg::PushConstantRanges{ { VK_SHADER_STAGE_VERTEX_BIT, 0, 128 } });
             mBase = pipeline(mLayout, terrain_vert, terrain_frag, true, false);
             mAdd = pipeline(mLayout, terrain_vert, terrain_frag, true, true);
-            mSurface = pipeline(mLayout, atmosphere_vert, atmosphere_frag, false, false);
+            for (uint32_t i = 4; i < 8; ++i)
+                bindings.push_back(
+                    { i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr });
+            mSkyLayout = vsg::PipelineLayout::create(
+                vsg::DescriptorSetLayouts{ environmentLayout(), vsg::DescriptorSetLayout::create(bindings) },
+                vsg::PushConstantRanges{ { VK_SHADER_STAGE_VERTEX_BIT, 0, 128 } });
+            mSurface = pipeline(mSkyLayout, atmosphere_vert, atmosphere_frag, false, false);
             mSkyData->properties.dataVariance = mWaterData->properties.dataVariance = vsg::DYNAMIC_DATA;
             mRoot->addChild(mClouds);
             mRoot->addChild(mLand);
@@ -208,9 +217,27 @@ namespace MWRender
         {
             vsg::Descriptors bindings{ mLights, vsg::DescriptorBuffer::create(params, 1),
                 vsg::DescriptorImage::create(map, 2), vsg::DescriptorImage::create(mask, 3) };
+            const bool sky = program == mSurface;
+            if (sky)
+            {
+                for (uint32_t i = 0; i < 2; ++i)
+                {
+                    Image phase = mWhite, circle = mWhite;
+                    if (!mPhases[i].empty())
+                    {
+                        phase = mTextures.load(std::string(i ? "textures/tx_secunda_" : "textures/tx_masser_")
+                            + std::string(mPhases[i]) + ".dds");
+                        circle = mTextures.load(
+                            i ? "textures/tx_mooncircle_full_s.dds" : "textures/tx_mooncircle_full_m.dds");
+                    }
+                    bindings.push_back(vsg::DescriptorImage::create(phase, 4 + i * 2));
+                    bindings.push_back(vsg::DescriptorImage::create(circle, 5 + i * 2));
+                }
+            }
             auto state = vsg::StateGroup::create();
             state->add(program);
-            state->add(vsg::BindDescriptorSet::create(VK_PIPELINE_BIND_POINT_GRAPHICS, mLayout.get(), 1, bindings));
+            state->add(vsg::BindDescriptorSet::create(
+                VK_PIPELINE_BIND_POINT_GRAPHICS, (sky ? mSkyLayout : mLayout).get(), 1, bindings));
             return state;
         }
 
@@ -232,7 +259,9 @@ namespace MWRender
             model->addChild(passes);
             for (const auto& layer : mesh.mLayers)
             {
-                auto params = vsg::vec4Array::create(2u);
+                auto params = vsg::vec4Array::create(3u);
+                (*params)[2] = vsg::vec4{ mesh.mGrid.x, mesh.mGrid.y, mesh.mGrid.z,
+                    float(mBorders) + 2.f * float(mDebugChunks) };
                 (*params)[0] = vsg::vec4{ float(layer.mX), float(layer.mY), float(mesh.mRegions), mesh.mRepeat };
                 const float nudge = mesh.mCentered ? 0.f : .25f / mesh.mRepeat;
                 (*params)[1] = vsg::vec4{ nudge, -nudge, mesh.mCentered ? 1.f : mesh.mRepeat / (mesh.mRepeat + 1.f),
@@ -249,6 +278,15 @@ namespace MWRender
 
         void setFrame(unsigned mask, const ExteriorFrame& frame)
         {
+            const bool borders = frame.mTerrain && frame.mTerrain->getBordersVisible();
+            const bool chunks = frame.mTerrain && frame.mTerrain->debugChunks();
+            if (mBorders != borders || mDebugChunks != chunks)
+            {
+                mBorders = borders;
+                mDebugChunks = chunks;
+                mTiles.clear();
+                mDirty = true;
+            }
             if (mWorld != frame.mTerrain)
             {
                 mWorld = frame.mTerrain;
@@ -267,9 +305,11 @@ namespace MWRender
             const std::string_view current = clouds ? frame.mCloudMap : std::string_view{};
             const std::string_view next = clouds ? frame.mNextCloudMap : std::string_view{};
             const bool animated = water && frame.mSurface;
-            if (current != mCurrent || next != mNext || water != mDrawWater || sky != mDrawSky
+            const std::array phases{ frame.mMoons[0].mPhase, frame.mMoons[1].mPhase };
+            if (phases != mPhases || current != mCurrent || next != mNext || water != mDrawWater || sky != mDrawSky
                 || frame.mUnderwater != mUnderwater || animated != mAnimated)
             {
+                mPhases = phases;
                 mCurrent = current;
                 mNext = next;
                 mDrawWater = water;
@@ -292,7 +332,8 @@ namespace MWRender
                     mSurfaceMap->sampler->maxLod = VK_LOD_CLAMP_NONE;
                 }
                 mDirty = true;
-                Log(Debug::Verbose) << "VSG atmosphere: clouds=" << current << " next=" << next << " water=" << water;
+                Log(Debug::Verbose) << "VSG atmosphere: clouds=" << current << " next=" << next << " water=" << water
+                                    << " moons=" << mPhases[0] << "," << mPhases[1];
             }
             if (animated && mLastFrame != frame.mSurface)
             {
@@ -319,6 +360,10 @@ namespace MWRender
             }
             const auto& sun = frame.mSunDirection;
             (*mSkyData)[5] = vsg::vec4(sun[0], sun[1], sun[2], frame.mSunSpecular[3]);
+            size_t index = 7;
+            for (const auto& moon : frame.mMoons)
+                for (const auto& value : { moon.mDirection, moon.mRight, moon.mTint })
+                    (*mSkyData)[index++] = vsg::vec4(value[0], value[1], value[2], value[3]);
             const auto& disc = frame.mSunDisc;
             (*mSkyData)[6] = vsg::vec4(disc[0], disc[1], disc[2], disc[3]);
             const auto& spec = frame.mSunSpecular;

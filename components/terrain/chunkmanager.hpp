@@ -70,17 +70,17 @@ namespace Terrain
     }
 
     /// @brief Handles loading and caching of terrain chunks
-    class ChunkManager : public Resource::NodeResourceManager<ChunkKey>, public QuadTreeWorld::ChunkManager
+    class ChunkManager : public Resource::NodeResourceManager<ChunkKey>
     {
     public:
         explicit ChunkManager(Storage* storage, Resource::SceneManager* sceneMgr, TextureManager* textureManager,
             ESM::RefId worldspace, double expiryDelay);
 
         osg::ref_ptr<osg::Node> getChunk(float size, const osg::Vec2f& center, unsigned char lod, unsigned int lodFlags,
-            bool activeGrid, const osg::Vec3f& viewPoint, bool compile) override;
+            bool activeGrid, const osg::Vec3f& viewPoint, bool compile);
 
         void setNodeMask(unsigned int mask) { mNodeMask = mask; }
-        unsigned int getNodeMask() override { return mNodeMask; }
+        unsigned int getNodeMask() { return mNodeMask; }
 
         void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const override;
 
@@ -89,6 +89,7 @@ namespace Terrain
         void releaseGLObjects(osg::State* state) override;
 
     private:
+        ESM::RefId mWorldspace;
         osg::ref_ptr<osg::Node> createChunk(float size, const osg::Vec2f& center, unsigned char lod,
             unsigned int lodFlags, const TerrainDrawable* templateGeometry);
 

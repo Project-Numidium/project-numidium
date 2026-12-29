@@ -20,7 +20,7 @@ namespace Terrain
     ChunkManager::ChunkManager(Storage* storage, Resource::SceneManager* sceneMgr, TextureManager* textureManager,
         ESM::RefId worldspace, double expiryDelay)
         : Resource::NodeResourceManager<ChunkKey>(nullptr, expiryDelay)
-        , QuadTreeWorld::ChunkManager(worldspace)
+        , mWorldspace(worldspace)
         , mStorage(storage)
         , mSceneManager(sceneMgr)
         , mTextureManager(textureManager)
@@ -80,7 +80,7 @@ namespace Terrain
     std::vector<osg::ref_ptr<osg::StateSet>> ChunkManager::createPasses(float chunkSize, const osg::Vec2f& chunkCenter)
     {
         std::vector<LayerInfo> layerList;
-        std::vector<osg::ref_ptr<osg::Image>> blendmaps;
+        Storage::ImageVector blendmaps;
         mStorage->getBlendmaps(chunkSize, chunkCenter, blendmaps, layerList, mWorldspace);
 
         std::vector<TextureLayer> layers;
@@ -101,10 +101,13 @@ namespace Terrain
         }
 
         std::vector<osg::ref_ptr<osg::Texture2D>> blendmapTextures;
-        for (std::vector<osg::ref_ptr<osg::Image>>::const_iterator it = blendmaps.begin(); it != blendmaps.end(); ++it)
+        for (const auto& mask : blendmaps)
         {
+            osg::ref_ptr<osg::Image> image = new osg::Image;
+            image->allocateImage(mask.mWidth, mask.mHeight, 1, GL_ALPHA, GL_UNSIGNED_BYTE);
+            std::copy(mask.mPixels.begin(), mask.mPixels.end(), image->data());
             osg::ref_ptr<osg::Texture2D> texture(new osg::Texture2D);
-            texture->setImage(*it);
+            texture->setImage(image);
             texture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
             texture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
             texture->setResizeNonPowerOfTwoHint(false);
@@ -129,7 +132,21 @@ namespace Terrain
             osg::ref_ptr<osg::Vec4ubArray> colors(new osg::Vec4ubArray);
             colors->setNormalize(true);
 
-            mStorage->fillVertexBuffers(lod, chunkSize, chunkCenter, mWorldspace, *positions, *normals, *colors);
+            std::vector<glm::vec3> points, directions;
+            std::vector<glm::u8vec4> tint;
+            mStorage->fillVertexBuffers(lod, chunkSize, chunkCenter, mWorldspace, points, directions, tint);
+            positions->reserve(points.size());
+            normals->reserve(points.size());
+            colors->reserve(points.size());
+            for (size_t i = 0; i < points.size(); ++i)
+            {
+                const auto& p = points[i];
+                const auto& n = directions[i];
+                const auto& c = tint[i];
+                positions->push_back({ p.x, p.y, p.z });
+                normals->push_back({ n.x, n.y, n.z });
+                colors->push_back({ c.r, c.g, c.b, c.a });
+            }
 
             osg::ref_ptr<osg::VertexBufferObject> vbo(new osg::VertexBufferObject);
             positions->setVertexBufferObject(vbo);

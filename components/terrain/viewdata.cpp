@@ -51,7 +51,7 @@ namespace Terrain
         mHasViewPoint = true;
     }
 
-    // NOTE: As a performance optimisation, we cache mRenderingNodes from previous frames here.
+    // NOTE: As a performance optimisation, we cache mPages from previous frames here.
     // If this cache becomes invalid (e.g. through mWorldUpdateRevision), we need to use clear() instead of reset().
     void ViewData::reset()
     {
@@ -121,13 +121,13 @@ namespace Terrain
         {
             mNode = node;
             // clear cached data
-            mRenderingNode = nullptr;
+            mPage = nullptr;
             return true;
         }
     }
 
-    ViewData* ViewDataMap::getViewData(
-        osg::Object* viewer, const osg::Vec3f& viewPoint, const osg::Vec4i& activeGrid, bool& needsUpdate)
+    ViewData* ViewDataMap::getViewData(const std::shared_ptr<ViewKey>& viewer, const osg::Vec3f& viewPoint,
+        const osg::Vec4i& activeGrid, bool& needsUpdate)
     {
         ViewerMap::const_iterator found = mViewers.find(viewer);
         ViewData* vd = nullptr;

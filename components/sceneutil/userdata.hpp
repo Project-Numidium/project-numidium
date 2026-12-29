@@ -60,8 +60,6 @@ namespace SceneUtil
     }
 
     /// Calls f for every T attached to the object, in the order they were added. Never recurses into children.
-    /// Needed where one object legitimately carries several of the same payload, e.g. the RefnumMarkers that
-    /// the optimizer's merged geometry accumulates, one per source reference.
     template <class T, class F>
     void forEachUserData(osg::Object& object, F&& f)
     {

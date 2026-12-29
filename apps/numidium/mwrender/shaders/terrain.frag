@@ -10,7 +10,7 @@ layout(set=1,binding=0) uniform Lighting
     vec4 ambient, sun, directionCount, fog, range;
     vec4 lights[256];
 } scene;
-layout(set=1,binding=1) uniform Tile { vec4 uv; vec4 blend; } tile;
+layout(set=1,binding=1) uniform Tile { vec4 uv; vec4 blend; vec4 grid; } tile;
 layout(set=1,binding=2) uniform sampler2D diffuseMap;
 layout(set=1,binding=3) uniform sampler2D blendMap;
 
@@ -46,6 +46,18 @@ void main()
         float fade = 1-edge*edge;
         light += scene.lights[2*i+1].rgb * (fade*fade/max(.001,3*d)) * max(dot(normal,normalize(delta)),0);
     }
-    outColor = vec4(fogged(base.rgb*clampLighting(tint*light),eye,false),weight);
+    vec3 color = base.rgb*clampLighting(tint*light);
+    if (tile.grid.w > 0)
+    {
+        vec2 cell = tile.grid.xy+st*tile.grid.z;
+        vec2 stepSize = max(fwidth(st),vec2(1e-7));
+        vec2 pageEdge = min(st,1-st)/stepSize;
+        vec2 cellEdge = abs(fract(cell+.5)-.5)/(stepSize*tile.grid.z);
+        if (tile.grid.w >= 2 && min(pageEdge.x,pageEdge.y) < 1)
+            color = vec3(1,.5,0);
+        if (mod(tile.grid.w,2) > 0 && min(cellEdge.x,cellEdge.y) < 1)
+            color = vec3(1,1,0);
+    }
+    outColor = vec4(fogged(color,eye,false),weight);
 #endif
 }

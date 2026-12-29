@@ -1,6 +1,6 @@
 #version 450
 layout(push_constant) uniform Matrices { mat4 projection; mat4 modelView; } matrices;
-layout(set=1,binding=1) uniform Environment { vec4 sky, cloud, weather, water, rotation, sun, disc; } env;
+layout(set=1,binding=1) uniform Environment { vec4 sky, cloud, weather, water, rotation, sun, disc, moons[6]; } env;
 layout(location=0) in vec4 vertex;
 layout(location=1) in vec4 attributes;
 layout(location=0) out vec3 ray;

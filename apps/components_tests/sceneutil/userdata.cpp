@@ -70,8 +70,6 @@ namespace
         EXPECT_EQ(original->mValue.size(), 3);
     }
 
-    // Merged paged geometry carries one RefnumMarker per source reference, and the intersection code walks
-    // them in order to map a vertex index back to a refnum. Finding only the first would lose refnums.
     TEST(SceneUtilUserData, for_each_should_visit_every_payload_of_the_type_in_order)
     {
         osg::ref_ptr<osg::Node> node(new osg::Node);

@@ -22,7 +22,6 @@
 #include <components/sceneutil/colladascene.hpp>
 #include <components/sceneutil/controller.hpp>
 #include <components/sceneutil/depth.hpp>
-#include <components/sceneutil/frameextractor.hpp>
 #include <components/sceneutil/lightcommon.hpp>
 #include <components/sceneutil/material.hpp>
 #include <components/sceneutil/morphgeometry.hpp>
@@ -35,6 +34,7 @@
 #include <components/sceneutil/visitor.hpp>
 #include <components/settings/sanitizerimpl.hpp>
 #include <components/settings/settings.hpp>
+#include <components/terrain/pagesource.hpp>
 #include <components/vfs/bsaarchive.hpp>
 #include <components/vfs/manager.hpp>
 #include <components/vfs/recursivedirectoryiterator.hpp>
@@ -181,21 +181,18 @@ namespace
         osgUtil::UpdateVisitor update;
         update.setTraversalNumber(1);
         actor->accept(update);
-        SceneUtil::SceneBinding binding;
-        binding.setRoot(*actor);
+        Render::Hierarchy scene;
+        auto& node = scene.mNodes.emplace_back();
+        scene.mRoots.push_back(0);
+        node.mMesh = part->mesh();
+        node.mDeformation = std::make_unique<Render::Deformation>();
+        auto& palette = node.mDeformation->mPose;
+        palette.resize(mesh->mSkin->mBones.size());
         const auto verify = [&](float x) {
-            bool found = false;
-            binding.update(1).traverse([&](size_t, Render::ScenePath path, const glm::dmat4&) {
-                if (const auto& streams = path.back()->mDeformation)
-                {
-                    check(path.back()->mMesh == mesh, "Skin mesh was copied");
-                    check(streams->mPose.at(0)[3].x == x, "Skin retained a stale pose");
-                    found = true;
-                }
-            });
-            check(found, "No attached skin");
-            const auto hits = SceneUtil::querySegment(*actor, { x + .2, .2, 1. }, { x + .2, .2, -1. }, ~0u, 1);
-            check(hits.size() == 1 && hits.front().mPath.back() == part.get(), "Deformed skin pick");
+            node.mLocal = glm::dmat4(part->pose(palette, 1));
+            check(node.mMesh == mesh, "Skin mesh was copied");
+            check(palette.at(0)[3].x == x, "Skin retained a stale pose");
+            check(Render::pick(scene, { x + .2, .2, 1. }, { x + .2, .2, -1. }).has_value(), "Deformed skin pick");
         };
         verify(3.f);
         actor->removeChild(parent);
@@ -213,7 +210,6 @@ namespace
         actor->removeChild(part);
         other->addChild(part);
         actor = other;
-        binding.setRoot(*actor);
         actor->accept(update);
         verify(16.f);
     }
@@ -230,16 +226,14 @@ namespace
         face->setWeight(1, .5f);
         check(copy->weights()[1] == 0.f && copy->mesh() == mesh, "Cloned face lost shared mesh or private weights");
         check(face->getBoundingBox().zMax() == 7.f, "Morph bounds");
-        SceneUtil::SceneBinding binding;
-        binding.setRoot(*face);
-        const auto vertex = [&](unsigned frame) {
-            const auto& root = binding.update(frame).mNodes.front();
-            check(root.mMesh == mesh && root.mDeformation, "Missing native morph mesh");
-            return root.mDeformation->mPositions.front();
+        Render::Deformation shape;
+        const auto vertex = [&] {
+            shape.morph(*face->mesh(), face->weights());
+            return shape.mPositions.front();
         };
-        check(vertex(1).z == 5.f, "Animated morph");
+        check(vertex().z == 5.f, "Animated morph");
         face->setWeight(1, 0.f);
-        check(vertex(2).z == 3.f, "Morph reset");
+        check(vertex().z == 3.f, "Morph reset");
     }
 
     void checkMarkers(const std::filesystem::path& selection)
@@ -250,14 +244,22 @@ namespace
         auto error = NifOsg::Loader::load(*Resource::readEmbeddedErrorMarker(), nullptr, nullptr);
         check(error && error->getBound().valid(), "Missing fallback geometry");
 
-        Nif::NIFFile file(VFS::Path::NormalizedView("selectionmarker.nif"));
+        constexpr VFS::Path::NormalizedView markerPath("selectionmarker.nif");
+        auto data = std::make_shared<Nif::NIFFile>(markerPath);
+        auto& file = *data;
         Nif::Reader(file, nullptr).parse(std::make_unique<std::ifstream>(selection, std::ios::binary));
         auto marker = NifOsg::Loader::load(file, nullptr, nullptr);
         check(marker && marker->getBound().valid(), "Missing editor geometry");
 #ifdef NUMIDIUM_TEST_VSG
         const auto id = std::chrono::steady_clock::now().time_since_epoch().count();
         const auto path = std::filesystem::temp_directory_path() / ("numidium-marker-" + std::to_string(id) + ".vsgt");
-        MWRender::writeVsgHierarchy(SceneUtil::describeHierarchy(*marker), path);
+        VFS::Manager vfs;
+        Resource::ImageManager images(&vfs, 0);
+        auto placement = std::make_shared<SceneUtil::Placement>();
+        placement->setStaticModel(Resource::buildSceneModel(Nif::NIFFilePtr(data), markerPath, images), true);
+        SceneUtil::PlacementSource source;
+        source.setRoots(std::span(&placement, 1));
+        MWRender::writeVsgHierarchy(source.snapshot(), path);
         const auto snapshot = vsg::read_cast<vsg::Group>(vsg::Path(path.native()));
         check(snapshot && snapshot->children.size() == 1, "Invalid VSG export");
         std::string name;
@@ -647,68 +649,32 @@ namespace
         bindings.unmount(replacement);
     }
 
-    void checkSceneBinding()
+    void checkTerrainTopology()
     {
-        osg::ref_ptr<osg::Switch> root = new osg::Switch;
-        osg::ref_ptr<osg::MatrixTransform> left = new osg::MatrixTransform;
-        osg::ref_ptr<osg::MatrixTransform> right = new osg::MatrixTransform;
-        osg::ref_ptr<osg::Geometry> shared = new osg::Geometry;
-        osg::ref_ptr<osg::Vec3Array> positions = new osg::Vec3Array;
-        positions->push_back({ 0, 0, 0 });
-        positions->push_back({ 1, 0, 0 });
-        positions->push_back({ 0, 1, 0 });
-        shared->setVertexArray(positions);
-        shared->addPrimitiveSet(new osg::DrawArrays(GL_TRIANGLES, 0, 3));
-        left->addChild(shared);
-        right->addChild(shared);
-        root->addChild(left, true);
-        root->addChild(right, false);
-        SceneUtil::SceneBinding source;
-        source.setRoot(*root);
-        const auto checkDraws = [&](unsigned frame, const std::vector<double>& expected) {
-            std::vector<double> actual;
-            source.update(frame).traverse([&](size_t, Render::ScenePath path, const glm::dmat4& world) {
-                if (path.back()->mMesh)
-                {
-                    check(path.back()->mMesh->mIndices.size() == 3, "Missing triangle");
-                    actual.push_back(world[3].x);
-                }
-            });
-            check(actual == expected, "Stale attachment transforms or switch selection");
-        };
-        checkDraws(1, { 0 });
-        right->setMatrix(osg::Matrix::translate(0., 0., 2.));
-        const auto segment = [&](unsigned mask) {
-            return SceneUtil::querySegment(*root, { .2, .2, 3. }, { .2, .2, -1. }, mask, 1);
-        };
-        check(segment(~0u).size() == 1, "Inactive switch branch was picked");
-        const auto box = SceneUtil::sceneBounds(*root, ~0u, true);
-        check(box.valid() && box.zMin() == 0 && box.zMax() == 2, "Template bounds must include inactive children");
-        root->setValue(1, true);
-        const auto hits = segment(~0u);
-        check(hits.size() == 2 && hits[0].mPath[1] == right.get() && hits[0].mFraction == .25
-                && hits[1].mPath[1] == left.get() && hits[1].mFraction == .75,
-            "Filtering a front instance must leave the next hit available");
-        right->setNodeMask(2);
-        check(segment(1).size() == 1 && SceneUtil::sceneBounds(*root, 1).zMax() == 0, "Masked query branch");
-        check(SceneUtil::querySegment(*root, {}, {}, ~0u, 1).empty(), "Zero length segment");
-        SceneUtil::QueryPages pages{ root.get(), { right.get() } };
-        check(SceneUtil::querySegment(*root, { .2, .2, 3. }, { .2, .2, -1. }, ~0u, 1, pages).size() == 1,
-            "Paged query used unselected branches");
-        const auto id = source.id(shared);
-        right->setMatrix(osg::Matrix::translate(10., 0., 0.));
-        root->setValue(1, true);
-        checkDraws(2, { 0, 10 });
-        left->removeChild(shared);
-        checkDraws(3, { 10 });
-        check(source.id(shared) == id && id, "Shared node lost identity after reparenting");
-        left->addChild(shared);
-        right->setNodeMask(0);
-        checkDraws(4, { 0 });
-        root->removeChildren(0, 2);
-        checkDraws(5, {});
-        check(!source.id(shared), "Detached node retained in scene");
+        for (unsigned flags : { 0u, 1u, 0x10u, 0x100u, 0x1000u, 0x1111u, 0x2121u })
+        {
+            Render::Mesh mesh;
+            Terrain::buildTerrainTopology(9, flags, mesh);
+            check(mesh.mUV.size() == 81 && mesh.mUV.front() == glm::vec2(0.f) && mesh.mUV.back() == glm::vec2(1.f),
+                "Terrain UVs must cover the entire page");
+            check(mesh.mIndices.size() % 3 == 0, "Incomplete terrain triangle");
+            float area = 0.f;
+            for (size_t i = 0; i < mesh.mIndices.size(); i += 3)
+            {
+                const auto a = mesh.mUV.at(mesh.mIndices[i]);
+                const auto b = mesh.mUV.at(mesh.mIndices[i + 1]) - a;
+                const auto c = mesh.mUV.at(mesh.mIndices[i + 2]) - a;
+                area += std::abs(b.x * c.y - b.y * c.x) * .5f;
+            }
+            check(area == 1.f, "Terrain stitching left a hole or duplicated triangles");
+        }
+        Terrain::BlendMap blend(17);
+        check(blend.mPixels.size() == 289 && std::ranges::all_of(blend.mPixels, [](auto c) { return c == 0; }),
+            "Unpainted areas of a terrain blend map must be transparent");
+    }
 
+    void checkPlacements()
+    {
         auto model = std::make_shared<Render::StaticModel>();
         auto mesh = std::make_shared<Render::Mesh>();
         mesh->mPositions = { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } };
@@ -717,6 +683,36 @@ namespace
         model->mScene.mRoots = { 0 };
         model->mMin = { 0., 0., 0. };
         model->mMax = { 1., 1., 0. };
+        // Two page instances can share immutable mesh data while keeping independent masks and hits.
+        auto back = std::make_shared<SceneUtil::Placement>();
+        auto front = std::make_shared<SceneUtil::Placement>();
+        back->setStaticModel(model, true);
+        front->setStaticModel(model, true);
+        front->setPosition({ 0, 0, 2 });
+        front->setNodeMask(2);
+        std::array pages{ back, front };
+        SceneUtil::PlacementSource selected;
+        selected.setRoots(pages, 1);
+        const glm::dvec3 start(.2, .2, 3.), end(.2, .2, -1.);
+        const auto hitFraction = [&] {
+            const auto hit = Render::pick(selected.sample({}), start, end);
+            check(hit.has_value(), "Missing page hit");
+            return hit->mFraction;
+        };
+        check(hitFraction() == .75, "Masked page branch picked");
+        selected.setRoots(pages);
+        const auto behind = back->pick(start, end, ~0u);
+        check(hitFraction() == .25 && behind && behind->mFraction == .75,
+            "Filtering a front instance must leave the next hit available");
+        check(!front->pick(start, start, ~0u), "Zero length segment");
+        const auto id = selected.sample({}).mNodes.back().mId;
+        selected.setRoots(std::span(&front, 1));
+        check(selected.sample({}).mNodes.back().mId == id && id, "Page move lost instance identity");
+        front->setPosition({ 10, 0, 2 });
+        check(!Render::pick(selected.sample({}), start, end), "Paged query used unselected branches");
+        selected.setRoots({});
+        check(selected.sample({}).mNodes.empty(), "Detached page retained in scene");
+
         auto placement = std::make_shared<SceneUtil::Placement>();
         placement->setStaticModel(model);
         placement->setScale({ 2, 3, 1 });
@@ -1164,7 +1160,8 @@ int main(int argc, char** argv)
         checkCollada();
         checkSceneControllers();
         checkNativeParts();
-        checkSceneBinding();
+        checkTerrainTopology();
+        checkPlacements();
         checkActorScene();
         checkRig();
         checkSkinBinding();

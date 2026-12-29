@@ -1,8 +1,8 @@
 #ifndef NUMIDIUM_MWRENDER_GROUNDCOVER_H
 #define NUMIDIUM_MWRENDER_GROUNDCOVER_H
 
-#include <components/resource/sceneresource.hpp>
 #include <components/esm3/loadcell.hpp>
+#include <components/resource/resourcemanager.hpp>
 #include <components/resource/scenemanager.hpp>
 #include <components/terrain/quadtreeworld.hpp>
 #include <components/vfs/pathutil.hpp>
@@ -12,15 +12,11 @@ namespace MWWorld
     class ESMStore;
     class GroundcoverStore;
 }
-namespace osg
-{
-    class Program;
-}
 
 namespace MWRender
 {
     typedef std::tuple<osg::Vec2f, float> GroundcoverChunkId; // Center, Size
-    class Groundcover : public Resource::NodeResourceManager<GroundcoverChunkId>,
+    class Groundcover : public Resource::GenericResourceManager<GroundcoverChunkId, Terrain::ObjectPagePtr>,
                         public Terrain::QuadTreeWorld::ChunkManager
     {
     public:
@@ -28,10 +24,8 @@ namespace MWRender
             const MWWorld::GroundcoverStore& store);
         ~Groundcover();
 
-        osg::ref_ptr<osg::Node> getChunk(float size, const osg::Vec2f& center, unsigned char lod, unsigned int lodFlags,
-            bool activeGrid, const osg::Vec3f& viewPoint, bool compile) override;
-
-        unsigned int getNodeMask() override;
+        Terrain::ObjectPagePtr getChunk(float size, const osg::Vec2f& center, unsigned char lod, unsigned int lodFlags,
+            bool activeGrid, const osg::Vec3f& viewPoint) override;
 
         void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const override;
 
@@ -52,11 +46,9 @@ namespace MWRender
 
         Resource::SceneManager* mSceneManager;
         float mDensity;
-        osg::ref_ptr<osg::StateSet> mStateset;
-        osg::ref_ptr<osg::Program> mProgramTemplate;
         const MWWorld::GroundcoverStore& mGroundcoverStore;
 
-        osg::ref_ptr<osg::Node> createChunk(InstanceMap& instances, const osg::Vec2f& center);
+        Terrain::ObjectPagePtr createChunk(InstanceMap& instances, const osg::Vec2f& center);
         void collectInstances(InstanceMap& instances, float size, const osg::Vec2f& center);
     };
 }

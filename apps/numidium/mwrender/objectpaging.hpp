@@ -2,7 +2,7 @@
 #define NUMIDIUM_MWRENDER_OBJECTPAGING_H
 
 #include <components/esm3/refnum.hpp>
-#include <components/resource/sceneresource.hpp>
+#include <components/resource/resourcemanager.hpp>
 #include <components/terrain/quadtreeworld.hpp>
 
 #include <mutex>
@@ -17,7 +17,8 @@ namespace MWRender
 
     typedef std::tuple<osg::Vec2f, float, bool> ChunkId; // Center, Size, ActiveGrid
 
-    class ObjectPaging : public Resource::NodeResourceManager<ChunkId>, public Terrain::QuadTreeWorld::ChunkManager
+    class ObjectPaging : public Resource::GenericResourceManager<ChunkId, Terrain::ObjectPagePtr>,
+                         public Terrain::QuadTreeWorld::ChunkManager
     {
     public:
         ObjectPaging(Resource::SceneManager* sceneManager, ESM::RefId worldspace);
@@ -25,13 +26,11 @@ namespace MWRender
         void configure(bool enabled, bool activeGrid, float minSize);
         ~ObjectPaging() = default;
 
-        osg::ref_ptr<osg::Node> getChunk(float size, const osg::Vec2f& center, unsigned char lod, unsigned int lodFlags,
-            bool activeGrid, const osg::Vec3f& viewPoint, bool compile) override;
+        Terrain::ObjectPagePtr getChunk(float size, const osg::Vec2f& center, unsigned char lod, unsigned int lodFlags,
+            bool activeGrid, const osg::Vec3f& viewPoint) override;
 
-        osg::ref_ptr<osg::Node> createChunk(
+        Terrain::ObjectPagePtr createChunk(
             float size, const osg::Vec2f& center, bool activeGrid, const osg::Vec3f& viewPoint, unsigned char lod);
-
-        unsigned int getNodeMask() override;
 
         /// @return true if view needs rebuild
         bool enableObject(int type, ESM::RefNum refnum, const osg::Vec3f& pos, const osg::Vec2i& cell, bool enabled);
@@ -53,11 +52,8 @@ namespace MWRender
         Resource::SceneManager* mSceneManager;
         bool mEnabled = false;
         bool mActiveGrid = false;
-        bool mDebugBatches;
-        float mMergeFactor;
         float mMinSize = 0.f;
         float mMinSizeMergeFactor;
-        float mMinSizeCostMultiplier;
 
         std::mutex mRefTrackerMutex;
         struct RefTracker
@@ -86,11 +82,6 @@ namespace MWRender
         LODNameCache mLODNameCache;
     };
 
-    struct RefnumMarker
-    {
-        ESM::RefNum mRefnum;
-        unsigned int mNumVertices = 0;
-    };
 }
 
 #endif

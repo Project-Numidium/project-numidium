@@ -3,20 +3,18 @@
 
 #include <vector>
 
-#include <osg/Array>
+#include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 #include <osg/Vec2f>
 #include <osg/Vec3f>
-#include <osg/ref_ptr>
+#include <osg/Vec4ub>
 
 #include <components/esm/exteriorcelllocation.hpp>
 #include <components/esm/refid.hpp>
 
 #include "defs.hpp"
 
-namespace osg
-{
-    class Image;
-}
+#include "pagesource.hpp"
 
 namespace Terrain
 {
@@ -64,10 +62,10 @@ namespace Terrain
         /// @param normals buffer to write vertex normals
         /// @param colours buffer to write vertex colours
         virtual void fillVertexBuffers(int lodLevel, float size, const osg::Vec2f& center, ESM::RefId worldspace,
-            osg::Vec3Array& positions, osg::Vec3Array& normals, osg::Vec4ubArray& colours)
+            std::vector<glm::vec3>& positions, std::vector<glm::vec3>& normals, std::vector<glm::u8vec4>& colours)
             = 0;
 
-        typedef std::vector<osg::ref_ptr<osg::Image>> ImageVector;
+        using ImageVector = std::vector<BlendMap>;
         /// Create textures holding layer blend values for a terrain chunk.
         /// @note The terrain chunk shouldn't be larger than one cell since otherwise we might
         ///       have to do a ridiculous amount of different layers. For larger chunks, composite maps should be used.

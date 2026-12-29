@@ -42,6 +42,12 @@ namespace MWRender
         bool mSkyEnabled = false;
         std::shared_ptr<const Render::Hierarchy> mAtmosphere, mClouds;
         Render::Color mSunSpecular{}, mSunDirection{}, mSunDisc{};
+        struct Moon
+        {
+            std::string_view mPhase;
+            Render::Color mDirection{}, mRight{}, mTint{};
+        };
+        std::array<Moon, 2> mMoons{};
         bool mStars = false;
         float mStarOpacity = 0;
         Render::TexturePtr mSurface;

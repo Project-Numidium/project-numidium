@@ -4,9 +4,27 @@ layout(location=1) in vec3 uvAlpha;
 layout(location=2) flat in int layer;
 layout(location=0) out vec4 outColor;
 layout(set=1,binding=0) uniform Lighting { vec4 ambient, sun, directionCount, fog, range; } scene;
-layout(set=1,binding=1) uniform Environment { vec4 sky, cloud, weather, water, rotation, sun, disc; } env;
+layout(set=1,binding=1) uniform Environment { vec4 sky, cloud, weather, water, rotation, sun, disc, moons[6]; } env;
 layout(set=1,binding=2) uniform sampler2D surfaceMap;
 layout(set=1,binding=3) uniform sampler2D nextClouds;
+
+layout(set=1,binding=4) uniform sampler2D masser;
+layout(set=1,binding=5) uniform sampler2D masserMask;
+layout(set=1,binding=6) uniform sampler2D secunda;
+layout(set=1,binding=7) uniform sampler2D secundaMask;
+
+vec3 drawMoon(vec3 sky, vec3 dir, int offset, sampler2D phase, sampler2D circle)
+{
+    vec4 axis = env.moons[offset], right = env.moons[offset+1], tint = env.moons[offset+2];
+    float forward = dot(dir,axis.xyz);
+    if (forward <= 0 || tint.a <= 0 || axis.w <= 0) return sky;
+    vec3 up = cross(right.xyz,axis.xyz);
+    vec2 uv = vec2(dot(dir,right.xyz),dot(dir,up))/(forward*axis.w)+.5;
+    if (any(greaterThan(abs(uv-.5),vec2(.5)))) return sky;
+    vec4 lit = textureLod(phase,uv,0);
+    float mask = textureLod(circle,uv,0).a;
+    return mix(sky, mix(env.sky.rgb,lit.rgb*tint.rgb,lit.a*right.w), mask*tint.a);
+}
 
 vec3 encode(vec3 rgb)
 {
@@ -37,5 +55,7 @@ void main()
     float halo = .3*pow(alignment,64)*env.sun.w;
     vec3 sky = mix(scene.fog.rgb,env.sky.rgb,fade) + scene.sun.rgb*halo;
     sky = mix(sky,env.disc.rgb,env.disc.a*smoothstep(.9994,.9997,alignment));
+    sky = drawMoon(sky,dir,0,masser,masserMask);
+    sky = drawMoon(sky,dir,3,secunda,secundaMask);
     outColor = vec4(encode(sky),1);
 }

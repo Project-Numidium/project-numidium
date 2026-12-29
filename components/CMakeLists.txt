@@ -289,7 +289,7 @@ endif()
 add_component_dir (render scene actor image texture hierarchy rig)
 
 add_component_dir (sceneutil
-    textureimage colladascene frameextractor actorbindings placement
+    textureimage colladascene actorbindings placement
     renderdata
     clone attach visitor util statesetupdater stateupdater controller skeleton riggeometry morphgeometry lightcontroller
     lightmanager lightutil positionattitudetransform workqueue pathgridutil waterutil optimizer
@@ -502,7 +502,7 @@ add_component_dir (translation
 
 add_component_dir (terrain
     storage world buffercache defs terraingrid material terraindrawable texturemanager chunkmanager
-    quadtreeworld quadtreenode viewdata cellborder view heightcull pagesource
+    quadtreeworld quadtreenode viewdata cellborder view pagesource
     )
 
 add_component_dir (loadinglistener

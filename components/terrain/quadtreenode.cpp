@@ -2,7 +2,7 @@
 
 #include <cassert>
 
-#include <osgUtil/CullVisitor>
+#include <algorithm>
 
 #include "defs.hpp"
 #include "viewdata.hpp"

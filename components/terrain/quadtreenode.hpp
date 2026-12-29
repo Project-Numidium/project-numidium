@@ -1,7 +1,10 @@
 #ifndef NUMIDIUM_COMPONENTS_TERRAIN_QUADTREENODE_H
 #define NUMIDIUM_COMPONENTS_TERRAIN_QUADTREENODE_H
 
-#include <osg/Group>
+#include <memory>
+#include <osg/BoundingBox>
+#include <osg/Vec2f>
+#include <vector>
 
 #include "defs.hpp"
 
@@ -36,25 +39,21 @@ namespace Terrain
 
     float distance(const osg::BoundingBox&, const osg::Vec3f& v);
 
-    class QuadTreeNode : public osg::Group
+    class QuadTreeNode
     {
     public:
         QuadTreeNode(QuadTreeNode* parent, ChildDirection dir, float size, const osg::Vec2f& center);
-        virtual ~QuadTreeNode();
+        ~QuadTreeNode();
 
         inline QuadTreeNode* getParent() { return mParent; }
-        inline QuadTreeNode* getChild(unsigned int i) { return static_cast<QuadTreeNode*>(Group::getChild(i)); }
-        inline unsigned int getNumChildren() const override { return static_cast<unsigned int>(_children.size()); }
-
-        // osg::Group::addChild() does a lot of unrelated stuff, but we just really want to add a child node.
-        void addChildNode(QuadTreeNode* child)
+        QuadTreeNode* getChild(unsigned int i) { return mChildren[i].get(); }
+        unsigned int getNumChildren() const { return static_cast<unsigned>(mChildren.size()); }
+        void addChildNode(std::unique_ptr<QuadTreeNode> child)
         {
-            // QuadTree node should not contain more than 4 child nodes.
-            // Reserve enough space if this node is supposed to have child nodes.
-            _children.reserve(4);
-            _children.push_back(child);
-            child->addParent(this);
+            mChildren.reserve(4);
+            mChildren.push_back(std::move(child));
         }
+        void clearChildren() { mChildren.clear(); }
 
         float distance(const osg::Vec3f& v) const;
 
@@ -81,6 +80,7 @@ namespace Terrain
         void traverseNodes(ViewData* vd, const osg::Vec3f& viewPoint, LodCallback* lodCallback);
 
     private:
+        std::vector<std::unique_ptr<QuadTreeNode>> mChildren;
         QuadTreeNode* mParent;
 
         QuadTreeNode* mNeighbours[4];

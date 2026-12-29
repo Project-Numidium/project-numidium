@@ -207,6 +207,8 @@ def check(binary, data, profile, cycles, renderer, night=False, effects=False):
             raise SystemExit(f"Missing water, sky or shadow passes in {log}")
         if night and ("PAGE_MIDNIGHT" not in text or not re.search(r"VSG star field parts: [1-9]\d*", text)):
             raise SystemExit(f"Missing authored night sky in {log}")
+        if night and not re.search(r"VSG atmosphere: .* moons=[a-z_]+,[a-z_]+", text):
+            raise SystemExit(f"Missing lunar phase textures in {log}")
         pages = re.findall(r"VSG terrain: (\d+) chunks, (\d+) reused, (\d+) object pages", text)
         if not any(int(n) and int(m) for n, _, m in pages) or "VSG paged parts:" not in text:
             raise SystemExit(f"Missing terrain or paged objects in {log}")
@@ -218,7 +220,7 @@ def check(binary, data, profile, cycles, renderer, night=False, effects=False):
         if not re.search(r"VSG atmosphere: .*next=\S+ water=1", text) or "VSG client scene: live interior" not in text:
             raise SystemExit(f"Missing weather or cell transition in {log}")
         rain = text.split("next=textures/tx_sky_rainy.dds", 1)
-        if len(rain) != 2 or not re.search(r"VSG live particles: [1-9]\d*", rain[1]):
+        if len(rain) != 2 or not re.search(r"VSG live particles: [1-9]\d* weather", rain[1]):
             raise SystemExit(f"Rain did not produce any live VSG particles in {log}")
         after_guild = text.rsplit("VSG client scene: live interior", 1)[-1]
         if "VSG client scene: live exterior" not in after_guild or not re.search(r"VSG terrain: [1-9]\d* chunks", after_guild):

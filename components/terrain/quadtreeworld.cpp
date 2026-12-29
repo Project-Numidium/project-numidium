@@ -1,24 +1,19 @@
 #include "quadtreeworld.hpp"
 
-#include <osg/PolygonMode>
-#include <osg/ShapeDrawable>
-#include <osgUtil/CullVisitor>
-
 #include <limits>
+#include <tuple>
 
 #include <components/esm/util.hpp>
 #include <components/loadinglistener/reporter.hpp>
-#include <components/misc/constants.hpp>
 #include <components/misc/mathutil.hpp>
+#include <components/render/hierarchy.hpp>
+#include <components/resource/resourcemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
-#include <components/sceneutil/material.hpp>
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 
-#include "chunkmanager.hpp"
-#include "heightcull.hpp"
+#include "pagesource.hpp"
 #include "quadtreenode.hpp"
 #include "storage.hpp"
-#include "terraindrawable.hpp"
 #include "viewdata.hpp"
 
 namespace
@@ -94,30 +89,6 @@ namespace Terrain
         int mCellSizeInUnits;
     };
 
-    class RootNode : public QuadTreeNode
-    {
-    public:
-        RootNode(float size, const osg::Vec2f& center)
-            : QuadTreeNode(nullptr, Root, size, center)
-            , mWorld(nullptr)
-        {
-        }
-
-        void setWorld(QuadTreeWorld* world) { mWorld = world; }
-
-        void accept(osg::NodeVisitor& nv) override
-        {
-            if (!nv.validNodeMask(*this))
-                return;
-            nv.pushOntoNodePath(this);
-            mWorld->accept(nv);
-            nv.popFromNodePath();
-        }
-
-    private:
-        QuadTreeWorld* mWorld;
-    };
-
     class QuadTreeBuilder
     {
     public:
@@ -145,14 +116,10 @@ namespace Terrain
             float centerX = (mMinX + mMaxX) / 2.f + (size - origSizeX) / 2.f;
             float centerY = (mMinY + mMaxY) / 2.f + (size - origSizeY) / 2.f;
 
-            mRootNode = new RootNode(static_cast<float>(size), osg::Vec2f(centerX, centerY));
-            addChildren(mRootNode);
-
+            mRootNode
+                = std::make_unique<QuadTreeNode>(nullptr, Root, static_cast<float>(size), osg::Vec2f(centerX, centerY));
+            addChildren(mRootNode.get());
             mRootNode->initNeighbours();
-            float cellWorldSize = mStorage->getCellWorldSize(mWorldspace);
-            mRootNode->setInitialBound(
-                osg::BoundingSphere(osg::BoundingBox(osg::Vec3(mMinX * cellWorldSize, mMinY * cellWorldSize, 0),
-                    osg::Vec3(mMaxX * cellWorldSize, mMaxY * cellWorldSize, 0))));
         }
 
         void addChildren(QuadTreeNode* parent)
@@ -161,21 +128,21 @@ namespace Terrain
             osg::BoundingBox boundingBox;
             for (unsigned int i = 0; i < 4; ++i)
             {
-                osg::ref_ptr<QuadTreeNode> child = addChild(parent, static_cast<ChildDirection>(i), halfSize);
+                std::unique_ptr<QuadTreeNode> child = addChild(parent, static_cast<ChildDirection>(i), halfSize);
                 if (child)
                 {
                     boundingBox.expandBy(child->getBoundingBox());
-                    parent->addChildNode(child);
+                    parent->addChildNode(std::move(child));
                 }
             }
 
             if (!boundingBox.valid())
-                parent->removeChildren(0, 4);
+                parent->clearChildren();
             else
                 parent->setBoundingBox(boundingBox);
         }
 
-        osg::ref_ptr<QuadTreeNode> addChild(QuadTreeNode* parent, ChildDirection direction, float size)
+        std::unique_ptr<QuadTreeNode> addChild(QuadTreeNode* parent, ChildDirection direction, float size)
         {
             float halfSize = size / 2.f;
             osg::Vec2f center;
@@ -197,7 +164,7 @@ namespace Terrain
                     break;
             }
 
-            osg::ref_ptr<QuadTreeNode> node = new QuadTreeNode(parent, direction, size, center);
+            auto node = std::make_unique<QuadTreeNode>(parent, direction, size, center);
 
             if (center.x() - halfSize > mMaxX || center.x() + halfSize < mMinX || center.y() - halfSize > mMaxY
                 || center.y() + halfSize < mMinY)
@@ -232,12 +199,12 @@ namespace Terrain
             }
             else
             {
-                addChildren(node);
+                addChildren(node.get());
                 return node;
             }
         }
 
-        osg::ref_ptr<RootNode> getRootNode() { return mRootNode; }
+        std::unique_ptr<QuadTreeNode> getRootNode() { return std::move(mRootNode); }
 
     private:
         Terrain::Storage* mStorage;
@@ -245,64 +212,79 @@ namespace Terrain
         float mMinX, mMaxX, mMinY, mMaxY;
         float mMinSize;
 
-        osg::ref_ptr<RootNode> mRootNode;
+        std::unique_ptr<QuadTreeNode> mRootNode;
         ESM::RefId mWorldspace;
     };
 
-    class DebugChunkManager : public QuadTreeWorld::ChunkManager
+    using LandKey = std::tuple<osg::Vec2f, float, unsigned>;
+    class LandCache final : public Resource::GenericResourceManager<LandKey, std::shared_ptr<const Land>>
     {
-    public:
-        DebugChunkManager(
-            Resource::SceneManager* sceneManager, Storage* storage, unsigned int nodeMask, ESM::RefId worldspace)
-            : QuadTreeWorld::ChunkManager(worldspace)
-            , mSceneManager(sceneManager)
-            , mStorage(storage)
-            , mNodeMask(nodeMask)
-        {
-        }
-        osg::ref_ptr<osg::Node> getChunk(float size, const osg::Vec2f& chunkCenter, unsigned char /*lod*/,
-            unsigned int lodFlags, bool activeGrid, const osg::Vec3f& viewPoint, bool compile)
-        {
-            osg::Vec3f center = { chunkCenter.x(), chunkCenter.y(), 0 };
-            auto chunkBorder = CellBorder::createBorderGeometry(center.x() - size / 2.f, center.y() - size / 2.f, size,
-                mStorage, mSceneManager, mNodeMask, mWorldspace, 5.f, { 1, 0, 0, 0 });
-            osg::ref_ptr<SceneUtil::PositionAttitudeTransform> pat = new SceneUtil::PositionAttitudeTransform;
-            pat->setPosition(-center * static_cast<float>(ESM::getCellSize(mWorldspace)));
-            pat->addChild(chunkBorder);
-            return pat;
-        }
-        unsigned int getNodeMask() { return mNodeMask; }
 
-    private:
-        Resource::SceneManager* mSceneManager;
-        Storage* mStorage;
-        unsigned int mNodeMask;
+    public:
+        using GenericResourceManager::GenericResourceManager;
+
+        void reportStats(unsigned frame, Misc::FrameStats* stats) const override
+        {
+            Resource::reportStats("Terrain Chunk", frame, mCache->getStats(), *stats);
+        }
+
+        std::shared_ptr<const Land> get(
+            Storage& storage, ESM::RefId space, const osg::Vec2f& center, float size, unsigned flags)
+        {
+            const auto lod = static_cast<unsigned char>(flags >> 16);
+            const LandKey key{ center, size, flags };
+            if (auto cached = mCache->getRefFromObjectCache(key))
+                return cached;
+
+            auto land = std::make_shared<Land>();
+            auto model = std::make_shared<Render::StaticModel>();
+            auto mesh = std::make_shared<Render::Mesh>();
+            storage.fillVertexBuffers(lod, size, center, space, mesh->mPositions, mesh->mNormals, land->mColors);
+            const auto width = static_cast<unsigned>((storage.getCellVertices(space) - 1) * size / (1u << lod) + 1);
+            buildTerrainTopology(width, flags, *mesh);
+            glm::vec3 low = mesh->mPositions.front(), high = low;
+            for (const auto& p : mesh->mPositions)
+            {
+                low = glm::min(low, p);
+                high = glm::max(high, p);
+            }
+            model->mMin = low;
+            model->mMax = high;
+            mesh->mBounds = { (model->mMin + model->mMax) * .5, glm::length(model->mMax - model->mMin) * .5 };
+            model->mScene.mNodes.emplace_back().mMesh = mesh;
+            model->mScene.mRoots.push_back(0);
+            land->mRoot = std::make_shared<SceneUtil::Placement>();
+            land->mRoot->setPosition(osg::Vec3f(center.x(), center.y(), 0) * storage.getCellWorldSize(space));
+            land->mRoot->setStaticModel(model, true);
+            mCache->addEntryToObjectCache(key, land);
+            return land;
+        }
     };
 
-    QuadTreeWorld::QuadTreeWorld(osg::Group* parent, Resource::ResourceSystem* resourceSystem, Storage* storage,
-        unsigned int nodeMask, unsigned int borderMask, float lodFactor, int vertexLodMod, bool debugChunks,
-        ESM::RefId worldspace, double expiryDelay)
-        : TerrainGrid(
-            parent, resourceSystem, storage, nodeMask, worldspace, expiryDelay, Materials::SourceLayers, borderMask)
+    QuadTreeWorld::QuadTreeWorld(Resource::ResourceSystem* resourceSystem, Storage* storage, float lodFactor,
+        int vertexLodMod, bool debugChunks, ESM::RefId worldspace, double expiryDelay)
+        : World(resourceSystem, storage, worldspace)
+        , mLand(std::make_unique<LandCache>(nullptr, expiryDelay))
+        , mDebugChunks(debugChunks)
         , mViewDataMap(std::make_unique<ViewDataMap>())
         , mQuadTreeBuilt(false)
         , mLodFactor(lodFactor)
         , mVertexLodMod(vertexLodMod)
         , mViewDistance(std::numeric_limits<float>::max())
         , mMinSize(ESM::isEsm4Ext(worldspace) ? 1 / 2.f : 1 / 8.f)
-        , mDebugTerrainChunks(debugChunks)
     {
-        mChunkManagers.push_back(mChunkManager.get());
-
-        if (mDebugTerrainChunks)
-        {
-            mDebugChunkManager = std::make_unique<DebugChunkManager>(
-                mResourceSystem->getSceneManager(), mStorage, borderMask, mWorldspace);
-            addChunkManager(mDebugChunkManager.get());
-        }
+        mResourceSystem->addResourceManager(mLand.get());
     }
 
-    QuadTreeWorld::~QuadTreeWorld() {}
+    QuadTreeWorld::~QuadTreeWorld()
+    {
+        mResourceSystem->removeResourceManager(mLand.get());
+    }
+
+    void QuadTreeWorld::clearAssociatedCaches()
+    {
+        mLand->clearCache();
+    }
 
     /// get the level of vertex detail to render this node at, expressed relative to the native resolution of the vertex
     /// data set, NOT relative to mMinSize as is the case with node LODs.
@@ -359,10 +341,9 @@ namespace Terrain
         return lodFlags;
     }
 
-    void QuadTreeWorld::loadRenderingNode(
-        ViewDataEntry& entry, ViewData* vd, float cellWorldSize, const osg::Vec4i& gridbounds, bool compile)
+    void QuadTreeWorld::loadPage(ViewDataEntry& entry, ViewData* vd, const osg::Vec4i& gridbounds)
     {
-        if (!vd->hasChanged() && entry.mRenderingNode)
+        if (!vd->hasChanged() && entry.mPage)
             return;
 
         if (vd->hasChanged())
@@ -374,125 +355,38 @@ namespace Terrain
             unsigned int lodFlags = getLodFlags(entry.mNode, ourVertexLod, mVertexLodMod, vd);
             if (lodFlags != entry.mLodFlags)
             {
-                entry.mRenderingNode = nullptr;
+                entry.mPage = nullptr;
                 entry.mLodFlags = lodFlags;
             }
         }
 
-        if (!entry.mRenderingNode)
+        if (!entry.mPage)
         {
-            osg::ref_ptr<SceneUtil::PositionAttitudeTransform> pat = new SceneUtil::PositionAttitudeTransform;
-            pat->setPosition(osg::Vec3f(
-                entry.mNode->getCenter().x() * cellWorldSize, entry.mNode->getCenter().y() * cellWorldSize, 0.f));
-
             const osg::Vec2f& center = entry.mNode->getCenter();
             bool activeGrid = (center.x() > gridbounds.x() && center.y() > gridbounds.y() && center.x() < gridbounds.z()
                 && center.y() < gridbounds.w());
 
-            for (QuadTreeWorld::ChunkManager* m : mChunkManagers)
+            auto page = std::make_shared<Page>();
+            page->mCenter = center;
+            page->mSize = entry.mNode->getSize();
+            page->mLand = mLand->get(*mStorage, mWorldspace, center, page->mSize, entry.mLodFlags);
+            for (auto* manager : mChunkManagers)
             {
-                osg::ref_ptr<osg::Node> n = m->getChunk(entry.mNode->getSize(), entry.mNode->getCenter(),
+                auto chunk = manager->getChunk(page->mSize, center,
                     static_cast<unsigned char>(DefaultLodCallback::getNativeLodLevel(entry.mNode, mMinSize)),
-                    entry.mLodFlags, activeGrid, vd->getViewPoint(), compile);
-                if (n)
-                    pat->addChild(n);
+                    entry.mLodFlags, activeGrid, vd->getViewPoint());
+                if (chunk)
+                    page->mObjects.push_back(std::move(chunk));
             }
-            entry.mRenderingNode = pat;
+            entry.mPage = std::move(page);
         }
     }
 
-    namespace
-    {
-        osg::ref_ptr<osg::StateSet> makeStateSet()
-        {
-            osg::ref_ptr<osg::StateSet> stateSet = new osg::StateSet;
-            stateSet->setMode(GL_CULL_FACE, osg::StateAttribute::OFF);
-            stateSet->setMode(GL_DEPTH_TEST, osg::StateAttribute::OFF);
-            stateSet->setAttributeAndModes(
-                new osg::PolygonMode(osg::PolygonMode::FRONT_AND_BACK, osg::PolygonMode::LINE),
-                osg::StateAttribute::ON);
-            osg::ref_ptr<SceneUtil::Material> material = new SceneUtil::Material;
-            material->setEmission(osg::Vec4f(0, 0, 1, 1));
-            material->setDiffuse(osg::Vec4f(0, 0, 0, 1));
-            material->setAmbient(osg::Vec4f(0, 0, 0, 1));
-            material->updateStateSet(stateSet);
-            stateSet->setAttributeAndModes(material, osg::StateAttribute::ON);
-            stateSet->setRenderBinDetails(100, "RenderBin");
-            return stateSet;
-        }
-
-        void updateWaterCullingView(
-            HeightCullCallback* callback, ViewData* vd, osgUtil::CullVisitor* cv, float cellworldsize, bool outofworld)
-        {
-            if (!(cv->getTraversalMask() & callback->getCullMask()))
-                return;
-            float lowZ = std::numeric_limits<float>::max();
-            float highZ = callback->getHighZ();
-            if (cv->getEyePoint().z() <= highZ || outofworld)
-            {
-                callback->setLowZ(-std::numeric_limits<float>::max());
-                return;
-            }
-            cv->pushCurrentMask();
-            static bool debug = getenv("NUMIDIUM_WATER_CULLING_DEBUG") != nullptr;
-            for (unsigned int i = 0; i < vd->getNumEntries(); ++i)
-            {
-                ViewDataEntry& entry = vd->getEntry(i);
-                osg::BoundingBox bb = static_cast<TerrainDrawable*>(entry.mRenderingNode->asGroup()->getChild(0))
-                                          ->getWaterBoundingBox();
-                if (!bb.valid())
-                    continue;
-                osg::Vec3f ofs(
-                    entry.mNode->getCenter().x() * cellworldsize, entry.mNode->getCenter().y() * cellworldsize, 0.f);
-                bb._min += ofs;
-                bb._max += ofs;
-                bb._min.z() = highZ;
-                bb._max.z() = highZ;
-                if (cv->isCulled(bb))
-                    continue;
-                lowZ = bb._min.z();
-
-                if (!debug)
-                    break;
-                osg::Box* b = new osg::Box;
-                b->set(bb.center(), bb._max - bb.center());
-                osg::ShapeDrawable* drw = new osg::ShapeDrawable(b);
-                static const osg::ref_ptr<osg::StateSet> stateset = makeStateSet();
-                drw->setStateSet(stateset);
-                drw->accept(*cv);
-            }
-            callback->setLowZ(lowZ);
-            cv->popCurrentMask();
-        }
-    }
-
-    void QuadTreeWorld::accept(osg::NodeVisitor& nv)
-    {
-        bool isCullVisitor = nv.getVisitorType() == osg::NodeVisitor::CULL_VISITOR;
-        if (!isCullVisitor && nv.getVisitorType() != osg::NodeVisitor::INTERSECTION_VISITOR)
-            return;
-
-        osg::Object* viewer = isCullVisitor ? static_cast<osgUtil::CullVisitor*>(&nv)->getCurrentCamera() : nullptr;
-        visitPages(viewer, viewer ? nv.getViewPoint() : nv.getEyePoint(),
-            nv.getFrameStamp() ? nv.getFrameStamp()->getReferenceTime() : 0., &nv, nullptr);
-    }
-
-    osg::Node* QuadTreeWorld::activePageRoot()
-    {
-        return mRootNode && mRootNode->getNumParents() ? mRootNode.get() : nullptr;
-    }
-
-    void QuadTreeWorld::selectPages(PageView& pages, const osg::Vec3f& eye, double referenceTime)
+    void QuadTreeWorld::selectPages(PageView& pages, const osg::Vec3f& viewPoint, double referenceTime)
     {
         ensureQuadTreeBuilt();
-        visitPages(pages.mViewKey.get(), eye, referenceTime, nullptr, &pages);
-    }
-
-    void QuadTreeWorld::visitPages(osg::Object* viewer, const osg::Vec3f& viewPoint, double referenceTime,
-        osg::NodeVisitor* visitor, PageView* pages)
-    {
         bool needsUpdate = true;
-        ViewData* vd = mViewDataMap->getViewData(viewer, viewPoint, mActiveGrid, needsUpdate);
+        ViewData* vd = mViewDataMap->getViewData(pages.mViewKey, viewPoint, mActiveGrid, needsUpdate);
         if (needsUpdate)
         {
             vd->reset();
@@ -501,26 +395,16 @@ namespace Terrain
             mRootNode->traverseNodes(vd, viewPoint, &lodCallback);
         }
 
-        const float cellWorldSize = static_cast<float>(ESM::getCellSize(mWorldspace));
-        if (pages)
-            pages->mPages.clear();
-
-        for (unsigned int i = 0; i < vd->getNumEntries(); ++i)
+        pages.mPages.clear();
+        for (unsigned i = 0; i < vd->getNumEntries(); ++i)
         {
-            ViewDataEntry& entry = vd->getEntry(i);
-            loadRenderingNode(entry, vd, cellWorldSize, mActiveGrid, false);
-            if (pages)
-            {
-                pages->mPages.push_back(
-                    { entry.mRenderingNode->asGroup(), entry.mNode->getCenter(), entry.mNode->getSize() });
-                continue;
-            }
-            entry.mRenderingNode->accept(*visitor);
+            auto& entry = vd->getEntry(i);
+            loadPage(entry, vd, mActiveGrid);
+            pages.mPages.push_back(entry.mPage);
         }
 
-        if (mHeightCullCallback && viewer && visitor)
-            updateWaterCullingView(mHeightCullCallback, vd, static_cast<osgUtil::CullVisitor*>(visitor),
-                mStorage->getCellWorldSize(mWorldspace), !isGridEmpty());
+        for (const auto& [cell, page] : mDefaultPages)
+            pages.mPages.push_back(page);
 
         vd->resetChanged();
 
@@ -541,21 +425,14 @@ namespace Terrain
         builder.build();
 
         mRootNode = builder.getRootNode();
-        mRootNode->setWorld(this);
         mQuadTreeBuilt = true;
     }
 
     void QuadTreeWorld::enable(bool enabled)
     {
         if (enabled)
-        {
             ensureQuadTreeBuilt();
-
-            if (!mRootNode->getNumParents())
-                mTerrainRoot->addChild(mRootNode);
-        }
-        else if (mRootNode)
-            mTerrainRoot->removeChild(mRootNode);
+        mEnabled = enabled;
     }
 
     std::unique_ptr<View> QuadTreeWorld::createView()
@@ -581,35 +458,33 @@ namespace Terrain
         for (unsigned int i = 0, n = vd->getNumEntries(); i < n && !abort; ++i)
         {
             ViewDataEntry& entry = vd->getEntry(i);
-            loadRenderingNode(entry, vd, cellWorldSize, grid, true);
+            loadPage(entry, vd, grid);
             reporter.addProgress(1);
         }
     }
 
     void QuadTreeWorld::loadCell(int x, int y)
     {
-        // fallback behavior only for undefined cells (every other is already handled in quadtree)
-        const ESM::ExteriorCellLocation cellLocation(x, y, mWorldspace);
-        if (mChunkManager && !mStorage->hasData(cellLocation))
-            TerrainGrid::loadCell(x, y);
-        else
-            World::loadCell(x, y);
+        World::loadCell(x, y);
+        // The tree omits absent LAND records. ESM3 supplies a default seabed for loaded cells.
+        if (ESM::isEsm4Ext(mWorldspace) || mStorage->hasData(ESM::ExteriorCellLocation(x, y, mWorldspace)))
+            return;
+        auto page = std::make_shared<Page>();
+        page->mCenter = { x + .5f, y + .5f };
+        page->mSize = 1.f;
+        page->mLand = mLand->get(*mStorage, mWorldspace, page->mCenter, page->mSize, 0);
+        mDefaultPages[{ x, y }] = std::move(page);
     }
 
     void QuadTreeWorld::unloadCell(int x, int y)
     {
-        // fallback behavior only for undefined cells (every other is already handled in quadtree)
-        const ESM::ExteriorCellLocation cellLocation(x, y, mWorldspace);
-        if (mChunkManager && !mStorage->hasData(cellLocation))
-            TerrainGrid::unloadCell(x, y);
-        else
-            World::unloadCell(x, y);
+        mDefaultPages.erase({ x, y });
+        World::unloadCell(x, y);
     }
 
     void QuadTreeWorld::addChunkManager(QuadTreeWorld::ChunkManager* m)
     {
         mChunkManagers.push_back(m);
-        mTerrainRoot->setNodeMask(mTerrainRoot->getNodeMask() | m->getNodeMask());
         if (m->getViewDistance())
             m->setMaxLodLevel(
                 DefaultLodCallback::convertDistanceToLodLevel(m->getViewDistance() + mViewDataMap->getReuseDistance(),

@@ -2,12 +2,12 @@
 
 #include <memory>
 
-#include <osg/ComputeBoundsVisitor>
+#include <components/resource/resourcesystem.hpp>
 #include <osg/Group>
 
 #include "chunkmanager.hpp"
-#include "heightcull.hpp"
 #include "storage.hpp"
+#include "texturemanager.hpp"
 #include "view.hpp"
 
 #include <components/esm/util.hpp>
@@ -25,24 +25,68 @@ namespace Terrain
     };
 
     TerrainGrid::TerrainGrid(osg::Group* parent, Resource::ResourceSystem* resourceSystem, Storage* storage,
-        unsigned int nodeMask, ESM::RefId worldspace, double expiryDelay, Materials materials, unsigned int borderMask)
-        : Terrain::World(parent, resourceSystem, storage, nodeMask, materials, borderMask, worldspace, expiryDelay)
-        , mNumSplits(ESM::isEsm4Ext(worldspace) ? 2 : 4)
+        unsigned int nodeMask, ESM::RefId worldspace, double expiryDelay, unsigned int borderMask)
+        : TerrainGrid(parent, storage, worldspace, nodeMask)
     {
+        mResourceSystem = resourceSystem;
+        mTerrainRoot->setName("Terrain Root");
+        mCellBorder
+            = std::make_unique<CellBorder>(this, mTerrainRoot.get(), borderMask, mResourceSystem->getSceneManager());
+        mTextureManager = std::make_unique<TextureManager>(mResourceSystem->getSceneManager(), expiryDelay);
+        mChunkManager = std::make_unique<ChunkManager>(
+            mStorage, mResourceSystem->getSceneManager(), mTextureManager.get(), mWorldspace, expiryDelay);
+        mChunkManager->setNodeMask(nodeMask);
+        mResourceSystem->addResourceManager(mChunkManager.get());
+        if (mTextureManager)
+            mResourceSystem->addResourceManager(mTextureManager.get());
     }
 
-    TerrainGrid::TerrainGrid(osg::Group* parent, Storage* storage, ESM::RefId worldspace, unsigned int nodeMask)
-        : Terrain::World(parent, storage, nodeMask, worldspace)
+    TerrainGrid::TerrainGrid(osg::Group* parent, Storage* storage, ESM::RefId worldspace, unsigned nodeMask)
+        : World(nullptr, storage, worldspace)
+        , mParent(parent)
+        , mTerrainRoot(new osg::Group)
         , mNumSplits(ESM::isEsm4Ext(worldspace) ? 2 : 4)
     {
+        mTerrainRoot->setNodeMask(nodeMask);
+        mParent->addChild(mTerrainRoot);
     }
 
     TerrainGrid::~TerrainGrid()
     {
         while (!mGrid.empty())
-        {
             TerrainGrid::unloadCell(mGrid.begin()->first.first, mGrid.begin()->first.second);
+        if (mResourceSystem && mChunkManager)
+            mResourceSystem->removeResourceManager(mChunkManager.get());
+        if (mResourceSystem && mTextureManager)
+            mResourceSystem->removeResourceManager(mTextureManager.get());
+
+        mParent->removeChild(mTerrainRoot);
+    }
+
+    void TerrainGrid::updateTextureFiltering()
+    {
+        if (mTextureManager)
+            mTextureManager->updateTextureFiltering();
+    }
+
+    void TerrainGrid::clearAssociatedCaches()
+    {
+        if (mChunkManager)
+            mChunkManager->clearCache();
+    }
+
+    void TerrainGrid::setBordersVisible(bool visible)
+    {
+        World::setBordersVisible(visible);
+        if (!mCellBorder)
+            return;
+        if (visible)
+        {
+            for (const auto& [x, y] : mLoadedCells)
+                mCellBorder->createCellBorderGeometry(x, y);
         }
+        else
+            mCellBorder->destroyCellBorderGeometry();
     }
 
     void TerrainGrid::cacheCell(View* view, int x, int y)
@@ -96,11 +140,12 @@ namespace Terrain
             return; // no terrain defined
 
         Terrain::World::loadCell(x, y);
+        if (mBorderVisible && mCellBorder)
+            mCellBorder->createCellBorderGeometry(x, y);
 
         mTerrainRoot->addChild(terrainNode);
 
         mGrid[std::make_pair(x, y)] = terrainNode;
-        updateWaterCulling();
     }
 
     void TerrainGrid::unloadCell(int x, int y)
@@ -110,23 +155,13 @@ namespace Terrain
             return;
 
         Terrain::World::unloadCell(x, y);
+        if (mBorderVisible && mCellBorder)
+            mCellBorder->destroyCellBorderGeometry(x, y);
 
         osg::ref_ptr<osg::Node> terrainNode = it->second;
         mTerrainRoot->removeChild(terrainNode);
 
         mGrid.erase(it);
-        updateWaterCulling();
-    }
-
-    void TerrainGrid::updateWaterCulling()
-    {
-        if (!mHeightCullCallback)
-            return;
-
-        osg::ComputeBoundsVisitor computeBoundsVisitor;
-        mTerrainRoot->accept(computeBoundsVisitor);
-        float lowZ = computeBoundsVisitor.getBoundingBox()._min.z();
-        mHeightCullCallback->setLowZ(lowZ);
     }
 
     std::unique_ptr<View> TerrainGrid::createView()
