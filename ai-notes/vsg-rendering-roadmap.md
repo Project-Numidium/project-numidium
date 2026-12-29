@@ -105,9 +105,17 @@ The client uses VulkanSceneGraph to render the world with Vulkan. Numidium keeps
 
 - Morrowind NPC hair can appear transparent around the head when water lies in the same viewing direction. Reproduce at a fixed camera position, then repeat with the water surface out of frame and shader water disabled. Compare depth, alpha testing, transparent draw order and water compositing. This is a reported symptom. The cause has not been established.
 
+### Camera, frame management and actor bindings
+
+- The engine owns the frame loop and VSG presenter. The loop keeps drawable dimensions, visibility and update masks, reference time and simulation time. A loading frame advances the frame counter while preserving simulation time. The presenter receives `Render::FrameTime` directly. VSG owns GPU frame stamps, command graphs and rendering cameras. No OSG camera, frame stamp or scene traversal is involved in the client frame loop.
+- Camera tracking resolves the animated head after pose updates. CPU picking and Luau projection use GLM matrices built from the same view and perspective passed to VSG. CPU clip depth runs from −1 to 1. VSG handles reversed Vulkan depth and Y orientation. Inventory, character creation, local maps and Luau previews use GLM view and projection matrices. The UI still holds texture handles.
+- `ActorBindings` accepts indexed scene models only. Pose blending samples authored tracks and active clips, applies procedural rotation and accumulation and publishes the pose to the model. Mounted equipment refreshes its transform even when the set of parts stays the same. Skeleton and node helpers used by the editor and legacy scene factories are separate. No Luau signatures or save formats changed.
+- Windows RelWithDebInfo x64 built successfully and all 31 CTests passed. The staged Vulkan client ran without OSG file plugins. The three fixed interior captures matched the previous run byte for byte. Title, scene travel, resume, pause, previews, equipment, weapons, race selection, actor restoration and collision overlay restoration passed. The sampled preview and equipment regions differed by at most one level per color channel. See `ai-tests/scene/frame5-ctest.log` and `ai-tests/scene/*-frame5.log`. The editor compiled but was not tested interactively.
+- Balmora guild with effects measured 3.26 ms median and 3.97 ms p95, compared with 3.01 and 3.73 ms previously. The nighttime exterior route completed 14 moves in 45.0 seconds at 2,903 MiB peak resident memory and 110 peak chunks, compared with 44.6 seconds, 2,806 MiB and 110 chunks. These are individual runs.
+
 ### Remaining dependencies
 
-1. Retire the legacy ActorBindings branch, remaining OSG scene factories, camera and frame stamp wrappers, lights and debug consumers. Verify modded controllers and weather particle spaces.
+1. Retire the remaining OSG scene factories, editor skeleton helpers, lights and debug consumers. Verify modded controllers and weather particle spaces.
 2. Separate the remaining UI texture handles and OSG math from game code. Convert Construction Set views and their terrain and model adapters to VSG. Retire optional OSG serializer fixtures before removing build and packaging dependencies. The client runs without the OSG file plugins and still links OSG libraries.
 
 ## Asset loading retirement (historical)
