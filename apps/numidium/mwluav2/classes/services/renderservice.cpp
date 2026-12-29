@@ -58,18 +58,20 @@ namespace LuaV2
             if (!lua_isnoneornil(lua, 2))
             {
                 luaL_checktype(lua, 2, LUA_TTABLE);
-                const auto read = [&](const char* name, double minimum = 0, double maximum = 1) {
+                const auto read = [&](const char* name, bool optional = false, double minimum = 0, double maximum = 1) {
                     lua_getfield(lua, 2, name);
-                    const double value = Math::number(lua, -1);
+                    const double value = optional && lua_isnil(lua, -1) ? 0.0 : Math::number(lua, -1);
                     lua_pop(lua, 1);
                     if (!(value >= minimum && value <= maximum))
                         throw std::invalid_argument(std::string("Invalid lighting profile field: ") + name);
                     return static_cast<float>(value);
                 };
-                profile.mExposure = read("Exposure", 0.01, 16);
+                profile.mExposure = read("Exposure", false, 0.01, 16);
                 profile.mAmbientOcclusion = read("AmbientOcclusion");
                 profile.mContactShadows = read("ContactShadows");
                 profile.mShadowSoftness = read("ShadowSoftness");
+                profile.mSunScattering = read("SunScattering", true);
+                profile.mSkyLight = read("SkyLight", true);
             }
             *static_cast<Render::LightingProfile*>(lua_touserdata(lua, lua_upvalueindex(1))) = profile;
             return 0;

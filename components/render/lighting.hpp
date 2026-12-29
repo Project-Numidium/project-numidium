@@ -23,6 +23,8 @@ namespace Render
         float mAmbientOcclusion = 0;
         float mContactShadows = 0;
         float mShadowSoftness = 0;
+        float mSunScattering = 0;
+        float mSkyLight = 0;
     };
 
     // A simulation clock drives both placed and carried lights. Pausing freezes the phase.

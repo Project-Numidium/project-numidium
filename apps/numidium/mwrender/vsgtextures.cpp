@@ -98,6 +98,7 @@ namespace MWRender
 
     void VsgTextures::prune()
     {
+        std::lock_guard lock(mMutex);
         std::erase_if(mTextures, [](const auto& item) { return item.second->referenceCount() == 1; });
     }
 

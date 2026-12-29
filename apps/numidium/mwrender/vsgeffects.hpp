@@ -51,6 +51,7 @@ namespace MWRender
         const vsg::ImageInfo* mBoundSurface = nullptr;
         vsg::dmat4 mPreviousClip;
         vsg::dvec3 mPreviousEye;
+        bool mPreviousUnderwater = false;
 
     public:
         static constexpr VkFormat hdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;

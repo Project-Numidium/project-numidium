@@ -102,6 +102,8 @@ Startup.LightingProfile = table.freeze({
     AmbientOcclusion = 0.65,
     ContactShadows = 0.32,
     ShadowSoftness = 0.8,
+    SunScattering = 0.75,
+    SkyLight = 0.55,
 })
 
 function Startup.StartWorldUI()

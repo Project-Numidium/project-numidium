@@ -17,9 +17,12 @@
 #include <vsg/all.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <future>
 #include <map>
+#include <set>
+#include <utility>
 
 #include "atmosphere.frag.hpp"
 #include "atmosphere.vert.hpp"
@@ -188,6 +191,11 @@ namespace MWRender
         // Grid changes rebuild parent transforms even when the stitched terrain mesh is unchanged.
         std::map<std::uint64_t, vsg::ref_ptr<vsg::Node>> mTiles;
         unsigned mMask = 0;
+        // LandTile views borrow the current selection. Only copied resource
+        // names cross threads. The texture cache outlives the pending task.
+        std::map<std::uint64_t, Terrain::LandTile> mStaged;
+        std::future<void> mTextureLoad;
+        bool mSkyDirty = true;
         bool mDirty = true;
         bool mBorders = false, mDebugChunks = false;
         vsg::ref_ptr<vsg::Group> mRoot = vsg::Group::create();
@@ -202,6 +210,7 @@ namespace MWRender
         Image mWhite = blendMap({});
         std::string mCurrent, mNext;
         std::array<std::string_view, 2> mPhases{};
+        vsg::vec4 mSunScattering{}, mSkyLight{};
         bool mDrawWater = false, mDrawSky = false, mUnderwater = false;
         vsg::ref_ptr<vsg::vec4Array> mSkyData = vsg::vec4Array::create(13u);
         vsg::ref_ptr<vsg::vec4Array> mWaterData = vsg::vec4Array::create(39u);
@@ -331,6 +340,7 @@ namespace MWRender
             {
                 mWorld = frame.mTerrain;
                 mImmediate = true;
+                mStaged.clear();
                 mView.reset();
                 mTiles.clear();
                 mDirty = true;
@@ -348,8 +358,9 @@ namespace MWRender
             const std::string_view next = clouds ? frame.mNextCloudMap : std::string_view{};
             const bool animated = water && frame.mSurface;
             const std::array phases{ frame.mMoons[0].mPhase, frame.mMoons[1].mPhase };
-            if (phases != mPhases || current != mCurrent || next != mNext || water != mDrawWater || sky != mDrawSky
-                || frame.mUnderwater != mUnderwater || animated != mAnimated)
+            const bool surfaceChanged = water != mDrawWater || animated != mAnimated;
+            if (phases != mPhases || current != mCurrent || next != mNext || sky != mDrawSky
+                || frame.mUnderwater != mUnderwater || surfaceChanged)
             {
                 mPhases = phases;
                 mCurrent = current;
@@ -358,9 +369,12 @@ namespace MWRender
                 mDrawSky = sky;
                 mUnderwater = frame.mUnderwater;
                 mClouds->children.clear();
-                mSurfaceMap = {};
-                mLastFrame = nullptr;
-                mAnimated = animated;
+                if (surfaceChanged)
+                {
+                    mSurfaceMap = {};
+                    mLastFrame = nullptr;
+                    mAnimated = animated;
+                }
                 if (sky)
                 {
                     auto base = clouds ? mTextures.load(mCurrent) : mTextures.texture(nullptr, false);
@@ -368,14 +382,14 @@ namespace MWRender
                     state->addChild(SkyMesh().draw(frame, clouds));
                     mClouds->addChild(state);
                 }
-                if (water && !animated)
+                if (surfaceChanged && water && !animated)
                 {
                     mSurfaceMap = mTextures.load("textures/numidium/water_nm.png");
                     mSurfaceMap->sampler->maxLod = VK_LOD_CLAMP_NONE;
                 }
-                mDirty = true;
+                mSkyDirty = true;
                 Log(Debug::Verbose) << "VSG atmosphere: clouds=" << current << " next=" << next << " water=" << water
-                                    << " moons=" << mPhases[0] << "," << mPhases[1];
+                                    << " moons=" << mPhases[0] << "," << mPhases[1] << " underwater=" << mUnderwater;
             }
             if (animated && mLastFrame != frame.mSurface)
             {
@@ -394,7 +408,7 @@ namespace MWRender
                     auto sampler = vsg::Sampler::create();
                     sampler->maxLod = static_cast<float>(pixels->properties.mipLevels);
                     mSurfaceMap = vsg::ImageInfo::create(sampler, pixels);
-                    mDirty = true;
+                    mSkyDirty = true;
                     Log(Debug::Verbose) << "VSG animated surface: " << frame.mSurface->mWidth << "x"
                                         << frame.mSurface->mHeight;
                 }
@@ -440,9 +454,54 @@ namespace MWRender
                 mCompute->children = { mFront->compute() };
         }
 
-        bool update(unsigned frame)
+        // Keep the previous stitched mesh intact until all of its replacements
+        // are ready. Read the live terrain storage only on the scene thread.
+        bool stageTerrain()
         {
-            bool swapped = false;
+            using Clock = std::chrono::steady_clock;
+            if (mTextureLoad.valid())
+            {
+                if (!mImmediate && mTextureLoad.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                    return false;
+                mTextureLoad.get();
+            }
+            if (mImmediate)
+                return true;
+
+            const auto deadline = Clock::now() + std::chrono::milliseconds(1);
+            const auto pages = mView.tiles();
+            std::set<std::string> missing;
+            bool complete = true;
+            for (size_t i = 0; i < pages.size(); ++i)
+            {
+                const auto key = pages[i];
+                if (!key || mTiles.contains(key) || mStaged.contains(key))
+                    continue;
+                auto& mesh = mStaged.emplace(key, mView.tile(*mWorld, i)).first->second;
+                for (const auto& layer : mesh.mLayers)
+                    if (!mTextures.contains(layer.mDiffuse))
+                        missing.insert(layer.mDiffuse);
+                if (Clock::now() >= deadline)
+                {
+                    complete = false;
+                    break;
+                }
+            }
+            if (missing.empty())
+                return complete;
+
+            mTextureLoad = std::async(std::launch::async, [cache = &mTextures, names = std::move(missing)] {
+                Misc::StreamingProfile profile("worker.terrainTextures");
+                for (const auto& name : names)
+                    cache->load(name);
+            });
+            return false;
+        }
+
+        Changes update(unsigned frame)
+        {
+            Changes changes;
+            changes.mSky = std::exchange(mSkyDirty, false);
             if (mPending.valid()
                 && (mImmediate || mPending.wait_for(std::chrono::seconds(0)) == std::future_status::ready))
             {
@@ -451,18 +510,19 @@ namespace MWRender
                 {
                     std::swap(mFront, mBack);
                     publish();
-                    swapped = true;
+                    changes.mScenery = true;
                 }
             }
-            if (!mDirty && !mRefresh)
-                return swapped;
-            if (mPending.valid())
-                return false; // Coalesce movement while the last complete selection stays visible.
-            if (swapped)
-                return true; // Leave the previous frame slot alone until its fence has passed.
-            mDirty = false;
+            // Coalesce movement until the previous branch has been published.
+            // The frame slot for that branch is still in flight on the swap frame.
+            if ((!mDirty && !mRefresh) || mPending.valid() || changes.mScenery)
+                return changes;
             if (mTiles.empty())
                 mImmediate = true;
+            if (!stageTerrain())
+                return changes;
+            mDirty = false;
+            changes.mTerrain = true;
             decltype(mTiles) next;
             mLand->children.clear();
             size_t reused = 0, layers = 0, draws = 0;
@@ -478,12 +538,15 @@ namespace MWRender
                     node = i->second;
                     ++reused;
                 }
-                else
+                else if (mImmediate)
                     node = tile(mView.tile(*mWorld, index), layers, draws);
+                else
+                    node = tile(mStaged.at(key), layers, draws);
                 if (mMask & Mask_Terrain)
                     mLand->addChild(node);
             }
             mTiles = std::move(next);
+            mStaged.clear();
             if (mRefresh || mImmediate)
             {
                 auto capture = mView.captureObjects(frame, mMask & (Mask_Static | Mask_Groundcover | Mask_Billboard));
@@ -491,6 +554,7 @@ namespace MWRender
                 {
                     mFront->update(capture(), VsgActors::Mode::Pages);
                     publish();
+                    changes.mScenery = true;
                 }
                 else
                 {
@@ -507,7 +571,7 @@ namespace MWRender
             Log(Debug::Verbose) << "VSG terrain: " << mLand->children.size() << " chunks, " << reused << " reused, "
                                 << pages.size() << " object pages, " << mTextures.size() << " textures, " << layers
                                 << " new terrain layers in " << draws << " passes";
-            return true;
+            return changes;
         }
     };
 
@@ -521,6 +585,38 @@ namespace MWRender
     void VsgExterior::setFrame(unsigned mask, const ExteriorFrame& frame)
     {
         mImpl->setFrame(mask, frame);
+    }
+
+    void VsgExterior::setLighting(const Render::LightingProfile& profile)
+    {
+        auto& sky = *mImpl->mSkyData;
+        mImpl->mSunScattering = vsg::vec4{};
+        mImpl->mSkyLight = vsg::vec4{};
+        if (mImpl->mDrawSky && !mImpl->mUnderwater && profile.mExposure > 0)
+        {
+            // Follow the visible disc. The light used to cast shadows can have a different orbit.
+            const vsg::vec3 axis = sky[5].xyz;
+            const float length = vsg::length(axis);
+            if (length > 0)
+            {
+                const auto dir = axis / length;
+                const float visibility = std::clamp(sky[6].w, 0.f, 1.f) * std::clamp(dir.z * 12.f, 0.f, 1.f);
+                mImpl->mSunScattering = vsg::vec4(dir, profile.mSunScattering * visibility);
+            }
+            mImpl->mSkyLight = vsg::vec4(vsg::vec3(sky[0].xyz), profile.mSkyLight);
+        }
+        sky[1].w = mImpl->mSunScattering.w;
+        sky.dirty();
+    }
+
+    vsg::vec4 VsgExterior::sunScattering() const
+    {
+        return mImpl->mSunScattering;
+    }
+
+    vsg::vec4 VsgExterior::skyLight() const
+    {
+        return mImpl->mSkyLight;
     }
 
     bool VsgExterior::hasTerrain() const
@@ -553,6 +649,7 @@ namespace MWRender
             return;
         if (mImpl->mView.select(*mImpl->mWorld, { eye.x, eye.y, eye.z }, referenceTime))
         {
+            mImpl->mStaged.clear();
             mImpl->mRefresh = true;
             mImpl->mDirty = true;
         }
@@ -567,7 +664,7 @@ namespace MWRender
         mImpl->mEye = eye;
     }
 
-    bool VsgExterior::update(unsigned frame)
+    VsgExterior::Changes VsgExterior::update(unsigned frame)
     {
         Misc::StreamingProfile profile("renderer.exterior");
         return mImpl->update(frame);

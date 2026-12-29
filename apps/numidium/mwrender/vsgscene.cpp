@@ -535,6 +535,8 @@ namespace MWRender
         // Sky draws also run outside litView, so send the target encoding with the fog.
         (*impl.mLights)[3].w = float(lighting.mExposure > 0);
         impl.updateLights();
+        if (impl.mExterior)
+            impl.mExterior->setLighting(lighting);
         const bool changed
             = impl.mEffects.prepare(extent, *impl.mCamera, *impl.mLights, impl.mExterior.get(), lighting);
         auto auxiliary = impl.mEffects.auxiliary();
@@ -606,7 +608,7 @@ namespace MWRender
         }
         if (mImpl->mExterior)
             mImpl->mExterior->selectPages(mImpl->mLook->eye, time.mReference);
-        const bool pages = mImpl->mExterior && mImpl->mExterior->update(time.mFrame);
+        const auto pages = mImpl->mExterior ? mImpl->mExterior->update(time.mFrame) : VsgExterior::Changes{};
         const bool grid = std::exchange(mImpl->mGridChanged, false);
         if (mImpl->mSkyTransform)
             mImpl->mSkyTransform->matrix = vsg::translate(mImpl->mLook->eye);
@@ -643,15 +645,18 @@ namespace MWRender
         }
         if (grid)
             add(mImpl->mModels->root(), mImpl->mModels->compute());
-        if (pages)
+        if (pages.mScenery)
         {
             add(mImpl->mExterior->objects(), mImpl->mPageCompute);
             add(mImpl->mExterior->casters());
             add(mImpl->mExterior->staticCasters());
-            mImpl->mEffects.invalidateShadows();
-            add(mImpl->mExterior->terrain());
-            add(mImpl->mExterior->sky());
         }
+        if (pages.mTerrain || pages.mScenery)
+            mImpl->mEffects.invalidateShadows();
+        if (pages.mTerrain)
+            add(mImpl->mExterior->terrain());
+        if (pages.mSky)
+            add(mImpl->mExterior->sky());
         if (weather)
             add(mImpl->mWeather->root());
         if (effects)

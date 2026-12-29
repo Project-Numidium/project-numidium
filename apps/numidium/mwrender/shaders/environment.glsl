@@ -1,3 +1,5 @@
+#include "scattering.glsl"
+
 // All shadow and point-light coordinates use the main camera's eye space.
 // The reflection camera has a different eye and horizontal basis.
 layout(set=0,binding=0) uniform ViewEnvironment
@@ -9,6 +11,8 @@ layout(set=0,binding=0) uniform ViewEnvironment
     mat4 toMain;
     mat4 lightClip[8];
     vec4 lighting; // clamp, transparent water pass (-1 behind, +1 in front), exposure (0 for classic), shadow softness
+    vec4 visibleSun; // main eye direction and scattering strength
+    vec4 skyLight; // sky tint and hemispheric fill strength
 } atmosphere;
 layout(set=0,binding=1) uniform sampler2DArray shadowDepth;
 layout(set=0,binding=2) uniform sampler2D skyColor;
@@ -27,6 +31,14 @@ vec3 sceneColor(vec3 c)
     // Cubic sRGB approximation over [0,1], with linear intensity above white.
     vec3 x = min(c,vec3(1));
     return c * max(vec3(1.0/12.92),x * (x*.305306011 + .682171111) + .012522878);
+}
+
+vec3 ambientLight(vec3 color, vec3 normal)
+{
+    vec3 ambient = sceneColor(color);
+    // Both reflected and primary normals are expressed in the main eye basis.
+    float hemisphere = .5+.5*dot(normal,atmosphere.waterPlane.xyz);
+    return ambient*(1+sceneColor(atmosphere.skyLight.rgb)*(hemisphere*atmosphere.skyLight.w));
 }
 
 vec3 lightPower(vec3 c)
@@ -89,6 +101,12 @@ Fog computeFog(vec3 eye, bool surface, vec2 screen)
     if (hdr()) amount *= .2+.8*amount;
     Fog fog = Fog((1-amount)*(1-submerged),
         sceneColor(scene.fog.rgb)*amount + sceneColor(waterColor*length(scene.ambient.rgb))*submerged*(1-amount));
+    if (atmosphere.visibleSun.w > 0 && amount > 0)
+    {
+        vec3 ray = mat3(atmosphere.toMain)*normalize(eye);
+        float phase = sunPhase(dot(ray,atmosphere.visibleSun.xyz));
+        fog.offset += sceneColor(scene.sun.rgb)*(atmosphere.visibleSun.w*phase*amount);
+    }
     float farPlane = atmosphere.fogMode.z, blend = atmosphere.fogMode.w;
     if (blend >= 0 && distanceToEye > blend)
     {

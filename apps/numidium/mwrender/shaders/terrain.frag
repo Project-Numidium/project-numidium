@@ -47,7 +47,7 @@ void main()
 #else
     normal = mat3(atmosphere.toMain)*normal;
     float cosine = max(dot(normal,scene.directionCount.xyz),0);
-    vec3 light = sceneColor(scene.ambient.rgb) + sceneColor(scene.sun.rgb) * (cosine > 0 ? cosine*visibility(position,normal,plane) : 0);
+    vec3 light = ambientLight(scene.ambient.rgb,normal) + sceneColor(scene.sun.rgb) * (cosine > 0 ? cosine*visibility(position,normal,plane) : 0);
     int remaining = int(scene.sun.w);
     LightList candidates = lightsAt(position);
     for (int i=nextLight(candidates); i<int(scene.directionCount.w); i=nextLight(candidates))

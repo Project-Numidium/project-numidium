@@ -66,7 +66,7 @@ vec3 water(vec3 camera, vec3 ray, float t, float depth, vec3 below)
     if (env.rippleCount.w > 0)
     {
         vec4 surface = texture(surfaceMap, pos * vec2(1,-1) * env.rippleCount.z);
-        vec3 lighting = sceneColor(scene.ambient.rgb) + sceneColor(scene.sun.rgb) * light * max(sunDirection.z,0);
+        vec3 lighting = ambientLight(scene.ambient.rgb,mat3(fx.view)[2]) + sceneColor(scene.sun.rgb) * light * max(sunDirection.z,0);
         vec3 color = encode(sceneColor(surface.rgb)*lighting*fog.scale + fog.offset);
         return mix(below,color,clamp(surface.a*env.rippleCount.y,0,1));
     }

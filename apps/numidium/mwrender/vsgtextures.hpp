@@ -20,7 +20,7 @@ namespace MWRender
         const VFS::Manager& mVfs;
         Resource::ImageManager mImages;
         std::map<std::tuple<std::string, bool, bool>, Image> mTextures;
-        std::mutex mMutex;
+        mutable std::mutex mMutex;
         Image mWhite;
         Image mBlack;
 
@@ -30,7 +30,16 @@ namespace MWRender
         explicit VsgTextures(const VFS::Manager& vfs);
         Image texture(const Render::TextureView* view, bool glow);
         Image normal(const Render::TextureView* base, std::string_view suffix);
-        size_t size() const { return mTextures.size(); }
+        bool contains(const std::string& path) const
+        {
+            std::lock_guard lock(mMutex);
+            return mTextures.contains({ path, true, true });
+        }
+        size_t size() const
+        {
+            std::lock_guard lock(mMutex);
+            return mTextures.size();
+        }
     };
 }
 

@@ -209,6 +209,7 @@ if(BUILD_NUMIDIUM)
         mwrender/vsgui.cpp mwrender/vsgui.hpp)
     set(environment_shaders
         "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/environment.glsl"
+        "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/scattering.glsl"
         "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/lighting.glsl"
         "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/rain.glsl"
         "${CMAKE_SOURCE_DIR}/files/shaders/lib/water/fresnel.glsl")

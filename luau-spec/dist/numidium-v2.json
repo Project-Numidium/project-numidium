@@ -24592,6 +24592,36 @@
             "kind": "Primitive",
             "name": "number"
           }
+        },
+        {
+          "name": "SunScattering",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 9
+          },
+          "description": "Directional haze and cloud illumination around the visible sun. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "SkyLight",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 11
+          },
+          "description": "Ambient light from the sky hemisphere. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
         }
       ],
       "methods": [],
@@ -24612,7 +24642,7 @@
           "name": "SetProfile",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 12
+            "line": 16
           },
           "description": "CLIENT. Configure world lighting. Pass nil for classic rendering. UI and previews are unaffected.",
           "parameters": [
@@ -24634,7 +24664,7 @@
       "events": [],
       "source": {
         "file": "src/classes/services/LightingService.d.luau",
-        "line": 10
+        "line": 14
       }
     },
     {

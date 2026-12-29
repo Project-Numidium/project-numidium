@@ -29,8 +29,17 @@ namespace MWRender
         void prepare(const AuxiliaryViews& views, unsigned slot);
         void setFrame(unsigned mask, const ExteriorFrame& frame);
         bool hasTerrain() const;
+        void setLighting(const Render::LightingProfile& profile);
+        vsg::vec4 sunScattering() const;
+        vsg::vec4 skyLight() const;
         void selectPages(const vsg::dvec3& eye, double referenceTime);
-        bool update(unsigned frame);
+        struct Changes
+        {
+            bool mSky = false;
+            bool mTerrain = false;
+            bool mScenery = false;
+        };
+        Changes update(unsigned frame);
         vsg::ref_ptr<vsg::Group> sky() const;
         vsg::ref_ptr<vsg::Group> terrain() const;
         vsg::ref_ptr<vsg::Group> staticCasters() const;

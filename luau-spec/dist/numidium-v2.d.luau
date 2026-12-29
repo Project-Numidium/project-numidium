@@ -2379,6 +2379,10 @@ export type LightingProfile = {
     AmbientOcclusion: number,
     ContactShadows: number,
     ShadowSoftness: number,
+    --- Directional haze and cloud illumination around the visible sun. Defaults to 0.
+    SunScattering: number?,
+    --- Ambient light from the sky hemisphere. Defaults to 0.
+    SkyLight: number?,
 }
 
 export type LightingService = {

@@ -178,7 +178,7 @@ void main()
             spec += max(power,vec3(0)) * highlight(n,l,view,gloss);
         if (--remaining == 0) break;
     }
-    vec3 surface = sceneColor(material.ambient.rgb * scene.ambient.rgb) + sceneColor(material.diffuse.rgb) * lighting;
+    vec3 surface = ambientLight(material.ambient.rgb * scene.ambient.rgb,n) + sceneColor(material.diffuse.rgb) * lighting;
     vec3 emission = material.emissive.rgb * material.emissive.a;
     if (vertexMode == 1) emission = tint.rgb;
     if (vertexMode == 2) surface *= sceneColor(tint.rgb);

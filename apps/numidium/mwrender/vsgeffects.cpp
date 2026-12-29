@@ -98,7 +98,7 @@ namespace MWRender
         // Keep the view block in lockstep with environment.glsl.
         vsg::ref_ptr<vsg::vec4Array> viewData()
         {
-            auto data = vsg::vec4Array::create(9u + 4u * maxCascades, vsg::vec4{});
+            auto data = vsg::vec4Array::create(11u + 4u * maxCascades, vsg::vec4{});
             (*data)[0].w = -1;
             for (unsigned i = 0; i < 4; ++i)
                 (*data)[4 + i][i] = 1;
@@ -688,7 +688,10 @@ namespace MWRender
         const auto& water = Settings::water();
         const auto& shadows = Settings::shadows();
         config.mPost = Settings::postProcessing().mEnabled && !Settings::postProcessing().mChain.get().empty();
-        if (config.mWater && water.mShader && !(*exterior->water())[3].z)
+        // Keep attachments across surface crossings. An empty mirror region skips
+        // recording underwater, and the fog uniform disables sky sampling.
+        const bool underwater = exterior && (*exterior->water())[3].z != 0;
+        if (config.mWater && water.mShader)
         {
             config.mDetail = water.mReflectionDetail;
             if (config.mDetail > 0)
@@ -712,7 +715,7 @@ namespace MWRender
             }
         }
         const auto& fog = Settings::fog();
-        if (fog.mSkyBlending && exterior && !exterior->sky()->children.empty() && !(*exterior->water())[3].z)
+        if (fog.mSkyBlending && exterior && !exterior->sky()->children.empty())
         {
             const auto size = fog.mSkyRttResolution.get();
             config.mSkyWidth = static_cast<unsigned>(std::clamp(size.x, 1.f, 4096.f));
@@ -751,13 +754,17 @@ namespace MWRender
         const float farPlane = static_cast<float>(perspective.farDistance);
         auto& view = *mViewData;
         view[0] = vsg::vec4(float(fog.mRadialFog || fog.mExponentialFog), float(fog.mExponentialFog.get()), farPlane,
-            config.mSkyWidth ? farPlane * fog.mSkyBlendingStart.get() : -1.f);
+            config.mSkyWidth && !underwater ? farPlane * fog.mSkyBlendingStart.get() : -1.f);
         view[1] = vsg::vec4(vsg::dvec4(inverse[0].z, inverse[1].z, inverse[2].z, look.eye.z - height));
         view[2] = vsg::vec4(1.f / config.mWidth, 1.f / config.mHeight, float(config.mWater), 0);
         view[3] = vsg::vec4{};
         constexpr unsigned lighting = 8 + 4 * maxCascades;
         view[lighting] = vsg::vec4(float(Settings::shaders().mClampLighting.get()), config.mWater ? -1.f : 0.f,
             profile.mExposure, profile.mShadowSoftness);
+        const auto sun = exterior ? exterior->sunScattering() : vsg::vec4{};
+        const auto direction = look.transform() * vsg::dvec4(vsg::dvec3(sun.xyz), 0.);
+        view[lighting + 1] = vsg::vec4(vsg::vec3(direction.xyz), sun.w);
+        view[lighting + 2] = exterior ? exterior->skyLight() : vsg::vec4{};
         if (config.mShadow)
         {
             fitCascades(mCascades, view, inverse, projection, (inverse * vsg::dvec4(vsg::dvec3(lights[2].xyz), 0.)).xyz,
@@ -776,7 +783,7 @@ namespace MWRender
         auto& data = *mData;
         if (mReflection)
         {
-            const auto area = waterRegion(inverse, projection, height, config.mReflection);
+            const auto area = underwater ? VkRect2D{} : waterRegion(inverse, projection, height, config.mReflection);
             // VSG pushes the camera's dynamic viewport when entering a View.
             // Set it on the camera so it also applies to bins and recompiled branches.
             mReflection->viewportState->set(area.offset.x, area.offset.y, area.extent.width, area.extent.height);
@@ -826,7 +833,9 @@ namespace MWRender
             float(mReflection && mReflection->viewportState->scissors.front().extent.width),
             float(water.mShader && water.mRefraction), float(water.mRainRippleDetail.get()) };
         const auto clip = projection * look.transform();
-        const bool reuse = config.mTemporal && !changed && vsg::length(look.eye - mPreviousEye) < 512.;
+        const bool reuse = config.mTemporal && !changed && underwater == mPreviousUnderwater
+            && vsg::length(look.eye - mPreviousEye) < 512.;
+        mPreviousUnderwater = underwater;
         const auto reprojection = reuse ? mPreviousClip * vsg::inverse(clip) : vsg::dmat4{};
         for (unsigned i = 0; i < 4; ++i)
             data[14 + i] = vsg::vec4(reprojection[i]);

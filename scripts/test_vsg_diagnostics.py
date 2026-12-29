@@ -184,6 +184,24 @@ def run(binary, data, profile, oblivion):
                            "object paging = true\nobject paging active grid = true\n"
                            "[Water]\nshader = true\nreflection detail = 2\n"
                            "[Shadows]\nenable shadows = true\nobject shadows = true\nterrain shadows = true\n")
+    with (scripts / "world_ui.v2.lua").open("a", encoding="utf-8") as world_ui:
+        world_ui.write("""
+local profile = table.clone(Game.LightingProfile)
+profile.SunScattering = nil
+profile.SkyLight = nil
+LightingService:SetProfile(profile)
+for _, field in { 'SunScattering', 'SkyLight' } do
+    for _, invalid in { -0.1, 1.1, 0 / 0 } do
+        profile[field] = invalid
+        assert(not pcall(function()
+            LightingService:SetProfile(profile)
+        end))
+    end
+    profile[field] = nil
+end
+LightingService:SetProfile(Game.LightingProfile)
+print('LIGHTING_PROFILE_OK')
+""")
     entry = scripts / "diagnostics.v2.lua"
     source = entry.read_text(encoding="utf-8")
     entry.write_text(source.replace("    Diagnostics.new()", "    local overlay = Diagnostics.new()\n" + CHECK),
@@ -197,7 +215,7 @@ def run(binary, data, profile, oblivion):
     text = log.read_text(encoding="utf-8", errors="replace")
     if " E] " in text or "STATS_OK" not in text or "DIAGNOSTICS_PASSED" not in text or "Quitting peacefully" not in text:
         raise SystemExit(f"Diagnostics failed in {log}")
-    if not re.search(r"VSG effects: .* hdr=1", text):
+    if "LIGHTING_PROFILE_OK" not in text or not re.search(r"VSG effects: .* hdr=1", text):
         raise SystemExit(f"World lighting profile was not applied in {log}")
     # Probe both accent rails to verify panel visibility independently of world art.
     for frame, left, right in ((120, 0, False), (220, 1, False), (280, 2, False),

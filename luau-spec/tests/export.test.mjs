@@ -14,7 +14,7 @@ function member(type, group, name) {
 test('world lighting exposes a complete client profile', () => {
     assert.ok(member('Services', 'properties', 'LightingService'));
     assert.ok(member('LightingService', 'methods', 'SetProfile'));
-    for (const field of ['Exposure', 'AmbientOcclusion', 'ContactShadows', 'ShadowSoftness'])
+    for (const field of ['Exposure', 'AmbientOcclusion', 'ContactShadows', 'ShadowSoftness', 'SunScattering', 'SkyLight'])
         assert.ok(member('LightingProfile', 'properties', field));
 });
 

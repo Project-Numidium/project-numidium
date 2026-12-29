@@ -1,4 +1,6 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "scattering.glsl"
 layout(location=0) in vec3 ray;
 layout(location=1) in vec3 uvAlpha;
 layout(location=2) flat in int layer;
@@ -39,23 +41,25 @@ void main()
         outColor = vec4(encode(scene.fog.rgb),1);
         return;
     }
+    vec3 dir = normalize(ray);
+    float alignment = max(0,dot(dir,env.sun.xyz/max(.00001,length(env.sun.xyz))));
+    vec3 scattered = encode(scene.sun.rgb)*(env.cloud.w*sunPhase(alignment));
     if (layer >= 2)
     {
         vec4 cloud = layer == 2 ? texture(surfaceMap,uvAlpha.xy) : texture(nextClouds,uvAlpha.xy);
         float opacity = layer == 2 ? 1-env.weather.y : env.weather.y;
         vec3 color = mix(scene.fog.rgb,clamp(cloud.rgb*env.cloud.rgb,0,1),uvAlpha.z);
-        outColor = vec4(encode(color),cloud.a*opacity*uvAlpha.z);
+        // Thin cloud edges transmit more sunlight than dense centers.
+        outColor = vec4(encode(color)+scattered*(1-cloud.a),cloud.a*opacity*uvAlpha.z);
         return;
     }
-    vec3 dir = normalize(ray);
     // The atmosphere mesh interpolates the transition from fog at the
     // horizon to the current weather colour. Fill the zenith above it.
     float fade = layer == 1 ? uvAlpha.z : smoothstep(0,.45,dir.z);
-    float alignment = max(0,dot(dir,env.sun.xyz/max(.00001,length(env.sun.xyz))));
     float halo = .3*pow(alignment,64)*env.sun.w;
     vec3 sky = mix(scene.fog.rgb,env.sky.rgb,fade) + scene.sun.rgb*halo;
     sky = mix(sky,env.disc.rgb,env.disc.a*smoothstep(.9994,.9997,alignment));
     sky = drawMoon(sky,dir,0,masser,masserMask);
     sky = drawMoon(sky,dir,3,secunda,secundaMask);
-    outColor = vec4(encode(sky),1);
+    outColor = vec4(encode(sky)+scattered,1);
 }
