@@ -13,6 +13,8 @@ namespace MWRender
 {
     namespace
     {
+        constexpr auto queryCount = VsgFrames::timestampCount;
+
         struct Timestamp final : vsg::Inherit<vsg::Command, Timestamp>
         {
             VkQueryPool mPool;
@@ -28,10 +30,10 @@ namespace MWRender
             {
                 const bool start = mPoint == VsgFrames::TimestampPoint::Start;
                 if (start)
-                    vkCmdResetQueryPool(cmd.vk(), mPool, mSlot * 3, 3);
+                    vkCmdResetQueryPool(cmd.vk(), mPool, mSlot * queryCount, queryCount);
                 vkCmdWriteTimestamp(cmd.vk(),
                     start ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT : VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, mPool,
-                    mSlot * 3 + static_cast<unsigned>(mPoint));
+                    mSlot * queryCount + static_cast<unsigned>(mPoint));
             }
         };
     }
@@ -79,7 +81,7 @@ namespace MWRender
         VkQueryPoolCreateInfo info{};
         info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
         info.queryType = VK_QUERY_TYPE_TIMESTAMP;
-        info.queryCount = 3 * static_cast<uint32_t>(mSlots.size());
+        info.queryCount = queryCount * static_cast<uint32_t>(mSlots.size());
         if (vkCreateQueryPool(mDevice->vk(), &info, nullptr, &mQueries) != VK_SUCCESS)
             Log(Debug::Warning) << "VSG GPU timestamps unavailable";
     }
@@ -105,14 +107,17 @@ namespace MWRender
             throw std::runtime_error("Vulkan frame did not complete");
         fence = {};
         mSlots[slot].mRetired.clear();
-        uint64_t ticks[3]{};
+        uint64_t ticks[queryCount]{};
         if (mQueries
-            && vkGetQueryPoolResults(
-                   mDevice->vk(), mQueries, slot * 3, 3, sizeof(ticks), ticks, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT)
+            && vkGetQueryPoolResults(mDevice->vk(), mQueries, slot * queryCount, queryCount, sizeof(ticks), ticks,
+                   sizeof(uint64_t), VK_QUERY_RESULT_64_BIT)
                 == VK_SUCCESS)
         {
-            mTotals[GpuPrepare] += ((ticks[1] - ticks[0]) & mTimestampMask) * mPeriod;
-            mTotals[Gpu] += ((ticks[2] - ticks[0]) & mTimestampMask) * mPeriod;
+            // Submission order is upload, shadow workers, reflection, then main.
+            // Use adjacent bottom-of-pipe stamps without serializing the queues.
+            for (unsigned i = 1; i < queryCount; ++i)
+                mTotals[GpuPrepare + i - 1] += ((ticks[i] - ticks[i - 1]) & mTimestampMask) * mPeriod;
+            mTotals[Gpu] += ((ticks[queryCount - 1] - ticks[0]) & mTimestampMask) * mPeriod;
             ++mGpuSamples;
         }
     }
@@ -253,6 +258,9 @@ namespace MWRender
                          << " ui=" << t[Ui] / mSamples << " acquire=" << t[Acquire] / mSamples
                          << " record+submit=" << t[Submit] / mSamples << " present=" << t[Present] / mSamples
                          << " gpuPrepare=" << (mGpuSamples ? t[GpuPrepare] / mGpuSamples : -1.)
+                         << " gpuShadows=" << (mGpuSamples ? t[GpuShadows] / mGpuSamples : -1.)
+                         << " gpuReflection=" << (mGpuSamples ? t[GpuReflection] / mGpuSamples : -1.)
+                         << " gpuMain=" << (mGpuSamples ? t[GpuMain] / mGpuSamples : -1.)
                          << " gpu=" << (mGpuSamples ? t[Gpu] / mGpuSamples : -1.);
         mTotals.fill(0);
         mSamples = mGpuSamples = 0;

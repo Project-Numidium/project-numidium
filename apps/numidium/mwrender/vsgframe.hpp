@@ -30,7 +30,7 @@ namespace MWRender
         uint64_t mTimestampMask = 0;
         double mPeriod = 0;
         Clock::time_point mLast;
-        std::array<double, 9> mTotals{};
+        std::array<double, 12> mTotals{};
         unsigned mSamples = 0;
         unsigned mGpuSamples = 0;
 
@@ -70,7 +70,10 @@ namespace MWRender
             Submit,
             Present,
             Gpu,
-            GpuPrepare
+            GpuPrepare,
+            GpuShadows,
+            GpuReflection,
+            GpuMain
         };
         VsgFrames(vsg::Window& window, int family);
         ~VsgFrames();
@@ -82,8 +85,12 @@ namespace MWRender
         {
             Start,
             Prepared,
-            Rendered
+            Shadows,
+            Reflection,
+            Rendered,
+            Count
         };
+        static constexpr unsigned timestampCount = static_cast<unsigned>(TimestampPoint::Count);
         void attach(vsg::CommandGraph& graph, TimestampPoint point);
         VkResult submit(vsg::RecordAndSubmitTask& task, vsg::ref_ptr<vsg::FrameStamp> stamp);
         void finish(bool capture);

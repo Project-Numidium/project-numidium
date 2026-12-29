@@ -498,6 +498,8 @@ namespace MWRender
                     mPass
                         = addUiPass(*mAdapter, *mUploads, { *mGraph, *mReflection, mShadows }, scene, mPreviews, mPass);
                     mFrames->attach(*mUploads, VsgFrames::TimestampPoint::Prepared);
+                    mFrames->attach(*mShadows.back(), VsgFrames::TimestampPoint::Shadows);
+                    mFrames->attach(*mReflection, VsgFrames::TimestampPoint::Reflection);
                     mFrames->attach(*mGraph, VsgFrames::TimestampPoint::Rendered);
                     // Compile contexts are specific to the set of views.
                     mViewer->compileManager = {};
