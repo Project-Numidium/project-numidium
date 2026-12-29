@@ -1,11 +1,31 @@
 #include "positionattitudetransform.hpp"
 
+#include <components/misc/convert.hpp>
+#include <components/render/hierarchy.hpp>
+
 namespace SceneUtil
 {
 
     PositionAttitudeTransform::PositionAttitudeTransform()
         : _scale(1.0, 1.0, 1.0)
     {
+    }
+
+    osg::BoundingSphere PositionAttitudeTransform::computeBound() const
+    {
+        auto bound = osg::Transform::computeBound();
+        if (mModel)
+        {
+            const osg::BoundingBox box(Misc::Convert::toOsg(glm::vec3(mModel->mMin)),
+                Misc::Convert::toOsg(glm::vec3(mModel->mMax)));
+            osg::Matrix matrix;
+            computeLocalToWorldMatrix(matrix, nullptr);
+            osg::BoundingBox transformed;
+            for (unsigned i = 0; i < 8; ++i)
+                transformed.expandBy(box.corner(i) * matrix);
+            bound.expandBy(transformed);
+        }
+        return bound;
     }
 
     bool PositionAttitudeTransform::computeLocalToWorldMatrix(osg::Matrix& matrix, osg::NodeVisitor*) const

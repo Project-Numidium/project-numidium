@@ -2,23 +2,19 @@
 
 #include <cmath>
 
-#include <osg/BlendFunc>
-#include <osg/Camera>
-#include <osg/Fog>
 #include <osg/PositionAttitudeTransform>
 #include <osg/Texture2D>
 #include <osg/ValueObject>
-#include <osgUtil/IntersectionVisitor>
 #include <osgUtil/UpdateVisitor>
-#include <osgUtil/LineSegmentIntersector>
 
 #include <components/debug/debuglog.hpp>
 #include <components/fallback/fallback.hpp>
+#include <components/misc/convert.hpp>
 #include <components/myguiplatform/myguitexture.hpp>
+#include <components/render/hierarchy.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
-#include <components/sceneutil/depth.hpp>
-#include <components/sceneutil/fog.hpp>
+#include <components/sceneutil/frameextractor.hpp>
 #include <components/sceneutil/lightmanager.hpp>
 #include <components/sceneutil/material.hpp>
 #include <components/sceneutil/nodecallback.hpp>
@@ -85,64 +81,7 @@ namespace MWRender
         osg::ref_ptr<osg::Node> mSubgraph;
     };
 
-    // Set up alpha blending mode to avoid issues caused by transparent objects writing onto the alpha value of the FBO
-    // This makes the RTT have premultiplied alpha, though, so the source blend factor must be GL_ONE when it's applied
-    class SetUpBlendVisitor : public osg::NodeVisitor
-    {
-    public:
-        SetUpBlendVisitor()
-            : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
-        {
-        }
-
-        void apply(osg::Node& node) override
-        {
-            if (osg::ref_ptr<osg::StateSet> stateset = node.getStateSet())
-            {
-                osg::ref_ptr<osg::StateSet> newStateSet;
-                if (stateset->getAttribute(osg::StateAttribute::BLENDFUNC)
-                    || stateset->getBinNumber() == osg::StateSet::TRANSPARENT_BIN)
-                {
-                    osg::BlendFunc* blendFunc
-                        = static_cast<osg::BlendFunc*>(stateset->getAttribute(osg::StateAttribute::BLENDFUNC));
-
-                    if (blendFunc)
-                    {
-                        newStateSet = new osg::StateSet(*stateset, osg::CopyOp::SHALLOW_COPY);
-                        node.setStateSet(newStateSet);
-                        osg::ref_ptr<osg::BlendFunc> newBlendFunc = new osg::BlendFunc(*blendFunc);
-                        newStateSet->setAttribute(newBlendFunc, osg::StateAttribute::ON);
-                        // I *think* (based on some by-hand maths) that the RGB and dest alpha factors are unchanged,
-                        // and only dest determines source alpha factor This has the benefit of being idempotent if we
-                        // assume nothing used glBlendFuncSeparate before we touched it
-                        if (blendFunc->getDestination() == osg::BlendFunc::ONE_MINUS_SRC_ALPHA)
-                            newBlendFunc->setSourceAlpha(osg::BlendFunc::ONE);
-                        else if (blendFunc->getDestination() == osg::BlendFunc::ONE)
-                            newBlendFunc->setSourceAlpha(osg::BlendFunc::ZERO);
-                        // Other setups barely exist in the wild and aren't worth supporting as they're not equippable
-                        // gear
-                        else
-                            Log(Debug::Info) << "Unable to adjust blend mode for character preview. Source factor 0x"
-                                             << std::hex << blendFunc->getSource() << ", destination factor 0x"
-                                             << blendFunc->getDestination() << std::dec;
-                    }
-                }
-                if (stateset->getMode(GL_BLEND) & osg::StateAttribute::ON)
-                {
-                    if (!newStateSet)
-                    {
-                        newStateSet = new osg::StateSet(*stateset, osg::CopyOp::SHALLOW_COPY);
-                        node.setStateSet(newStateSet);
-                    }
-                    newStateSet->setDefine("FORCE_OPAQUE", "0", osg::StateAttribute::ON);
-                }
-            }
-            traverse(node);
-        }
-    };
-
-    // A preview owns an isolated scene and a texture identity for the presenter.
-    // Only picking needs a CPU camera. No graphics context or framebuffer is attached.
+    // The presenter owns the preview render target. This node schedules the isolated animation update.
     class PreviewNode final : public osg::Node
     {
     public:
@@ -151,9 +90,7 @@ namespace MWRender
         {
             mTexture->setTextureSize(width, height);
             mTexture->setInternalFormat(GL_RGBA);
-            mPickingCamera->setReferenceFrame(osg::Camera::ABSOLUTE_RF);
-            mPickingCamera->setViewport(0, 0, width, height);
-            mPickingCamera->addChild(mGroup);
+            mSource->setRoot(*mGroup);
         }
 
         osg::Matrix projection() const
@@ -164,7 +101,7 @@ namespace MWRender
         void addChild(osg::Node* node) { mGroup->addChild(node); }
 
         osg::ref_ptr<osg::Texture2D> mTexture = new osg::Texture2D;
-        osg::ref_ptr<osg::Camera> mPickingCamera = new osg::Camera;
+        std::shared_ptr<SceneUtil::SceneBinding> mSource = std::make_shared<SceneUtil::SceneBinding>();
         void setViewMatrix(const osg::Matrixf& viewMatrix) { mViewMatrix = viewMatrix; }
 
         osg::ref_ptr<osg::Group> mGroup = new osg::Group;
@@ -212,35 +149,9 @@ namespace MWRender
             },
             resourceSystem);
         osg::ref_ptr<osg::StateSet> stateset = lightManager->getOrCreateStateSet();
-        stateset->setDefine("FORCE_OPAQUE", "1", osg::StateAttribute::ON);
-        stateset->setMode(GL_NORMALIZE, osg::StateAttribute::ON);
-        stateset->setMode(GL_CULL_FACE, osg::StateAttribute::ON);
         osg::ref_ptr<SceneUtil::Material> defaultMat(new SceneUtil::Material);
         defaultMat->updateStateSet(stateset);
         stateset->setAttribute(defaultMat);
-
-
-        SceneUtil::disableFog(*stateset, osg::StateAttribute::ON | osg::StateAttribute::OVERRIDE);
-
-        // TODO: Clean up this mess of loose uniforms that shaders depend on.
-        // turn off sky blending
-        stateset->addUniform(new osg::Uniform("far", 10000000.0f));
-        stateset->addUniform(new osg::Uniform("near", PreviewNode::znear));
-        stateset->addUniform(new osg::Uniform("skyBlendingStart", 8000000.0f));
-        stateset->addUniform(
-            new osg::Uniform("screenRes", osg::Vec2f{ static_cast<float>(sizeX), static_cast<float>(sizeY) }));
-        stateset->addUniform(new osg::Uniform("alpha", 1.f));
-        stateset->addUniform(new osg::Uniform("actorFade", 1.f));
-
-        osg::ref_ptr<osg::Texture2D> dummyTexture = new osg::Texture2D();
-        dummyTexture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
-        dummyTexture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
-        dummyTexture->setInternalFormat(GL_DEPTH_COMPONENT);
-        dummyTexture->setTextureSize(1, 1);
-        // This might clash with a shadow map, so make sure it doesn't cast shadows
-        dummyTexture->setShadowComparison(true);
-        dummyTexture->setShadowCompareFunc(osg::Texture::ShadowCompareFunc::ALWAYS);
-        stateset->setTextureAttribute(7, dummyTexture, osg::StateAttribute::ON);
 
         auto light = std::make_shared<SceneUtil::Light>();
         float diffuseR = Fallback::Map::getFloat("Inventory_DirectionalDiffuseR");
@@ -312,7 +223,6 @@ namespace MWRender
         {
             node.mProjection = osg::Matrix::perspective(settings.mFov, aspect, n, f);
         }
-        root().getOrCreateStateSet()->getUniform("near")->set(settings.mNear);
         auto light = node.mLights->getSunlight();
         light->setPosition(osg::Vec4f(settings.mDirection, 0));
         light->setDiffuse(settings.mDiffuse);
@@ -349,22 +259,6 @@ namespace MWRender
         return mSizeY;
     }
 
-    void CharacterPreview::setBlendMode()
-    {
-        prepareModel(*mNode);
-    }
-
-    void PreviewScene::prepareModel(osg::Node& node)
-    {
-        SetUpBlendVisitor visitor;
-        node.accept(visitor);
-    }
-
-    void CharacterPreview::onSetup()
-    {
-        setBlendMode();
-    }
-
     namespace
     {
         // Texture ownership stays with the UI. A resized or closed scene invalidates the link.
@@ -382,9 +276,11 @@ namespace MWRender
         auto& node = *link->mNode;
         const auto light = node.mLights->getSunlight();
         const auto projection = node.projection();
-        return PreviewView{ node.mGroup.get(), node.mViewMatrix, osg::Matrixf(projection),
-            node.mProjection ? node.mClear : osg::Vec4f(), light->getAmbient(), light->getDiffuse(),
-            light->getPosition(), static_cast<unsigned>(node.mTexture->getTextureWidth()),
+        using Misc::Convert::toGlm;
+        return PreviewView{ node.mSource, toGlm(node.mViewMatrix), toGlm(osg::Matrixf(projection)),
+            toGlm(node.mProjection ? node.mClear : osg::Vec4f()), toGlm(light->getAmbient()),
+            toGlm(light->getDiffuse()), toGlm(light->getPosition()),
+            static_cast<unsigned>(node.mTexture->getTextureWidth()),
             static_cast<unsigned>(node.mTexture->getTextureHeight()) };
     }
 
@@ -500,7 +396,6 @@ namespace MWRender
 
         mAnimation->runAnimation(0.0f);
 
-        setBlendMode();
 
         redraw();
     }
@@ -522,33 +417,24 @@ namespace MWRender
 
     std::optional<SceneHit> PreviewScene::pick(double projX, double projY)
     {
-        // With Intersector::WINDOW, the intersection ratios are slightly inaccurate. Seems to be a
-        // precision issue - compiling with OSG_USE_FLOAT_MATRIX=0, Intersector::WINDOW works ok.
-        // Using Intersector::PROJECTION results in better precision because the start/end points and the model matrices
-        // don't go through as many transformations.
-        osg::ref_ptr<osgUtil::LineSegmentIntersector> intersector(
-            new osgUtil::LineSegmentIntersector(osgUtil::Intersector::PROJECTION, projX, projY));
-
-        intersector->setIntersectionLimit(osgUtil::LineSegmentIntersector::LIMIT_NEAREST);
-        osgUtil::IntersectionVisitor visitor(intersector);
-        visitor.setTraversalMode(osg::NodeVisitor::TRAVERSE_ACTIVE_CHILDREN);
-        // Set the traversal number from the last draw, so that the frame switch used for RigGeometry double buffering
-        // works correctly
-        visitor.setTraversalNumber(mDrawOnceCallback->getLastRenderedFrame());
-
-        // Picking must also work before any render traversal has applied the view.
-        auto* camera = mPreview->mPickingCamera.get();
-        camera->setViewMatrix(mPreview->mViewMatrix);
-        camera->setProjectionMatrix(mPreview->projection());
-        camera->accept(visitor);
-
-        if (intersector->containsIntersections())
-        {
-            osgUtil::LineSegmentIntersector::Intersection intersection = intersector->getFirstIntersection();
-            return SceneHit{ intersection.nodePath, intersection.getWorldIntersectPoint(),
-                intersection.getWorldIntersectNormal() };
-        }
-        return std::nullopt;
+        const auto inverse = glm::inverse(Misc::Convert::toGlmDouble(mPreview->projection())
+            * glm::dmat4(Misc::Convert::toGlm(mPreview->mViewMatrix)));
+        const auto unproject = [&](double z) {
+            const auto point = inverse * glm::dvec4(projX, projY, z, 1.);
+            return glm::dvec3(point) / point.w;
+        };
+        // The preview and slot picker use the same pose. Picking never advances the simulation.
+        auto& source = *mPreview->mSource;
+        const auto& scene = source.update(mDrawOnceCallback->getLastRenderedFrame());
+        const auto hit = Render::pick(scene, unproject(-1.), unproject(1.));
+        if (!hit)
+            return std::nullopt;
+        SceneHit result;
+        for (auto index : hit->mPath)
+            result.mPath.push_back(source.source(index));
+        result.mPosition = Misc::Convert::toOsg(glm::vec3(hit->mPosition));
+        result.mNormal = Misc::Convert::toOsg(glm::vec3(hit->mNormal));
+        return result;
     }
 
     void InventoryPreview::updatePtr(const MWWorld::Ptr& ptr)
@@ -558,7 +444,6 @@ namespace MWRender
 
     void InventoryPreview::onSetup()
     {
-        CharacterPreview::onSetup();
         osg::Vec3f scale(1.f, 1.f, 1.f);
         mCharacter.getClass().adjustScale(mCharacter, scale, true);
 
@@ -631,7 +516,6 @@ namespace MWRender
 
     void RaceSelectionPreview::onSetup()
     {
-        CharacterPreview::onSetup();
         mAnimation->play("idle", 1, BlendMask::BlendMask_All, false, 1.0f, "start", "stop", 0.0f, 0);
         mAnimation->runAnimation(0.f);
 

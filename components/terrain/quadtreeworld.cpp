@@ -477,6 +477,11 @@ namespace Terrain
             nv.getFrameStamp() ? nv.getFrameStamp()->getReferenceTime() : 0., &nv, nullptr);
     }
 
+    const osg::Node* QuadTreeWorld::activePageRoot() const
+    {
+        return mRootNode && mRootNode->getNumParents() ? mRootNode.get() : nullptr;
+    }
+
     void QuadTreeWorld::selectPages(PageView& pages, const osg::Vec3f& eye, double referenceTime)
     {
         ensureQuadTreeBuilt();

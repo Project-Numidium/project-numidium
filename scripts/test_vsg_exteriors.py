@@ -193,6 +193,7 @@ def check(binary, data, profile, cycles, renderer, night=False, effects=False):
                     memory.write(f"{elapsed:.2f},{resident}\n")
                     memory.flush()
                 time.sleep(0.5)
+    duration = time.monotonic() - start
     text = log.read_text(encoding="utf-8", errors="replace")
     if (process.returncode or " E] " in text or "EXTERIOR_RETURNED" not in text
             or text.count("PAGE_TRAVEL") != 4 * cycles + 2):
@@ -209,6 +210,11 @@ def check(binary, data, profile, cycles, renderer, night=False, effects=False):
         pages = re.findall(r"VSG terrain: (\d+) chunks, (\d+) reused, (\d+) object pages", text)
         if not any(int(n) and int(m) for n, _, m in pages) or "VSG paged parts:" not in text:
             raise SystemExit(f"Missing terrain or paged objects in {log}")
+        # The stock route has many copies of the same static materials. Catch one
+        # descriptor set per draw even on hardware fast enough to hide the stall.
+        materials = re.findall(r"VSG paged material sets: (\d+) cached, (\d+) reused", text)
+        if not any(int(cached) > 0 and int(reused) > 0 for cached, reused in materials):
+            raise SystemExit(f"No shared paged material bindings in {log}")
         if not re.search(r"VSG atmosphere: .*next=\S+ water=1", text) or "VSG client scene: live interior" not in text:
             raise SystemExit(f"Missing weather or cell transition in {log}")
         rain = text.split("next=textures/tx_sky_rainy.dds", 1)
@@ -233,7 +239,7 @@ def check(binary, data, profile, cycles, renderer, night=False, effects=False):
             raise SystemExit(f"Blank or frozen landscape in {profile}")
         print("Terrain updates", len(pages), "peak chunks", max(int(p[0]) for p in pages),
               "distinct views", len(views))
-    print("Travel passed", 4 * cycles + 2, "moves, peak resident MiB", max(samples, default=None))
+    print("Travel passed", 4 * cycles + 2, f"moves in {duration:.1f}s, peak resident MiB", max(samples, default=None))
 
 
 if __name__ == "__main__":

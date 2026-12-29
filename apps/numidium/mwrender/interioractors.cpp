@@ -4,24 +4,24 @@
 #include <components/lua/binding.hpp>
 #include <components/luav2/recordcatalog.hpp>
 #include <components/luav2/world.hpp>
-#include <components/misc/convert.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/lower.hpp>
 #include <components/nif/animation.hpp>
 #include <components/nif/egm.hpp>
 #include <components/nif/node.hpp>
+#include <components/nif/property.hpp>
+#include <components/nif/renderdata.hpp>
+#include <components/render/hierarchy.hpp>
 #include <components/resource/imagemanager.hpp>
 #include <components/resource/niffilemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
-#include <components/resource/scenemanager.hpp>
-#include <components/sceneutil/lightmanager.hpp>
-#include <components/sceneutil/riggeometry.hpp>
-#include <components/sceneutil/skeleton.hpp>
+#include <components/settings/values.hpp>
 #include <components/vfs/manager.hpp>
 
-#include <osg/MatrixTransform>
-#include <osg/PositionAttitudeTransform>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
+#include <cstring>
 #include <map>
 #include <set>
 
@@ -31,49 +31,147 @@ namespace MWRender
     {
         using namespace LuaUtil::Binding;
         using Path = VFS::Path::Normalized;
-        using Bones = std::map<std::string, osg::MatrixTransform*>;
         using Outfit = std::vector<Render::Attachment>;
 
-        // Change only this actor's neutral vertices. The cached mesh and all other
-        // instances retain the original bind geometry and shared skin weights.
-        struct ShapeVisitor final : osg::NodeVisitor
+        struct Part
         {
-            ShapeVisitor(std::vector<osg::Vec3f> offsets, std::istream* topology)
-                : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
-                , mOffsets(std::move(offsets))
-                , mTopology(topology)
-            {
-            }
-            std::vector<osg::Vec3f> mOffsets;
-            std::istream* mTopology;
-            bool mApplied = false;
-
-            void apply(osg::Drawable& drawable) override
-            {
-                auto* rig = dynamic_cast<SceneUtil::RigGeometry*>(&drawable);
-                if (mApplied)
-                    return;
-                auto* source = rig ? rig->getSourceGeometry().get() : drawable.asGeometry();
-                if (!source)
-                    return;
-                auto* positions = dynamic_cast<const osg::Vec3Array*>(source->getVertexArray());
-                if (!positions
-                    || (positions->size() != mOffsets.size()
-                        && (!mTopology || !Nif::matchesNeutralMesh(*mTopology, *positions, mOffsets.size()))))
-                    return;
-                osg::ref_ptr<osg::Vec3Array> vertices = new osg::Vec3Array(positions->begin(), positions->end());
-                Render::applyMorph(*vertices, mOffsets, 1.f);
-                if (rig)
-                {
-                    osg::ref_ptr<osg::Geometry> geometry = new osg::Geometry(*source, osg::CopyOp::SHALLOW_COPY);
-                    geometry->setVertexArray(vertices);
-                    rig->setSourceGeometry(geometry);
-                }
-                else
-                    source->setVertexArray(vertices);
-                mApplied = true;
-            }
+            std::shared_ptr<const Render::Mesh> mMesh;
+            Render::Surface mSurface;
+            glm::mat4 mBind{ 1.f };
         };
+
+        struct Instance
+        {
+            size_t mNode;
+            size_t mSocket = Render::NoParent;
+            glm::mat4 mOffset{ 1.f };
+            std::vector<size_t> mJoints;
+        };
+
+        template <class T, size_t N>
+        void copy(std::vector<T>& out, Render::FloatStream<N> stream)
+        {
+            static_assert(sizeof(T) == N * sizeof(float));
+            out.resize(stream.size());
+            if (!out.empty())
+                std::memcpy(out.data(), stream.mBytes.data(), out.size() * sizeof(T));
+        }
+
+        Render::TexturePtr texture(
+            Resource::ResourceSystem& resources, const Render::TextureView& view, std::string_view suffix = {})
+        {
+            if (const auto* path = std::get_if<std::string_view>(&view.mSource); path && !path->empty())
+            {
+                const auto& vfs = *resources.getVFS();
+                auto fixed = Misc::ResourceHelpers::correctTexturePath(Path(*path), vfs);
+                if (!suffix.empty())
+                {
+                    std::string name(fixed.value());
+                    const auto dot = name.rfind('.');
+                    if (dot == std::string::npos)
+                        return {};
+                    name.insert(dot, suffix);
+                    fixed = Path(name);
+                    if (!vfs.exists(fixed))
+                        return {};
+                }
+                return resources.getImageManager()->getImage(fixed);
+            }
+            if (const auto* pixels = std::get_if<Render::ImageView>(&view.mSource); pixels && suffix.empty())
+                return Render::embeddedTexture(*pixels);
+            return {};
+        }
+
+        void material(Render::Surface& surface, const Nif::NiAVObject& object, Resource::ResourceSystem& resources)
+        {
+            for (const auto& prop : object.mProperties)
+            {
+                if (prop.empty())
+                    continue;
+                if (auto* value = dynamic_cast<const Nif::NiMaterialProperty*>(prop.getPtr()))
+                {
+                    const auto data = Nif::describeMaterial(*value);
+                    auto& colors = *surface.mColors;
+                    colors.mDiffuse = glm::make_vec4(data.mDiffuse.data());
+                    colors.mAmbient = glm::make_vec4(data.mAmbient.data());
+                    colors.mEmission = glm::make_vec4(data.mEmissive.data());
+                    colors.mEmission.w = data.mEmissiveMultiplier;
+                    colors.mSpecular = glm::make_vec4(data.mSpecular.data());
+                    colors.mSpecular.w = data.mShininess;
+                }
+                if (auto* value = dynamic_cast<const Nif::NiVertexColorProperty*>(prop.getPtr()))
+                    surface.mColors->mVertexMode = static_cast<unsigned>(value->mVertexMode);
+                if (auto* alpha = dynamic_cast<const Nif::NiAlphaProperty*>(prop.getPtr()))
+                {
+                    surface.mBlend = alpha->useAlphaBlending();
+                    surface.mAdditive = static_cast<unsigned>(alpha->destinationBlendMode()) == 0;
+                    surface.mTest = alpha->useAlphaTesting() ? static_cast<unsigned>(alpha->alphaTestMode()) : 0;
+                    surface.mCutoff = alpha->mThreshold / 255.f;
+                }
+                using Textures = Nif::NiTexturingProperty;
+                if (auto* maps = dynamic_cast<const Textures*>(prop.getPtr()))
+                {
+                    if (auto base = Nif::describeTexture(*maps, Textures::BaseTexture))
+                    {
+                        surface.mBase = texture(resources, *base);
+                        if (Settings::shaders().mAutoUseObjectNormalMaps)
+                            surface.mNormal = texture(resources, *base, Settings::shaders().mNormalMapPattern.get());
+                    }
+                    if (auto glow = Nif::describeTexture(*maps, Textures::GlowTexture))
+                        surface.mGlow = texture(resources, *glow);
+                }
+            }
+        }
+
+        std::vector<Part> loadParts(Resource::ResourceSystem& resources, const Path& path)
+        {
+            const auto file = resources.getNifFileManager()->get(path);
+            const auto hierarchy = Nif::describeHierarchy(*file);
+            std::vector<Part> result;
+            const auto object = [&](const Render::SceneNode* node) -> const Nif::NiAVObject& {
+                return static_cast<const Nif::NiAVObject&>(*file->mRecords[node->mId - 1]);
+            };
+            hierarchy.traverse([&](size_t, Render::ScenePath nodes, const glm::dmat4& world) {
+                const auto* geometry = dynamic_cast<const Nif::NiGeometry*>(&object(nodes.back()));
+                if (!geometry)
+                    return;
+                const auto view = Nif::describeMesh(*geometry);
+                const auto triangles = Render::triangleIndices(view);
+                if (triangles.empty())
+                    return;
+                auto mesh = std::make_shared<Render::Mesh>();
+                copy(mesh->mPositions, view.mPositions);
+                copy(mesh->mNormals, view.mNormals);
+                copy(mesh->mColors, view.mColors);
+                if (!view.mTexCoords.empty())
+                    copy(mesh->mUV, view.mTexCoords.front());
+                mesh->mIndices.assign(triangles.begin(), triangles.end());
+                auto& part = result.emplace_back();
+                part.mBind = glm::mat4(world);
+                part.mSurface.mColors.emplace().mVertexMode
+                    = static_cast<unsigned>(Nif::NiVertexColorProperty::VertexMode::VertMode_SrcAmbDif);
+                for (const auto* node : nodes)
+                    material(part.mSurface, object(node), resources);
+                if (!geometry->mSkin.empty())
+                {
+                    const auto& instance = geometry->mSkin.get();
+                    mesh->mSkin = Nif::describeSkin(instance, mesh->mPositions.size());
+                    // Remove the skin's private rig transform before applying the shared character palette.
+                    glm::mat4 root(1.f);
+                    for (const auto* node : nodes)
+                    {
+                        if (node == nodes.back())
+                            break;
+                        root *= object(node).mTransform.matrix();
+                        if (!instance.mRoot.empty() && &object(node) == instance.mRoot.getPtr())
+                            break;
+                    }
+                    part.mBind = part.mBind * mesh->mSkin->mTransform * glm::inverse(root);
+                }
+                part.mMesh = std::move(mesh);
+            });
+            return result;
+        }
 
         std::vector<float> weights(const LuaV2::RecordDefinition& record, std::string_view field)
         {
@@ -115,8 +213,10 @@ namespace MWRender
 
         struct Actor
         {
-            osg::ref_ptr<osg::PositionAttitudeTransform> mRoot = new osg::PositionAttitudeTransform;
-            Bones mBones;
+            size_t mRoot = Render::NoParent;
+            glm::dvec3 mFeet{};
+            std::vector<glm::mat4> mLocal, mWorld;
+            std::vector<Instance> mParts;
             float mTime = 0;
             float mWalking = 0;
         };
@@ -125,7 +225,11 @@ namespace MWRender
     struct InteriorActors::Impl
     {
         Resource::ResourceSystem& mResources;
-        osg::Group& mParent;
+        Render::Hierarchy& mParent;
+        std::uint64_t mNextId = 1;
+        std::vector<size_t> mFree;
+        std::map<std::string, size_t, std::less<>> mBones;
+        std::map<Path, std::vector<Part>> mTemplates;
         std::map<Path, Path> mMorphs;
         std::vector<Render::Joint> mJoints;
         Nif::ActorClip mIdle;
@@ -133,7 +237,7 @@ namespace MWRender
         std::map<std::string, Outfit> mOutfits;
         std::map<std::string, Actor> mActors;
 
-        Impl(Resource::ResourceSystem& resources, osg::Group& parent)
+        Impl(Resource::ResourceSystem& resources, Render::Hierarchy& parent)
             : mResources(resources)
             , mParent(parent)
         {
@@ -165,7 +269,7 @@ namespace MWRender
             return result;
         }
 
-        void shape(osg::ref_ptr<osg::Node>& instance, const Path& path, const LuaV2::RecordDefinition& record)
+        void shape(std::vector<Part>& parts, const Path& path, const LuaV2::RecordDefinition& record)
         {
             auto file = mMorphs.find(path);
             if (file == mMorphs.end() || !mResources.getVFS()->exists(file->second))
@@ -183,18 +287,22 @@ namespace MWRender
                     tri.replace(extension, std::string::npos, ".tri");
                 const Path topology(tri);
                 auto metadata = mResources.getVFS()->exists(topology) ? mResources.getVFS()->get(topology) : nullptr;
-                ShapeVisitor visitor(Nif::readEgm(*input, symmetric, asymmetric), metadata.get());
-                osg::ref_ptr<osg::Node> copy
-                    = osg::clone(instance.get(), osg::CopyOp::DEEP_COPY_NODES | osg::CopyOp::DEEP_COPY_DRAWABLES);
-                copy->accept(visitor);
-                if (visitor.mApplied)
+                const auto offsets = Nif::readEgm(*input, symmetric, asymmetric);
+                for (auto& part : parts)
                 {
-                    instance = std::move(copy);
+                    const auto& positions = part.mMesh->mPositions;
+                    if (positions.size() != offsets.size()
+                        && (!metadata || !Nif::matchesNeutralMesh(*metadata, positions, offsets.size())))
+                        continue;
+                    // Only the actor with this face owns the new neutral mesh.
+                    auto copy = std::make_shared<Render::Mesh>(*part.mMesh);
+                    Render::applyMorph(copy->mPositions, offsets, 1.f);
+                    part.mMesh = std::move(copy);
                     Log(Debug::Verbose) << "Actor morph " << record.mId << " " << file->second.value() << " vertices "
-                                        << visitor.mOffsets.size();
+                                        << offsets.size();
+                    return;
                 }
-                else
-                    Log(Debug::Warning) << "No matching mesh for " << file->second.value();
+                Log(Debug::Warning) << "No matching mesh for " << file->second.value();
             }
             catch (const std::exception& error)
             {
@@ -202,50 +310,101 @@ namespace MWRender
             }
         }
 
+        size_t allocate()
+        {
+            size_t index = mParent.mNodes.size();
+            if (mFree.empty())
+                mParent.mNodes.emplace_back();
+            else
+            {
+                index = mFree.back();
+                mFree.pop_back();
+            }
+            mParent.mNodes[index].mId = mNextId++;
+            return index;
+        }
+
+        void release(size_t index)
+        {
+            mParent.mNodes[index] = {};
+            mFree.push_back(index);
+        }
+
         void create(Actor& actor, const Outfit& outfit, const LuaV2::RecordDefinition* record)
         {
-            auto* models = mResources.getSceneManager();
-            osg::ref_ptr<SceneUtil::Skeleton> rig = new SceneUtil::Skeleton;
-            std::vector<osg::MatrixTransform*> nodes;
+            actor.mRoot = allocate();
+            mParent.mRoots.push_back(actor.mRoot);
+            actor.mWorld.resize(mJoints.size());
             for (const auto& joint : mJoints)
-            {
-                osg::ref_ptr<osg::MatrixTransform> node = new osg::MatrixTransform(Misc::Convert::toOsg(joint.mBind));
-                node->setDataVariance(osg::Object::DYNAMIC);
-                node->setName(joint.mName);
-                osg::Group* parent
-                    = joint.mParent == Render::NoParent ? static_cast<osg::Group*>(rig.get()) : nodes[joint.mParent];
-                parent->addChild(node);
-                nodes.push_back(node);
-                actor.mBones.emplace(Misc::StringUtils::lowerCase(joint.mName), node.get());
-            }
-            rig->setActive(SceneUtil::Skeleton::Active);
-            // Keep the material hierarchy of each skin, but remove its private
-            // skeleton wrapper so geometry binds to the animated bones above.
+                actor.mLocal.push_back(joint.mBind);
             for (const auto& attachment : outfit)
             {
                 Path path(attachment.mModel);
-                auto part = models->getInstance(path);
+                auto it = mTemplates.find(path);
+                if (it == mTemplates.end())
+                    it = mTemplates.emplace(path, loadParts(mResources, path)).first;
+                auto parts = it->second;
                 if (record)
-                    shape(part, path, *record);
-                if (auto* skin = dynamic_cast<SceneUtil::Skeleton*>(part.get()))
-                    rig->addChild(new osg::Group(*skin));
-                else if (attachment.mJoint.empty())
-                    rig->addChild(part);
-                else if (auto bone = actor.mBones.find(attachment.mJoint); bone != actor.mBones.end())
+                    shape(parts, path, *record);
+                for (auto& part : parts)
                 {
-                    osg::ref_ptr<osg::MatrixTransform> socket = new osg::MatrixTransform(Misc::Convert::toOsg(attachment.mOffset));
-                    socket->addChild(part);
-                    bone->second->addChild(socket);
+                    const auto bone = mBones.find(attachment.mJoint);
+                    if (!part.mMesh->mSkin && !attachment.mJoint.empty() && bone == mBones.end())
+                        continue;
+                    auto& link = actor.mParts.emplace_back();
+                    link.mNode = allocate();
+                    mParent.mNodes[actor.mRoot].mChildren.push_back({ link.mNode });
+                    auto& node = mParent.mNodes[link.mNode];
+                    node.mMesh = std::move(part.mMesh);
+                    node.mSurface = std::make_unique<Render::Surface>(std::move(part.mSurface));
+                    node.mLocal = part.mBind;
+                    if (const auto& skin = node.mMesh->mSkin)
+                    {
+                        node.mDeformation = std::make_unique<Render::Deformation>();
+                        node.mDeformation->mPose.resize(skin->mBones.size());
+                        for (const auto& joint : skin->mBones)
+                        {
+                            const auto target = mBones.find(joint.mName);
+                            link.mJoints.push_back(target == mBones.end() ? Render::NoParent : target->second);
+                        }
+                    }
+                    else if (bone != mBones.end())
+                    {
+                        link.mSocket = bone->second;
+                        link.mOffset = attachment.mOffset * part.mBind;
+                    }
                 }
             }
-            actor.mRoot->addChild(rig);
-            actor.mRoot->addCullCallback(new SceneUtil::LightListCallback);
-            mParent.addChild(actor.mRoot);
+        }
+
+        void pose(Actor& actor, const Nif::ActorClip& clip)
+        {
+            for (const auto& [name, channel] : clip.mTracks)
+                if (const auto bone = mBones.find(name); bone != mBones.end())
+                {
+                    auto& local = actor.mLocal[bone->second];
+                    local = clip.sample(channel, actor.mTime, local);
+                }
+            for (size_t i = 0; i < mJoints.size(); ++i)
+            {
+                const auto parent = mJoints[i].mParent;
+                actor.mWorld[i] = parent == Render::NoParent ? actor.mLocal[i] : actor.mWorld[parent] * actor.mLocal[i];
+            }
+            for (const auto& part : actor.mParts)
+            {
+                auto& node = mParent.mNodes[part.mNode];
+                if (const auto& skin = node.mMesh->mSkin)
+                    skin->palette(node.mDeformation->mPose, [&](size_t i) {
+                        return part.mJoints[i] == Render::NoParent ? nullptr : &actor.mWorld[part.mJoints[i]];
+                    });
+                else if (part.mSocket != Render::NoParent)
+                    node.mLocal = actor.mWorld[part.mSocket] * part.mOffset;
+            }
         }
     };
 
     InteriorActors::InteriorActors(
-        lua_State* lua, std::string_view policy, Resource::ResourceSystem& resources, osg::Group& parent)
+        lua_State* lua, std::string_view policy, Resource::ResourceSystem& resources, Render::Hierarchy& parent)
         : mImpl(std::make_unique<Impl>(resources, parent))
     {
         StackGuard guard(lua);
@@ -263,6 +422,8 @@ namespace MWRender
         const auto head = Misc::StringUtils::lowerCase(field(lua, "HeadBone"));
         auto& files = *resources.getNifFileManager();
         mImpl->mJoints = Nif::describeSkeleton(*files.get(skeleton));
+        for (size_t i = 0; i < mImpl->mJoints.size(); ++i)
+            mImpl->mBones.emplace(Misc::StringUtils::lowerCase(mImpl->mJoints[i].mName), i);
         mImpl->mIdle.load(files.get(asset(field(lua, "Idle"))));
         mImpl->mWalk.load(files.get(asset(field(lua, "Walk"))));
         lua_rawgetfield(lua, -1, "Morphs");
@@ -316,24 +477,25 @@ namespace MWRender
                 view.create(actor, outfit->second, replica.mRecords ? replica.mRecords->find(record) : nullptr);
             }
             const auto& p = state.mPosition;
-            const osg::Vec3d feet(p.mX, p.mY, p.mZ);
-            if (!added && (actor.mRoot->getPosition() - feet).length2() > 0.01)
+            const glm::dvec3 feet(p.mX, p.mY, p.mZ);
+            const auto delta = actor.mFeet - feet;
+            if (!added && glm::dot(delta, delta) > 0.01)
                 actor.mWalking = 0.12f;
             else
                 actor.mWalking -= dt;
-            actor.mRoot->setPosition(feet);
-            actor.mRoot->setAttitude(osg::Quat(-state.mRotation.mZ, osg::Vec3d(0, 0, 1)));
+            actor.mFeet = feet;
+            view.mParent.mNodes[actor.mRoot].mLocal
+                = glm::rotate(glm::translate(glm::dmat4(1.), feet), -double(state.mRotation.mZ), glm::dvec3(0, 0, 1));
             actor.mTime += dt;
-            const auto& clip = actor.mWalking > 0 ? view.mWalk : view.mIdle;
-            for (const auto& [name, channel] : clip.mTracks)
-                if (const auto bone = actor.mBones.find(name); bone != actor.mBones.end())
-                    bone->second->setMatrix(Misc::Convert::toOsg(clip.sample(
-                        channel, actor.mTime, Misc::Convert::toGlm(osg::Matrixf(bone->second->getMatrix())))));
+            view.pose(actor, actor.mWalking > 0 ? view.mWalk : view.mIdle);
         }
         std::erase_if(view.mActors, [&](const auto& entry) {
             if (visible.contains(entry.first))
                 return false;
-            view.mParent.removeChild(entry.second.mRoot);
+            for (const auto& part : entry.second.mParts)
+                view.release(part.mNode);
+            std::erase(view.mParent.mRoots, entry.second.mRoot);
+            view.release(entry.second.mRoot);
             return true;
         });
     }

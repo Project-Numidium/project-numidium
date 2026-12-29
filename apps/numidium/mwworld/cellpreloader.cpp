@@ -16,6 +16,7 @@
 #include <components/misc/strings/lower.hpp>
 #include "../mwphysics/physicssystem.hpp"
 #include <components/resource/keyframemanager.hpp>
+#include <components/resource/niffilemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
 #include <components/terrain/view.hpp>
@@ -54,11 +55,13 @@ namespace MWWorld
         bool operator()(const MWWorld::ConstPtr& ptr)
         {
             ptr.getClass().getModelsToPreload(ptr, mOut);
+            mStatic.resize(mOut.size(), ptr.getType() == ESM::REC_STAT || ptr.getType() == ESM::REC_STAT4);
 
             return true;
         }
 
         std::vector<VFS::Path::NormalizedView>& mOut;
+        std::vector<bool>& mStatic;
     };
 
     /// Worker thread item: preload models in a cell.
@@ -66,13 +69,14 @@ namespace MWWorld
     {
     public:
         /// Constructor to be called from the main thread.
-        explicit PreloadItem(MWWorld::CellStore* cell, Resource::SceneManager* sceneManager,
+        explicit PreloadItem(MWWorld::CellStore* cell, Resource::ResourceSystem* resources,
             MWPhysics::PhysicsSystem* physics, Resource::KeyframeManager* keyframeManager,
             Terrain::World* terrain, MWRender::LandManager* landManager, bool preloadInstances)
             : mIsExterior(cell->getCell()->isExterior())
             , mCellLocation(cell->getCell()->getExteriorCellLocation())
             , mCellId(cell->getCell()->getId())
-            , mSceneManager(sceneManager)
+            , mSceneManager(resources->getSceneManager())
+            , mNifs(resources->getNifFileManager())
             , mPhysics(physics)
             , mKeyframeManager(keyframeManager)
             , mTerrain(terrain)
@@ -82,7 +86,7 @@ namespace MWWorld
         {
             mTerrainView = mTerrain->createView();
 
-            ListModelsVisitor visitor{ mMeshes };
+            ListModelsVisitor visitor{ mMeshes, mStatic };
             cell->forEachConst(visitor);
         }
 
@@ -107,8 +111,9 @@ namespace MWWorld
 
             VFS::Path::Normalized mesh;
             VFS::Path::Normalized kfname;
-            for (VFS::Path::NormalizedView path : mMeshes)
+            for (size_t i = 0; i < mMeshes.size(); ++i)
             {
+                const auto path = mMeshes[i];
                 if (mAbort)
                     break;
 
@@ -131,7 +136,11 @@ namespace MWWorld
                             mPreloadedOwnedObjects.insert(mKeyframeManager->get(kfname));
                     }
 
-                    mPreloadedObjects.insert(mSceneManager->getTemplate(mesh));
+                    auto model = mesh.extension() == nif && mStatic[i] ? mNifs->getStaticModel(mesh) : nullptr;
+                    if (model)
+                        mPreloadedOwnedObjects.insert(std::move(model));
+                    else
+                        mPreloadedObjects.insert(mSceneManager->getTemplate(mesh));
                     mPreloadedOwnedObjects.insert(mPhysics->preloadCollision(mesh, mPreloadInstances));
                 }
                 catch (const std::exception& e)
@@ -147,7 +156,9 @@ namespace MWWorld
         ESM::ExteriorCellLocation mCellLocation;
         ESM::RefId mCellId;
         std::vector<VFS::Path::NormalizedView> mMeshes;
+        std::vector<bool> mStatic;
         Resource::SceneManager* mSceneManager;
+        Resource::NifFileManager* mNifs;
         MWPhysics::PhysicsSystem* mPhysics;
         Resource::KeyframeManager* mKeyframeManager;
         Terrain::World* mTerrain;
@@ -281,7 +292,7 @@ namespace MWWorld
                 return;
         }
 
-        auto item = std::make_shared<PreloadItem>(&cell, mResourceSystem->getSceneManager(), mPhysics,
+        auto item = std::make_shared<PreloadItem>(&cell, mResourceSystem, mPhysics,
             mResourceSystem->getKeyframeManager(), mTerrain, mLandManager, mPreloadInstances);
         mWorkQueue->addWorkItem(item);
 

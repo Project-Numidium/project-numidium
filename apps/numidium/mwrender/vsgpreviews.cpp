@@ -1,4 +1,5 @@
 #include "vsgpreviews.hpp"
+
 #include "vsgviews.hpp"
 
 #include "characterpreview.hpp"
@@ -7,6 +8,8 @@
 #include "vsgscene.hpp"
 
 #include <components/debug/debuglog.hpp>
+#include <components/misc/convert.hpp>
+#include <components/render/hierarchy.hpp>
 #include <vsg/all.h>
 
 namespace MWRender
@@ -92,9 +95,9 @@ namespace MWRender
             mOnce = vsg::Switch::create();
             mOnce->addChild(true, mRender);
             PreviewView view{};
-            view.mProjection = map.mProjection;
-            view.mView = map.mView;
-            view.mClear = osg::Vec4(0, 0, 0, 1);
+            view.mProjection = Misc::Convert::toGlm(map.mProjection);
+            view.mView = Misc::Convert::toGlm(map.mView);
+            view.mClear = { 0, 0, 0, 1 };
             setCamera(view);
             auto camera
                 = vsg::Camera::create(mProjection, mLook, vsg::ViewportState::create(0, 0, map.mSize, map.mSize));
@@ -107,7 +110,6 @@ namespace MWRender
         {
             const auto w = view.mWidth, h = view.mHeight;
             mLights->properties.dataVariance = vsg::DYNAMIC_DATA;
-            mActors.setPreview(*view.mRoot);
             auto camera = vsg::Camera::create(mProjection, mLook, vsg::ViewportState::create(0, 0, w, h));
             mRender->addChild(sceneView(camera, unshadowedView(mActors.root())));
             Log(Debug::Verbose) << "VSG actor preview: " << w << "x" << h;
@@ -115,17 +117,19 @@ namespace MWRender
 
         void setCamera(const PreviewView& view)
         {
-            osg::Vec3d eye, center, up;
-            view.mView.getLookAt(eye, center, up);
-            mLook->eye.set(eye.x(), eye.y(), eye.z());
-            mLook->center.set(center.x(), center.y(), center.z());
-            mLook->up.set(up.x(), up.y(), up.z());
+            const auto pose = glm::inverse(glm::dmat4(view.mView));
+            const auto eye = pose[3];
+            const auto center = eye - pose[2];
+            const auto up = pose[1];
+            mLook->eye.set(eye.x, eye.y, eye.z);
+            mLook->center.set(center.x, center.y, center.z);
+            mLook->up.set(up.x, up.y, up.z);
             // Preserve the UI texture's bottom-left convention and map clip Z to reverse depth.
             auto& p = mProjection->mProjection;
             for (int i = 0; i < 4; ++i)
             {
                 for (int j = 0; j < 4; ++j)
-                    p[i][j] = view.mProjection(i, j);
+                    p[i][j] = view.mProjection[i][j];
                 p[i][2] = (p[i][3] - p[i][2]) * 0.5;
                 mRender->clearValues[0].color.float32[i] = view.mClear[i];
             }
@@ -136,13 +140,13 @@ namespace MWRender
             mSeen = true;
             setCamera(view);
             auto& data = *mLights;
-            const auto direction = view.mDirection * view.mView;
-            data[0] = vsg::vec4{ view.mAmbient.r(), view.mAmbient.g(), view.mAmbient.b(), 1 };
-            data[1] = vsg::vec4{ view.mDiffuse.r(), view.mDiffuse.g(), view.mDiffuse.b(), 1 };
-            data[2] = vsg::vec4{ direction.x(), direction.y(), direction.z(), 0 };
+            const auto direction = view.mView * view.mDirection;
+            data[0] = vsg::vec4{ view.mAmbient.r, view.mAmbient.g, view.mAmbient.b, 1 };
+            data[1] = vsg::vec4{ view.mDiffuse.r, view.mDiffuse.g, view.mDiffuse.b, 1 };
+            data[2] = vsg::vec4{ direction.x, direction.y, direction.z, 0 };
             data[4] = vsg::vec4{ 1e6f, 2e6f, 0, 0 };
             mLights->dirty();
-            return mActors.update(frame);
+            return mActors.update(view.mSource->sample({ frame, 0., 0., false }), VsgActors::Mode::Preview);
         }
     };
 

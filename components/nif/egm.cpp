@@ -18,7 +18,7 @@ namespace Nif
         }
     }
 
-    bool matchesNeutralMesh(std::istream& stream, std::span<const osg::Vec3f> positions, size_t total)
+    bool matchesNeutralMesh(std::istream& stream, std::span<const glm::vec3> positions, size_t total)
     {
         std::array<unsigned char, 64> header;
         if (!stream.read(reinterpret_cast<char*>(header.data()), header.size())
@@ -37,7 +37,7 @@ namespace Nif
         return true;
     }
 
-    std::vector<osg::Vec3f> readEgm(
+    std::vector<glm::vec3> readEgm(
         std::istream& stream, std::span<const float> symmetric, std::span<const float> asymmetric)
     {
         std::array<unsigned char, 64> header;
@@ -48,7 +48,7 @@ namespace Nif
         if (!count || count > 65535 || word(&header[12]) != symmetric.size() || word(&header[16]) != asymmetric.size()
             || symmetric.size() + asymmetric.size() > 1024)
             throw std::runtime_error("Incompatible EGM basis dimensions");
-        std::vector<osg::Vec3f> result(count);
+        std::vector<glm::vec3> result(count, glm::vec3(0.f));
         std::vector<unsigned char> data(4 + 6 * count);
         for (auto weights : { symmetric, asymmetric })
             for (const float weight : weights)

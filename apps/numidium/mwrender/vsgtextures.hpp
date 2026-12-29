@@ -1,6 +1,8 @@
 #ifndef NUMIDIUM_MWRENDER_VSGTEXTURES_HPP
 #define NUMIDIUM_MWRENDER_VSGTEXTURES_HPP
 
+#include "vsgpixels.hpp"
+
 #include <components/render/scene.hpp>
 #include <components/resource/imagemanager.hpp>
 #include <vsg/state/ImageInfo.h>

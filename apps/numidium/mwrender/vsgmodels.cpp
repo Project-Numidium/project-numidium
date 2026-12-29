@@ -11,6 +11,7 @@
 #include <components/nif/node.hpp>
 #include <components/nif/property.hpp>
 #include <components/nif/renderdata.hpp>
+#include <components/render/hierarchy.hpp>
 #include <components/resource/niffilemanager.hpp>
 
 #include <vsg/all.h>
@@ -34,11 +35,10 @@ namespace MWRender
         template <class Matrix>
         vsg::dmat4 transform(const Matrix& matrix)
         {
-            // OSG row vectors become VSG column vectors.
             vsg::dmat4 result;
             for (int i = 0; i < 4; ++i)
                 for (int j = 0; j < 4; ++j)
-                    result[i][j] = matrix(i, j);
+                    result[i][j] = matrix[i][j];
             return result;
         }
 
@@ -126,23 +126,7 @@ namespace MWRender
 
         vsg::ref_ptr<vsg::ushortArray> triangles(const Render::MeshView& mesh)
         {
-            std::vector<uint16_t> indices;
-            for (const auto& primitive : mesh.mPrimitives)
-            {
-                if (primitive.mTopology == Render::Topology::Lines)
-                    continue;
-                const auto src = primitive.mIndices;
-                const bool strip = primitive.mTopology == Render::Topology::TriangleStrip;
-                for (size_t i = 2; i < src.size(); i += strip ? 1 : 3)
-                {
-                    auto a = src[i - 2], b = src[i - 1], c = src[i];
-                    if (a == b || b == c || a == c || std::max({ a, b, c }) >= mesh.mPositions.size())
-                        continue;
-                    if (strip && i % 2)
-                        std::swap(a, b);
-                    indices.insert(indices.end(), { a, b, c });
-                }
-            }
+            const auto indices = Render::triangleIndices(mesh);
             if (indices.empty())
                 return {};
             auto result = vsg::ushortArray::create(static_cast<uint32_t>(indices.size()));
@@ -378,32 +362,28 @@ namespace MWRender
             size_t textures() const { return mTextures.size(); }
 
             template <class Emit>
-            void append(const Nif::NiAVObject& node, Properties props, std::vector<unsigned>& path,
-                const vsg::dmat4& parent, const Emit& emit)
+            void append(const Nif::NIFFile& file, const Emit& emit)
             {
-                if (node.isHidden() || node.mRecordType == Nif::RC_RootCollisionNode
-                    || std::ranges::find(path, node.mRecordIndex) != path.end())
-                    return;
-                props.inherit(node);
-                path.push_back(node.mRecordIndex);
-                const auto bind = parent * transform(node.mTransform.toMatrix());
-                if (const auto* shape = dynamic_cast<const Nif::NiGeometry*>(&node);
-                    shape && !props.skipGeometry(shape->mName))
-                {
-                    if (auto draw = geometry(Nif::describeMesh(*shape), props); draw.mNode)
-                        emit(bind, path, draw);
-                }
-                if (const auto* group = dynamic_cast<const Nif::NiNode*>(&node))
-                {
-                    const auto* selection = dynamic_cast<const Nif::NiSwitchNode*>(group);
-                    for (size_t i = 0; i < group->mChildren.size(); ++i)
+                const auto scene = Nif::describeHierarchy(file);
+                std::vector<Properties> stack;
+                std::vector<unsigned> records;
+                scene.traverse([&](size_t, Render::ScenePath path, const glm::dmat4& world) {
+                    const auto index = static_cast<unsigned>(path.back()->mId - 1);
+                    const auto& node = static_cast<const Nif::NiAVObject&>(*file.mRecords[index]);
+                    records.resize(path.size());
+                    records.back() = index;
+                    while (stack.size() >= path.size())
+                        stack.pop_back();
+                    auto props = stack.empty() ? Properties(file, node) : stack.back();
+                    props.inherit(node);
+                    stack.push_back(props);
+                    if (const auto* shape = dynamic_cast<const Nif::NiGeometry*>(&node);
+                        shape && !props.skipGeometry(shape->mName))
                     {
-                        const auto& child = group->mChildren[i];
-                        if (!child.empty() && (!selection || i == selection->mInitialIndex))
-                            append(*child.getPtr(), props, path, bind, emit);
+                        if (auto draw = geometry(Nif::describeMesh(*shape), props); draw.mNode)
+                            emit(transform(world), records, draw);
                     }
-                }
-                path.pop_back();
+                });
             }
         };
 
@@ -473,14 +453,9 @@ namespace MWRender
             {
                 const auto& [path, shapes] = jobs[i];
                 auto file = files.get(path);
-                std::vector<unsigned> indices;
-                for (const auto* object : file->mRoots)
-                    if (const auto* node = dynamic_cast<const Nif::NiAVObject*>(object))
-                        builder.append(*node, Properties(*file, *node), indices, vsg::dmat4{},
-                            [&](const auto& bind, const auto& records, const auto& geometry) {
-                                shapes->push_back(
-                                    { bind, records, geometry.mNode, geometry.mMesh, geometry.mTriangles });
-                            });
+                builder.append(*file, [&](const auto& bind, const auto& records, const auto& geometry) {
+                    shapes->push_back({ bind, records, geometry.mNode, geometry.mMesh, geometry.mTriangles });
+                });
             }
         };
         // Join before publishing the grid, including on exceptions. Small edits stay inline.
@@ -505,8 +480,9 @@ namespace MWRender
             instance.mScale = placement.mScale;
             const auto scale = placement.mScale;
             const auto& pos = placement.mPosition;
-            const auto matrix = transform(osg::Matrix::scale(scale, scale, scale)
-                * osg::Matrix::rotate(Misc::Convert::makeOsgQuat(pos)) * osg::Matrix::translate(pos.asVec3()));
+            const auto q = Misc::Convert::placementRotation(pos.rot);
+            const auto matrix = vsg::translate(double(pos.pos[0]), double(pos.pos[1]), double(pos.pos[2]))
+                * vsg::rotate(vsg::dquat(q.x, q.y, q.z, q.w)) * vsg::scale(double(scale));
             for (const auto& shape : instance.mShapes)
             {
                 auto& draw = instance.mDraws.emplace_back();

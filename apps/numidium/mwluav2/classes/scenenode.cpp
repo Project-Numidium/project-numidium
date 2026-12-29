@@ -118,10 +118,7 @@ namespace LuaV2
             node->mName = std::move(name);
             node->mKind = kind;
             if (model)
-            {
-                MWRender::PreviewScene::prepareModel(*model);
                 node->mTransform->addChild(model);
-            }
             view.mNodes.push_back(node);
             moveTo(*node, *ref.mNode.lock());
             if (kind == Kind::Player)

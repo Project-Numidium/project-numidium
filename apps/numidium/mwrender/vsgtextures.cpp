@@ -78,59 +78,10 @@ namespace MWRender
     // Procedural scene images and old material bindings can still arrive through the graph.
     vsg::ref_ptr<vsg::Data> copyVsgPixels(const osg::Image& source)
     {
-        if (const auto* pixels = SceneUtil::textureSource(source))
-            return copyVsgPixels(*pixels);
-        const auto width = static_cast<uint32_t>(source.s());
-        const auto height = static_cast<uint32_t>(source.t());
-        if (!source.data() || !width || !height || source.r() != 1)
+        const auto pixels = SceneUtil::retainTexture(source);
+        if (!pixels)
             throw std::runtime_error("Invalid 2D texture");
-        if (source.isCompressed())
-        {
-            vsg::Data::Properties properties;
-            properties.blockWidth = properties.blockHeight = 4;
-            properties.mipLevels = static_cast<uint8_t>(source.getNumMipmapLevels());
-            switch (source.getPixelFormat())
-            {
-                case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
-                    properties.format = VK_FORMAT_BC1_RGB_UNORM_BLOCK;
-                    break;
-                case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:
-                    properties.format = VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
-                    break;
-                case GL_COMPRESSED_RGBA_S3TC_DXT3_EXT:
-                    properties.format = VK_FORMAT_BC2_UNORM_BLOCK;
-                    break;
-                case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
-                    properties.format = VK_FORMAT_BC3_UNORM_BLOCK;
-                    break;
-                default:
-                    throw std::runtime_error("Unsupported compressed texture format");
-            }
-            // Array2D's dimension constructor allocates only level zero. Back its
-            // view with storage for the complete DDS chain, including sub-block mips.
-            auto storage = vsg::ubyteArray::create(source.getTotalSizeInBytesIncludingMipmaps());
-            vsg::ref_ptr<vsg::Data> data;
-            if (properties.format == VK_FORMAT_BC1_RGB_UNORM_BLOCK
-                || properties.format == VK_FORMAT_BC1_RGBA_UNORM_BLOCK)
-                data = vsg::block64Array2D::create(storage, 0, 8, (width + 3) / 4, (height + 3) / 4, properties);
-            else
-                data = vsg::block128Array2D::create(storage, 0, 16, (width + 3) / 4, (height + 3) / 4, properties);
-            if (data->dataSize() > storage->dataSize())
-                throw std::runtime_error("Truncated DDS mip chain");
-            std::memcpy(data->dataPointer(), source.data(), data->dataSize());
-            return data;
-        }
-
-        auto pixels = vsg::ubvec4Array2D::create(width, height);
-        pixels->properties.format = VK_FORMAT_R8G8B8A8_UNORM;
-        for (uint32_t y = 0; y < height; ++y)
-            for (uint32_t x = 0; x < width; ++x)
-            {
-                const auto color = source.getColor(x, y);
-                for (int k = 0; k < 4; ++k)
-                    pixels->at(x, y)[k] = static_cast<uint8_t>(std::clamp(color[k], 0.f, 1.f) * 255.f + 0.5f);
-            }
-        return pixels;
+        return copyVsgPixels(*pixels);
     }
 
     VsgTextures::VsgTextures(const VFS::Manager& vfs)

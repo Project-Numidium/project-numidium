@@ -3,15 +3,15 @@
 
 #include <filesystem>
 
-namespace osg
+namespace Render
 {
-    class Node;
+    struct HierarchySnapshot;
 }
 
 namespace MWRender
 {
     // showscenegraph dumps the logical hierarchy, without vertex or texture payloads.
-    void writeVsgHierarchy(const osg::Node& root, const std::filesystem::path& filename);
+    void writeVsgHierarchy(const Render::HierarchySnapshot& snapshot, const std::filesystem::path& filename);
 }
 
 #endif

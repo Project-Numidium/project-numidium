@@ -1,4 +1,6 @@
 #include <components/misc/pathhelpers.hpp>
+#include <components/nif/renderdata.hpp>
+#include <components/render/hierarchy.hpp>
 #include <components/render/image.hpp>
 #include <components/render/scene.hpp>
 #include <components/render/texture.hpp>
@@ -10,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 
@@ -38,6 +41,78 @@ namespace
             return;
         }
         throw std::runtime_error("Accepted truncated image");
+    }
+
+    void hierarchy()
+    {
+        Render::Hierarchy scene;
+        auto& nodes = scene.mNodes;
+        nodes.resize(5);
+        scene.mRoots = { 0 };
+        nodes[0].mChildren = { { 1 }, { 2 }, { 4, false } };
+        nodes[1].mChildren = { { 3 } };
+        nodes[2].mChildren = { { 3 } };
+        nodes[1].mMask = 1;
+        nodes[2].mMask = 2;
+        nodes[0].mSurface = std::make_unique<Render::Surface>();
+        nodes[0].mSurface->mBlend = true;
+        nodes[0].mSurface->mCutoff = .25f;
+        nodes[1].mSurface = std::make_unique<Render::Surface>();
+        nodes[1].mSurface->mBlend = false;
+        nodes[0].mLocal.emplace(1.)[3].x = 100;
+        nodes[1].mLocal.emplace(1.)[0].x = -2;
+        nodes[2].mLocal.emplace(1.)[3].x = 8;
+        nodes[2].mAbsolute = true;
+        nodes[3].mLocal.emplace(1.)[3].x = 3;
+        std::vector<double> positions;
+        const auto visit = [&](size_t i, Render::ScenePath path, const glm::dmat4& world) {
+            check(i != 4, "Disabled branch was visited");
+            if (i == 3)
+            {
+                positions.push_back(world[3].x);
+                const auto surface = Render::resolveSurface(path);
+                check(surface.mBlend == (path[1] == &nodes[2]) && surface.mCutoff == .25f, "Material inheritance");
+            }
+        };
+        scene.traverse(visit);
+        check(positions == std::vector<double>{ 94., 11. }, "Shared subtree lost per-instance transforms");
+        scene.mMask = 2;
+        positions.clear();
+        scene.traverse(visit);
+        check(positions == std::vector<double>{ 11. }, "Mask did not hide the mirrored subtree");
+        auto triangle = std::make_shared<Render::Mesh>();
+        triangle->mPositions = { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } };
+        triangle->mIndices = { 0, 1, 2 };
+        triangle->mSkin.emplace().setInfluences(std::vector<Render::Skin::Weights>(3, { { 0, 1.f } }));
+        nodes[3].mMesh = triangle;
+        nodes[3].mDeformation = std::make_unique<Render::Deformation>();
+        nodes[3].mDeformation->mPose.emplace_back(1.f)[3].z = 5;
+        auto hit = Render::pick(scene, { 11.2, .3, 6. }, { 11.2, .3, 2. });
+        check(hit && hit->mPath == std::vector<size_t>{ 0, 2, 3 } && hit->mFraction == .25, "Skinned picking");
+        check(!Render::pick(scene, { 11.2, .3, 6. }, { 11.2, .3, 5.5 }), "Hit beyond segment");
+        triangle->mPositions.insert(triangle->mPositions.end(), { { 0, 0, 4 }, { 1, 0, 4 }, { 0, 1, 4 } });
+        triangle->mIndices.insert(triangle->mIndices.end(), { 3, 4, 5 });
+        const auto hits = Render::intersections(scene, { 11.2, .3, 6. }, { 11.2, .3, 2. });
+        check(hits.size() == 2 && hits[0].mFirstVertex == 0 && hits[1].mFirstVertex == 3,
+            "Paged triangle ranges were lost");
+        nodes[3].mChildren.push_back({ 0 });
+        bool rejected = false;
+        try
+        {
+            scene.traverse(visit);
+        }
+        catch (const std::runtime_error&)
+        {
+            rejected = true;
+        }
+        check(rejected, "Accepted scene cycle");
+        Render::Deformation deformation;
+        deformation.mPositions.resize(1);
+        deformation.mMorphs = { { { 0, 1, 0 } }, { { 1, 2, 3 } } };
+        deformation.morph(std::array{ 1.f, .5f });
+        check(deformation.mPositions.front() == glm::vec3(.5f, 2.f, 1.5f), "Morph offsets");
+        deformation.morph(std::array{ 1.f, 0.f });
+        check(deformation.mPositions.front() == glm::vec3(0, 1, 0), "Morph reset");
     }
 
     void textures()
@@ -130,7 +205,7 @@ namespace
         Resource::ImageManager images(&vfs, 0);
         Resource::NifFileManager nifs(&vfs, nullptr);
         Resource::SptFileManager trees(&vfs, 0);
-        unsigned decoded = 0, failed = 0, models = 0;
+        unsigned decoded = 0, failed = 0, models = 0, immutable = 0;
         for (auto name : vfs.getRecursiveDirectoryIterator())
         {
             const auto ext = Misc::getFileExtension(name.value());
@@ -155,7 +230,21 @@ namespace
                 {
                     const auto asset = Resource::readModel(name, vfs, nifs, trees);
                     if (auto* nif = std::get_if<Nif::NIFFilePtr>(&asset))
+                    {
                         check(*nif != nullptr, "Missing NIF");
+                        if (const auto model = Nif::staticModel(**nif))
+                        {
+                            for (int axis = 0; axis < 3; ++axis)
+                                check(model->mMin[axis] <= model->mMax[axis], "Invalid native model bounds");
+                            ++immutable;
+                        }
+                        const auto scene = Nif::describeHierarchy(**nif);
+                        scene.traverse([](size_t, Render::ScenePath, const glm::dmat4& world) {
+                            for (int i = 0; i < 4; ++i)
+                                for (int j = 0; j < 4; ++j)
+                                    check(std::isfinite(world[i][j]), "Invalid scene transform");
+                        });
+                    }
                     if (auto* tree = std::get_if<Spt::SPTFilePtr>(&asset))
                         check(*tree != nullptr, "Missing SpeedTree");
                     ++models;
@@ -169,7 +258,8 @@ namespace
                 trees.clearCache();
             }
         }
-        std::cout << path << " textures=" << decoded << " failed=" << failed << " models=" << models << '\n';
+        std::cout << path << " textures=" << decoded << " failed=" << failed << " models=" << models
+                  << " immutable=" << immutable << '\n';
         check((decoded || models) && !failed, "Archive asset failures");
     }
 }
@@ -178,6 +268,7 @@ int main(int argc, char** argv)
 {
     try
     {
+        hierarchy();
         textures();
         for (int i = 1; i < argc; ++i)
             archive(argv[i]);

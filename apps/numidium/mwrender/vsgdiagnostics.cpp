@@ -1,72 +1,53 @@
 #include "vsgdiagnostics.hpp"
 
-#include <osg/Geometry>
-#include <osg/Transform>
+#include <components/render/hierarchy.hpp>
 
 #include <vsg/core/Value.h>
 #include <vsg/io/write.h>
 #include <vsg/nodes/MatrixTransform.h>
 
 #include <stdexcept>
-#include <unordered_map>
 
 namespace MWRender
 {
-    namespace
+    void writeVsgHierarchy(const Render::HierarchySnapshot& snapshot, const std::filesystem::path& filename)
     {
-        // Retain instancing in the dump and avoid expanding each shared subtree per placement.
-        struct Snapshot
+        const auto& scene = snapshot.mScene;
+        std::vector<vsg::ref_ptr<vsg::Group>> nodes;
+        nodes.reserve(scene.mNodes.size());
+        for (const auto& node : scene.mNodes)
         {
-            osg::NodeVisitor mVisitor;
-            std::unordered_map<const osg::Node*, vsg::ref_ptr<vsg::Group>> mNodes;
-
-            vsg::ref_ptr<vsg::Group> visit(const osg::Node& node)
+            const auto& info = snapshot.mInfo.at(nodes.size());
+            auto& result = nodes.emplace_back();
+            if (node.mLocal)
             {
-                if (const auto it = mNodes.find(&node); it != mNodes.end())
-                    return it->second;
-
-                vsg::ref_ptr<vsg::Group> result;
-                if (const auto* transform = node.asTransform())
-                {
-                    osg::Matrix matrix;
-                    transform->computeLocalToWorldMatrix(matrix, &mVisitor);
-                    vsg::dmat4 local;
-                    for (int i = 0; i < 4; ++i)
-                        for (int j = 0; j < 4; ++j)
-                            local[i][j] = matrix(i, j);
-                    result = vsg::MatrixTransform::create(local);
-                }
-                else
-                    result = vsg::Group::create();
-
-                mNodes.emplace(&node, result);
-                result->setValue("name", node.getName());
-                result->setValue("type", node.className());
-                result->setValue("mask", node.getNodeMask());
-                if (const auto* state = node.getStateSet())
-                {
-                    result->setValue("renderBin", state->getBinNumber());
-                    result->setValue("renderBinName", state->getBinName());
-                }
-                if (const auto* callback = node.getUpdateCallback())
-                    result->setValue("update", callback->className());
-                if (const auto* geometry = dynamic_cast<const osg::Geometry*>(&node))
-                {
-                    result->setValue("primitiveSets", geometry->getNumPrimitiveSets());
-                    if (const auto* vertices = geometry->getVertexArray())
-                        result->setValue("vertices", vertices->getNumElements());
-                }
-                if (const auto* group = node.asGroup())
-                    for (unsigned i = 0; i < group->getNumChildren(); ++i)
-                        result->addChild(visit(*group->getChild(i)));
-                return result;
+                vsg::dmat4 local;
+                for (unsigned i = 0; i < 4; ++i)
+                    for (unsigned j = 0; j < 4; ++j)
+                        local[i][j] = (*node.mLocal)[i][j];
+                result = vsg::MatrixTransform::create(local);
             }
-        };
-    }
-
-    void writeVsgHierarchy(const osg::Node& root, const std::filesystem::path& filename)
-    {
-        if (!vsg::write(Snapshot{}.visit(root), vsg::Path(filename.native())))
+            else
+                result = vsg::Group::create();
+            result->setValue("name", info.mName);
+            result->setValue("type", info.mType);
+            result->setValue("mask", node.mMask);
+            if (info.mBin)
+            {
+                result->setValue("renderBin", *info.mBin);
+                result->setValue("renderBinName", info.mBinName);
+            }
+            if (!info.mUpdate.empty())
+                result->setValue("update", info.mUpdate);
+            if (info.mPrimitives)
+                result->setValue("primitiveSets", *info.mPrimitives);
+            if (info.mVertices)
+                result->setValue("vertices", *info.mVertices);
+        }
+        for (size_t i = 0; i < nodes.size(); ++i)
+            for (auto edge : scene.mNodes[i].mChildren)
+                nodes[i]->addChild(nodes.at(edge.mIndex));
+        if (scene.mRoots.size() != 1 || !vsg::write(nodes.at(scene.mRoots.front()), vsg::Path(filename.native())))
             throw std::runtime_error("Failed to write VSG scene hierarchy");
     }
 }

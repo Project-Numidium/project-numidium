@@ -4,15 +4,10 @@
 #include <memory>
 #include <vector>
 
+#include <components/render/texture.hpp>
 #include <osg/Vec3f>
-#include <osg/ref_ptr>
 
 #include <components/vfs/pathutil.hpp>
-
-namespace osg
-{
-    class Image;
-}
 
 namespace Resource
 {
@@ -33,7 +28,7 @@ namespace MWRender
     class Water
     {
         std::unique_ptr<RippleSimulation> mSimulation;
-        std::vector<osg::ref_ptr<osg::Image>> mFrames;
+        std::vector<Render::TexturePtr> mFrames;
         bool mEnabled = true;
         bool mToggled = true;
         float mTop = 0;

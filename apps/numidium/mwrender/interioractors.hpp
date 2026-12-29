@@ -13,9 +13,9 @@ namespace Resource
 {
     class ResourceSystem;
 }
-namespace osg
+namespace Render
 {
-    class Group;
+    struct Hierarchy;
 }
 
 namespace MWRender
@@ -24,7 +24,7 @@ namespace MWRender
     {
     public:
         InteriorActors(
-            lua_State* lua, std::string_view policy, Resource::ResourceSystem& resources, osg::Group& parent);
+            lua_State* lua, std::string_view policy, Resource::ResourceSystem& resources, Render::Hierarchy& parent);
         ~InteriorActors();
         void update(const LuaV2::World& replica, std::string_view cell, std::string_view local, float dt);
 

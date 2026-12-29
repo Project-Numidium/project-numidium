@@ -1,21 +1,21 @@
 #include "renderingmanager.hpp"
 #include "../mwworld/worldmodel.hpp"
 #include "worldscene.hpp"
+#include <components/render/hierarchy.hpp>
+#include <components/sceneutil/frameextractor.hpp>
 #include <components/sceneutil/frameloop.hpp>
 
 #include <cstdlib>
 #include <sstream>
 
 #include <osg/ClipControl>
-#include <osg/ComputeBoundsVisitor>
 #include <osg/Group>
 #include <osg/Image>
 #include <osg/Matrix>
 #include <osg/UserDataContainer>
 
-
-#include <osgUtil/LineSegmentIntersector>
-
+#include <components/misc/convert.hpp>
+#include <glm/matrix.hpp>
 
 #include <components/myguiplatform/uipresenter.hpp>
 #include <components/nifosg/nifloader.hpp>
@@ -33,7 +33,6 @@
 
 #include <components/settings/values.hpp>
 
-#include <components/sceneutil/cullsafeboundsvisitor.hpp>
 #include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/lightmanager.hpp>
 #include <components/sceneutil/material.hpp>
@@ -90,43 +89,6 @@
 #include "util.hpp"
 #include "vismask.hpp"
 #include "water.hpp"
-
-namespace
-{
-    class LightManagerUpdateVisitor : public osg::NodeVisitor
-    {
-    public:
-        LightManagerUpdateVisitor()
-            : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
-        {
-            setNodeMaskOverride(~0u);
-        }
-
-        void apply(osg::Group& node) override
-        {
-            if (auto* lm = dynamic_cast<SceneUtil::LightManager*>(&node))
-            {
-                if (mDoThreadUnsafeOps)
-                {
-                    lm->updateMaxLights(Settings::shaders().mMaxLights);
-                    lm->enableClustered(Settings::shaders().mClusteredLighting);
-                }
-
-                lm->processChangedSettings(Settings::shaders().mLightRadiusMultiplier,
-                    Settings::shaders().mMaximumLightDistance, Settings::shaders().mLightFadeStart);
-
-                return;
-            }
-            traverse(node);
-        }
-
-        void setDoThreadUnsafeOps(bool doThreadUnsafeOps) { mDoThreadUnsafeOps = doThreadUnsafeOps; }
-
-    private:
-        bool mDoThreadUnsafeOps = false;
-    };
-
-}
 
 namespace MWRender
 {
@@ -602,6 +564,7 @@ namespace MWRender
                 mObjectPaging = newChunks.mObjectPaging.get();
             }
         }
+        mQueryPages.reset();
         mTerrain->enable(enable);
     }
 
@@ -756,7 +719,15 @@ namespace MWRender
                     if (child->getNodeMask() == Mask_Effect && child->asGroup())
                         effects.push_back(child->asGroup());
                 }
-                presenter->setEffects(*camera, effects);
+                if (effects.empty())
+                    mEffectSource.reset();
+                else
+                {
+                    if (!mEffectSource)
+                        mEffectSource = std::make_shared<SceneUtil::SceneBinding>();
+                    mEffectSource->setRoots(effects, camera->getCullMask());
+                }
+                presenter->setEffects(mEffectSource);
             }
         }
     }
@@ -840,219 +811,97 @@ namespace MWRender
         SceneUtil::PositionAttitudeTransform* baseNode = ptr.getRefData().getBaseNode();
         if (baseNode == nullptr)
             return {};
-        osg::ComputeBoundsVisitor computeBounds;
-        computeBounds.setTraversalMask(~ignoreMask);
-        baseNode->accept(computeBounds);
-        return computeBounds.getBoundingBox();
-    }
-
-    RenderingManager::RayResult getIntersectionResult(osgUtil::LineSegmentIntersector* intersector,
-        const osg::ref_ptr<osgUtil::IntersectionVisitor>& visitor, std::span<const MWWorld::Ptr> ignoreList = {},
-        const RenderingManager::RayFilter& filter = {})
-    {
-        constexpr auto nonObjectWorldMask = Mask_Terrain | Mask_Water;
-        RenderingManager::RayResult result;
-        result.mHit = false;
-        result.mRatio = 0;
-
-        if (!intersector->containsIntersections())
-            return result;
-
-        auto test = [&](const osgUtil::LineSegmentIntersector::Intersection& intersection) {
-            const MWWorld::Ptr* hitPtr = nullptr;
-            std::vector<const RefnumMarker*> refnumMarkers;
-            bool hitNonObjectWorld = false;
-            for (osg::Node* node : intersection.nodePath)
-            {
-                const auto& nodeMask = node->getNodeMask();
-                if (!hitNonObjectWorld)
-                    hitNonObjectWorld = nodeMask & nonObjectWorldMask;
-
-                SceneUtil::forEachUserData<MWWorld::Ptr>(*node, [&](const MWWorld::Ptr& ptr) {
-                    if (std::find(ignoreList.begin(), ignoreList.end(), ptr) == ignoreList.end())
-                        hitPtr = &ptr;
-                });
-                SceneUtil::forEachUserData<RefnumMarker>(
-                    *node, [&](const RefnumMarker& marker) { refnumMarkers.push_back(&marker); });
-            }
-
-            if (hitPtr)
-                result.mHitObject = *hitPtr;
-
-            unsigned int vertexCounter = 0;
-            for (unsigned int i = 0; i < refnumMarkers.size(); ++i)
-            {
-                unsigned int intersectionIndex = intersection.indexList.empty() ? 0 : intersection.indexList[0];
-                if (!refnumMarkers[i]->mNumVertices
-                    || (intersectionIndex >= vertexCounter
-                        && intersectionIndex < vertexCounter + refnumMarkers[i]->mNumVertices))
-                {
-                    auto it = std::find_if(
-                        ignoreList.begin(), ignoreList.end(), [target = refnumMarkers[i]->mRefnum](const auto& ptr) {
-                            return target == ptr.getCellRef().getRefNum();
-                        });
-
-                    if (it == ignoreList.end())
-                    {
-                        result.mHitRefnum = refnumMarkers[i]->mRefnum;
-                    }
-
-                    break;
-                }
-                vertexCounter += refnumMarkers[i]->mNumVertices;
-            }
-
-            if (!result.mHitObject.isEmpty() || result.mHitRefnum.isSet() || hitNonObjectWorld)
-            {
-                if (filter)
-                {
-                    auto object = result.mHitObject;
-                    if (object.isEmpty() && result.mHitRefnum.isSet())
-                        object = MWBase::Environment::get().getWorldModel()->getPtr(result.mHitRefnum);
-                    if (!filter(object))
-                    {
-                        result.mHitObject = {};
-                        result.mHitRefnum = {};
-                        return;
-                    }
-                }
-                result.mHit = true;
-                result.mHitPointWorld = intersection.getWorldIntersectPoint();
-                result.mHitNormalWorld = intersection.getWorldIntersectNormal();
-                result.mRatio = static_cast<float>(intersection.ratio);
-            }
-        };
-
-        if ((!filter && ignoreList.empty()) || intersector->getIntersectionLimit() != osgUtil::LineSegmentIntersector::NO_LIMIT)
-        {
-            test(intersector->getFirstIntersection());
-        }
-        else
-        {
-            for (const auto& intersection : intersector->getIntersections())
-            {
-                test(intersection);
-
-                if (result.mHit)
-                {
-                    break;
-                }
-            }
-        }
-
-        return result;
-    }
-
-    class IntersectionVisitorWithIgnoreList : public osgUtil::IntersectionVisitor
-    {
-    public:
-        bool skipTransform(osg::Transform& transform)
-        {
-            if (mContainsPagedRefs)
-                return false;
-
-            if (const MWWorld::Ptr* p = SceneUtil::findUserData<MWWorld::Ptr>(transform))
-                return std::find(mIgnoreList.begin(), mIgnoreList.end(), *p) != mIgnoreList.end();
-
-            return false;
-        }
-
-        void apply(osg::Transform& transform) override
-        {
-            if (skipTransform(transform))
-            {
-                return;
-            }
-            osgUtil::IntersectionVisitor::apply(transform);
-        }
-
-        void setIgnoreList(std::span<const MWWorld::Ptr> ignoreList) { mIgnoreList = ignoreList; }
-        void setContainsPagedRefs(bool contains) { mContainsPagedRefs = contains; }
-
-    private:
-        std::span<const MWWorld::Ptr> mIgnoreList;
-        bool mContainsPagedRefs = false;
-    };
-
-    osg::ref_ptr<osgUtil::IntersectionVisitor> RenderingManager::getIntersectionVisitor(
-        osgUtil::Intersector* intersector, bool ignorePlayer, bool ignoreActors, bool ignoreTerrain,
-        std::span<const MWWorld::Ptr> ignoreList)
-    {
-        if (!mIntersectionVisitor)
-            mIntersectionVisitor = new IntersectionVisitorWithIgnoreList;
-
-        mIntersectionVisitor->setIgnoreList(ignoreList);
-        mIntersectionVisitor->setContainsPagedRefs(false);
-
-        MWWorld::Scene* worldScene = MWBase::Environment::get().getWorldScene();
-        for (const auto& ptr : ignoreList)
-        {
-            if (worldScene->isPagedRef(ptr))
-            {
-                mIntersectionVisitor->setContainsPagedRefs(true);
-                intersector->setIntersectionLimit(osgUtil::LineSegmentIntersector::NO_LIMIT);
-                break;
-            }
-        }
-
-        mIntersectionVisitor->setTraversalNumber(mViewer->getFrameStamp()->getFrameNumber());
-        mIntersectionVisitor->setFrameStamp(mViewer->getFrameStamp());
-        mIntersectionVisitor->setIntersector(intersector);
-        // Terrain picks its LOD from the eye point.
-        mIntersectionVisitor->setReferenceEyePoint(osg::Vec3f());
-        mIntersectionVisitor->setReferenceEyePointCoordinateFrame(osgUtil::Intersector::VIEW);
-
-        unsigned int mask = ~0u;
-        mask &= ~(Mask_RenderToTexture | Mask_Sky | Mask_Debug | Mask_Effect | Mask_Water | Mask_SimpleWater
-            | Mask_Groundcover);
-        if (ignorePlayer)
-            mask &= ~(Mask_Player);
-        if (ignoreActors)
-            mask &= ~(Mask_Actor | Mask_Player);
-        if (ignoreTerrain)
-            mask &= ~(Mask_Terrain);
-
-        mIntersectionVisitor->setTraversalMask(mask);
-        return mIntersectionVisitor;
+        return SceneUtil::sceneBounds(*baseNode, ~ignoreMask);
     }
 
     RenderingManager::RayResult RenderingManager::castRay(const osg::Vec3f& origin, const osg::Vec3f& dest,
         bool ignorePlayer, bool ignoreActors, bool ignoreTerrain, std::span<const MWWorld::Ptr> ignoreList,
         const RayFilter& filter)
     {
-        osg::ref_ptr<osgUtil::LineSegmentIntersector> intersector(
-            new osgUtil::LineSegmentIntersector(osgUtil::LineSegmentIntersector::MODEL, origin, dest));
-        intersector->setIntersectionLimit(osgUtil::LineSegmentIntersector::LIMIT_NEAREST);
+        unsigned mask = ~(Mask_RenderToTexture | Mask_Sky | Mask_Debug | Mask_Effect | Mask_Water | Mask_SimpleWater
+            | Mask_Groundcover);
+        if (ignorePlayer)
+            mask &= ~Mask_Player;
+        if (ignoreActors)
+            mask &= ~(Mask_Actor | Mask_Player);
+        if (ignoreTerrain)
+            mask &= ~Mask_Terrain;
 
-        osg::ref_ptr<osgUtil::IntersectionVisitor> visitor
-            = getIntersectionVisitor(intersector, ignorePlayer, ignoreActors, ignoreTerrain, ignoreList);
-        if (filter)
-            intersector->setIntersectionLimit(osgUtil::LineSegmentIntersector::NO_LIMIT);
-        visitor->setReferenceEyePoint(origin);
-        visitor->setReferenceEyePointCoordinateFrame(osgUtil::Intersector::MODEL);
-        mRootNode->accept(*visitor);
+        const auto* stamp = mViewer->getFrameStamp();
+        SceneUtil::QueryPages pages;
+        if (auto* world = dynamic_cast<Terrain::QuadTreeWorld*>(mTerrain))
+        {
+            pages.mBranch = world->activePageRoot();
+            if (pages.mBranch && (!ignoreTerrain || mObjectPaging))
+            {
+                if (!mQueryPages)
+                    mQueryPages = std::make_unique<Terrain::PageView>();
+                world->selectPages(*mQueryPages, origin, stamp->getReferenceTime());
+                for (const auto& page : mQueryPages->mPages)
+                    pages.mRoots.push_back(page.mRoot.get());
+            }
+        }
 
-        return getIntersectionResult(intersector, mIntersectionVisitor, ignoreList, filter);
+        using namespace Misc::Convert;
+        const auto hits = SceneUtil::querySegment(*mRootNode, toGlmDouble(osg::Vec3d(origin)),
+            toGlmDouble(osg::Vec3d(dest)), mask, stamp->getFrameNumber(), pages);
+        for (const auto& hit : hits)
+        {
+            RayResult result{};
+            bool terrain = false;
+            unsigned offset = 0;
+            for (auto* node : hit.mPath)
+            {
+                terrain |= (node->getNodeMask() & (Mask_Terrain | Mask_Water)) != 0;
+                SceneUtil::forEachUserData<MWWorld::Ptr>(*node, [&](const MWWorld::Ptr& ptr) {
+                    result.mHitObject = ptr;
+                });
+                SceneUtil::forEachUserData<RefnumMarker>(*node, [&](const RefnumMarker& marker) {
+                    if (!result.mHitRefnum.isSet() && (!marker.mNumVertices
+                            || (hit.mFirstVertex >= offset && hit.mFirstVertex - offset < marker.mNumVertices)))
+                        result.mHitRefnum = marker.mRefnum;
+                    offset += marker.mNumVertices;
+                });
+            }
+            if (!terrain && result.mHitObject.isEmpty() && !result.mHitRefnum.isSet())
+                continue;
+            if (std::any_of(ignoreList.begin(), ignoreList.end(), [&](const MWWorld::Ptr& ignored) {
+                    return ignored == result.mHitObject
+                        || (result.mHitRefnum.isSet() && !ignored.isEmpty()
+                            && ignored.getCellRef().getRefNum() == result.mHitRefnum);
+                }))
+                continue;
+            if (filter)
+            {
+                auto object = result.mHitObject;
+                if (object.isEmpty() && result.mHitRefnum.isSet())
+                    object = MWBase::Environment::get().getWorldModel()->getPtr(result.mHitRefnum);
+                if (!filter(object))
+                    continue;
+            }
+            result.mHit = true;
+            result.mHitPointWorld = toOsg(glm::vec3(hit.mPosition));
+            result.mHitNormalWorld = toOsg(glm::vec3(hit.mNormal));
+            result.mRatio = static_cast<float>(hit.mFraction);
+            return result;
+        }
+        return {};
     }
 
     RenderingManager::RayResult RenderingManager::castCameraToViewportRay(
         const float nX, const float nY, float maxDistance, bool ignorePlayer, bool ignoreActors, bool ignoreTerrain)
     {
-        osg::ref_ptr<osgUtil::LineSegmentIntersector> intersector(new osgUtil::LineSegmentIntersector(
-            osgUtil::LineSegmentIntersector::PROJECTION, nX * 2.f - 1.f, nY * (-2.f) + 1.f));
-
-        osg::Vec3d dist(0.f, 0.f, -maxDistance);
-
-        dist = dist * mViewer->getCamera()->getProjectionMatrix();
-
-        osg::Vec3d end = intersector->getEnd();
-        end.z() = dist.z();
-        intersector->setEnd(end);
-        intersector->setIntersectionLimit(osgUtil::LineSegmentIntersector::LIMIT_NEAREST);
-
-        mViewer->getCamera()->accept(*getIntersectionVisitor(intersector, ignorePlayer, ignoreActors, ignoreTerrain));
-
-        return getIntersectionResult(intersector, mIntersectionVisitor);
+        if (!(maxDistance > 0.f))
+            return {};
+        const auto* camera = mViewer->getCamera();
+        const auto projection = Misc::Convert::toGlmDouble(camera->getProjectionMatrix());
+        const auto inverse = glm::inverse(projection * Misc::Convert::toGlmDouble(camera->getViewMatrix()));
+        const auto unproject = [&](double z) {
+            const auto p = inverse * glm::dvec4(nX * 2. - 1., 1. - nY * 2., z, 1.);
+            return Misc::Convert::toOsg(glm::vec3(p / p.w));
+        };
+        const auto clip = projection * glm::dvec4(0., 0., -maxDistance, 1.);
+        return castRay(unproject(-1.), unproject(clip.z / clip.w), ignorePlayer, ignoreActors, ignoreTerrain);
     }
 
     void RenderingManager::updatePtr(const MWWorld::Ptr& old, const MWWorld::Ptr& updated)
@@ -1370,16 +1219,13 @@ namespace MWRender
                 if (MWMechanics::getPlayer().isInCell())
                     configureAmbient(*MWMechanics::getPlayer().getCell()->getCell());
 
-                LightManagerUpdateVisitor visitor;
-                bool lightManagersUpdated = false;
 
                 if (it->second == "max lights" || it->second == "clustered lighting"
                     || it->second == "particle point lighting")
                 {
 
-                    visitor.setDoThreadUnsafeOps(true);
-                    mViewer->getSceneData()->accept(visitor);
-                    lightManagersUpdated = true;
+                    mSceneRoot->updateMaxLights(Settings::shaders().mMaxLights);
+                    mSceneRoot->enableClustered(Settings::shaders().mClusteredLighting);
 
                     auto defines = mResourceSystem->getSceneManager()->getShaderManager().getGlobalDefines();
                     for (const auto& [name, key] : getLightRoot()->getLightDefines())
@@ -1391,8 +1237,8 @@ namespace MWRender
 
                 }
 
-                if (!lightManagersUpdated)
-                    mViewer->getSceneData()->accept(visitor);
+                mSceneRoot->processChangedSettings(Settings::shaders().mLightRadiusMultiplier,
+                    Settings::shaders().mMaximumLightDistance, Settings::shaders().mLightFadeStart);
             }
             else if (it->first == "Post Processing" && it->second == "enabled")
             {
@@ -1460,10 +1306,7 @@ namespace MWRender
             return halfExtents;
 
         osg::ref_ptr<const osg::Node> node = mResourceSystem->getSceneManager()->getTemplate(modelName);
-        osg::ComputeBoundsVisitor computeBoundsVisitor;
-        computeBoundsVisitor.setTraversalMask(~(MWRender::Mask_ParticleSystem | MWRender::Mask_Effect));
-        const_cast<osg::Node*>(node.get())->accept(computeBoundsVisitor);
-        osg::BoundingBox bounds = computeBoundsVisitor.getBoundingBox();
+        const auto bounds = SceneUtil::sceneBounds(*node, ~(Mask_ParticleSystem | Mask_Effect));
 
         if (bounds.valid())
         {
@@ -1512,11 +1355,7 @@ namespace MWRender
             }
         }
 
-        SceneUtil::CullSafeBoundsVisitor computeBounds;
-        computeBounds.setTraversalMask(~(MWRender::Mask_ParticleSystem | MWRender::Mask_Effect));
-        rootNode->accept(computeBounds);
-
-        return computeBounds.mBoundingBox;
+        return SceneUtil::sceneBounds(*rootNode, ~(Mask_ParticleSystem | Mask_Effect), true);
     }
 
     void RenderingManager::resetFieldOfView()
@@ -1537,7 +1376,7 @@ namespace MWRender
         auto* capture = dynamic_cast<SceneCapture*>(mViewer->presenter());
         if (!node || !capture)
             throw std::runtime_error("No scene available for export");
-        capture->writeHierarchy(*node, filename);
+        capture->writeHierarchy(SceneUtil::describeHierarchy(*node), filename);
     }
 
     LandManager* RenderingManager::getLandManager() const

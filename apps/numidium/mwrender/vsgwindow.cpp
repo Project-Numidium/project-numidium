@@ -566,10 +566,10 @@ namespace MWRender
                             & VK_QUEUE_COMPUTE_BIT));
             }
 
-            void setEffects(osg::Camera& camera, std::span<osg::Group* const> effects) override
+            void setEffects(std::shared_ptr<Render::SceneSource> effects) override
             {
                 if (auto scene = mActive.lock())
-                    scene->setEffects(camera, effects);
+                    scene->setEffects(std::move(effects));
             }
 
             void showInterior(const std::shared_ptr<InteriorLayer>& layer) override
@@ -577,9 +577,9 @@ namespace MWRender
                 mActive = std::dynamic_pointer_cast<VsgScene>(layer);
             }
 
-            void writeHierarchy(const osg::Node& root, const std::filesystem::path& file) override
+            void writeHierarchy(const Render::HierarchySnapshot& snapshot, const std::filesystem::path& file) override
             {
-                writeVsgHierarchy(root, file);
+                writeVsgHierarchy(snapshot, file);
             }
 
             bool captureScene(Screenshot callback) override
@@ -657,7 +657,10 @@ namespace MWRender
                 }
                 const auto slot = mFrames->begin();
                 const auto scene = uiOnly && !mSceneCapture ? nullptr : mActive.lock();
-                const bool partsChanged = scene && scene->updateScene(stamp ? stamp->getFrameNumber() : mFrame, stamp);
+                const bool partsChanged = scene
+                    && scene->updateScene(
+                        { stamp ? stamp->getFrameNumber() : mFrame, stamp ? stamp->getReferenceTime() : 0.,
+                            stamp ? stamp->getSimulationTime() : 0., stamp != nullptr });
                 if (scene)
                     for (auto& request : mMapRequests)
                         mBatches.push_back({ .mTexture = request.first });

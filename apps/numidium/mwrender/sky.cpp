@@ -10,6 +10,7 @@
 #include <osgParticle/Operator>
 #include <osgParticle/ParticleSystemUpdater>
 
+#include <components/sceneutil/frameextractor.hpp>
 #include <components/sceneutil/textureimage.hpp>
 #include <components/settings/values.hpp>
 
@@ -306,7 +307,9 @@ namespace MWRender
         ModVertexAlphaVisitor modClouds(ModVertexAlphaVisitor::Clouds);
         mCloudMesh->accept(modClouds);
         mNextCloudMesh->accept(modClouds);
-
+        mAtmosphereData = SceneUtil::SceneBinding::capture(*mAtmosphereDay);
+        mCloudData = SceneUtil::SceneBinding::capture(*mCloudMesh->getChild(0));
+        mWeatherSource = std::make_shared<SceneUtil::SceneBinding>();
 
         mMoonScriptColor = Fallback::Map::getColour("Moons_Script_Color");
 
@@ -763,15 +766,16 @@ namespace MWRender
         if (!mCreated || !mEnabled)
             return;
         frame.mSkyEnabled = true;
-        frame.mAtmosphere = mAtmosphereDay.get();
+        frame.mAtmosphere = mAtmosphereData;
+        std::vector<osg::Group*> weather;
         // The visible solar orbit and the directional light can differ.
         frame.mSunDirection = { mSunDirection.x(), mSunDirection.y(), mSunDirection.z(), 0.f };
         frame.mSunDisc = { mSunDisc.r(), mSunDisc.g(), mSunDisc.b(), mSunVisible ? mSunDisc.a() : 0.f };
-        frame.mClouds = mCloudMesh->getChild(0);
+        frame.mClouds = mCloudData;
         if (!frame.mUnderwater && mAtmosphereNightNode->getNodeMask() != 0)
         {
-            frame.mStars = mAtmosphereNightNode.get();
-            frame.mWeather.push_back(frame.mStars);
+            frame.mStars = true;
+            weather.push_back(mAtmosphereNightNode.get());
             frame.mStarOpacity = mStarsOpacity;
         }
         frame.mCloudMap = mClouds.value();
@@ -788,10 +792,12 @@ namespace MWRender
         if (!frame.mUnderwater)
         {
             if (mRainNode)
-                frame.mWeather.push_back(mRainNode.get());
+                weather.push_back(mRainNode.get());
             if (mParticleNode)
-                frame.mWeather.push_back(mParticleNode.get());
+                weather.push_back(mParticleNode.get());
         }
+        mWeatherSource->setRoots(weather, mCamera->getCullMask());
+        frame.mWeather = mWeatherSource;
     }
 
     float SkyManager::getBaseWindSpeed() const

@@ -8,6 +8,8 @@
 #include <osg/PositionAttitudeTransform>
 
 #include <components/esm3/loadnpc.hpp>
+#include <components/render/scenesource.hpp>
+#include <glm/mat4x4.hpp>
 
 #include <components/resource/resourcesystem.hpp>
 
@@ -52,13 +54,9 @@ namespace MWRender
 
     struct PreviewView
     {
-        osg::Group* mRoot;
-        osg::Matrixf mView;
-        osg::Matrixf mProjection;
-        osg::Vec4f mClear;
-        osg::Vec4f mAmbient;
-        osg::Vec4f mDiffuse;
-        osg::Vec4f mDirection;
+        std::shared_ptr<Render::SceneSource> mSource;
+        glm::mat4 mView, mProjection;
+        glm::vec4 mClear, mAmbient, mDiffuse, mDirection;
         unsigned mWidth, mHeight;
     };
 
@@ -86,7 +84,6 @@ namespace MWRender
         void configure(const ViewSettings& settings, double time);
         void updateIfDirty(osg::FrameStamp* stamp);
         osg::Group& root();
-        static void prepareModel(osg::Node& node);
         std::optional<SceneHit> pick(double x, double y);
 
     protected:
@@ -110,8 +107,7 @@ namespace MWRender
 
     protected:
         virtual bool renderHeadOnly() { return false; }
-        void setBlendMode();
-        virtual void onSetup();
+        virtual void onSetup() {}
 
         osg::Vec3f mPosition;
         osg::Vec3f mLookAt;

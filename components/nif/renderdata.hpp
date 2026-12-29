@@ -3,14 +3,22 @@
 
 #include <components/render/scene.hpp>
 
+#include <memory>
 #include <optional>
 
 namespace Render
 {
+    struct Hierarchy;
+    struct StaticModel;
     struct Skin;
 }
 namespace Nif
 {
+    struct NIFFile;
+    // Node IDs are the original record indices plus one. Mesh streams remain in the parsed file.
+    Render::Hierarchy describeHierarchy(const NIFFile& file);
+    // Returns null when a placement requires simulation controllers or non-triangle primitives.
+    std::shared_ptr<const Render::StaticModel> staticModel(const NIFFile& file);
     struct NiSkinInstance;
     Render::Skin describeSkin(const NiSkinInstance& skin, size_t vertices);
     struct NiGeometry;

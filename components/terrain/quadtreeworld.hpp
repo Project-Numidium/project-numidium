@@ -100,6 +100,7 @@ namespace Terrain
             unsigned int mMaxLodLevel = ~0u;
         };
         void addChunkManager(ChunkManager*);
+        const osg::Node* activePageRoot() const;
         void selectPages(PageView& pages, const osg::Vec3f& eye, double referenceTime);
 
     private:

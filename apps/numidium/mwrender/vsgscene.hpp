@@ -9,11 +9,6 @@
 #include <vsg/app/RenderGraph.h>
 #include <vsg/nodes/Group.h>
 
-namespace osg
-{
-    class FrameStamp;
-}
-
 namespace MWRender
 {
     struct SceneGraphs;
@@ -35,16 +30,16 @@ namespace MWRender
         void updateParts(std::uint32_t id, std::span<const Physics::RigidState> parts) override;
         void setCamera(const Render::CameraView& view, const Render::Perspective& projection) override;
         void drawCollision(const Physics::Scene& scene) override;
-        void setEffects(osg::Camera& camera, std::span<osg::Group* const> effects);
-        void setActors(osg::Camera& camera, std::span<osg::Group* const> roots) override;
+        void setEffects(std::shared_ptr<Render::SceneSource> effects);
+        void setActors(std::shared_ptr<Render::SceneSource> actors) override;
         void updateGrid(Resource::ResourceSystem& resources, const EsmLoader::CellContent& cell,
             const EsmLoader::Interior& lighting, std::string_view normalSuffix) override;
-        void setExterior(osg::Camera& camera, const ExteriorFrame& frame, const EsmLoader::Interior& lighting) override;
+        void setExterior(unsigned mask, const ExteriorFrame& frame, const EsmLoader::Interior& lighting) override;
         bool exterior() const;
         vsg::ref_ptr<vsg::Group> mapRoot() const;
         bool prepareEffects(VkExtent2D extent, bool drawMap);
         void attach(const SceneGraphs& graphs, vsg::RenderGraph& output);
-        bool updateScene(unsigned frame, osg::FrameStamp* stamp);
+        bool updateScene(Render::FrameTime time);
         std::span<const vsg::vec3> lines() const;
         vsg::ref_ptr<vsg::Group> compute() const;
         vsg::ref_ptr<vsg::Group> root() const;

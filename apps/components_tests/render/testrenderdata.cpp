@@ -11,13 +11,16 @@
 #include <components/nif/renderdata.hpp>
 #include <components/nif/texture.hpp>
 #include <components/nifosg/nifloader.hpp>
+#include <components/render/hierarchy.hpp>
 #include <components/render/image.hpp>
 #include <components/resource/errormarker.hpp>
 #include <components/resource/imagemanager.hpp>
 #include <components/sceneutil/colladascene.hpp>
 #include <components/sceneutil/depth.hpp>
+#include <components/sceneutil/frameextractor.hpp>
 #include <components/sceneutil/lightcommon.hpp>
 #include <components/sceneutil/material.hpp>
+#include <components/sceneutil/positionattitudetransform.hpp>
 #include <components/sceneutil/renderdata.hpp>
 #include <components/sceneutil/riggeometryosgaextension.hpp>
 #include <components/sceneutil/sharedstate.hpp>
@@ -38,6 +41,7 @@
 
 #include <osg/Geometry>
 #include <osg/Image>
+#include <osg/Switch>
 
 #include <fstream>
 #include <iostream>
@@ -68,7 +72,7 @@ namespace
 #ifdef NUMIDIUM_TEST_VSG
         const auto id = std::chrono::steady_clock::now().time_since_epoch().count();
         const auto path = std::filesystem::temp_directory_path() / ("numidium-marker-" + std::to_string(id) + ".vsgt");
-        MWRender::writeVsgHierarchy(*marker, path);
+        MWRender::writeVsgHierarchy(SceneUtil::describeHierarchy(*marker), path);
         const auto snapshot = vsg::read_cast<vsg::Group>(vsg::Path(path.native()));
         check(snapshot && snapshot->children.size() == 1, "Invalid VSG export");
         std::string name;
@@ -190,6 +194,95 @@ namespace
         SceneUtil::FindByNameVisitor root("Bip01");
         part->accept(root);
         check(!root.mFoundNode, "Collada body part retained its source skeleton");
+    }
+
+    void checkSceneBinding()
+    {
+        osg::ref_ptr<osg::Switch> root = new osg::Switch;
+        osg::ref_ptr<osg::MatrixTransform> left = new osg::MatrixTransform;
+        osg::ref_ptr<osg::MatrixTransform> right = new osg::MatrixTransform;
+        osg::ref_ptr<osg::Geometry> shared = new osg::Geometry;
+        osg::ref_ptr<osg::Vec3Array> positions = new osg::Vec3Array;
+        positions->push_back({ 0, 0, 0 });
+        positions->push_back({ 1, 0, 0 });
+        positions->push_back({ 0, 1, 0 });
+        shared->setVertexArray(positions);
+        shared->addPrimitiveSet(new osg::DrawArrays(GL_TRIANGLES, 0, 3));
+        left->addChild(shared);
+        right->addChild(shared);
+        root->addChild(left, true);
+        root->addChild(right, false);
+        SceneUtil::SceneBinding source;
+        source.setRoot(*root);
+        const auto checkDraws = [&](unsigned frame, const std::vector<double>& expected) {
+            std::vector<double> actual;
+            source.update(frame).traverse([&](size_t, Render::ScenePath path, const glm::dmat4& world) {
+                if (path.back()->mMesh)
+                {
+                    check(path.back()->mMesh->mIndices.size() == 3, "Missing triangle");
+                    actual.push_back(world[3].x);
+                }
+            });
+            check(actual == expected, "Stale attachment transforms or switch selection");
+        };
+        checkDraws(1, { 0 });
+        right->setMatrix(osg::Matrix::translate(0., 0., 2.));
+        const auto segment = [&](unsigned mask) {
+            return SceneUtil::querySegment(*root, { .2, .2, 3. }, { .2, .2, -1. }, mask, 1);
+        };
+        check(segment(~0u).size() == 1, "Inactive switch branch was picked");
+        const auto box = SceneUtil::sceneBounds(*root, ~0u, true);
+        check(box.valid() && box.zMin() == 0 && box.zMax() == 2, "Template bounds must include inactive children");
+        root->setValue(1, true);
+        const auto hits = segment(~0u);
+        check(hits.size() == 2 && hits[0].mPath[1] == right.get() && hits[0].mFraction == .25
+                && hits[1].mPath[1] == left.get() && hits[1].mFraction == .75,
+            "Filtering a front instance must leave the next hit available");
+        right->setNodeMask(2);
+        check(segment(1).size() == 1 && SceneUtil::sceneBounds(*root, 1).zMax() == 0, "Masked query branch");
+        check(SceneUtil::querySegment(*root, {}, {}, ~0u, 1).empty(), "Zero length segment");
+        SceneUtil::QueryPages pages{ root.get(), { right.get() } };
+        check(SceneUtil::querySegment(*root, { .2, .2, 3. }, { .2, .2, -1. }, ~0u, 1, pages).size() == 1,
+            "Paged query used unselected branches");
+        const auto id = source.id(shared);
+        right->setMatrix(osg::Matrix::translate(10., 0., 0.));
+        root->setValue(1, true);
+        checkDraws(2, { 0, 10 });
+        left->removeChild(shared);
+        checkDraws(3, { 10 });
+        check(source.id(shared) == id && id, "Shared node lost identity after reparenting");
+        left->addChild(shared);
+        right->setNodeMask(0);
+        checkDraws(4, { 0 });
+        root->removeChildren(0, 2);
+        checkDraws(5, {});
+        check(!source.id(shared), "Detached node retained in scene");
+
+        auto model = std::make_shared<Render::StaticModel>();
+        auto mesh = std::make_shared<Render::Mesh>();
+        mesh->mPositions = { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } };
+        mesh->mIndices = { 0, 1, 2 };
+        model->mScene.mNodes.emplace_back().mMesh = mesh;
+        model->mScene.mRoots = { 0 };
+        model->mMin = { 0., 0., 0. };
+        model->mMax = { 1., 1., 0. };
+        osg::ref_ptr<SceneUtil::PositionAttitudeTransform> placement = new SceneUtil::PositionAttitudeTransform;
+        placement->setStaticModel(model);
+        placement->setScale({ 2, 3, 1 });
+        placement->setPosition({ 10, 0, 1 });
+        root->addChild(placement, true);
+        model->mNames.push_back("static");
+        const auto capture = SceneUtil::describeHierarchy(*root);
+        check(capture.mInfo.back().mName == "static" && capture.mInfo.back().mVertices == 3,
+            "Static placement missing from hierarchy dump");
+        const auto extent = SceneUtil::sceneBounds(*root, ~0u);
+        check(placement->getNumChildren() == 0 && extent.xMax() == 12 && extent.yMax() == 3,
+            "Native static placement must provide bounds without a duplicate model");
+        check(segment(~0u).empty(), "Unexpected hit on distant static");
+        placement->setPosition({ 0, 0, 1 });
+        const auto moved = segment(~0u);
+        check(moved.size() == 1 && moved[0].mFraction == .5 && moved[0].mPath.back() == placement.get(),
+            "Moved static lost its picking identity");
     }
 
     void checkSharedState()
@@ -498,6 +591,7 @@ int main(int argc, char** argv)
         checkVectorSettings();
         checkImages();
         checkCollada();
+        checkSceneBinding();
         checkSharedState();
         checkFrameHistory();
         checkMesh();

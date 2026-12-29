@@ -24,12 +24,6 @@ namespace osg
     class PositionAttitudeTransform;
 }
 
-namespace osgUtil
-{
-    class IntersectionVisitor;
-    class Intersector;
-}
-
 namespace Resource
 {
     class ResourceSystem;
@@ -37,6 +31,7 @@ namespace Resource
 
 namespace SceneUtil
 {
+    class SceneBinding;
     class FrameLoop;
 }
 
@@ -49,6 +44,7 @@ namespace ESM
 
 namespace Terrain
 {
+    struct PageView;
     class World;
 }
 
@@ -89,7 +85,6 @@ namespace Render
 
 namespace MWRender
 {
-    class IntersectionVisitorWithIgnoreList;
 
     class EffectManager;
     class ScreenshotManager;
@@ -323,10 +318,7 @@ namespace MWRender
 
         const bool mSkyBlending;
 
-        osg::ref_ptr<osgUtil::IntersectionVisitor> getIntersectionVisitor(osgUtil::Intersector* intersector,
-            bool ignorePlayer, bool ignoreActors, bool ignoreTerrain, std::span<const MWWorld::Ptr> ignoreList = {});
-
-        osg::ref_ptr<IntersectionVisitorWithIgnoreList> mIntersectionVisitor;
+        std::unique_ptr<Terrain::PageView> mQueryPages;
 
         osg::ref_ptr<SceneUtil::FrameLoop> mViewer;
         osg::ref_ptr<osg::Group> mRootNode;
@@ -358,6 +350,7 @@ namespace MWRender
         std::unique_ptr<FogManager> mFog;
         std::unique_ptr<ScreenshotManager> mScreenshotManager;
         std::unique_ptr<EffectManager> mEffectManager;
+        std::shared_ptr<SceneUtil::SceneBinding> mEffectSource;
         std::unique_ptr<PostProcessor> mPostProcessor;
         std::unique_ptr<NpcAnimation> mPlayerAnimation;
         osg::ref_ptr<SceneUtil::PositionAttitudeTransform> mPlayerNode;

@@ -286,10 +286,10 @@ if(NOT TARGET pugixml::pugixml)
     set_property(SOURCE asset/collada.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${assimp_source}/contrib/pugixml/src")
 endif()
 
-add_component_dir (render scene actor image texture)
+add_component_dir (render scene actor image texture hierarchy)
 
 add_component_dir (sceneutil
-    textureimage colladascene
+    textureimage colladascene frameextractor
     renderdata
     clone attach visitor util statesetupdater stateupdater controller skeleton riggeometry morphgeometry lightcontroller
     lightmanager lightutil positionattitudetransform workqueue pathgridutil waterutil optimizer
@@ -502,7 +502,7 @@ add_component_dir (translation
 
 add_component_dir (terrain
     storage world buffercache defs terraingrid material terraindrawable texturemanager chunkmanager
-    quadtreeworld quadtreenode viewdata cellborder view heightcull
+    quadtreeworld quadtreenode viewdata cellborder view heightcull pagesource
     )
 
 add_component_dir (loadinglistener

@@ -1397,9 +1397,9 @@ namespace
         std::istringstream valid(bytes);
         std::array<float, 1> symmetric{ .5f }, asymmetric{ -.5f };
         auto offsets = Nif::readEgm(valid, symmetric, asymmetric);
-        std::array<osg::Vec3f, 1> vertex{ osg::Vec3f(1, 1, 1) };
+        std::array<glm::vec3, 1> vertex{ glm::vec3(1, 1, 1) };
         Render::applyMorph(vertex, offsets, 1);
-        check(vertex[0] == osg::Vec3f(2, 3, 1), "Signed EGM morph");
+        check(vertex[0] == glm::vec3(2, 3, 1), "Signed EGM morph");
         bytes.pop_back();
         std::istringstream truncated(bytes);
         try
@@ -1456,7 +1456,10 @@ namespace
             const auto skin = Nif::describeSkin(mesh->mSkin.get(), vertices.size());
             check(!skin.mBones.empty() && !skin.mInfluences.empty(), "Face weights");
             auto tri = vfs.get(VFS::Path::NormalizedView("meshes/characters/imperial/headhuman.tri"));
-            check(Nif::matchesNeutralMesh(*tri, vertices, 1736), "Head topology mismatch");
+            std::vector<glm::vec3> positions;
+            for (const auto& v : vertices)
+                positions.emplace_back(v[0], v[1], v[2]);
+            check(Nif::matchesNeutralMesh(*tri, positions, 1736), "Head topology mismatch");
             return;
         }
         throw std::runtime_error("Missing stock head");

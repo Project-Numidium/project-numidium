@@ -4,7 +4,7 @@
 
 #include <osg/AlphaFunc>
 #include <osg/BlendFunc>
-#include <osg/ComputeBoundsVisitor>
+#include <components/sceneutil/frameextractor.hpp>
 #include <osg/Geometry>
 #include <osg/Program>
 #include <osg/VertexAttribDivisor>
@@ -449,9 +449,7 @@ namespace MWRender
             group->addChild(node);
         }
 
-        osg::ComputeBoundsVisitor cbv;
-        group->accept(cbv);
-        osg::BoundingBox box = cbv.getBoundingBox();
+        const auto box = SceneUtil::sceneBounds(*group, ~0u);
         group->addCullCallback(new ViewDistanceCallback(getViewDistance(), box));
 
         group->setStateSet(mStateset);

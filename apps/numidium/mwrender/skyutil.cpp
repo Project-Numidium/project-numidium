@@ -604,10 +604,9 @@ namespace MWRender
 
     bool CameraRelativeTransform::computeLocalToWorldMatrix(osg::Matrix& matrix, osg::NodeVisitor* nv) const
     {
-        if (nv->getVisitorType() == osg::NodeVisitor::CULL_VISITOR)
-        {
-            mViewPoint = static_cast<osgUtil::CullVisitor*>(nv)->getViewPoint();
-        }
+        // Native bounds, picking and diagnostics request only the transform, without a camera.
+        if (auto* camera = dynamic_cast<osgUtil::CullVisitor*>(nv))
+            mViewPoint = camera->getViewPoint();
 
         if (_referenceFrame == RELATIVE_RF)
         {

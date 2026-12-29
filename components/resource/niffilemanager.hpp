@@ -5,6 +5,11 @@
 
 #include "resourcemanager.hpp"
 
+namespace Render
+{
+    struct StaticModel;
+}
+
 namespace ToUTF8
 {
     class StatelessUtf8Encoder;
@@ -18,6 +23,7 @@ namespace Resource
     class NifFileManager : public ResourceManager<Nif::NIFFilePtr>
     {
         const ToUTF8::StatelessUtf8Encoder* mEncoder;
+        GenericObjectCache<std::string, std::shared_ptr<const Render::StaticModel>> mStaticModels;
 
     public:
         NifFileManager(const VFS::Manager* vfs, const ToUTF8::StatelessUtf8Encoder* encoder);
@@ -28,6 +34,9 @@ namespace Resource
         /// to be done in advance by other managers accessing the NifFileManager.
         Nif::NIFFilePtr get(VFS::Path::NormalizedView name);
 
+        std::shared_ptr<const Render::StaticModel> getStaticModel(VFS::Path::NormalizedView name);
+        void updateCache(double referenceTime) override;
+        void clearCache() override;
         void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const override;
     };
 

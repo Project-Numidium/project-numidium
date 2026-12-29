@@ -4,7 +4,7 @@
 
 #include <cstdint>
 
-#include <osg/ComputeBoundsVisitor>
+#include <components/sceneutil/frameextractor.hpp>
 #include <osg/Fog>
 #include <osg/PolygonMode>
 #include <osg/Texture2D>
@@ -279,11 +279,8 @@ namespace MWRender
 
     void LocalMap::requestInteriorMap(const MWWorld::CellStore* cell)
     {
-        osg::ComputeBoundsVisitor computeBoundsVisitor;
-        computeBoundsVisitor.setTraversalMask(Mask_Scene | Mask_Terrain | Mask_Object | Mask_Static | Mask_Billboard);
-        mSceneRoot->accept(computeBoundsVisitor);
-
-        osg::BoundingBox bounds = computeBoundsVisitor.getBoundingBox();
+        const auto bounds = SceneUtil::sceneBounds(
+            *mSceneRoot, Mask_Scene | Mask_Terrain | Mask_Object | Mask_Static | Mask_Billboard);
 
         // If we're in an empty cell, bail out
         // The operations in this function are only valid for finite bounds

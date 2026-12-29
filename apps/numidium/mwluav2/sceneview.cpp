@@ -76,6 +76,13 @@ namespace LuaV2
         Network::ActorState mAccepted{};
         std::optional<Movement> mScripted;
 
+        void resize(const SceneUtil::FrameLoop& viewer)
+        {
+            const auto& viewport = *viewer.getCamera()->getViewport();
+            mPresentation.mProjection.mWidth = static_cast<int>(viewport.width());
+            mPresentation.mProjection.mHeight = static_cast<int>(viewport.height());
+        }
+
         void camera()
         {
             using namespace LuaUtil::Binding;
@@ -272,8 +279,12 @@ namespace LuaV2
         }
         for (const auto& light : interior.mLights)
             view.mPlacements.try_emplace(light.mId).first->second.mInitial = pose(light.mPosition);
+        view.resize(viewer);
+        auto* presenter = dynamic_cast<MWRender::InteriorPresenter*>(viewer.presenter());
+        if (!presenter)
+            throw std::runtime_error("No interior presenter available");
         view.mScene = std::make_unique<MWRender::InteriorScene>(
-            viewer, resources, content, interior, view.mPresentation.mNormalMapPattern);
+            *presenter, resources, content, interior, view.mPresentation.mNormalMapPattern);
         const auto policy = sessionRules(view.mReplica->mRecords)->mActorModels;
         if (!policy.empty())
             client.runtime().withState([&](lua_State* lua) {
@@ -370,6 +381,7 @@ namespace LuaV2
                 mImpl->mScene->attach();
             }
         }
+        mImpl->resize(viewer);
         draw();
     }
 

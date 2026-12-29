@@ -3,21 +3,16 @@
 
 #include <components/physics/types.hpp>
 #include <components/render/scene.hpp>
+#include <components/render/scenesource.hpp>
+#include <components/render/texture.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
 
-namespace osg
+namespace Render
 {
-    class Camera;
-    class Group;
-    class Image;
-    class Node;
-}
-namespace SceneUtil
-{
-    class FrameLoop;
+    struct Hierarchy;
 }
 namespace Physics
 {
@@ -43,14 +38,13 @@ namespace MWRender
     struct ExteriorFrame
     {
         Terrain::QuadTreeWorld* mTerrain = nullptr;
-        std::vector<osg::Group*> mWeather;
+        std::shared_ptr<Render::SceneSource> mWeather;
         bool mSkyEnabled = false;
-        osg::Node* mAtmosphere = nullptr;
-        osg::Node* mClouds = nullptr;
+        std::shared_ptr<const Render::Hierarchy> mAtmosphere, mClouds;
         Render::Color mSunSpecular{}, mSunDirection{}, mSunDisc{};
-        osg::Group* mStars = nullptr;
+        bool mStars = false;
         float mStarOpacity = 0;
-        const osg::Image* mSurface = nullptr;
+        Render::TexturePtr mSurface;
         float mSurfaceAlpha = 0;
         float mSurfaceScale = 0;
         std::string_view mCloudMap, mNextCloudMap;
@@ -79,10 +73,9 @@ namespace MWRender
         virtual void updateGrid(Resource::ResourceSystem& resources, const EsmLoader::CellContent& cell,
             const EsmLoader::Interior& lighting, std::string_view normalSuffix)
             = 0;
-        virtual void setExterior(osg::Camera& camera, const ExteriorFrame& frame, const EsmLoader::Interior& lighting)
-            = 0;
+        virtual void setExterior(unsigned mask, const ExteriorFrame& frame, const EsmLoader::Interior& lighting) = 0;
         virtual void drawCollision(const Physics::Scene& scene) = 0;
-        virtual void setActors(osg::Camera& camera, std::span<osg::Group* const> roots) = 0;
+        virtual void setActors(std::shared_ptr<Render::SceneSource> actors) = 0;
     };
 
     class InteriorPresenter
@@ -92,7 +85,7 @@ namespace MWRender
         virtual std::shared_ptr<InteriorLayer> prepareInterior(Resource::ResourceSystem& resources,
             const EsmLoader::CellContent& cell, const EsmLoader::Interior& interior, std::string_view normalSuffix)
             = 0;
-        virtual void setEffects(osg::Camera& camera, std::span<osg::Group* const> effects) = 0;
+        virtual void setEffects(std::shared_ptr<Render::SceneSource> effects) = 0;
         virtual void showInterior(const std::shared_ptr<InteriorLayer>& layer) = 0;
     };
 
@@ -100,11 +93,11 @@ namespace MWRender
     class InteriorScene
     {
     public:
-        InteriorScene(SceneUtil::FrameLoop& viewer, Resource::ResourceSystem& resources,
+        InteriorScene(InteriorPresenter& presenter, Resource::ResourceSystem& resources,
             const EsmLoader::CellContent& cell, const EsmLoader::Interior& interior, std::string_view normalMapPattern);
         ~InteriorScene();
         void attach();
-        osg::Group& actorRoot();
+        Render::Hierarchy& actorRoot();
         void drawCollision(const Physics::Scene& scene);
         void update(std::uint32_t id, bool enabled, const Physics::Transform& transform);
         void updateParts(std::uint32_t id, std::span<const Physics::RigidState> parts);

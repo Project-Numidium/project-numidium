@@ -34,6 +34,12 @@ namespace Resource
 namespace SceneUtil
 {
     class Material;
+    class SceneBinding;
+}
+
+namespace Render
+{
+    struct Hierarchy;
 }
 
 namespace MWRender
@@ -134,6 +140,8 @@ namespace MWRender
         osg::ref_ptr<osg::PositionAttitudeTransform> mNextCloudMesh;
 
         osg::ref_ptr<osg::Node> mAtmosphereDay;
+        std::shared_ptr<const Render::Hierarchy> mAtmosphereData, mCloudData;
+        std::shared_ptr<SceneUtil::SceneBinding> mWeatherSource;
 
         osg::ref_ptr<osg::PositionAttitudeTransform> mAtmosphereNightNode;
         osg::ref_ptr<AtmosphereNightUpdater> mAtmosphereNightUpdater;

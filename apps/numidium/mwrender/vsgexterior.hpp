@@ -22,7 +22,7 @@ namespace MWRender
     public:
         VsgExterior(const VFS::Manager& vfs, vsg::ref_ptr<vsg::vec4Array> lights);
         ~VsgExterior();
-        void setFrame(osg::Camera& camera, const ExteriorFrame& frame);
+        void setFrame(unsigned mask, const ExteriorFrame& frame);
         bool hasTerrain() const;
         void selectPages(const vsg::dvec3& eye, double referenceTime);
         bool update(unsigned frame);

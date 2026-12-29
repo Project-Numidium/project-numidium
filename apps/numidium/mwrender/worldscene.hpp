@@ -11,12 +11,17 @@
 namespace osg
 {
     class Camera;
+    class Group;
+}
+
+namespace SceneUtil
+{
+    class SceneBinding;
 }
 
 namespace MWRender
 {
-    // Live cell adapter for worlds managed by Objects. The world keeps its existing
-    // animation, picking and auxiliary cameras throughout the renderer migration.
+    // Live cell adapter for worlds managed by Objects.
     class WorldScene
     {
         struct Entry;
@@ -26,6 +31,7 @@ namespace MWRender
         std::set<const MWWorld::CellStore*> mCells;
         std::map<const MWWorld::LiveCellRefBase*, std::unique_ptr<Entry>> mEntries;
         std::shared_ptr<InteriorLayer> mLayer;
+        std::shared_ptr<SceneUtil::SceneBinding> mActorSource;
         std::uint32_t mNextId = 0;
         bool mDirty = false;
 

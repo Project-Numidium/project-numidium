@@ -8,7 +8,9 @@
 #include <components/esmloader/interior.hpp>
 #include <components/esmloader/worldcontent.hpp>
 #include <components/misc/strings/algorithm.hpp>
+#include <components/resource/niffilemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
+#include <components/sceneutil/frameextractor.hpp>
 #include <components/sceneutil/lightcommon.hpp>
 #include <components/sceneutil/positionattitudetransform.hpp>
 #include <components/settings/values.hpp>
@@ -38,6 +40,7 @@ namespace MWRender
         : mPresenter(presenter)
         , mCamera(camera)
         , mResources(resources)
+        , mActorSource(std::make_shared<SceneUtil::SceneBinding>())
     {
     }
 
@@ -80,9 +83,22 @@ namespace MWRender
             const std::string_view path = entry->mModel.value();
             if (!path.starts_with("meshes/"))
                 return;
+            // Keep the gameplay transform for placement and identity, without instantiating a second visual model.
+            if (ptr.getType() == ESM::REC_STAT || ptr.getType() == ESM::REC_STAT4)
+            {
+                try
+                {
+                    entry->mNode->setStaticModel(mResources.getNifFileManager()->getStaticModel(entry->mModel));
+                }
+                catch (const std::exception& error)
+                {
+                    Log(Debug::Warning) << "Static model " << mesh << ": " << error.what();
+                    entry->mActor = true; // Keep the resource manager's missing-model marker.
+                }
+            }
             entry->mModel = VFS::Path::Normalized(path.substr(7));
         }
-        else if (animated)
+        else if (animated || Misc::StringUtils::ciEndsWith(mesh, ".dae") || Misc::StringUtils::ciEndsWith(mesh, ".spt"))
             entry->mActor = true;
         else
             return;
@@ -194,11 +210,12 @@ namespace MWRender
                 mLayer->update(entry->mId, enabled, pose, scale);
             }
         }
-        mLayer->setActors(mCamera, actors);
+        mActorSource->setRoots(actors, mCamera.getCullMask());
+        mLayer->setActors(mActorSource);
         // Interior pools and open-roof cells also need the environment passes.
         if (!outside)
             exterior.mTerrain = nullptr;
-        mLayer->setExterior(mCamera, exterior, room);
+        mLayer->setExterior(mCamera.getCullMask(), exterior, room);
         mLayer->setCamera(view, projection);
     }
 }

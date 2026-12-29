@@ -4,9 +4,6 @@
 #include <iomanip>
 #include <sstream>
 
-#include <osg/Image>
-
-#include <components/sceneutil/textureimage.hpp>
 #include <components/fallback/fallback.hpp>
 #include <components/misc/constants.hpp>
 #include <components/resource/imagemanager.hpp>
@@ -25,7 +22,7 @@ namespace MWRender
         std::vector<VFS::Path::Normalized> paths;
         listAssetsToPreload(paths);
         for (const auto& path : paths)
-            mFrames.push_back(SceneUtil::textureImage(resources.getImageManager()->getImage(path)));
+            mFrames.push_back(resources.getImageManager()->getImage(path));
     }
 
     Water::~Water() = default;
@@ -40,7 +37,7 @@ namespace MWRender
 
         const double ticks = std::max(0.0, frame.mTime * mFrameRate);
         const auto index = static_cast<std::size_t>(std::fmod(ticks, static_cast<double>(mFrames.size())));
-        frame.mSurface = mFrames[index].get();
+        frame.mSurface = mFrames[index];
         frame.mSurfaceAlpha = Fallback::Map::getFloat("Water_World_Alpha");
         frame.mSurfaceScale = 900.f / (Constants::CellSizeInUnits * 150);
     }

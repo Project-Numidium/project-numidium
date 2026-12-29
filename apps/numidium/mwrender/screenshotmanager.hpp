@@ -6,6 +6,11 @@
 #include <filesystem>
 #include <vector>
 
+namespace Render
+{
+    struct HierarchySnapshot;
+}
+
 namespace MWRender
 {
 
@@ -13,7 +18,7 @@ namespace MWRender
     {
     public:
         virtual ~SceneCapture() = default;
-        virtual void writeHierarchy(const osg::Node& root, const std::filesystem::path& file) = 0;
+        virtual void writeHierarchy(const Render::HierarchySnapshot& snapshot, const std::filesystem::path& file) = 0;
         virtual bool captureScene(MyGUIPlatform::UiPresenter::Screenshot callback) = 0;
     };
 

@@ -1,17 +1,126 @@
 #include "renderdata.hpp"
 
 #include "data.hpp"
+#include "extra.hpp"
+#include "niffile.hpp"
 #include "node.hpp"
 #include "property.hpp"
 #include "texture.hpp"
+
+#include <components/misc/strings/algorithm.hpp>
 #include <components/misc/strings/lower.hpp>
 #include <components/render/actor.hpp>
-#include <stdexcept>
+#include <components/render/hierarchy.hpp>
 
+#include <glm/common.hpp>
+
+#include <cstring>
+#include <stdexcept>
 #include <type_traits>
 
 namespace Nif
 {
+    Render::Hierarchy describeHierarchy(const NIFFile& file)
+    {
+        Render::Hierarchy result;
+        std::vector<size_t> indices(file.mRecords.size(), Render::NoParent);
+        const auto add = [&](const NiAVObject& object) {
+            auto& index = indices.at(object.mRecordIndex);
+            if (index == Render::NoParent)
+            {
+                index = result.mNodes.size();
+                auto& node = result.mNodes.emplace_back();
+                node.mId = std::uint64_t(object.mRecordIndex) + 1;
+                node.mLocal = object.mTransform.matrix();
+                if (object.isHidden() || object.mRecordType == RC_RootCollisionNode)
+                    node.mMask = 0;
+            }
+            return index;
+        };
+        for (const auto* root : file.mRoots)
+            if (const auto* object = dynamic_cast<const NiAVObject*>(root))
+                result.mRoots.push_back(add(*object));
+        for (size_t i = 0; i < result.mNodes.size(); ++i)
+        {
+            const auto& record = file.mRecords[result.mNodes[i].mId - 1];
+            const auto* group = dynamic_cast<const NiNode*>(record.get());
+            if (!group)
+                continue;
+            const auto* selection = dynamic_cast<const NiSwitchNode*>(group);
+            for (size_t j = 0; j < group->mChildren.size(); ++j)
+            {
+                const auto& child = group->mChildren[j];
+                if (child.empty())
+                    continue;
+                const auto index = add(*child.getPtr());
+                result.mNodes[i].mChildren.push_back({ index, !selection || j == selection->mInitialIndex });
+            }
+        }
+        return result;
+    }
+
+    std::shared_ptr<const Render::StaticModel> staticModel(const NIFFile& file)
+    {
+        for (const auto& record : file.mRecords)
+        {
+            const auto* object = dynamic_cast<const NiObjectNET*>(record.get());
+            if (object && !object->mController.empty())
+                return {};
+            if (!dynamic_cast<const NiAVObject*>(object))
+                continue;
+            if (object->mRecordType != RC_NiNode && object->mRecordType != RC_RootCollisionNode
+                && object->mRecordType != RC_NiTriShape && object->mRecordType != RC_NiTriStrips)
+                return {};
+            if (const auto* shape = dynamic_cast<const NiGeometry*>(object); shape && !shape->mSkin.empty())
+                return {};
+            // Markers and shadow-only shapes need the full material/visibility policy.
+            for (const auto& extra : object->getExtraList())
+                if (!extra.empty() && ((extra->mRecordType == RC_NiStringExtraData
+                        && static_cast<const NiStringExtraData*>(extra.getPtr())->mData == "MRK")
+                    || (extra->mRecordType == RC_BSXFlags
+                        && (static_cast<const NiIntegerExtraData*>(extra.getPtr())->mData & 32))))
+                    return {};
+            if (Misc::StringUtils::ciStartsWith(object->mName, "shadow")
+                || Misc::StringUtils::ciStartsWith(object->mName, "tri shadow"))
+                return {};
+        }
+
+        auto model = std::make_shared<Render::StaticModel>();
+        auto& scene = model->mScene;
+        scene = describeHierarchy(file);
+        model->mNames.reserve(scene.mNodes.size());
+        for (const auto& node : scene.mNodes)
+            model->mNames.push_back(static_cast<const NiAVObject&>(*file.mRecords[node.mId - 1]).mName);
+        bool valid = false;
+        scene.traverse([&](size_t index, Render::ScenePath, const glm::dmat4& world) {
+            auto& node = scene.mNodes[index];
+            const auto* shape = dynamic_cast<const NiGeometry*>(file.mRecords[node.mId - 1].get());
+            if (!shape)
+                return;
+            if (!node.mMesh)
+            {
+                const auto view = describeMesh(*shape);
+                auto indices = Render::triangleIndices(view);
+                if (indices.empty())
+                    return;
+                auto mesh = std::make_shared<Render::Mesh>();
+                mesh->mPositions.resize(view.mPositions.size());
+                static_assert(sizeof(glm::vec3) == 3 * sizeof(float));
+                std::memcpy(mesh->mPositions.data(), view.mPositions.mBytes.data(), view.mPositions.mBytes.size());
+                mesh->mIndices.assign(indices.begin(), indices.end());
+                node.mMesh = std::move(mesh);
+            }
+            for (const auto& point : node.mMesh->mPositions)
+            {
+                const glm::dvec3 p(world * glm::dvec4(point, 1.));
+                model->mMin = valid ? glm::min(model->mMin, p) : p;
+                model->mMax = valid ? glm::max(model->mMax, p) : p;
+                valid = true;
+            }
+        });
+        return valid ? model : nullptr;
+    }
+
     namespace
     {
         template <std::size_t N, class T>

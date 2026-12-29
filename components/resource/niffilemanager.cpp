@@ -2,6 +2,7 @@
 
 #include <iostream>
 
+#include <components/nif/renderdata.hpp>
 #include <components/vfs/manager.hpp>
 
 #include "objectcache.hpp"
@@ -29,6 +30,28 @@ namespace Resource
         reader.parse(mVFS->get(name));
         mCache->addEntryToObjectCache(name.value(), file);
         return file;
+    }
+
+    std::shared_ptr<const Render::StaticModel> NifFileManager::getStaticModel(VFS::Path::NormalizedView name)
+    {
+        if (auto model = mStaticModels.getRefFromObjectCache(name))
+            return model;
+        auto model = Nif::staticModel(*get(name));
+        if (model)
+            mStaticModels.addEntryToObjectCache(name.value(), model);
+        return model;
+    }
+
+    void NifFileManager::updateCache(double referenceTime)
+    {
+        ResourceManager::updateCache(referenceTime);
+        mStaticModels.update(referenceTime, mExpiryDelay);
+    }
+
+    void NifFileManager::clearCache()
+    {
+        ResourceManager::clearCache();
+        mStaticModels.clear();
     }
 
     void NifFileManager::reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const

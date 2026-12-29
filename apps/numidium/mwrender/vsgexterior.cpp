@@ -1,4 +1,5 @@
 #include "vsgexterior.hpp"
+
 #include "vsgviews.hpp"
 
 #include "vismask.hpp"
@@ -6,14 +7,9 @@
 #include "vsgtextures.hpp"
 
 #include <components/debug/debuglog.hpp>
-#include <components/esm/util.hpp>
-#include <components/terrain/quadtreeworld.hpp>
-#include <components/terrain/storage.hpp>
-#include <components/terrain/terraindrawable.hpp>
+#include <components/render/hierarchy.hpp>
+#include <components/terrain/pagesource.hpp>
 
-#include <osg/Geometry>
-#include <osg/Image>
-#include <osg/Transform>
 #include <vsg/all.h>
 
 #include <algorithm>
@@ -29,70 +25,58 @@ namespace MWRender
 {
     namespace
     {
-        using Page = Terrain::PageView::Page;
         using Image = vsg::ref_ptr<vsg::ImageInfo>;
         using Pipeline = vsg::ref_ptr<vsg::BindGraphicsPipeline>;
 
         template <class Array>
-        vsg::ref_ptr<Array> vertices(const osg::Array* source, unsigned count)
+        vsg::ref_ptr<Array> vertices(std::span<const std::byte> source, unsigned count)
         {
             auto result = Array::create(count);
-            if (!source || source->getTotalDataSize() != result->dataSize())
+            if (source.size() != result->dataSize())
                 throw std::runtime_error("Invalid terrain attribute stream");
-            std::memcpy(result->dataPointer(), source->getDataPointer(), result->dataSize());
+            std::memcpy(result->dataPointer(), source.data(), result->dataSize());
             return result;
         }
 
         // The source sky already carries its horizon alpha and texture coordinates.
         // Flatten the small meshes once. Weather and sun changes only update uniforms.
-        struct SkyMesh final : osg::NodeVisitor
+        struct SkyMesh
         {
-            std::vector<vsg::vec4> mPositions, mAttributes;
-            float mLayer = 0;
+            // Background covers any gaps in the skydome and the underwater view.
+            std::vector<vsg::vec4> mPositions{ { -1, -1, 0, 0 }, { 3, -1, 0, 0 }, { -1, 3, 0, 0 } };
+            std::vector<vsg::vec4> mAttributes = std::vector<vsg::vec4>(3);
 
-            SkyMesh()
-                : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
+            void append(const Render::Hierarchy& scene, float layer)
             {
-                // Background covers any gaps in the skydome and the underwater view.
-                mPositions = { { -1, -1, 0, 0 }, { 3, -1, 0, 0 }, { -1, 3, 0, 0 } };
-                mAttributes.resize(3);
-            }
-
-            void apply(osg::Geometry& geometry) override
-            {
-                auto* vertices = dynamic_cast<osg::Vec3Array*>(geometry.getVertexArray());
-                auto* colors = dynamic_cast<osg::Vec4Array*>(geometry.getColorArray());
-                auto* uv = dynamic_cast<osg::Vec2Array*>(geometry.getTexCoordArray(0));
-                if (!vertices)
-                    return;
-                const auto transform = osg::computeLocalToWorld(getNodePath());
-                const auto indices = triangleIndices(geometry, vertices->getNumElements());
-                for (const auto index : *indices)
-                {
-                    const auto p = (*vertices)[index] * transform;
-                    const auto st = uv && index < uv->size() ? (*uv)[index] : osg::Vec2f();
-                    const auto alpha = colors && index < colors->size() ? (*colors)[index].a() : 1.f;
-                    mPositions.emplace_back(float(p.x()), float(p.y()), float(p.z()), mLayer);
-                    mAttributes.emplace_back(st.x(), st.y(), alpha, 0.f);
-                }
+                scene.traverse(
+                    [&](size_t, Render::ScenePath path, const glm::dmat4& world) {
+                        const auto& mesh = path.back()->mMesh;
+                        if (!mesh)
+                            return;
+                        for (const auto index : mesh->mIndices)
+                        {
+                            const auto p = world * glm::dvec4(mesh->mPositions[index], 1.);
+                            const auto st = index < mesh->mUV.size() ? mesh->mUV[index] : glm::vec2(0.f);
+                            const float alpha = index < mesh->mColors.size() ? mesh->mColors[index].a : 1.f;
+                            mPositions.emplace_back(float(p.x), float(p.y), float(p.z), layer);
+                            mAttributes.emplace_back(st.x, st.y, alpha, 0.f);
+                        }
+                    },
+                    true);
             }
 
             vsg::ref_ptr<vsg::VertexDraw> draw(const ExteriorFrame& frame, bool clouds)
             {
                 if (frame.mAtmosphere && !frame.mUnderwater)
                 {
-                    mLayer = 1;
-                    frame.mAtmosphere->accept(*this);
+                    append(*frame.mAtmosphere, 1);
                 }
                 if (frame.mClouds && clouds)
                 {
-                    mLayer = 2;
-                    frame.mClouds->accept(*this);
+                    const auto& scene = *frame.mClouds;
+                    append(scene, 2);
                     if (!frame.mNextCloudMap.empty())
-                    {
-                        mLayer = 3;
-                        frame.mClouds->accept(*this);
-                    }
+                        append(scene, 3);
                 }
                 const auto count = static_cast<unsigned>(mPositions.size());
                 auto positions = vsg::vec4Array::create(count);
@@ -107,16 +91,15 @@ namespace MWRender
             }
         };
 
-        Image blendMap(const osg::Image* source)
+        Image blendMap(const Terrain::BlendMap* source)
         {
-            auto pixels = vsg::ubyteArray2D::create(source ? source->s() : 1, source ? source->t() : 1);
+            auto pixels = vsg::ubyteArray2D::create(source ? source->mWidth : 1, source ? source->mHeight : 1);
             pixels->properties.format = VK_FORMAT_R8_UNORM;
             if (source)
             {
-                if (source->getPixelSizeInBits() != 8 || !source->data())
-                    throw std::runtime_error("Invalid terrain blend map");
-                for (int y = 0; y < source->t(); ++y)
-                    std::memcpy(pixels->dataPointer(size_t(y) * source->s()), source->data(0, y), source->s());
+                if (source->mPixels.size() != pixels->dataSize())
+                    throw std::runtime_error("Invalid blend map dimensions");
+                std::memcpy(pixels->dataPointer(), source->mPixels.data(), pixels->dataSize());
             }
             else
                 *pixels->begin() = 255;
@@ -179,17 +162,16 @@ namespace MWRender
         VsgTextures mTextures;
         VsgActors mObjects;
         Terrain::QuadTreeWorld* mWorld = nullptr;
-        Terrain::PageView mView;
+        Terrain::PageSource mView;
         // Grid changes rebuild parent transforms even when the stitched terrain mesh is unchanged.
-        std::map<osg::ref_ptr<osg::Node>, vsg::ref_ptr<vsg::Node>> mTiles;
-        std::vector<osg::ref_ptr<osg::Group>> mPageRoots;
+        std::map<std::uint64_t, vsg::ref_ptr<vsg::Node>> mTiles;
         unsigned mMask = 0;
         bool mDirty = true;
         vsg::ref_ptr<vsg::Group> mRoot = vsg::Group::create();
         vsg::ref_ptr<vsg::Group> mLand = vsg::Group::create();
         vsg::ref_ptr<vsg::Group> mClouds = vsg::Group::create();
         Image mSurfaceMap;
-        osg::ref_ptr<const osg::Image> mLastFrame;
+        Render::TexturePtr mLastFrame;
         bool mAnimated = false;
         vsg::ref_ptr<vsg::DescriptorBuffer> mLights;
         vsg::ref_ptr<vsg::PipelineLayout> mLayout;
@@ -232,79 +214,48 @@ namespace MWRender
             return state;
         }
 
-        vsg::ref_ptr<vsg::Node> tile(const Page& page)
+        vsg::ref_ptr<vsg::Node> tile(const Terrain::LandTile& mesh)
         {
-            const auto& mesh = static_cast<const Terrain::TerrainDrawable&>(*page.mRoot->getChild(0));
-            const auto count = mesh.getVertexArray()->getNumElements();
-            const auto* elements = mesh.getPrimitiveSet(0);
-            auto indices = vsg::uintArray::create(elements->getNumIndices());
-            for (unsigned i = 0; i < indices->size(); ++i)
-                (*indices)[i] = elements->index(i);
+            const auto count = mesh.mCount;
+            auto indices = vsg::uintArray::create(static_cast<unsigned>(mesh.mIndices.size()));
+            std::copy(mesh.mIndices.begin(), mesh.mIndices.end(), indices->begin());
             auto draw = vsg::VertexIndexDraw::create();
-            draw->assignArrays(vsg::DataList{ vertices<vsg::vec3Array>(mesh.getVertexArray(), count),
-                vertices<vsg::vec3Array>(mesh.getNormalArray(), count),
-                vertices<vsg::ubvec4Array>(mesh.getColorArray(), count),
-                vertices<vsg::vec2Array>(mesh.getTexCoordArray(0), count) });
+            draw->assignArrays(vsg::DataList{ vertices<vsg::vec3Array>(mesh.mPositions, count),
+                vertices<vsg::vec3Array>(mesh.mNormals, count), vertices<vsg::ubvec4Array>(mesh.mColors, count),
+                vertices<vsg::vec2Array>(mesh.mUV, count) });
             draw->assignIndices(indices);
             draw->indexCount = static_cast<uint32_t>(indices->size());
             draw->instanceCount = 1;
-
-            auto& storage = *mWorld->getStorage();
-            const auto space = mWorld->getWorldspace();
-            const double scale = storage.getCellWorldSize(space);
-            auto model
-                = vsg::MatrixTransform::create(vsg::translate(page.mCenter.x() * scale, page.mCenter.y() * scale, 0.0));
-            // Sample the source layers even at composite LODs. Split material work at cell boundaries so
-            // blend map resolution and layer counts are bounded independently of the mesh LOD.
-            // All materials reference the same stitched mesh. Only the first
-            // draw is needed for depth, without the color shader's region clip.
+            auto model = vsg::MatrixTransform::create(vsg::translate(mesh.mOrigin.x, mesh.mOrigin.y, mesh.mOrigin.z));
+            // Only one draw is needed for depth. The color pass clips each region in the shader.
             auto passes = vsg::Switch::create();
             model->addChild(passes);
-            const int regions = std::max(1, static_cast<int>(page.mSize));
-            const float size = page.mSize / regions;
-            const float repeat = static_cast<float>(storage.getTextureTileCount(size, space));
-            for (int y = 0; y < regions; ++y)
-                for (int x = 0; x < regions; ++x)
-                {
-                    const auto center
-                        = page.mCenter + osg::Vec2f(x + .5f - .5f * regions, y + .5f - .5f * regions) * size;
-                    Terrain::Storage::ImageVector masks;
-                    std::vector<Terrain::LayerInfo> layers;
-                    storage.getBlendmaps(size, center, masks, layers, space);
-                    for (size_t i = 0; i < layers.size(); ++i)
-                    {
-                        auto params = vsg::vec4Array::create(2u);
-                        (*params)[0] = vsg::vec4{ float(x), float(y), float(regions), repeat };
-                        const bool centered = ESM::isEsm4Ext(space);
-                        const float nudge = centered ? 0.f : .25f / repeat;
-                        (*params)[1]
-                            = vsg::vec4{ nudge, -nudge, centered ? 1.f : repeat / (repeat + 1.f), float(i != 0) };
-                        auto map = mTextures.load(std::string(layers[i].mDiffuseMap.value()));
-                        auto state
-                            = pass(i == 0 ? mBase : mAdd, params, map, masks.empty() ? mWhite : blendMap(masks.at(i)));
-                        state->addChild(draw);
-                        passes->addChild(
-                            passes->children.empty() ? vsg::MASK_ALL : colorViews | sceneMask(ScenePass::Map), state);
-                    }
-                }
-            const auto& bound = mesh.getBound();
-            const auto& center = bound.center();
-            return vsg::CullNode::create(
-                vsg::dsphere(center.x() + page.mCenter.x() * scale, center.y() + page.mCenter.y() * scale,
-                    double(center.z()), double(bound.radius())),
-                model);
+            for (const auto& layer : mesh.mLayers)
+            {
+                auto params = vsg::vec4Array::create(2u);
+                (*params)[0] = vsg::vec4{ float(layer.mX), float(layer.mY), float(mesh.mRegions), mesh.mRepeat };
+                const float nudge = mesh.mCentered ? 0.f : .25f / mesh.mRepeat;
+                (*params)[1] = vsg::vec4{ nudge, -nudge, mesh.mCentered ? 1.f : mesh.mRepeat / (mesh.mRepeat + 1.f),
+                    float(!layer.mBase) };
+                auto state = pass(layer.mBase ? mBase : mAdd, params, mTextures.load(layer.mDiffuse),
+                    layer.mBlend.mPixels.empty() ? mWhite : blendMap(&layer.mBlend));
+                state->addChild(draw);
+                passes->addChild(
+                    passes->children.empty() ? vsg::MASK_ALL : colorViews | sceneMask(ScenePass::Map), state);
+            }
+            const auto& center = mesh.mCenter;
+            return vsg::CullNode::create(vsg::dsphere(center.x, center.y, center.z, mesh.mRadius), model);
         }
 
-        void setFrame(osg::Camera& camera, const ExteriorFrame& frame)
+        void setFrame(unsigned mask, const ExteriorFrame& frame)
         {
             if (mWorld != frame.mTerrain)
             {
                 mWorld = frame.mTerrain;
-                mView = {};
+                mView.reset();
                 mTiles.clear();
                 mDirty = true;
             }
-            const unsigned mask = camera.getCullMask();
             if (mMask != mask)
             {
                 mMask = mask;
@@ -361,8 +312,8 @@ namespace MWRender
                     sampler->maxLod = static_cast<float>(pixels->properties.mipLevels);
                     mSurfaceMap = vsg::ImageInfo::create(sampler, pixels);
                     mDirty = true;
-                    Log(Debug::Verbose) << "VSG animated surface: " << frame.mSurface->s() << "x"
-                                        << frame.mSurface->t();
+                    Log(Debug::Verbose) << "VSG animated surface: " << frame.mSurface->mWidth << "x"
+                                        << frame.mSurface->mHeight;
                 }
                 mLastFrame = frame.mSurface;
             }
@@ -395,40 +346,35 @@ namespace MWRender
 
         bool update(unsigned frame)
         {
-            const auto& pages = mView.mPages;
-            if (!mDirty && std::ranges::equal(pages, mPageRoots, {}, &Page::mRoot))
+            if (!mDirty)
                 return false;
             mDirty = false;
             decltype(mTiles) next;
-            mPageRoots.clear();
-            std::vector<osg::Group*> roots;
             mLand->children.clear();
             size_t reused = 0;
-            for (const auto& page : pages)
+            const auto pages = mView.tiles();
+            for (size_t index = 0; index < pages.size(); ++index)
             {
-                mPageRoots.push_back(page.mRoot);
-                if (!page.mRoot->getNumChildren())
+                const auto key = pages[index];
+                if (!key)
                     continue;
-                auto* mesh = page.mRoot->getChild(0);
-                auto& node = next[mesh];
-                if (auto i = mTiles.find(mesh); i != mTiles.end())
+                auto& node = next[key];
+                if (auto i = mTiles.find(key); i != mTiles.end())
                 {
                     node = i->second;
                     ++reused;
                 }
-                else if (dynamic_cast<Terrain::TerrainDrawable*>(mesh))
-                    node = tile(page);
-                if (node && (mMask & Mask_Terrain))
+                else
+                    node = tile(mView.tile(*mWorld, index));
+                if (mMask & Mask_Terrain)
                     mLand->addChild(node);
-                if (page.mRoot->getNumChildren() > 1)
-                    roots.push_back(page.mRoot);
             }
             mTiles = std::move(next);
-            mObjects.setPages(roots, mMask);
-            mObjects.update(frame);
+            const auto& objects = mView.objects(frame, mMask & (Mask_Static | Mask_Groundcover | Mask_Billboard));
+            mObjects.update(objects, VsgActors::Mode::Pages);
             mTextures.prune();
             Log(Debug::Verbose) << "VSG terrain: " << mLand->children.size() << " chunks, " << reused << " reused, "
-                                << roots.size() << " object pages, " << mTextures.size() << " textures";
+                                << objects.mRoots.size() << " object pages, " << mTextures.size() << " textures";
             return true;
         }
     };
@@ -440,9 +386,9 @@ namespace MWRender
 
     VsgExterior::~VsgExterior() = default;
 
-    void VsgExterior::setFrame(osg::Camera& camera, const ExteriorFrame& frame)
+    void VsgExterior::setFrame(unsigned mask, const ExteriorFrame& frame)
     {
-        mImpl->setFrame(camera, frame);
+        mImpl->setFrame(mask, frame);
     }
 
     bool VsgExterior::hasTerrain() const
@@ -453,9 +399,7 @@ namespace MWRender
     void VsgExterior::selectPages(const vsg::dvec3& eye, double referenceTime)
     {
         if (mImpl->mWorld)
-            mImpl->mWorld->selectPages(mImpl->mView,
-                osg::Vec3f(static_cast<float>(eye.x), static_cast<float>(eye.y), static_cast<float>(eye.z)),
-                referenceTime);
+            mImpl->mDirty |= mImpl->mView.select(*mImpl->mWorld, { eye.x, eye.y, eye.z }, referenceTime);
     }
 
     bool VsgExterior::update(unsigned frame)
