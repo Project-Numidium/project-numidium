@@ -10,9 +10,17 @@ layout(location=5) in mat4 model;
 layout(location=4) in uvec2 influences;
 #endif
 layout(set=1,binding=0) uniform Lighting { vec4 ambient, sun, directionCount, fog, range; } scene;
+#ifdef INDEXED
+layout(location=4) in uint surfaceIndex;
+layout(location=5) flat out uint surfaceID;
+struct Surface { vec4 diffuse, ambient, emissive, specular, flags, uvX, uvY; };
+layout(std140,set=1,binding=1) uniform Table { Surface surfaces[32]; };
+#define material surfaces[surfaceIndex]
+#else
 layout(set=1,binding=1) uniform Material { vec4 diffuse, ambient, emissive, specular, flags, uvX, uvY; } material;
 layout(std430, set=1,binding=5) readonly buffer Palette { mat4 joints[]; };
 layout(std430, set=1,binding=6) readonly buffer Weights { vec2 weights[]; };
+#endif
 layout(location=0) out vec3 eyePosition;
 layout(location=1) out vec3 eyeNormal;
 layout(location=2) out vec4 tint;
@@ -21,6 +29,9 @@ layout(location=4) out vec2 glowCoord;
 
 void main()
 {
+#ifdef INDEXED
+    surfaceID = surfaceIndex;
+#endif
     vec4 vertex = vec4(position, 1.0);
     vec3 n = normal;
 #ifdef PAGED

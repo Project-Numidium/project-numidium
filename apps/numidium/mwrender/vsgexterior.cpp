@@ -441,9 +441,10 @@ namespace MWRender
         return mImpl->mWorld != nullptr;
     }
 
-    vsg::ref_ptr<vsg::Group> VsgExterior::enablePaging(vsg::ref_ptr<vsg::Camera> camera)
+    vsg::ref_ptr<vsg::Group> VsgExterior::enablePaging(
+        vsg::ref_ptr<vsg::Camera> camera, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount)
     {
-        mImpl->mObjects.enablePaging(camera);
+        mImpl->mObjects.enablePaging(camera, drawCount);
         return mImpl->mObjects.compute();
     }
 

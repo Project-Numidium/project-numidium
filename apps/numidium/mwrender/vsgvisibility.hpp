@@ -38,6 +38,8 @@ namespace MWRender
         VkDeviceSize mTransformOffset = 0, mCommandOffset = 0;
         VkDeviceSize mTransformStride = 0, mCommandStride = 0;
 
+        PFN_vkCmdDrawIndexedIndirectCountKHR mDrawCompact = nullptr;
+        VkDeviceSize mCountOffset = 0;
         uint32_t mDrawCount = 1, mDrawLimit = 1;
         void occluders(const vsg::vec3Array& vertices, const vsg::ushortArray& elements, float winding);
         void occluders(const vsg::vec3Array& vertices, const vsg::uintArray& elements, uint32_t first, uint32_t length);
@@ -57,7 +59,8 @@ namespace MWRender
         struct Params
         {
             vsg::mat4 mClip;
-            uint32_t mBatches, mFaces, mPass, mTransformBase, mDrawBase, mPageCount, mInstanceCount, mView, mCounter;
+            uint32_t mBatches, mFaces, mPass, mTransformBase, mDrawBase, mPageCount, mInstanceCount, mView, mCounter,
+                mCountBase;
         };
         struct Page
         {
@@ -75,6 +78,8 @@ namespace MWRender
         uint32_t commandBase(unsigned view) const;
         std::vector<Page> mPages;
         std::vector<vsg::dbox> mBounds;
+        PFN_vkCmdDrawIndexedIndirectCountKHR mDrawCompact;
+        uint32_t mCountBase = 0;
         uint32_t mBatches = 0;
         vsg::ref_ptr<vsg::Camera> mCamera;
         vsg::mat4 mClip;
@@ -97,7 +102,8 @@ namespace MWRender
         uint32_t counter() const { return 4 * (1 + mBlendCount) + mSlot; }
 
     public:
-        VsgVisibility(vsg::ref_ptr<vsg::Camera> camera, const VsgVisibility* previous);
+        VsgVisibility(vsg::ref_ptr<vsg::Camera> camera, const VsgVisibility* previous,
+            PFN_vkCmdDrawIndexedIndirectCountKHR drawCompact = nullptr);
         ~VsgVisibility() override;
         void prepare(const AuxiliaryViews& auxiliary, unsigned slot = 0);
         void order(unsigned view, uint32_t first, std::span<const vsg::uivec4> keys);

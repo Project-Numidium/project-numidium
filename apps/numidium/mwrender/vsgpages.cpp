@@ -12,6 +12,10 @@
 #include <cstring>
 #include <map>
 
+#include "indexed_actor.hpp"
+#include "indexed_interior.hpp"
+#include "indexed_map.hpp"
+#include "indexed_shadow.hpp"
 #include "interior.frag.hpp"
 #include "paged_actor.vert.hpp"
 
@@ -289,10 +293,18 @@ namespace MWRender
         vsg::ref_ptr<vsg::Camera> mCamera;
         vsg::ref_ptr<vsg::Group> mCompute = vsg::Group::create();
         vsg::ref_ptr<VsgVisibility> mVisibility;
-        std::array<vsg::ref_ptr<vsg::BindGraphicsPipeline>, 3> mPagePipelines;
+        static constexpr uint32_t tableSize = 32;
+        static constexpr unsigned indexedMode = 3;
+        vsg::ref_ptr<vsg::PipelineLayout> mTableLayout;
+        vsg::ref_ptr<vsg::DescriptorBuffer> mLights;
+        PFN_vkCmdDrawIndexedIndirectCountKHR mDrawCount;
+        std::array<vsg::ref_ptr<vsg::BindGraphicsPipeline>, 4> mPagePipelines;
         std::shared_ptr<WaterSplit> mWater = std::make_shared<WaterSplit>();
-        Impl(vsg::ref_ptr<vsg::Camera> camera, vsg::ref_ptr<vsg::PipelineLayout> layout)
+        Impl(vsg::ref_ptr<vsg::Camera> camera, vsg::ref_ptr<vsg::PipelineLayout> layout,
+            vsg::ref_ptr<vsg::DescriptorBuffer> lights, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount)
         {
+            mDrawCount = drawCount;
+            mLights = lights;
             mCamera = camera;
             vsg::ShaderStages stages{ vsg::ShaderStage::create(VK_SHADER_STAGE_VERTEX_BIT, "main",
                                           vsg::ShaderModule::SPIRV(
@@ -309,12 +321,41 @@ namespace MWRender
                 input->vertexBindingDescriptions.push_back({ i, strides[i], VK_VERTEX_INPUT_RATE_VERTEX });
                 input->vertexAttributeDescriptions.push_back({ i, i, formats[i], 0 });
             }
-            for (unsigned mode = 0; mode < 3; ++mode)
+            for (unsigned mode = 0; mode < (drawCount ? 4u : 3u); ++mode)
             {
+                const bool indexed = mode == indexedMode;
+                const bool blended = mode == 1 || mode == 2;
+                if (indexed)
+                {
+                    constexpr auto both = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+                    auto table = vsg::DescriptorSetLayout::create(
+                        vsg::DescriptorSetLayoutBindings{ { 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, both, nullptr },
+                            { 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, both, nullptr },
+                            { 2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, tableSize * 3, VK_SHADER_STAGE_FRAGMENT_BIT,
+                                nullptr } });
+                    mTableLayout = vsg::PipelineLayout::create(
+                        vsg::DescriptorSetLayouts{ environmentLayout(), table }, layout->pushConstantRanges);
+                    stages.clear();
+                    auto shader = [&](const auto& code, VkShaderStageFlagBits stage, vsg::Mask mask) {
+                        auto source = vsg::ShaderStage::create(
+                            stage, "main", vsg::ShaderModule::SPIRV(std::begin(code), std::end(code)));
+                        source->mask = mask;
+                        stages.push_back(source);
+                    };
+                    shader(indexed_actor, VK_SHADER_STAGE_VERTEX_BIT, vsg::MASK_ALL);
+                    shader(indexed_interior, VK_SHADER_STAGE_FRAGMENT_BIT, colorViews);
+                    shader(indexed_shadow, VK_SHADER_STAGE_FRAGMENT_BIT, shadowViews);
+                    shader(indexed_map, VK_SHADER_STAGE_FRAGMENT_BIT, sceneMask(ScenePass::Map));
+                }
                 auto attributes = vsg::VertexInputState::create();
                 attributes->vertexBindingDescriptions = input->vertexBindingDescriptions;
                 attributes->vertexAttributeDescriptions = input->vertexAttributeDescriptions;
-                const uint32_t slot = mode ? 4u : 5u;
+                if (indexed)
+                {
+                    attributes->vertexBindingDescriptions.push_back({ 4, 4, VK_VERTEX_INPUT_RATE_VERTEX });
+                    attributes->vertexAttributeDescriptions.push_back({ 4, 4, VK_FORMAT_R32_UINT, 0 });
+                }
+                const uint32_t slot = blended ? 4u : 5u;
                 attributes->vertexBindingDescriptions.push_back({ slot, 64, VK_VERTEX_INPUT_RATE_INSTANCE });
                 for (uint32_t i = 0; i < 4; ++i)
                     attributes->vertexAttributeDescriptions.push_back(
@@ -322,15 +363,33 @@ namespace MWRender
                 auto raster = vsg::RasterizationState::create();
                 raster->cullMode = VK_CULL_MODE_NONE;
                 auto blend = vsg::ColorBlendState::create();
-                blend->configureAttachments(mode != 0);
+                blend->configureAttachments(blended);
                 if (mode == 2)
                     blend->attachments.front().dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
                 auto depth = vsg::DepthStencilState::create();
-                depth->depthWriteEnable = !mode;
-                mPagePipelines[mode] = vsg::BindGraphicsPipeline::create(vsg::GraphicsPipeline::create(layout, stages,
-                    vsg::GraphicsPipelineStates{ attributes, vsg::InputAssemblyState::create(), raster,
-                        vsg::MultisampleState::create(), blend, depth }));
+                depth->depthWriteEnable = !blended;
+                mPagePipelines[mode] = vsg::BindGraphicsPipeline::create(
+                    vsg::GraphicsPipeline::create(indexed ? mTableLayout : layout, stages,
+                        vsg::GraphicsPipelineStates{ attributes, vsg::InputAssemblyState::create(), raster,
+                            vsg::MultisampleState::create(), blend, depth }));
             }
+        }
+
+        vsg::ref_ptr<vsg::StateCommand> bindTable(std::span<const PageMaterial* const> entries) const
+        {
+            auto data = vsg::vec4Array::create(tableSize * 7, vsg::vec4{});
+            vsg::ImageInfoList textures;
+            textures.reserve(tableSize * 3);
+            for (const auto* entry : entries)
+            {
+                std::copy(entry->mData.begin(), entry->mData.end(), &(*data)[7 * (textures.size() / 3)]);
+                textures.insert(textures.end(), entry->mTextures.begin(), entry->mTextures.end());
+            }
+            // Fully populate the last table without requiring partially bound descriptors.
+            textures.resize(tableSize * 3, textures.front());
+            return vsg::BindDescriptorSet::create(VK_PIPELINE_BIND_POINT_GRAPHICS, mTableLayout.get(), 1,
+                vsg::Descriptors{
+                    mLights, vsg::DescriptorBuffer::create(data, 1), vsg::DescriptorImage::create(textures, 2) });
         }
 
         // Share a geometry range across all placements of the same mesh. A material
@@ -338,39 +397,62 @@ namespace MWRender
         void build(std::span<const PageInstance* const> placements, vsg::Group& root, vsg::Group& casters)
         {
             using Runs = std::map<uint32_t, std::vector<const PageInstance*>>;
-            using Meshes = std::map<const Render::Mesh*, Runs>;
+            using Meshes = std::map<std::pair<const Render::Mesh*, uint32_t>, Runs>;
+            std::map<const PageMaterial*, uint32_t> slots;
+            std::vector<const PageMaterial*> entries;
+            std::vector<vsg::ref_ptr<vsg::StateCommand>> tables;
+            for (const auto* instance : placements)
+                if (const auto* entry = instance->mMaterial.get();
+                    entry && slots.try_emplace(entry, static_cast<uint32_t>(entries.size())).second)
+                    entries.push_back(entry);
+            for (std::span<const PageMaterial* const> remaining(entries); !remaining.empty();)
+            {
+                const auto count = std::min<size_t>(remaining.size(), tableSize);
+                tables.push_back(bindTable(remaining.first(count)));
+                remaining = remaining.subspan(count);
+            }
+            if (!tables.empty())
+                Log(Debug::Verbose) << "VSG indexed materials: " << entries.size() << " in " << tables.size()
+                                    << " tables";
             std::map<std::pair<unsigned, vsg::ref_ptr<vsg::StateCommand>>, Meshes> materials;
             std::map<uint64_t, uint32_t> pages;
             for (const auto* instance : placements)
             {
                 const auto page
                     = pages.try_emplace(instance->mRegion, static_cast<uint32_t>(pages.size())).first->second;
-                materials[{ instance->mBlend, instance->mBinding }][instance->mGeometry.get()][page].push_back(
-                    instance);
+                const auto slot = instance->mMaterial ? slots.at(instance->mMaterial.get()) : 0;
+                const auto& binding = instance->mMaterial ? tables[slot / tableSize] : instance->mBinding;
+                materials[{ instance->mMaterial ? indexedMode : instance->mBlend, binding }]
+                         [{ instance->mGeometry.get(), slot % tableSize }][page]
+                             .push_back(instance);
             }
             mCompute->children.clear();
-            mVisibility = VsgVisibility::create(mCamera, mVisibility.get());
+            mVisibility = VsgVisibility::create(mCamera, mVisibility.get(), mDrawCount);
             mCompute->addChild(mVisibility);
             for (const auto& [material, meshes] : materials)
             {
+                const bool indexed = material.first == indexedMode;
                 uint32_t vertices = 0, elements = 0;
-                for (const auto& [mesh, runs] : meshes)
+                for (const auto& [key, runs] : meshes)
                 {
+                    const auto* mesh = key.first;
                     vertices += static_cast<uint32_t>(mesh->mPositions.size());
                     elements += static_cast<uint32_t>(mesh->mIndices.size());
                 }
+                auto ids = indexed ? vsg::uintArray::create(vertices) : nullptr;
                 auto positions = vsg::vec3Array::create(vertices);
                 auto normals = vsg::vec3Array::create(vertices, vsg::vec3{});
                 auto colors = vsg::vec4Array::create(vertices, vsg::vec4(1, 1, 1, 1));
                 auto uv = vsg::vec2Array::create(vertices, vsg::vec2{});
                 auto indices = vsg::uintArray::create(elements);
                 auto draw = IndirectMesh::create();
-                auto blended = material.first ? BlendPages::create() : nullptr;
+                auto blended = !indexed && material.first ? BlendPages::create() : nullptr;
                 if (blended)
                     blended->mWater = mWater;
                 uint32_t base = 0, first = 0;
-                for (const auto& [mesh, runs] : meshes)
+                for (const auto& [key, runs] : meshes)
                 {
+                    const auto* mesh = key.first;
                     const auto count = static_cast<uint32_t>(mesh->mPositions.size());
                     const auto length = static_cast<uint32_t>(mesh->mIndices.size());
                     const auto copy = [&](const auto& source, auto& target) {
@@ -378,6 +460,8 @@ namespace MWRender
                         if (source.size() == count)
                             std::memcpy(&(*target)[base], source.data(), count * sizeof(source.front()));
                     };
+                    if (indexed)
+                        std::fill_n(&(*ids)[base], count, key.second);
                     copy(mesh->mPositions, positions);
                     copy(mesh->mNormals, normals);
                     copy(mesh->mColors, colors);
@@ -415,9 +499,11 @@ namespace MWRender
                     first += length;
                 }
                 auto state = vsg::StateGroup::create();
-                state->add(mPagePipelines[0]);
+                state->add(mPagePipelines[indexed ? indexedMode : 0]);
                 state->add(material.second);
                 vsg::DataList arrays{ positions, normals, colors, uv };
+                if (indexed)
+                    arrays.push_back(ids);
                 draw->assignArrays(arrays);
                 draw->assignIndices(indices);
                 draw->indexCount = elements;
@@ -442,8 +528,9 @@ namespace MWRender
         }
     };
 
-    VsgPages::VsgPages(vsg::ref_ptr<vsg::Camera> camera, vsg::ref_ptr<vsg::PipelineLayout> layout)
-        : mImpl(std::make_unique<Impl>(camera, layout))
+    VsgPages::VsgPages(vsg::ref_ptr<vsg::Camera> camera, vsg::ref_ptr<vsg::PipelineLayout> layout,
+        vsg::ref_ptr<vsg::DescriptorBuffer> lights, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount)
+        : mImpl(std::make_unique<Impl>(camera, layout, lights, drawCount))
     {
     }
 

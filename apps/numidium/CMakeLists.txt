@@ -237,6 +237,18 @@ if(BUILD_NUMIDIUM)
             DEPENDS "${source}" "${NUMIDIUM_GLSLANG}" VERBATIM)
         target_sources(numidium PRIVATE "${output}")
     endforeach()
+    function(numidium_indexed_shader name shader)
+        set(source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/${shader}")
+        set(output "${CMAKE_CURRENT_BINARY_DIR}/${name}.hpp")
+        add_custom_command(OUTPUT "${output}"
+            COMMAND "${NUMIDIUM_GLSLANG}" -V -DINDEXED=1 ${ARGN} --vn "${name}" -o "${output}" "${source}"
+            DEPENDS "${source}" ${environment_shaders} "${NUMIDIUM_GLSLANG}" VERBATIM)
+        target_sources(numidium PRIVATE "${output}")
+    endfunction()
+    numidium_indexed_shader(indexed_actor actor.vert -DPAGED=1)
+    numidium_indexed_shader(indexed_interior interior.frag)
+    numidium_indexed_shader(indexed_shadow interior.frag -DDEPTH_ONLY=1)
+    numidium_indexed_shader(indexed_map interior.frag -DLOCAL_MAP=1)
     set(indirect_vertex "${CMAKE_CURRENT_BINARY_DIR}/indirect.vert.hpp")
     set(vertex_source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/interior.vert")
     add_custom_command(OUTPUT "${indirect_vertex}"

@@ -7,7 +7,7 @@ struct Draw { uint count, instances, firstIndex, vertexOffset, firstInstance; };
 struct Triangle { vec4 a, b, c; };
 layout(std430,binding=0) readonly buffer Scene { Instance objects[]; };
 layout(std430,binding=1) writeonly buffer Visible { mat4 transforms[]; };
-layout(std430,binding=2) writeonly buffer Indirect { Draw draws[]; };
+layout(std430,binding=2) buffer Indirect { Draw draws[]; };
 // Reversed Z. Zero means unknown. Levels 128x64, 64x32, 32x16, 16x8.
 const ivec2 size = ivec2(128,64);
 const int offsets[4] = int[](0,8192,10240,10752);
@@ -17,7 +17,7 @@ layout(std430,binding=5) buffer Regions { Page pages[]; };
 layout(std430,binding=4) buffer SortInput { uvec4 keys[]; };
 #endif
 layout(std430,binding=3) buffer Depth { uint z[10880]; Triangle triangles[]; };
-layout(push_constant) uniform Params { mat4 clip; uint batches, faces, pass, transformBase, drawBase, pageCount, instanceCount, view, counter; } pc;
+layout(push_constant) uniform Params { mat4 clip; uint batches, faces, pass, transformBase, drawBase, pageCount, instanceCount, view, counter, countBase; } pc;
 
 float area(vec2 a, vec2 b) { return a.x*b.y-a.y*b.x; }
 
@@ -136,11 +136,19 @@ void main()
     // Blended color uses the separately ordered list. Shadow depth
     // batches these instances like ordinary alpha-tested geometry.
     if ((run.w & 0x80000000u) != 0 && pc.view < 3) return;
-    if (pages[run.w & 0x7fffffffu].visible[pc.view] != 0)
+    if (pages[run.w & (pc.countBase == 0 ? 0x7fffffffu : 0xffffu)].visible[pc.view] != 0)
         for (uint j=run.x; j<end; ++j)
             if (visible(objects[j].sphere))
                 transforms[pc.transformBase+run.x+count++] = objects[j].model;
-    draws[pc.drawBase+i] = Draw(run.y,count,run.z,0,run.x);
+    uint target = pc.drawBase+i;
+    if (pc.countBase != 0)
+    {
+        if (count == 0) return;
+        // Reserve a contiguous command only for nonempty runs of this draw group.
+        uint first = target - ((run.w >> 16) & 0x7fffu);
+        target = first + atomicAdd(draws[pc.countBase+first].count, 1u);
+    }
+    draws[target] = Draw(run.y,count,run.z,0,run.x);
 #else
     if (i >= pc.batches) return;
     uvec3 batch = objects[i].batch.xyz;

@@ -27,7 +27,7 @@ namespace MWRender
         VsgScene(const VsgOptions& options, VkExtent2D extent, VkFormat format);
         VsgScene(Resource::ResourceSystem& resources, const EsmLoader::CellContent& cell,
             const EsmLoader::Interior& interior, std::string_view normalSuffix, VkExtent2D extent, VkFormat format,
-            bool indirect, bool paged);
+            bool indirect, bool paged, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount);
         ~VsgScene() override;
         void seal(std::shared_future<void> recording) { mRecording = std::move(recording); }
         bool hasModel(std::uint32_t id) const override;

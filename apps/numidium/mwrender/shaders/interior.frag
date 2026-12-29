@@ -1,4 +1,7 @@
 #version 450
+#ifdef INDEXED
+#extension GL_EXT_nonuniform_qualifier : require
+#endif
 #extension GL_GOOGLE_include_directive : require
 layout(location=0) in vec3 eyePosition;
 layout(location=1) in vec3 eyeNormal;
@@ -19,6 +22,16 @@ layout(set=1,binding=0) uniform Lighting
     vec4 range;
     PointLight lights[128];
 } scene;
+#ifdef INDEXED
+layout(location=5) flat in uint surfaceID;
+struct Surface { vec4 diffuse, ambient, emissive, specular, flags, uvX, uvY; };
+layout(std140,set=1,binding=1) uniform Table { Surface surfaces[32]; };
+layout(set=1,binding=2) uniform sampler2D textures[96];
+#define material surfaces[surfaceID]
+#define baseMap textures[nonuniformEXT(3u*surfaceID)]
+#define normalMap textures[nonuniformEXT(3u*surfaceID+1u)]
+#define glowMap textures[nonuniformEXT(3u*surfaceID+2u)]
+#else
 layout(set=1,binding=1) uniform Material
 {
     vec4 diffuse;
@@ -30,6 +43,7 @@ layout(set=1,binding=1) uniform Material
 layout(set=1,binding=2) uniform sampler2D baseMap;
 layout(set=1,binding=3) uniform sampler2D normalMap;
 layout(set=1,binding=4) uniform sampler2D glowMap;
+#endif
 
 #if !defined(DEPTH_ONLY) && !defined(LOCAL_MAP)
 #include "environment.glsl"

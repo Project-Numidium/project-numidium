@@ -86,6 +86,13 @@ namespace MWRender
         vkCmdBindVertexBuffers(cmd, 5, 1, &instances, &offset);
         vkCmdBindIndexBuffer(cmd, indices->buffer->vk(command.deviceID), indices->offset, indexType);
         constexpr auto stride = sizeof(VkDrawIndexedIndirectCommand);
+        if (mDrawCompact)
+        {
+            const auto buffer = mCommands->vk(command.deviceID);
+            const auto first = mCommandOffset + pass * mCommandStride;
+            mDrawCompact(cmd, buffer, first, buffer, mCountOffset + first, mDrawCount, stride);
+            return;
+        }
         for (uint32_t i = 0; i < mDrawCount;)
         {
             const auto count = std::min(mDrawLimit, mDrawCount - i);
@@ -95,8 +102,10 @@ namespace MWRender
         }
     }
 
-    VsgVisibility::VsgVisibility(vsg::ref_ptr<vsg::Camera> camera, const VsgVisibility* previous)
+    VsgVisibility::VsgVisibility(vsg::ref_ptr<vsg::Camera> camera, const VsgVisibility* previous,
+        PFN_vkCmdDrawIndexedIndirectCountKHR drawCompact)
         : mCamera(camera)
+        , mDrawCompact(drawCompact)
         , mPipeline(previous ? previous->mPipeline : nullptr)
         , mOcclusion(!std::getenv("NUMIDIUM_VSG_NO_OCCLUSION"))
         , mMeasureOcclusion(std::getenv("NUMIDIUM_VSG_OCCLUSION_STATS") != nullptr)
@@ -220,8 +229,30 @@ namespace MWRender
         const VkDeviceSize transformStride = mInstances.size() * sizeof(vsg::mat4);
         const VkDeviceSize commandStride = mBatches * sizeof(VkDrawIndexedIndirectCommand);
         auto transforms = allocate(scenePassCount * transformStride, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-        mCommands = allocate(scenePassCount * commandStride + 2ull * mBlendCount * sizeof(VkDrawIndexedIndirectCommand),
-            VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
+        const auto& limits = context.device->getPhysicalDevice()->getProperties().limits;
+        const VkDeviceSize commandCount = scenePassCount * VkDeviceSize(mBatches) + 2ull * mBlendCount;
+        VkDeviceSize commandBytes = commandCount * sizeof(VkDrawIndexedIndirectCommand);
+        const VkDeviceSize counters = scenePassCount * commandStride;
+        // The high bit marks blended runs. When possible pack a 15-bit offset within
+        // the group alongside the page number, preserving the full range otherwise.
+        if (mDrawCompact && mPages.size() <= 65536 && commandBytes + counters <= limits.maxStorageBufferRange
+            && std::all_of(mMeshes.begin(), mMeshes.end(), [&](const auto& mesh) {
+                   return mesh->mDrawCount <= 32768 && mesh->mDrawCount <= limits.maxDrawIndirectCount;
+               }))
+        {
+            mCountBase = static_cast<uint32_t>(commandCount);
+            for (auto& mesh : mMeshes)
+            {
+                const auto first = mesh->mCommandOffset / sizeof(VkDrawIndexedIndirectCommand);
+                for (uint32_t i = 0; i < mesh->mDrawCount; ++i)
+                    mInstances[first + i].mBatch.w |= i << 16;
+                mesh->mDrawCompact = mDrawCompact;
+                mesh->mCountOffset = commandBytes;
+            }
+            commandBytes += counters;
+            Log(Debug::Verbose) << "VSG compact indirect groups: " << mMeshes.size();
+        }
+        mCommands = allocate(commandBytes, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
         mDepth
             = allocate(hierarchyBytes + mFaces.size() * sizeof(IndirectMesh::Face), VK_BUFFER_USAGE_TRANSFER_DST_BIT);
         if (!mPages.empty())
@@ -381,6 +412,9 @@ namespace MWRender
             }
             mDirty.clear();
         }
+        if (recull && mCountBase)
+            vkCmdFillBuffer(cmd, mCommands->vk(command.deviceID), mCountBase * sizeof(VkDrawIndexedIndirectCommand),
+                VK_WHOLE_SIZE, 0);
         if (recull && mFaceCount)
             vkCmdFillBuffer(cmd, depth, 0, hierarchyBytes, 0);
         barrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, compute, readWrite);
@@ -391,7 +425,7 @@ namespace MWRender
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
         static_assert(sizeof(Params) <= 128);
         Params params{ mClip, mBatches, mFaceCount, 0, 0, 0, static_cast<uint32_t>(mPages.size()),
-            static_cast<uint32_t>(mInstances.size()), 0, mMeasureOcclusion && mRegions ? counter() : 0 };
+            static_cast<uint32_t>(mInstances.size()), 0, mMeasureOcclusion && mRegions ? counter() : 0, mCountBase };
         auto dispatch = [&](uint32_t count) {
             vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
             vkCmdDispatch(cmd, (count + 63) / 64, 1, 1);
@@ -450,7 +484,10 @@ namespace MWRender
         }
         if (params.mCounter)
             barrier(cmd, compute, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_READ_BIT);
-        barrier(cmd, compute, VK_ACCESS_SHADER_WRITE_BIT, graphics,
+        // A group with no survivors reads the transfer clear directly, without
+        // an intervening compute write to its count.
+        barrier(cmd, compute | VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT, graphics,
             VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT);
     }
 }

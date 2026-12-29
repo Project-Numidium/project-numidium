@@ -4,9 +4,12 @@
 #include <vsg/app/Camera.h>
 #include <vsg/nodes/Bin.h>
 #include <vsg/nodes/Group.h>
+#include <vsg/state/DescriptorBuffer.h>
+#include <vsg/state/ImageInfo.h>
 #include <vsg/state/PipelineLayout.h>
 #include <vsg/state/StateCommand.h>
 
+#include <array>
 #include <memory>
 #include <span>
 
@@ -19,10 +22,17 @@ namespace MWRender
 {
     vsg::ref_ptr<vsg::Bin> makeBlendBin();
     struct AuxiliaryViews;
+    struct PageMaterial
+    {
+        std::array<vsg::vec4, 7> mData;
+        std::array<vsg::ref_ptr<vsg::ImageInfo>, 3> mTextures;
+    };
+
     struct PageInstance
     {
         std::shared_ptr<const Render::Mesh> mGeometry;
         vsg::ref_ptr<vsg::StateCommand> mBinding;
+        std::shared_ptr<const PageMaterial> mMaterial;
         vsg::dmat4 mTransform;
         uint64_t mRegion = 0;
         unsigned mBlend = 0;
@@ -37,7 +47,8 @@ namespace MWRender
         std::unique_ptr<Impl> mImpl;
 
     public:
-        VsgPages(vsg::ref_ptr<vsg::Camera> camera, vsg::ref_ptr<vsg::PipelineLayout> layout);
+        VsgPages(vsg::ref_ptr<vsg::Camera> camera, vsg::ref_ptr<vsg::PipelineLayout> layout,
+            vsg::ref_ptr<vsg::DescriptorBuffer> lights, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount);
         ~VsgPages();
         void build(std::span<const PageInstance* const> placements, vsg::Group& root, vsg::Group& casters);
         void prepare(const AuxiliaryViews& views, unsigned slot);

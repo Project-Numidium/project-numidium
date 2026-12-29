@@ -146,6 +146,27 @@ namespace MWRender
                 {
                     traits->deviceFeatures->get().multiDrawIndirect = VK_TRUE;
                     traits->deviceFeatures->get().drawIndirectFirstInstance = VK_TRUE;
+                    const auto physical = adapter->getPhysicalDevice();
+                    const auto& limits = physical->getProperties().limits;
+                    // A page table uses 32 triples of textures alongside two environment samplers.
+                    if (!std::getenv("NUMIDIUM_VSG_BOUND_MATERIALS") && limits.maxPerStageDescriptorSamplers >= 98
+                        && limits.maxDescriptorSetSamplers >= 98 && limits.maxPerStageDescriptorSampledImages >= 98
+                        && limits.maxDescriptorSetSampledImages >= 98 && limits.maxPerStageResources >= 101
+                        && physical->supportsDeviceExtension(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME)
+                        && physical->supportsDeviceExtension(VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME)
+                        && physical
+                               ->getFeatures<VkPhysicalDeviceDescriptorIndexingFeaturesEXT,
+                                   VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT>()
+                               .shaderSampledImageArrayNonUniformIndexing)
+                    {
+                        traits->deviceExtensionNames.push_back(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+                        traits->deviceExtensionNames.push_back(VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME);
+                        traits->deviceFeatures
+                            ->get<VkPhysicalDeviceDescriptorIndexingFeaturesEXT,
+                                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT>()
+                            .shaderSampledImageArrayNonUniformIndexing
+                            = VK_TRUE;
+                    }
                 }
             }
             adapter->getOrCreateSwapchain();
@@ -644,6 +665,11 @@ namespace MWRender
                 std::string_view suffix) override
             {
                 const auto& limits = mAdapter->getPhysicalDevice()->getProperties().limits;
+                PFN_vkCmdDrawIndexedIndirectCountKHR drawCount = nullptr;
+                for (std::string_view extension : mAdapter->traits()->deviceExtensionNames)
+                    if (extension == VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME)
+                        drawCount = reinterpret_cast<PFN_vkCmdDrawIndexedIndirectCountKHR>(
+                            vkGetDeviceProcAddr(mAdapter->getDevice()->vk(), "vkCmdDrawIndexedIndirectCountKHR"));
                 return std::make_shared<VsgScene>(resources, cell, interior, suffix, mAdapter->extent2D(),
                     mAdapter->surfaceFormat().format,
                     !std::getenv("NUMIDIUM_VSG_DIRECT")
@@ -651,7 +677,8 @@ namespace MWRender
                             & VK_QUEUE_COMPUTE_BIT),
                     mAdapter->traits()->deviceFeatures->get().multiDrawIndirect
                         && limits.maxPerStageDescriptorStorageBuffers >= 6 && limits.maxDescriptorSetStorageBuffers >= 6
-                        && limits.maxDrawIndirectCount >= 32 && !std::getenv("NUMIDIUM_VSG_DIRECT_PAGES"));
+                        && limits.maxDrawIndirectCount >= 32 && !std::getenv("NUMIDIUM_VSG_DIRECT_PAGES"),
+                    drawCount);
             }
 
             void setEffects(std::shared_ptr<Render::SceneSource> effects) override

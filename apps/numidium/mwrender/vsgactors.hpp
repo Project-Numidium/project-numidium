@@ -23,7 +23,7 @@ namespace MWRender
     public:
         explicit VsgActors(vsg::ref_ptr<vsg::vec4Array> lights);
         ~VsgActors();
-        void enablePaging(vsg::ref_ptr<vsg::Camera> camera);
+        void enablePaging(vsg::ref_ptr<vsg::Camera> camera, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount);
         void prepare(const AuxiliaryViews& views, unsigned slot);
         vsg::ref_ptr<vsg::Group> compute() const;
         enum class Mode

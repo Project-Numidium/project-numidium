@@ -180,6 +180,7 @@ namespace MWRender
         bool mGridChanged = false;
         bool mIndirect = false;
         bool mPaged = false;
+        PFN_vkCmdDrawIndexedIndirectCountKHR mDrawCount = nullptr;
         vsg::ref_ptr<vsg::Group> mPageCompute;
         vsg::ref_ptr<vsg::Group> mCompute = vsg::Group::create();
         vsg::ref_ptr<vsg::Camera> mCamera;
@@ -329,11 +330,12 @@ namespace MWRender
 
     VsgScene::VsgScene(Resource::ResourceSystem& resources, const EsmLoader::CellContent& cell,
         const EsmLoader::Interior& interior, std::string_view suffix, VkExtent2D extent, VkFormat format, bool indirect,
-        bool paged)
+        bool paged, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount)
         : mImpl(std::make_unique<Impl>())
     {
         mImpl->mIndirect = indirect;
         mImpl->mPaged = indirect && paged;
+        mImpl->mDrawCount = drawCount;
         mImpl->mVfs = resources.getVFS();
         mImpl->init(*resources.getVFS(), *resources.getNifFileManager(), cell.mCellName, cell.mPlacements, interior,
             suffix, extent, format);
@@ -462,7 +464,7 @@ namespace MWRender
             impl.mExterior = std::make_unique<VsgExterior>(*impl.mVfs, impl.mLights);
             if (impl.mPaged)
             {
-                impl.mPageCompute = impl.mExterior->enablePaging(impl.mCamera);
+                impl.mPageCompute = impl.mExterior->enablePaging(impl.mCamera, impl.mDrawCount);
                 impl.mCompute->addChild(impl.mPageCompute);
             }
             impl.mRoot->addChild(impl.mExterior->root());

@@ -16,7 +16,8 @@ from test_vsg_interiors import read_frame
 # angle for readback before the continuous sweep so captures do not skew it.
 CLIENT = """
         local camera = Services.CameraService.CurrentCamera
-        camera.Pitch = 0.18
+        -- Exercise hidden water and a steep view before settling at the reference angle.
+        camera.Pitch = if frame <= 10 then -1.45 elseif frame <= 20 then 1.45 else 0.18
         if frame <= 180 then
             camera.Yaw = math.floor((frame - 1) / 45) * math.pi / 2
         else
@@ -26,7 +27,7 @@ CLIENT = """
 CAPTURES = (40, 85, 130, 175)
 
 
-def run(binary, data, profile, direct=False, occlusion=True):
+def run(binary, data, profile, direct=False, occlusion=True, bound=False, require_indexed=False):
     profile.mkdir()
     entry = prepare(binary, data, profile, "seyda", SCENES["seyda"], "vulkan")
     source = entry.read_text(encoding="utf-8")
@@ -46,7 +47,13 @@ def run(binary, data, profile, direct=False, occlusion=True):
     env["NUMIDIUM_VSG_OCCLUSION_STATS"] = "1"
     if not occlusion:
         env["NUMIDIUM_VSG_NO_OCCLUSION"] = "1"
+    for key in ("NUMIDIUM_VSG_UNCACHED_SHADOWS", "NUMIDIUM_VSG_FULL_REFLECTION", "NUMIDIUM_VSG_BOUND_MATERIALS"):
+        env.pop(key, None)
+    if bound:
+        env["NUMIDIUM_VSG_BOUND_MATERIALS"] = "1"
     if direct:
+        env["NUMIDIUM_VSG_UNCACHED_SHADOWS"] = "1"
+        env["NUMIDIUM_VSG_FULL_REFLECTION"] = "1"
         env["NUMIDIUM_VSG_DIRECT_PAGES"] = "1"
     log = profile / "client.log"
     with log.open("w", encoding="utf-8") as out:
@@ -59,6 +66,18 @@ def run(binary, data, profile, direct=False, occlusion=True):
     if (direct and batches) or (not direct and not any(int(n) > int(g) for n, _, g in batches)):
         raise SystemExit(f"Unexpected page grouping in {log}. "
                          "The comparison requires multiDrawIndirect and drawIndirectFirstInstance")
+    indexed = re.findall(r"VSG indexed materials: (\d+) in (\d+) tables", text)
+    compact = "VSG compact indirect groups:" in text
+    if (direct or bound) and (indexed or compact):
+        raise SystemExit(f"Unexpected indexed or compact draws in {log}")
+    if require_indexed and not (compact and any(int(n) > int(t) for n, t in indexed)):
+        raise SystemExit(f"Missing material tables or compact draws in {log}")
+    if not direct:
+        if not re.search(r"VSG cached cascades: [1-9]\d* of", text):
+            raise SystemExit(f"No cached shadows in {log}")
+        mirrors = re.findall(r"VSG mirror: skipped=(\d+) coverage=([\d.]+)", text)
+        if not any(int(skipped) and 0 < float(coverage) < 1 for skipped, coverage in mirrors):
+            raise SystemExit(f"Missing cropped and skipped reflections in {log}")
     merged = re.findall(r"VSG transparent bin: view=([01]) entries=\d+ ordered=[1-9]\d* drawsMerged=[1-9]\d*", text)
     if (direct and merged) or (not direct and set(merged) != {"0", "1"}):
         raise SystemExit(f"Unexpected transparent batching in {log}")
@@ -98,6 +117,7 @@ if __name__ == "__main__":
     parser.add_argument("--numidium", type=Path, required=True)
     parser.add_argument("--data", type=Path, required=True, help="Morrowind Data Files folder")
     parser.add_argument("--check-occlusion", action="store_true", help="Also compare against frustum-only batching")
+    parser.add_argument("--check-indexed", action="store_true", help="Require and compare compact draws against bound materials")
     args = parser.parse_args()
     scratch = Path(__file__).resolve().parents[1] / "ai-tests"
     scratch.mkdir(exist_ok=True)
@@ -105,7 +125,9 @@ if __name__ == "__main__":
     print(folder, flush=True)
     binary, data = args.numidium.resolve(), args.data.resolve()
     direct = run(binary, data, folder / "direct", direct=True)
-    batched = run(binary, data, folder / "batched")
+    batched = run(binary, data, folder / "batched", require_indexed=args.check_indexed)
     compare(direct, batched)
+    if args.check_indexed:
+        compare(run(binary, data, folder / "bound", bound=True), batched)
     if args.check_occlusion:
         compare(run(binary, data, folder / "frustum", occlusion=False), batched)

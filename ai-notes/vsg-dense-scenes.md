@@ -8,17 +8,37 @@ This sequence follows the paged scenery and frame recording work in `9e4d47ad07`
 2. **Foliage and transparency.** Shadow maps draw alpha coverage with GPU-compacted instances and omit additive effects. Full-coverage alpha tests can use the opaque path. Mixed transparent depth bands keep the VSG ordering of actors, hair, particles and scenery. Within a band, compatible runs of 6–32 paged entries use GPU depth ranking and indirect draws. Short runs stay direct. Main and reflection have separate input lists in each fenced frame slot. The foreground water replay reuses the main list.
 3. **Paged Hi-Z.** Large solid, stationary triangles populate a conservative 128 × 64 reversed-depth buffer. Four levels cover the current main view. A missing sample, an uncertain near-plane test or an uncovered cell keeps the bound visible. Page and placement tests use the pyramid. Reflections, maps and shadow views never read the main camera's depth. Unchanged static views reuse their results. Transparent ordering can still change as other objects move.
 
+## Phases 4–6
+
+4. **Shadow depth reuse.** Terrain and immutable page casters share a D32 cache, capped at 64 MiB across the cascades. Each layer keeps its own light-space transform until the slice moves beyond its guard, sunlight changes enough to shift shadows or the page set changes. A depth copy seeds the live pass. Actors, world models and moving objects still render each frame. Larger maps keep the original single pass. Set `NUMIDIUM_VSG_UNCACHED_SHADOWS=1` to disable reuse.
+5. **Visible water.** Intersect the view with the water plane and pad for wave distortion and filtering. The reflection camera, viewport, scissor and compute visibility use the cropped projection at the original texel density. A hidden plane skips reflection rendering after the initial layout clear. This is a conservative plane test. Land or a building in front of the water can still leave the reflection active. Use `NUMIDIUM_VSG_FULL_REFLECTION=1` for the full view.
+6. **Indexed materials and compact commands.** On devices with nonuniform sampled image indexing, sufficient descriptor limits and indirect count support, up to 32 opaque or alpha-tested scenery materials share a table. Main, reflection, shadow and map passes read the same material IDs. The visibility pass reserves command slots for surviving runs in each view and draw group. Transparent color keeps its ordered path. Devices without these features use the per-material path. Oversized command groups fall back to fixed command counts. Set `NUMIDIUM_VSG_BOUND_MATERIALS=1` to force both fallbacks.
+
 ## Reproduction
 
 Use a RelWithDebInfo client and the stock Morrowind Data Files directory. The scripts create disposable profiles under `ai-tests/`. Pass the binary as `--numidium` and the data directory as `--data`.
 
-- `scripts/test_vsg_dense.py --variant normal frustum direct` runs 240 warm-up and 480 measured frames at each of Balmora and Seyda Neen. Compare median and 95th percentile frame intervals alongside the pass means in `metrics.json`. The frustum variant disables both model and page occlusion. The direct variant bypasses paged batching.
-- `scripts/test_vsg_paging.py --check-occlusion` compares four fixed angles against both direct and frustum-only rendering. It also checks that the main and reflected bins merge draws. The optional `NUMIDIUM_VSG_OCCLUSION_STATS` counter counts rejected bounds, including regions and individual instances. Keep it off when measuring GPU speed.
+- `scripts/test_vsg_dense.py --variant reference normal bound frustum direct` runs 240 warm-up and 480 measured frames at each of Balmora and Seyda Neen. Compare median and 95th percentile frame intervals alongside the pass means in `metrics.json`. The reference variant disables phases 4–6 together and bound disables only phase 6. The frustum variant disables both model and page occlusion. The direct variant bypasses paged batching.
+- `scripts/test_vsg_paging.py --check-occlusion --check-indexed` compares four fixed angles against direct, per-material and frustum-only rendering. Omit `--check-indexed` on devices without the optional features. The initial pitch sweep checks skipped reflections and the stationary shots check cascade reuse. It also checks that the main and reflected bins merge draws. The optional `NUMIDIUM_VSG_OCCLUSION_STATS` counter counts rejected bounds, including regions and individual instances. Keep it off when measuring GPU speed.
 - `scripts/test_vsg_exteriors.py --cycles 3 --effects --night` checks paging, weather and repeated transitions. Use `scripts/test_vsg_interiors.py` for the Morrowind and Oblivion interior and resize checks.
+
+## Phase 4–6 measurements
+
+The same RelWithDebInfo client ran the stock camera sweep on a GeForce RTX 3080 with a 1904 × 993 swapchain, three 1024 shadow maps and 512 reflections. Run A used reference then normal. Run B reversed that order. Each row pools 960 measured frame intervals. GPU columns are means of the corresponding pass timestamps. Times are in milliseconds. Groups refer to paged scenery only.
+
+| Scene | Mode | Groups | Median A / B | Pooled median | Pooled p95 | Shadow GPU | Reflection GPU | Total GPU |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Balmora | reference | 339 | 15.19 / 15.02 | 15.10 | 18.32 | 1.41 | 1.92 | 5.71 |
+| Balmora | normal | 47 | 16.67 / 14.91 | 15.60 | 23.92 | 0.46 | 2.11 | 4.94 |
+| Seyda Neen | reference | 329 | 15.16 / 15.61 | 15.35 | 19.25 | 1.21 | 1.92 | 5.14 |
+| Seyda Neen | normal | 39 | 15.24 / 15.34 | 15.28 | 18.41 | 0.43 | 1.76 | 4.48 |
+
+Shadow work and total GPU time fell in both runs. Reflection time rose in Balmora despite the smaller viewport. Overall frame time varied, especially in the first optimized Balmora sweep. The next batch should track CPU frame pacing alongside GPU work. These measurements do not establish a general FPS improvement.
+
+Four Seyda Neen angles passed against direct, bound and frustum-only rendering. The initial tilt skipped ten reflection frames. Check the river view at frame 175 when changing viewport handling. The camera must carry the cropped viewport because VSG pushes it when recording the view.
 
 ## Subsequent batches
 
-- **4–6.** Optimize shadow caster work and caching, restrict reflections to visible water, then evaluate descriptor indexing and indirect command compaction.
 - **7–9.** Consolidate terrain material passes, update GPU page allocations incrementally, then implement clustered forward lighting.
 - **10–12.** Introduce linear HDR and tone mapping, ambient occlusion and contact shadows, then improve material response and shadow filtering.
 - **13–14.** Evaluate atmospheric lighting and finish performance, compatibility and visual checks.

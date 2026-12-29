@@ -222,6 +222,8 @@ namespace MWRender
         std::uint64_t mStarField = 0;
         float mStarOpacity = 0;
         bool mPaging = false;
+        bool mIndexed = false;
+        std::map<RigidKey, std::shared_ptr<PageMaterial>> mMaterials;
         std::unique_ptr<VsgPages> mPages;
         vsg::ref_ptr<vsg::ImageInfo> mSolid[2];
 
@@ -322,6 +324,20 @@ namespace MWRender
                 MaterialBits bits;
                 static_assert(sizeof(bits) == 7 * sizeof(vsg::vec4));
                 std::memcpy(bits.data(), material->dataPointer(), sizeof(bits));
+                if (mIndexed && part.mPage && !part.mPage->mBlend)
+                {
+                    auto& entry = mMaterials[{ bits, textures }];
+                    if (!entry)
+                    {
+                        entry = std::make_shared<PageMaterial>();
+                        std::copy(material->begin(), material->end(), entry->mData.begin());
+                        entry->mTextures = textures;
+                    }
+                    else
+                        ++mReusedBindings;
+                    part.mPage->mMaterial = entry;
+                    return {};
+                }
                 cached = &mRigidBindings[{ bits, textures }];
                 if (*cached)
                 {
@@ -681,10 +697,11 @@ namespace MWRender
             updateBounds();
             if (mStarField && mBounds.contains(mStarField))
                 Log(Debug::Verbose) << "VSG star field parts: " << mBounds.at(mStarField)->children.size();
+            std::erase_if(mMaterials, [](const auto& item) { return item.second.use_count() == 1; });
             std::erase_if(mRigidBindings, [](const auto& item) { return item.second->referenceCount() == 1; });
             if (mPaging)
-                Log(Debug::Verbose) << "VSG paged material sets: " << mRigidBindings.size() << " cached, "
-                                    << mReusedBindings << " reused";
+                Log(Debug::Verbose) << "VSG paged material sets: " << mRigidBindings.size() + mMaterials.size()
+                                    << " cached, " << mReusedBindings << " reused";
             std::erase_if(mImages, [](const auto& image) { return image.second->referenceCount() == 1; });
             Log(Debug::Verbose) << (mPaging ? "VSG paged parts: " : "VSG actor parts: ") << skins << " skins, " << rigid
                                 << " rigid, " << morphs << " morphs";
@@ -698,9 +715,10 @@ namespace MWRender
     }
     VsgActors::~VsgActors() = default;
 
-    void VsgActors::enablePaging(vsg::ref_ptr<vsg::Camera> camera)
+    void VsgActors::enablePaging(vsg::ref_ptr<vsg::Camera> camera, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount)
     {
-        mImpl->mPages = std::make_unique<VsgPages>(camera, mImpl->mLayout);
+        mImpl->mIndexed = drawCount != nullptr;
+        mImpl->mPages = std::make_unique<VsgPages>(camera, mImpl->mLayout, mImpl->mLights, drawCount);
     }
 
     void VsgActors::prepare(const AuxiliaryViews& views, unsigned slot)

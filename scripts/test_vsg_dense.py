@@ -54,7 +54,13 @@ number of shadow maps = 3
 shadow map resolution = 1024
 maximum shadow map distance = 8195
 """
-VARIANTS = {"normal": None, "direct": "NUMIDIUM_VSG_DIRECT_PAGES", "frustum": "NUMIDIUM_VSG_NO_OCCLUSION"}
+VARIANTS = {
+    "normal": (),
+    "direct": ("NUMIDIUM_VSG_DIRECT_PAGES",),
+    "frustum": ("NUMIDIUM_VSG_NO_OCCLUSION",),
+    "bound": ("NUMIDIUM_VSG_BOUND_MATERIALS",),
+    "reference": ("NUMIDIUM_VSG_UNCACHED_SHADOWS", "NUMIDIUM_VSG_FULL_REFLECTION", "NUMIDIUM_VSG_BOUND_MATERIALS"),
+}
 
 
 def summarize(text):
@@ -85,9 +91,10 @@ def run(binary, data, profile, scene, variant):
     settings.write_text(video + SETTINGS, encoding="utf-8")
     env = dict(os.environ, NUMIDIUM_DEBUG_LEVEL="VERBOSE", NUMIDIUM_VSG_PROFILE="1",
                TEMP=str(profile), TMP=str(profile))
-    for key in filter(None, VARIANTS.values()):
-        env.pop(key, None)
-    if key := VARIANTS[variant]:
+    for keys in VARIANTS.values():
+        for key in keys:
+            env.pop(key, None)
+    for key in VARIANTS[variant]:
         env[key] = "1"
     log = profile / "client.log"
     with log.open("w", encoding="utf-8") as output:

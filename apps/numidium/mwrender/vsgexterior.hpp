@@ -24,7 +24,8 @@ namespace MWRender
     public:
         VsgExterior(const VFS::Manager& vfs, vsg::ref_ptr<vsg::vec4Array> lights);
         ~VsgExterior();
-        vsg::ref_ptr<vsg::Group> enablePaging(vsg::ref_ptr<vsg::Camera> camera);
+        vsg::ref_ptr<vsg::Group> enablePaging(
+            vsg::ref_ptr<vsg::Camera> camera, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount);
         void prepare(const AuxiliaryViews& views, unsigned slot);
         void setFrame(unsigned mask, const ExteriorFrame& frame);
         bool hasTerrain() const;
