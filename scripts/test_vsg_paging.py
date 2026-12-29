@@ -1,0 +1,95 @@
+"""Compare direct and batched exterior rendering at fixed camera angles with stock assets."""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import statistics
+import subprocess
+import tempfile
+
+from test_render_baseline import prepare, SCENES
+from test_vsg_interiors import read_frame
+
+
+# Use the same seeded world and weather as test_render_baseline. Hold each
+# angle for readback before the continuous sweep so captures do not skew it.
+CLIENT = """
+        local camera = Services.CameraService.CurrentCamera
+        camera.Pitch = 0.18
+        if frame <= 180 then
+            camera.Yaw = math.floor((frame - 1) / 45) * math.pi / 2
+        else
+            camera.Yaw = (frame - 181) * math.pi / 60
+        end
+"""
+CAPTURES = (40, 85, 130, 175)
+
+
+def run(binary, data, profile, direct):
+    profile.mkdir()
+    entry = prepare(binary, data, profile, "seyda", SCENES["seyda"], "vulkan")
+    source = entry.read_text(encoding="utf-8")
+    marker = "        frame += 1\n"
+    assert source.count(marker) == 1
+    entry.write_text(source.replace(marker, marker + CLIENT), encoding="utf-8")
+    with (profile / "settings.cfg").open("a", encoding="utf-8") as settings:
+        settings.write("[Camera]\nviewing distance = 30484\n[Terrain]\ndistant terrain = true\n"
+                       "object paging = true\nobject paging active grid = true\n"
+                       "[Water]\nshader = true\nrefraction = true\nreflection detail = 2\n"
+                       "[Shadows]\nenable shadows = true\nobject shadows = true\nterrain shadows = true\n")
+
+    env = dict(os.environ, NUMIDIUM_DEBUG_LEVEL="VERBOSE", NUMIDIUM_VSG_PROFILE="1",
+               NUMIDIUM_VSG_CAPTURE_WORLD_ONLY="1", NUMIDIUM_VSG_CAPTURE_FRAMES=",".join(map(str, CAPTURES)))
+    env.pop("NUMIDIUM_VSG_DIRECT_PAGES", None)
+    if direct:
+        env["NUMIDIUM_VSG_DIRECT_PAGES"] = "1"
+    log = profile / "client.log"
+    with log.open("w", encoding="utf-8") as out:
+        subprocess.run([binary, "--replace=config", "--config", profile], cwd=profile, env=env,
+                       stdout=out, stderr=subprocess.STDOUT, timeout=120, check=True)
+    text = log.read_text(encoding="utf-8", errors="replace")
+    if " E] " in text or "Quitting peacefully" not in text or "VSG paged parts:" not in text:
+        raise SystemExit(f"Exterior run failed in {log}")
+    batches = re.findall(r"(\d+) indirect batches, \d+ occluder triangles, ([1-9]\d*) page bounds, (\d+) draw groups", text)
+    if (direct and batches) or (not direct and not any(int(n) > int(g) for n, _, g in batches)):
+        raise SystemExit(f"Unexpected page grouping in {log}. "
+                         "The comparison requires multiDrawIndirect and drawIndirectFirstInstance")
+    intervals = [float(x) for values in re.findall(r"FRAME_INTERVALS ([\d.,]+)", text) for x in values.split(",")]
+    if len(intervals) != 300:
+        raise SystemExit(f"Missing rotation timing in {log}")
+    print(profile.name, "median ms", round(statistics.median(intervals), 2),
+          "p95 ms", round(sorted(intervals)[284], 2), flush=True)
+    return [read_frame(profile / f"userdata/screenshots/vsg-ui-{i}.bmp") for i in CAPTURES]
+
+
+def compare(reference, actual):
+    views = set()
+    for frame, (w, h, before), (width, height, after) in zip(CAPTURES, reference, actual):
+        if (width, height) != (w, h):
+            raise SystemExit("Viewport changed across runs")
+        pixels = [(x, y) for y in range(h // 8, 7 * h // 8, 4) for x in range(w // 8, 7 * w // 8, 4)]
+        colors = tuple(after(x, y) for x, y in pixels)
+        if len(set(colors)) < 128:
+            raise SystemExit(f"Blank frame {frame}")
+        views.add(colors)
+        # Water animation, moving actors and subpixel edge coverage vary with frame time.
+        error = statistics.mean(abs(a - b) for (x, y), c in zip(pixels, colors) for a, b in zip(before(x, y), c))
+        print(frame, "mean absolute RGB difference", round(error, 2))
+        if error > 6:
+            raise SystemExit(f"Page rendering differs from the direct reference in frame {frame}")
+    if len(views) != len(CAPTURES):
+        raise SystemExit("Repeated camera frames")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--numidium", type=Path, required=True)
+    parser.add_argument("--data", type=Path, required=True, help="Morrowind Data Files folder")
+    args = parser.parse_args()
+    scratch = Path(__file__).resolve().parents[1] / "ai-tests"
+    scratch.mkdir(exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix="vsg-paging-", dir=scratch))
+    print(folder, flush=True)
+    compare(run(args.numidium.resolve(), args.data.resolve(), folder / "direct", True),
+            run(args.numidium.resolve(), args.data.resolve(), folder / "batched", False))

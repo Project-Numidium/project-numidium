@@ -61,7 +61,7 @@ def check(binary, data, profile):
         result = subprocess.run([binary, "--replace=config", "--config", profile, "--skip-menu"],
                                 env=env, cwd=profile, stdout=output, stderr=subprocess.STDOUT, timeout=90)
     text = log.read_text(encoding="utf-8", errors="replace")
-    markers = ("ACTOR_READY", "HIDE_ACTOR", "SHOW_ACTOR", "SKIP_MENU_PASSED")
+    markers = ("ACTOR_READY", "HIDE_ACTOR", "SHOW_ACTOR", "SKIP_MENU_PASSED", "VSG incremental compile:")
     counts = re.findall(r"VSG actor parts: (\d+) skins, (\d+) rigid", text)
     if (result.returncode or " E] " in text or "VSG legacy depth" in text or len(counts) < 3
             or any(marker not in text for marker in markers)):
