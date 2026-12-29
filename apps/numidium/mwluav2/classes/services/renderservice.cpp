@@ -112,8 +112,7 @@ namespace LuaV2
 
         int supportsClusteredLighting(lua_State* state)
         {
-            // VSG currently shades a culled forward light list without a cluster grid.
-            lua_pushboolean(state, false);
+            lua_pushboolean(state, true);
             return 1;
         }
 

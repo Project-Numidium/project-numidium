@@ -1175,6 +1175,25 @@ namespace
         check(scaled.size() == 1 && scaled[0].mRadius == 20 && scaled[0].mColor.x == .5f,
             "Light cutoff must preserve near-source brightness and respect the far plane");
 
+        using Grid = Render::LightGrid;
+        Grid grid;
+        std::vector<Render::ViewLight> fixtures(Grid::capacity, { { -80, 50, -100 }, 2, {} });
+        fixtures[31] = { { 0, 0, 0 }, 32, {} };
+        fixtures[32] = { { 0, 0, -64 }, 4, {} };
+        fixtures.back() = { { 80, -50, -100 }, 2, {} };
+        grid.build(fixtures, 1, -1);
+        const auto cell = [&](int x, int y, float depth) {
+            return grid.mCells[(Grid::slice(depth) * Grid::height + y) * Grid::width + x];
+        };
+        check(cell(0, 0, 1)[0] == 0x80000000u && cell(9, 5, 31)[0] == 0x80000000u,
+            "A light crossing the eye plane must reach all near corners");
+        check(cell(4, 2, 62)[1] == 1 && cell(5, 3, 66)[1] == 1,
+            "A sphere crossing three cluster boundaries lost coverage");
+        check(cell(9, 4, 100)[3] == 0x80000000u && cell(1, 1, 100)[3] == 0x7fffffffu,
+            "Signed projection or high light indices assigned the wrong cluster");
+        grid.build({}, 1, -1);
+        check(cell(9, 4, 100)[3] == 0, "Removed light left a stale cluster bit");
+
         Render::Light source{};
         check(Render::LightAnimation(source, 0).sample(1.) == 1, "Steady light lost intensity");
         source.mPulse = true;

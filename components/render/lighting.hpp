@@ -7,9 +7,11 @@
 #include <glm/vec3.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace Render
@@ -66,6 +68,56 @@ namespace Render
         glm::vec3 mPosition;
         float mRadius;
         glm::vec3 mColor;
+    };
+
+    // Each cell holds a bit per selected light in priority order. The view
+    // grid uses eye-space slopes, so jitter and asymmetric projections do
+    // not move a sample relative to its light. Edge cells extend to infinity.
+    struct LightGrid
+    {
+        static constexpr int width = 10, height = 6, slices = 12;
+        static constexpr int capacity = 128;
+        using Mask = std::array<std::uint32_t, capacity / 32>;
+        std::array<Mask, width * height * slices> mCells;
+
+        static int slice(float depth) { return std::clamp(std::ilogb(std::max(depth, 1.f)) - 3, 0, slices - 1); }
+
+        void build(std::span<const ViewLight> lights, float scaleX, float scaleY)
+        {
+            mCells.fill({});
+            for (size_t i = 0; i < std::min<size_t>(capacity, lights.size()); ++i)
+            {
+                const auto& light = lights[i];
+                const float depth = -light.mPosition.z;
+                const float radius = light.mRadius * 1.0001f + .001f;
+                const int first = slice(depth - radius), last = slice(depth + radius);
+                // Sphere/plane tests exclude whole rows and columns. Keep
+                // spheres crossing the eye plane, including off-centre ones.
+                const auto bounds = [&](float center, float scale, int count) {
+                    int lo = 0, hi = count - 1;
+                    for (int j = 1; j < count; ++j)
+                    {
+                        const float slope = 2.f * j / count - 1.f;
+                        const float distance = scale * center - depth * slope;
+                        const float extent = radius * std::sqrt(scale * scale + slope * slope);
+                        if (distance > extent)
+                            lo = j;
+                        if (distance < -extent)
+                        {
+                            hi = j - 1;
+                            break;
+                        }
+                    }
+                    return std::pair{ lo, hi };
+                };
+                const auto [left, right] = bounds(light.mPosition.x, scaleX, width);
+                const auto [bottom, top] = bounds(light.mPosition.y, scaleY, height);
+                for (int z = first; z <= last; ++z)
+                    for (int y = bottom; y <= top; ++y)
+                        for (int x = left; x <= right; ++x)
+                            mCells[(z * height + y) * width + x][i / 32] |= 1u << (i % 32);
+            }
+        }
     };
 
     struct LightSettings

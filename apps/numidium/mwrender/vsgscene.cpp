@@ -4,6 +4,7 @@
 #include "vsgactors.hpp"
 #include "vsgeffects.hpp"
 #include "vsgexterior.hpp"
+#include "vsglighting.hpp"
 #include "vsgmodels.hpp"
 #include "vsgwindow.hpp"
 
@@ -15,7 +16,6 @@
 #include <components/misc/strings/algorithm.hpp>
 #include <components/physics/worldqueries.hpp>
 #include <components/render/hierarchy.hpp>
-#include <components/render/lighting.hpp>
 #include <components/resource/niffilemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/settings/values.hpp>
@@ -23,6 +23,7 @@
 #include <components/vfs/manager.hpp>
 #include <components/vfs/registerarchives.hpp>
 #include <cstdlib>
+#include <cstring>
 #include <unordered_map>
 
 #include <SDL3/SDL.h>
@@ -39,8 +40,6 @@ namespace MWRender
 {
     namespace
     {
-        constexpr size_t maxLights = 128;
-
         struct Projection final : vsg::Inherit<vsg::Perspective, Projection>
         {
             vsg::dvec3 mOffset{}, mJitter{};
@@ -168,6 +167,7 @@ namespace MWRender
         std::unordered_map<std::uint32_t, size_t> mLightIndices;
         std::vector<PlacedLight> mPlacedLights;
         Render::VisibleLights mVisibleLights;
+        bool mReportedClusters = false;
         double mSimulationTime = 0.;
         vsg::ref_ptr<vsg::MatrixTransform> mSkyTransform;
         vsg::ref_ptr<vsg::Group> mRoot = vsg::Group::create();
@@ -185,7 +185,7 @@ namespace MWRender
         vsg::ref_ptr<vsg::Group> mCompute = vsg::Group::create();
         vsg::ref_ptr<vsg::Camera> mCamera;
         vsg::ref_ptr<vsg::LookAt> mLook = vsg::LookAt::create();
-        vsg::ref_ptr<vsg::vec4Array> mLights = vsg::vec4Array::create(static_cast<uint32_t>(5 + 2 * maxLights));
+        vsg::ref_ptr<vsg::vec4Array> mLights = vsg::vec4Array::create(lightingVectors, vsg::vec4{});
         Preview mPreview;
         EsmLoader::Interior mRoom;
 
@@ -284,7 +284,9 @@ namespace MWRender
                 matrix * vsg::dvec4(std::sin(a) * std::cos(e), std::cos(a) * std::cos(e), std::sin(e), 0.0));
             const auto projection = mProjection->transform();
             const auto& settings = Settings::shaders();
-            const float multiplier = settings.mClassicFalloff ? 1.f : settings.mLightRadiusMultiplier.get();
+            const bool clustered = settings.mClusteredLighting;
+            const float multiplier
+                = !clustered && settings.mClassicFalloff ? 1.f : settings.mLightRadiusMultiplier.get();
             mVisibleLights.begin({ multiplier, settings.mMaximumLightDistance, settings.mLightFadeStart },
                 projection[0][0], projection[1][1], projection[2][0], projection[2][1], mProjection->farDistance);
             const auto submit = [&](const vsg::dvec3& position, float radius, const vsg::vec4& power) {
@@ -307,8 +309,9 @@ namespace MWRender
 
             // The uniform contains the whole view. Only lights reaching a fragment consume
             // that fragment's budget, so unrelated fixtures cannot darken another room.
-            const auto budget = static_cast<std::size_t>(settings.mMaxLights.get());
-            const auto lights = mVisibleLights.select(maxLights, budget);
+            using Grid = Render::LightGrid;
+            const auto budget = clustered ? Grid::capacity : settings.mMaxLights.get();
+            const auto lights = mVisibleLights.select(Grid::capacity, budget);
             data[1].w = static_cast<float>(budget);
             data[2].w = static_cast<float>(lights.size());
             size_t offset = 5;
@@ -318,6 +321,21 @@ namespace MWRender
                 const auto& c = light.mColor;
                 data[offset++] = vsg::vec4(p.x, p.y, p.z, light.mRadius);
                 data[offset++] = vsg::vec4(c.r, c.g, c.b, 1.f);
+            }
+            data[lightGridOffset] = vsg::vec4{};
+            if (clustered && !lights.empty())
+            {
+                const float x = static_cast<float>(projection[0][0]), y = static_cast<float>(projection[1][1]);
+                Grid grid;
+                grid.build(lights, x, y);
+                if (!mReportedClusters && lights.size() > 1)
+                {
+                    mReportedClusters = true;
+                    Log(Debug::Verbose) << "VSG clustered lighting: " << lights.size() << " lights in "
+                                        << grid.mCells.size() << " cells";
+                }
+                data[lightGridOffset] = vsg::vec4(x, y, Grid::width, Grid::height);
+                std::memcpy(&data[lightGridOffset + 1], grid.mCells.data(), sizeof(grid.mCells));
             }
             mLights->dirty();
         }

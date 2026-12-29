@@ -12,7 +12,8 @@ layout(set=1,binding=0) uniform Frame
     mat4 previousFromCurrent;
     vec4 reconstruction;
 } fx;
-layout(set=1,binding=1) uniform Lighting { vec4 ambient, sun, directionCount, fog, range; vec4 lights[256]; } scene;
+#define LIGHT_BINDING 1
+#include "lighting.glsl"
 layout(set=1,binding=2) uniform Environment
 {
     vec4 sky, cloud, weather, water, rotation, rippleCount, ripples[32], sunSpecular;
@@ -38,7 +39,8 @@ vec3 highlights(vec3 eye, vec3 normal)
     vec3 specular = vec3(0);
     vec3 reflection = reflect(normalize(eye),normal);
     int remaining = int(scene.sun.w);
-    for (int i=0; i<int(scene.directionCount.w); ++i)
+    LightList candidates = lightsAt(eye);
+    for (int i=nextLight(candidates); i<int(scene.directionCount.w); i=nextLight(candidates))
     {
         vec4 light = scene.lights[2*i];
         vec3 delta = light.xyz-eye;

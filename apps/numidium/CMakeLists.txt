@@ -198,7 +198,7 @@ if(BUILD_NUMIDIUM)
         mwrender/vsgdiagnostics.cpp mwrender/vsgdiagnostics.hpp
         mwrender/vsgframe.cpp mwrender/vsgframe.hpp
         mwrender/vsgvisibility.cpp mwrender/vsgvisibility.hpp mwrender/vsgviews.hpp
-        mwrender/vsgscene.cpp mwrender/vsgscene.hpp
+        mwrender/vsgscene.cpp mwrender/vsgscene.hpp mwrender/vsglighting.hpp
         mwrender/vsgtextures.cpp mwrender/vsgtextures.hpp
         mwrender/vsgmodels.cpp mwrender/vsgmodels.hpp
         mwrender/vsgeffects.cpp mwrender/vsgeffects.hpp
@@ -209,6 +209,7 @@ if(BUILD_NUMIDIUM)
         mwrender/vsgui.cpp mwrender/vsgui.hpp)
     set(environment_shaders
         "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/environment.glsl"
+        "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/lighting.glsl"
         "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/rain.glsl"
         "${CMAKE_SOURCE_DIR}/files/shaders/lib/water/fresnel.glsl")
     foreach(shader particle.vert particle.frag composite.vert composite.frag visibility.comp terrain.vert terrain.frag atmosphere.vert atmosphere.frag actor.vert interior.vert interior.frag ui.vert ui.frag collision.vert collision.frag)

@@ -12,16 +12,7 @@ layout(location=4) in vec2 glowCoord;
 layout(location=0) out vec4 outColor;
 #endif
 
-struct PointLight { vec4 positionRadius; vec4 color; };
-layout(set=1,binding=0) uniform Lighting
-{
-    vec4 ambient;
-    vec4 sun;
-    vec4 directionCount;
-    vec4 fog;
-    vec4 range;
-    PointLight lights[128];
-} scene;
+#include "lighting.glsl"
 #ifdef INDEXED
 layout(location=5) flat in uint surfaceID;
 struct Surface { vec4 diffuse, ambient, emissive, specular, flags, uvX, uvY; };
@@ -143,9 +134,10 @@ void main()
     if (material.specular.a > 0 && cosine > 0)
         spec = sunlight*pow(max(dot(n,normalize(scene.directionCount.xyz+view)),0),material.specular.a);
     int remaining = int(scene.sun.w);
-    for (int i=0; i<int(scene.directionCount.w); ++i)
+    LightList candidates = lightsAt(position);
+    for (int i=nextLight(candidates); i<int(scene.directionCount.w); i=nextLight(candidates))
     {
-        vec4 pos = scene.lights[i].positionRadius;
+        vec4 pos = scene.lights[2*i];
         vec3 delta = pos.xyz - position;
         float dist = length(delta);
         if (dist >= pos.w) continue;
@@ -154,7 +146,7 @@ void main()
         float edge = max(0.0, (radiusFraction - 0.75) * 4.0);
         float fade = 1.0 - edge * edge;
         float attenuation = fade * fade / max(0.001, 3.0 * radiusFraction);
-        vec3 power = scene.lights[i].color.rgb * attenuation;
+        vec3 power = scene.lights[2*i+1].rgb * attenuation;
         lighting += power * max(dot(n,l),0.0);
         if (material.specular.a > 0.0 && dot(n,l) > 0.0)
             spec += max(power,vec3(0)) * pow(max(dot(n,normalize(l+view)),0.0),material.specular.a);

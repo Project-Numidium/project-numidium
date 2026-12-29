@@ -5,11 +5,7 @@ layout(location=1) in vec3 n;
 layout(location=2) in vec3 tint;
 layout(location=3) in vec2 st;
 layout(location=0) out vec4 outColor;
-layout(set=1,binding=0) uniform Lighting
-{
-    vec4 ambient, sun, directionCount, fog, range;
-    vec4 lights[256];
-} scene;
+#include "lighting.glsl"
 layout(set=1,binding=1) uniform Tile { vec4 uv; vec4 blend; vec4 grid; } tile;
 layout(set=1,binding=2) uniform sampler2D diffuseMap[4];
 layout(set=1,binding=3) uniform sampler2D blendMap;
@@ -53,7 +49,8 @@ void main()
     float cosine = max(dot(normal,scene.directionCount.xyz),0);
     vec3 light = scene.ambient.rgb + scene.sun.rgb * (cosine > 0 ? cosine*visibility(position,normal,plane) : 0);
     int remaining = int(scene.sun.w);
-    for (int i=0; i<int(scene.directionCount.w); ++i)
+    LightList candidates = lightsAt(position);
+    for (int i=nextLight(candidates); i<int(scene.directionCount.w); i=nextLight(candidates))
     {
         vec4 p = scene.lights[2*i];
         vec3 delta = p.xyz - position;

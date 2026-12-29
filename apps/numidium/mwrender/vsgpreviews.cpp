@@ -5,6 +5,7 @@
 #include "characterpreview.hpp"
 #include "localmap.hpp"
 #include "vsgactors.hpp"
+#include "vsglighting.hpp"
 #include "vsgscene.hpp"
 
 #include <components/debug/debuglog.hpp>
@@ -69,7 +70,7 @@ namespace MWRender
         Render::UiTexturePtr mTexture;
         vsg::ref_ptr<vsg::ImageView> mColor;
         vsg::ref_ptr<vsg::RenderGraph> mRender = vsg::RenderGraph::create();
-        vsg::ref_ptr<vsg::vec4Array> mLights = vsg::vec4Array::create(261U, vsg::vec4{});
+        vsg::ref_ptr<vsg::vec4Array> mLights = vsg::vec4Array::create(lightingVectors, vsg::vec4{});
         vsg::ref_ptr<PreviewProjection> mProjection = PreviewProjection::create();
         vsg::ref_ptr<vsg::LookAt> mLook = vsg::LookAt::create();
         VsgActors mActors{ mLights };

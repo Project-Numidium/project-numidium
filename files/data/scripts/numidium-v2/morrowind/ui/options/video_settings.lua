@@ -152,7 +152,7 @@ function VideoSettings:CreatePicker(section, group, name, caption, entries, opti
 
     RegisterFocus(section, control.Root)
 
-    return control
+    return control, columns
 end
 
 function VideoSettings:UpdatePicker(control, value, options)
@@ -406,7 +406,8 @@ function VideoSettings:CreateLightsPage()
     self:CreateToggle(lights, SettingsService.Lighting, 'MatchSunlightToSun', 'MatchSunlightToSun')
 
     lights.Falloff, lights.FalloffLabel = self:CreateToggle(lights, SettingsService.Lighting, 'ClassicFalloff', 'ClassicFalloff')
-    self:CreatePicker(lights, SettingsService.Lighting, 'MaxLights', LocalizeEngine('MaxLights'), CreateChoices({8, 16, 24, 32, 40, 48, 56, 64}))
+    lights.MaxLights, lights.MaxLightsRow = self:CreatePicker(lights, SettingsService.Lighting, 'MaxLights',
+        LocalizeEngine('MaxLights'), CreateChoices({8, 16, 24, 32, 40, 48, 56, 64}))
 
     self:CreateSlider(lights, SettingsService.Lighting, 'MaximumLightDistance', 'LightsMaximumDistanceValue',
         {Minimum = 0, Maximum = 8192, Step = 1})
@@ -448,6 +449,7 @@ function VideoSettings:UpdateLightControls(lights)
 
     lights.Falloff.Root.Visible = not clustered
     lights.FalloffLabel.Visible = not clustered
+    lights.MaxLightsRow.Visible = not clustered
 
     local showBrightness = clustered or not SettingsService.Lighting.ClassicFalloff
 
