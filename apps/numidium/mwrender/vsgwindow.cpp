@@ -643,13 +643,15 @@ namespace MWRender
                 const EsmLoader::CellContent& cell, const EsmLoader::Interior& interior,
                 std::string_view suffix) override
             {
+                const auto& limits = mAdapter->getPhysicalDevice()->getProperties().limits;
                 return std::make_shared<VsgScene>(resources, cell, interior, suffix, mAdapter->extent2D(),
                     mAdapter->surfaceFormat().format,
                     !std::getenv("NUMIDIUM_VSG_DIRECT")
                         && (mAdapter->getPhysicalDevice()->getQueueFamilyProperties().at(mGraph->queueFamily).queueFlags
                             & VK_QUEUE_COMPUTE_BIT),
                     mAdapter->traits()->deviceFeatures->get().multiDrawIndirect
-                        && !std::getenv("NUMIDIUM_VSG_DIRECT_PAGES"));
+                        && limits.maxPerStageDescriptorStorageBuffers >= 5 && limits.maxDescriptorSetStorageBuffers >= 5
+                        && limits.maxDrawIndirectCount >= 32 && !std::getenv("NUMIDIUM_VSG_DIRECT_PAGES"));
             }
 
             void setEffects(std::shared_ptr<Render::SceneSource> effects) override
@@ -749,7 +751,8 @@ namespace MWRender
                     for (auto& request : mMapRequests)
                         mBatches.push_back({ .mTexture = request.first });
                 const bool previewsChanged = mPreviews.update(*mAdapter, scene.get(), mBatches, frameTime.mFrame);
-                const bool passesChanged = scene && scene->prepareEffects(mAdapter->extent2D(), mPreviews.needsMap());
+                const bool passesChanged
+                    = scene && scene->prepareEffects(mAdapter->extent2D(), mPreviews.needsMap(), slot);
                 mFrames->mark(VsgFrames::Scene);
                 const bool rebuild
                     = passesChanged || previewsChanged || mDisplayed.get() != (scene ? scene->root().get() : nullptr);

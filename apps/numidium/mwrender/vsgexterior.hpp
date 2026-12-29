@@ -25,7 +25,7 @@ namespace MWRender
         VsgExterior(const VFS::Manager& vfs, vsg::ref_ptr<vsg::vec4Array> lights);
         ~VsgExterior();
         vsg::ref_ptr<vsg::Group> enablePaging(vsg::ref_ptr<vsg::Camera> camera);
-        void prepare(const AuxiliaryViews& views);
+        void prepare(const AuxiliaryViews& views, unsigned slot);
         void setFrame(unsigned mask, const ExteriorFrame& frame);
         bool hasTerrain() const;
         void selectPages(const vsg::dvec3& eye, double referenceTime);

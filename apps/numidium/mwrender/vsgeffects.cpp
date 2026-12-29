@@ -5,6 +5,7 @@
 #include "shadow.frag.hpp"
 #include "vsgactors.hpp"
 #include "vsgexterior.hpp"
+#include "vsgpages.hpp"
 #include "vsgviews.hpp"
 
 #include <components/debug/debuglog.hpp>
@@ -631,7 +632,9 @@ namespace MWRender
         }
         if (!config.offscreen())
         {
-            output.addChild(sceneView(camera, litView(scene, mViewData, {}, sky)));
+            auto view = sceneView(camera, litView(scene, mViewData, {}, sky));
+            view->bins.push_back(makeBlendBin());
+            output.addChild(view);
             return;
         }
         Target world(window, config.mWidth, config.mHeight, config.mTemporal);
@@ -704,13 +707,16 @@ namespace MWRender
                 group->addChild(actors->characters());
                 group->addChild(actors->player());
             }
-            reflection.mGraph->addChild(
-                sceneView(mReflection, litView(group, mMirrorData, shadows), ScenePass::Reflection));
+            auto mirror = sceneView(mReflection, litView(group, mMirrorData, shadows), ScenePass::Reflection);
+            mirror->bins.push_back(makeBlendBin());
+            reflection.mGraph->addChild(mirror);
             graphs.mReflection.addChild(reflection.mGraph);
             mirrorColor = reflection.mColor;
         }
         auto foregroundBinding = config.mWater ? environmentBinding(mForegroundData, shadows, sky) : nullptr;
         auto mainView = sceneView(camera, litView(scene, mViewData, shadows, sky, foregroundBinding));
+        auto sorted = makeBlendBin();
+        mainView->bins.push_back(sorted);
         world.mGraph->addChild(mainView);
         graphs.mMain.addChild(world.mGraph);
         auto environment = config.mWater ? exterior->water() : vsg::vec4Array::create(39u, vsg::vec4{});
@@ -732,8 +738,6 @@ namespace MWRender
             // the same bin in the same command graph, after the water surface writes depth.
             // The second target has the same render pass and viewport as the first, so the
             // bin can reuse its compiled view pipelines even with render scaling enabled.
-            auto sorted = vsg::Bin::create(transparentBin, vsg::Bin::DESCENDING);
-            mainView->bins.push_back(sorted);
             Target water(window, config.mWidth, config.mHeight);
             water.mGraph->addChild(
                 sceneView(camera, litView(makePass(world, CompositeStage::Water), mViewData, shadows, sky)));

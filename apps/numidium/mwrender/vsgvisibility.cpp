@@ -5,6 +5,7 @@
 #include <vsg/state/DescriptorBuffer.h>
 #include <vsg/state/ShaderStage.h>
 #include <vsg/vk/Context.h>
+#include <vsg/vk/DeviceMemory.h>
 
 #include <algorithm>
 #include <bit>
@@ -89,8 +90,10 @@ namespace MWRender
     }
 
     void VsgVisibility::pageRun(
-        IndirectMesh& draw, uint32_t page, uint32_t firstIndex, uint32_t indices, uint32_t count)
+        IndirectMesh& draw, uint32_t page, uint32_t firstIndex, uint32_t indices, uint32_t count, bool blend)
     {
+        if (blend)
+            mBlendCount += count;
         if (mMeshes.empty() || mMeshes.back().get() != &draw)
         {
             mMeshes.emplace_back(&draw);
@@ -103,7 +106,7 @@ namespace MWRender
         const auto first = static_cast<uint32_t>(mInstances.size());
         mInstances.resize(first + count);
         // Consecutive starts delimit a run. firstInstance indexes the shared transform buffer.
-        mInstances[mBatches++].mBatch = vsg::uivec4(first, indices, firstIndex, page);
+        mInstances[mBatches++].mBatch = vsg::uivec4(first, indices, firstIndex, page | (blend ? 0x80000000u : 0u));
     }
 
     void VsgVisibility::batch(IndirectMesh& mesh, uint32_t count)
@@ -125,7 +128,7 @@ namespace MWRender
         if (!mBounds.empty())
         {
             const auto& sphere = mInstances[index].mSphere;
-            auto& box = mBounds[mInstances[mBatches - 1].mBatch.w];
+            auto& box = mBounds[mInstances[mBatches - 1].mBatch.w & 0x7fffffffu];
             box.add(vsg::dvec3(sphere.xyz) - vsg::dvec3(sphere.w, sphere.w, sphere.w));
             box.add(vsg::dvec3(sphere.xyz) + vsg::dvec3(sphere.w, sphere.w, sphere.w));
         }
@@ -184,10 +187,10 @@ namespace MWRender
         mFaceCount = static_cast<uint32_t>(mFaces.size());
         vsg::DescriptorSetLayoutBindings bindings;
         vsg::Descriptors descriptors;
-        const auto allocate = [&](VkDeviceSize bytes, VkBufferUsageFlags usage) {
-            auto buffer
-                = vsg::createBufferAndMemory(context.device.get(), bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | usage,
-                    VK_SHARING_MODE_EXCLUSIVE, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        const auto allocate = [&](VkDeviceSize bytes, VkBufferUsageFlags usage,
+                                  VkMemoryPropertyFlags properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) {
+            auto buffer = vsg::createBufferAndMemory(context.device.get(), bytes,
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | usage, VK_SHARING_MODE_EXCLUSIVE, properties);
             if (!buffer)
                 throw std::runtime_error("Cannot allocate VSG visibility storage");
             const auto binding = static_cast<uint32_t>(bindings.size());
@@ -203,10 +206,29 @@ namespace MWRender
         const VkDeviceSize transformStride = mInstances.size() * sizeof(vsg::mat4);
         const VkDeviceSize commandStride = mBatches * sizeof(VkDrawIndexedIndirectCommand);
         auto transforms = allocate(scenePassCount * transformStride, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-        auto commands = allocate(scenePassCount * commandStride, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
+        mCommands = allocate(scenePassCount * commandStride + 2ull * mBlendCount * sizeof(VkDrawIndexedIndirectCommand),
+            VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
         mDepth = allocate(
             mPages.empty() ? hierarchyBytes + mFaces.size() * sizeof(IndirectMesh::Face) : mPages.size() * sizeof(Page),
             VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        if (!mPages.empty())
+        {
+            // Two frame slots, each with a main and a reflection list. The first
+            // record in each list also supplies VkDispatchIndirectCommand.
+            if (mBatches >= (1u << 22))
+                throw std::runtime_error("Too many transparent page runs");
+            const auto bytes = 4ull * (1 + mBlendCount) * sizeof(vsg::uivec4);
+            mOrder = allocate(bytes, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            const auto id = context.device->deviceID;
+            mMemory = mOrder->getDeviceMemory(id);
+            void* mapped = nullptr;
+            if (mMemory->map(mOrder->getMemoryOffset(id), bytes, 0, &mapped) != VK_SUCCESS)
+                throw std::runtime_error("Cannot map VSG transparent sort input");
+            mMapped = static_cast<vsg::uivec4*>(mapped);
+            for (unsigned i = 0; i < 4; ++i)
+                mMapped[i * (1 + mBlendCount)] = vsg::uivec4{ 0, 1, 1, 0 };
+        }
         for (auto& mesh : mMeshes)
         {
             if (!mPages.empty())
@@ -214,7 +236,7 @@ namespace MWRender
             mesh->mCommandStride = commandStride;
             mesh->mTransformStride = transformStride;
             mesh->mTransforms = transforms;
-            mesh->mCommands = commands;
+            mesh->mCommands = mCommands;
         }
         if (!mPipeline)
         {
@@ -235,8 +257,54 @@ namespace MWRender
                             << " page bounds, " << mMeshes.size() << " draw groups";
     }
 
-    void VsgVisibility::prepare(const AuxiliaryViews& auxiliary)
+    VsgVisibility::~VsgVisibility()
     {
+        if (mMapped)
+            mMemory->unmap();
+    }
+
+    uint32_t VsgVisibility::orderBase(unsigned view) const
+    {
+        return (2 * mSlot + view) * (1 + mBlendCount);
+    }
+
+    uint32_t VsgVisibility::commandBase(unsigned view) const
+    {
+        return scenePassCount * mBatches + view * mBlendCount;
+    }
+
+    void VsgVisibility::order(unsigned view, uint32_t first, std::span<const vsg::uivec4> keys)
+    {
+        if (view >= 2 || !mMapped || first + keys.size() > mBlendCount)
+            throw std::logic_error("Invalid VSG transparent sort range");
+        auto* list = mMapped + orderBase(view);
+        // The low 22 bits address a mesh run. Pack the local sort
+        // interval in the remaining bits (up to 32 commands per group).
+        for (uint32_t i = 0; i < keys.size(); ++i)
+        {
+            auto key = keys[i];
+            key.y |= (i << 22) | (static_cast<uint32_t>(keys.size() - 1) << 27);
+            list[first + i + 1] = key;
+        }
+        const auto count = first + static_cast<uint32_t>(keys.size());
+        *list = vsg::uivec4{ (count + 63) / 64, 1, 1, count };
+    }
+
+    void VsgVisibility::drawOrdered(vsg::CommandBuffer& command, unsigned view, uint32_t first, uint32_t count) const
+    {
+        constexpr auto stride = sizeof(VkDrawIndexedIndirectCommand);
+        vkCmdDrawIndexedIndirect(
+            command.vk(), mCommands->vk(command.deviceID), (commandBase(view) + first) * stride, count, stride);
+    }
+
+    void VsgVisibility::prepare(const AuxiliaryViews& auxiliary, unsigned slot)
+    {
+        if (slot >= 2)
+            throw std::logic_error("Invalid transparent frame slot");
+        mSlot = slot;
+        if (mMapped)
+            for (unsigned view = 0; view < 2; ++view)
+                mMapped[orderBase(view)] = vsg::uivec4{ 0, 1, 1, 0 };
         // Snapshot before recording the two graphs in parallel. RenderGraph
         // can update the camera viewport while handling a resize.
         const auto clip = vsg::mat4(mCamera->projectionMatrix->transform() * mCamera->viewMatrix->transform());
@@ -248,7 +316,7 @@ namespace MWRender
     void VsgVisibility::record(vsg::CommandBuffer& command) const
     {
         // Device-local draw and transform ranges persist across submissions.
-        if (!mSet || (!mInitial && !mViewsChanged && mDirty.empty()))
+        if (!mSet || (!mBlendCount && !mInitial && !mViewsChanged && mDirty.empty()))
             return;
         mViewsChanged = false;
         const auto cmd = command.vk();
@@ -327,6 +395,25 @@ namespace MWRender
                     view(*mAuxiliary.mCascades[i], static_cast<uint32_t>(ScenePass::Shadow) + i);
             if (!params.mPass)
                 barrier(cmd, compute, VK_ACCESS_SHADER_WRITE_BIT, compute, readWrite);
+        }
+        // The CPU bin fills these lists during parallel recording, before queue
+        // submission. Coherent host writes become visible at submission, so no
+        // render-thread rendezvous or GPU readback is required.
+        if (mBlendCount)
+        {
+            params.mPass = 5;
+            for (unsigned view = 0; view < 2; ++view)
+            {
+                if (view && !mAuxiliary.mReflection)
+                    continue;
+                params.mView = view;
+                params.mClip = view ? *mAuxiliary.mReflection : mClip;
+                params.mFaces = view ? 0 : mFaceCount;
+                params.mDrawBase = commandBase(view);
+                params.mTransformBase = orderBase(view);
+                vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
+                vkCmdDispatchIndirect(cmd, mOrder->vk(command.deviceID), orderBase(view) * sizeof(vsg::uivec4));
+            }
         }
         barrier(cmd, compute, VK_ACCESS_SHADER_WRITE_BIT, graphics,
             VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT);

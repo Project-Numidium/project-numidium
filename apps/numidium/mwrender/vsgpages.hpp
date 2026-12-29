@@ -2,6 +2,7 @@
 #define NUMIDIUM_MWRENDER_VSGPAGES_HPP
 
 #include <vsg/app/Camera.h>
+#include <vsg/nodes/Bin.h>
 #include <vsg/nodes/Group.h>
 #include <vsg/state/PipelineLayout.h>
 #include <vsg/state/StateCommand.h>
@@ -16,6 +17,7 @@ namespace Render
 
 namespace MWRender
 {
+    vsg::ref_ptr<vsg::Bin> makeBlendBin();
     struct AuxiliaryViews;
     struct PageInstance
     {
@@ -36,7 +38,7 @@ namespace MWRender
         VsgPages(vsg::ref_ptr<vsg::Camera> camera, vsg::ref_ptr<vsg::PipelineLayout> layout);
         ~VsgPages();
         void build(std::span<const PageInstance* const> placements, vsg::Group& root, vsg::Group& casters);
-        void prepare(const AuxiliaryViews& views);
+        void prepare(const AuxiliaryViews& views, unsigned slot);
         vsg::ref_ptr<vsg::Group> compute() const;
     };
 }

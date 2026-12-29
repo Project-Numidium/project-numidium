@@ -5,6 +5,7 @@
 
 #include <array>
 #include <optional>
+#include <span>
 #include <vsg/app/Camera.h>
 #include <vsg/maths/box.h>
 #include <vsg/nodes/VertexIndexDraw.h>
@@ -62,6 +63,15 @@ namespace MWRender
             vsg::vec4 mSphere;
             std::array<uint32_t, 12> mVisible{};
         };
+        // The command graphs record concurrently. Each color view writes its own
+        // host-coherent sort list in the frame slot that has passed its fence.
+        vsg::ref_ptr<vsg::Buffer> mOrder, mCommands;
+        vsg::ref_ptr<vsg::DeviceMemory> mMemory;
+        vsg::uivec4* mMapped = nullptr;
+        uint32_t mBlendCount = 0;
+        unsigned mSlot = 0;
+        uint32_t orderBase(unsigned view) const;
+        uint32_t commandBase(unsigned view) const;
         std::vector<Page> mPages;
         std::vector<vsg::dbox> mBounds;
         uint32_t mBatches = 0;
@@ -83,8 +93,13 @@ namespace MWRender
 
     public:
         VsgVisibility(vsg::ref_ptr<vsg::Camera> camera, const VsgVisibility* previous);
-        void prepare(const AuxiliaryViews& auxiliary);
-        void pageRun(IndirectMesh& draw, uint32_t page, uint32_t firstIndex, uint32_t indices, uint32_t count);
+        ~VsgVisibility() override;
+        void prepare(const AuxiliaryViews& auxiliary, unsigned slot = 0);
+        void order(unsigned view, uint32_t first, std::span<const vsg::uivec4> keys);
+        void drawOrdered(vsg::CommandBuffer& command, unsigned view, uint32_t first, uint32_t count) const;
+        uint32_t batchIndex() const { return mBatches - 1; }
+        void pageRun(
+            IndirectMesh& draw, uint32_t page, uint32_t firstIndex, uint32_t indices, uint32_t count, bool blend);
         void batch(IndirectMesh& mesh, uint32_t count);
         uint32_t add(const IndirectMesh& mesh, const vsg::dmat4& matrix);
         void update(uint32_t index, const vsg::dsphere& sphere, const vsg::dmat4& matrix, bool enabled);

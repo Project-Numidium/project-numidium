@@ -447,9 +447,9 @@ namespace MWRender
         return mImpl->mObjects.compute();
     }
 
-    void VsgExterior::prepare(const AuxiliaryViews& views)
+    void VsgExterior::prepare(const AuxiliaryViews& views, unsigned slot)
     {
-        mImpl->mObjects.prepare(views);
+        mImpl->mObjects.prepare(views, slot);
     }
 
     void VsgExterior::selectPages(const vsg::dvec3& eye, double referenceTime)

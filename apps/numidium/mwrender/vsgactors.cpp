@@ -382,6 +382,11 @@ namespace MWRender
                 && !(surface.mColors && surface.mColors->mDynamic) && !geom.mPositions.empty() && geom.mOrigins.empty()
                 && geom.mBounds.mRadius >= 0 && !path.back()->mParticles)
             {
+                // Only an alpha test that guarantees full coverage can safely
+                // promote a blended material to the depth-writing path.
+                if (!surface.mAdditive.value_or(false) && (surface.mTest == 2u || surface.mTest == 6u)
+                    && surface.mCutoff == 1.f)
+                    surface.mBlend = false;
                 auto material = vsg::vec4Array::create(7U, vsg::vec4{});
                 updateMaterial(*material, surface, !geom.mColors.empty(), -1.f);
                 part.mPage = std::make_unique<PageInstance>();
@@ -692,10 +697,10 @@ namespace MWRender
         mImpl->mPages = std::make_unique<VsgPages>(camera, mImpl->mLayout);
     }
 
-    void VsgActors::prepare(const AuxiliaryViews& views)
+    void VsgActors::prepare(const AuxiliaryViews& views, unsigned slot)
     {
         if (mImpl->mPages)
-            mImpl->mPages->prepare(views);
+            mImpl->mPages->prepare(views, slot);
     }
 
     vsg::ref_ptr<vsg::Group> VsgActors::compute() const

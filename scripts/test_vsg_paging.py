@@ -55,6 +55,9 @@ def run(binary, data, profile, direct):
     if (direct and batches) or (not direct and not any(int(n) > int(g) for n, _, g in batches)):
         raise SystemExit(f"Unexpected page grouping in {log}. "
                          "The comparison requires multiDrawIndirect and drawIndirectFirstInstance")
+    merged = re.findall(r"VSG transparent bin: view=([01]) entries=\d+ ordered=[1-9]\d* drawsMerged=[1-9]\d*", text)
+    if (direct and merged) or (not direct and set(merged) != {"0", "1"}):
+        raise SystemExit(f"Unexpected transparent batching in {log}")
     intervals = [float(x) for values in re.findall(r"FRAME_INTERVALS ([\d.,]+)", text) for x in values.split(",")]
     if len(intervals) != 300:
         raise SystemExit(f"Missing rotation timing in {log}")

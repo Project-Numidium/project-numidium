@@ -42,7 +42,7 @@ namespace MWRender
         void setExterior(unsigned mask, const ExteriorFrame& frame, const EsmLoader::Interior& lighting) override;
         bool exterior() const;
         vsg::ref_ptr<vsg::Group> mapRoot() const;
-        bool prepareEffects(VkExtent2D extent, bool drawMap);
+        bool prepareEffects(VkExtent2D extent, bool drawMap, unsigned slot);
         void attach(const SceneGraphs& graphs, vsg::RenderGraph& output);
         struct Change
         {

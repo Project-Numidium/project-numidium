@@ -14,6 +14,7 @@ const int offsets[4] = int[](0,8192,10240,10752);
 #ifdef PAGED
 struct Page { vec4 sphere; uint visible[12]; };
 layout(std430,binding=3) buffer Regions { Page pages[]; };
+layout(std430,binding=4) readonly buffer SortInput { uvec4 keys[]; };
 #else
 layout(std430,binding=3) buffer Depth { uint z[10880]; Triangle triangles[]; };
 #endif
@@ -96,10 +97,34 @@ bool visible(vec4 bound)
 #endif
 }
 
+#ifdef PAGED
+// Each invocation writes one command. A run never crosses a material or
+// another transparent node. Rank is stable for equal eye-space depths.
+void orderBlend(uint i)
+{
+    uint base = pc.transformBase;
+    if (i >= keys[base].w) return;
+    uvec4 key = keys[base+1+i];
+    uint first = i-((key.y>>22)&31u);
+    uint last = first+(key.y>>27);
+    uint rank = first;
+    float depth = uintBitsToFloat(key.w);
+    for (uint j=first; j<=last; ++j)
+    {
+        float other = uintBitsToFloat(keys[base+1+j].w);
+        rank += uint(other>depth || (other==depth && j<i));
+    }
+    uvec4 run = objects[key.y&0x3fffffu].batch;
+    uint count = uint(visible(objects[key.x].sphere));
+    draws[pc.drawBase+rank] = Draw(run.y,count,run.z,0,key.z);
+}
+#endif
+
 void main()
 {
     uint i = gl_GlobalInvocationID.x;
 #ifdef PAGED
+    if (pc.pass == 5) { orderBlend(i); return; }
     if (pc.pass == 0)
     {
         if (i < pc.pageCount)
@@ -110,7 +135,10 @@ void main()
     uvec4 run = objects[i].batch;
     uint end = i+1 < pc.batches ? objects[i+1].batch.x : pc.instanceCount;
     uint count = 0;
-    if (pages[run.w].visible[pc.view] != 0)
+    // Blended color uses the separately ordered list. Shadow depth
+    // batches these instances like ordinary alpha-tested geometry.
+    if ((run.w & 0x80000000u) != 0 && pc.view < 3) return;
+    if (pages[run.w & 0x7fffffffu].visible[pc.view] != 0)
         for (uint j=run.x; j<end; ++j)
             if (visible(objects[j].sphere))
                 transforms[pc.transformBase+run.x+count++] = objects[j].model;
