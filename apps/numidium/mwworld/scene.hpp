@@ -110,6 +110,9 @@ namespace MWWorld
         std::vector<std::shared_ptr<SceneUtil::WorkItem>> mWorkItems;
 
         std::optional<ChangeCellGridRequest> mChangeCellGridRequest;
+        std::vector<ChangeCellGridRequest> mIncoming;
+        bool mYieldAfterLoad = false;
+        void streamGrid();
 
         void insertCell(CellStore& cell, Loading::Listener* loadingListener,
             const DetourNavigator::UpdateGuard* navigatorUpdateGuard);
@@ -117,7 +120,8 @@ namespace MWWorld
         Misc::Vec2i mCurrentGridCenter;
 
         // Load and unload cells as necessary to create a cell grid with "X" and "Y" in the center
-        void changeCellGrid(const Misc::Vec3f& pos, ESM::ExteriorCellLocation playerCellIndex, bool changeEvent = true);
+        void changeCellGrid(const Misc::Vec3f& pos, ESM::ExteriorCellLocation playerCellIndex, bool changeEvent = true,
+            bool incremental = false);
 
         void requestChangeCellGrid(const Misc::Vec3f& position, const Misc::Vec2i& cell, bool changeEvent = true);
 

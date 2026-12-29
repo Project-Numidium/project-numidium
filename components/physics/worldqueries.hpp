@@ -53,6 +53,8 @@ namespace Physics
         virtual std::array<BodyHandle, 2> addClientTerrain(
             const Resource::Heightfield& field, const Transform& transform) = 0;
 
+        static void preloadTerrain(const Resource::Heightfield& field);
+        static void preload(const Resource::CollisionShape& shape);
         static std::unique_ptr<WorldQueries> create(const char* owner);
     };
 }

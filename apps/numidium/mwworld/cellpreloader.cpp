@@ -7,7 +7,12 @@
 
 #include "../mwphysics/physicssystem.hpp"
 #include <components/debug/debuglog.hpp>
+#include <components/esm/esmterrain.hpp>
+#include <components/esm/util.hpp>
+#include <components/esm3/loadland.hpp>
 #include <components/esm3/loadcell.hpp>
+#include <components/misc/streamingprofile.hpp>
+#include <components/physics/worldqueries.hpp>
 #include <components/loadinglistener/reporter.hpp>
 #include <components/misc/constants.hpp>
 #include <components/misc/framestats.hpp>
@@ -101,7 +106,18 @@ namespace MWWorld
                 try
                 {
                     mTerrain->cacheCell(mTerrainView.get(), mCellLocation.mX, mCellLocation.mY);
-                    mPreloadedOwnedObjects.insert(mLandManager->getLand(mCellLocation));
+                    auto land = mLandManager->getLand(mCellLocation);
+                    const auto* data = land ? land->getData(ESM::Land::DATA_VHGT) : nullptr;
+                    if (data && !mAbort)
+                    {
+                        Misc::StreamingProfile profile("worker.terrainCollision");
+                        const auto count = static_cast<std::uint32_t>(data->getLandSize());
+                        const float size = static_cast<float>(ESM::getCellSize(mCellLocation.mWorldspace));
+                        const auto* heights = data->getHeights().data();
+                        Physics::WorldQueries::preloadTerrain({ count, count, size / (count - 1),
+                            std::vector<float>(heights, heights + count * count), true });
+                    }
+                    mPreloadedOwnedObjects.insert(std::move(land));
                 }
                 catch (const std::exception& e)
                 {

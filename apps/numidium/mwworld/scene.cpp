@@ -1,4 +1,5 @@
 #include "scene.hpp"
+#include <components/misc/streamingprofile.hpp>
 #include <components/misc/rotation.hpp>
 #include <components/misc/vector.hpp>
 
@@ -6,6 +7,7 @@
 #include <chrono>
 #include <limits>
 #include <span>
+#include <utility>
 
 
 
@@ -332,12 +334,8 @@ namespace MWWorld
 
     void Scene::update(float duration)
     {
-        if (mChangeCellGridRequest.has_value())
-        {
-            changeCellGrid(mChangeCellGridRequest->mPosition, mChangeCellGridRequest->mCellIndex,
-                mChangeCellGridRequest->mChangeEvent);
-            mChangeCellGridRequest.reset();
-        }
+        if (mChangeCellGridRequest || !mIncoming.empty())
+            streamGrid();
 
         mPreloader->updateCache(mRendering.getReferenceTime());
         preloadCells(duration);
@@ -345,6 +343,7 @@ namespace MWWorld
 
     void Scene::unloadCell(CellStore* cell, const DetourNavigator::UpdateGuard* navigatorUpdateGuard)
     {
+        Misc::StreamingProfile profile("client.unload");
         if (mActiveCells.find(cell) == mActiveCells.end())
             return;
         Log(Debug::Info) << "Unloading cell " << cell->getCell()->getDescription();
@@ -409,6 +408,7 @@ namespace MWWorld
     void Scene::loadCell(CellStore& cell, Loading::Listener* loadingListener, bool respawn, const Misc::Vec3f& position,
         const DetourNavigator::UpdateGuard* navigatorUpdateGuard)
     {
+        Misc::StreamingProfile profile("client.load");
         using DetourNavigator::HeightfieldShape;
 
         assert(mActiveCells.find(&cell) == mActiveCells.end());
@@ -514,6 +514,8 @@ namespace MWWorld
 
     void Scene::clear()
     {
+        mChangeCellGridRequest.reset();
+        mIncoming.clear();
         auto navigatorUpdateGuard = mNavigator.makeUpdateGuard();
         for (auto iter = mActiveCells.begin(); iter != mActiveCells.end();)
         {
@@ -595,8 +597,58 @@ namespace MWWorld
             ESM::ExteriorCellLocation(cell.x(), cell.y(), mCurrentCell->getCell()->getWorldSpace()), changeEvent };
     }
 
-    void Scene::changeCellGrid(const Misc::Vec3f& pos, ESM::ExteriorCellLocation playerCellIndex, bool changeEvent)
+    void Scene::streamGrid()
     {
+        // Keep a cell atomic for the world, navigator and network view. During continuous
+        // travel only the distant fringe changes. Never spread a spawn or teleport over frames.
+        if (mChangeCellGridRequest)
+        {
+            const auto request = *mChangeCellGridRequest;
+            const auto& center = request.mCellIndex;
+            const bool adjacent = mCurrentCell && mCurrentCell->isExterior()
+                && mCurrentCell->getCell()->getWorldSpace() == center.mWorldspace
+                && isCellInCollection(center, mActiveCells);
+            if (adjacent)
+            {
+                for (auto* cell : mActiveCells)
+                {
+                    if (cell == mCurrentCell
+                        || (std::abs(cell->getCell()->getGridX() - center.mX) <= mHalfGridSize
+                            && std::abs(cell->getCell()->getGridY() - center.mY) <= mHalfGridSize))
+                        continue;
+                    auto guard = mNavigator.makeUpdateGuard();
+                    unloadCell(cell, guard.get());
+                    return;
+                }
+            }
+            changeCellGrid(request.mPosition, center, request.mChangeEvent, adjacent);
+            return;
+        }
+
+        // Give submission of each new cell a frame before staging the next one.
+        if (std::exchange(mYieldAfterLoad, false))
+            return;
+        const auto next = mIncoming.back();
+        mIncoming.pop_back();
+        if (!isCellInCollection(next.mCellIndex, mActiveCells))
+        {
+            auto guard = mNavigator.makeUpdateGuard();
+            auto& cell = mWorld.getWorldModel().getExterior(next.mCellIndex);
+            loadCell(cell, nullptr, next.mChangeEvent, next.mPosition, guard.get());
+            mYieldAfterLoad = true;
+            Misc::StreamingProfile profile("client.navigation");
+            mNavigator.update(mWorld.getPlayerPtr().getRefData().getPosition().asVec3(), guard.get());
+            mCellLoaded = true;
+        }
+    }
+
+    void Scene::changeCellGrid(const Misc::Vec3f& pos, ESM::ExteriorCellLocation playerCellIndex, bool changeEvent,
+        bool incremental)
+    {
+        mChangeCellGridRequest.reset();
+        mIncoming.clear();
+        mYieldAfterLoad = incremental;
+        Misc::StreamingProfile profile("client.grid");
         const int halfGridSize
             = isEsm4Ext(playerCellIndex.mWorldspace) ? Constants::ESM4CellGridRadius : Constants::CellGridRadius;
         auto navigatorUpdateGuard = mNavigator.makeUpdateGuard();
@@ -648,24 +700,33 @@ namespace MWWorld
             const ESM::ExteriorCellLocation location(x, y, playerCellIndex.mWorldspace);
             if (isCellInCollection(location, mActiveCells))
                 return;
-            refsToLoad += mWorld.getWorldModel().getExterior(location).count();
+            if (!incremental)
+                refsToLoad += mWorld.getWorldModel().getExterior(location).count();
             cellsPositionsToLoad.emplace_back(x, y);
         });
 
-        Loading::Listener* loadingListener = MWBase::Environment::get().getWindowManager()->getLoadingScreen();
-        Loading::ScopedLoad load(loadingListener);
-        loadingListener->setLabel("#{NumidiumEngine:LoadingExterior}");
-        loadingListener->setProgressRange(refsToLoad);
-
         sortCellsToLoad(playerCellX, playerCellY, cellsPositionsToLoad);
-
-        for (const auto& [x, y] : cellsPositionsToLoad)
+        if (incremental)
         {
-            ESM::ExteriorCellLocation indexToLoad = { x, y, playerCellIndex.mWorldspace };
-            if (!isCellInCollection(indexToLoad, mActiveCells))
+            for (const auto& [x, y] : cellsPositionsToLoad)
+                mIncoming.push_back({ pos, { x, y, playerCellIndex.mWorldspace }, changeEvent });
+            std::reverse(mIncoming.begin(), mIncoming.end());
+        }
+        else
+        {
+            Loading::Listener* loadingListener = MWBase::Environment::get().getWindowManager()->getLoadingScreen();
+            Loading::ScopedLoad load(loadingListener);
+            loadingListener->setLabel("#{NumidiumEngine:LoadingExterior}");
+            loadingListener->setProgressRange(refsToLoad);
+
+            for (const auto& [x, y] : cellsPositionsToLoad)
             {
-                CellStore& cell = mWorld.getWorldModel().getExterior(indexToLoad);
-                loadCell(cell, loadingListener, changeEvent, pos, navigatorUpdateGuard.get());
+                ESM::ExteriorCellLocation indexToLoad = { x, y, playerCellIndex.mWorldspace };
+                if (!isCellInCollection(indexToLoad, mActiveCells))
+                {
+                    CellStore& cell = mWorld.getWorldModel().getExterior(indexToLoad);
+                    loadCell(cell, loadingListener, changeEvent, pos, navigatorUpdateGuard.get());
+                }
             }
         }
 
@@ -903,6 +964,8 @@ namespace MWWorld
     void Scene::changeToInteriorCell(
         std::string_view cellName, const ESM::Position& position, bool adjustPlayerPos, bool changeEvent)
     {
+        mChangeCellGridRequest.reset();
+        mIncoming.clear();
         CellStore& cell = mWorld.getWorldModel().getInterior(cellName);
         bool useFading = (mCurrentCell != nullptr);
         if (useFading)
@@ -999,6 +1062,7 @@ namespace MWWorld
     void Scene::insertCell(
         CellStore& cell, Loading::Listener* loadingListener, const DetourNavigator::UpdateGuard* navigatorUpdateGuard)
     {
+        Misc::StreamingProfile profile("client.insert");
         const bool isInterior = !cell.isExterior();
         InsertVisitor insertVisitor(cell, loadingListener);
         cell.forEach(insertVisitor);
@@ -1183,6 +1247,8 @@ namespace MWWorld
 
         int cellSize = ESM::getCellSize(extWorldspace);
 
+        // The work queue is FIFO. Prefer the closest predicted edge over grid iteration order.
+        std::vector<std::pair<float, ESM::ExteriorCellLocation>> candidates;
         for (int dx = -halfGridSizePlusOne; dx <= halfGridSizePlusOne; ++dx)
         {
             for (int dy = -halfGridSizePlusOne; dy <= halfGridSizePlusOne; ++dy)
@@ -1201,9 +1267,15 @@ namespace MWWorld
                 float loadDist = cellSize / 2 + cellSize - mCellLoadingThreshold + mPreloadDistance;
 
                 if (dist < loadDist)
-                    preloadCell(mWorld.getWorldModel().getExterior(cellIndex));
+                    candidates.emplace_back((thisCellCenter - Misc::Vec2f(predictedPos.x(), predictedPos.y())).length2(),
+                        cellIndex);
             }
         }
+        std::stable_sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
+            return a.first < b.first;
+        });
+        for (const auto& candidate : candidates)
+            preloadCell(mWorld.getWorldModel().getExterior(candidate.second));
     }
 
     void Scene::preloadCellWithSurroundings(CellStore& cell)
@@ -1250,6 +1322,7 @@ namespace MWWorld
 
     void Scene::preloadTerrain(const PositionCellGrid& position)
     {
+        Misc::StreamingProfile profile("client.terrainWait");
         mPreloader->abortTerrainPreloadExcept(&position);
         mPreloader->setTerrainPreloadPositions(std::span(&position, 1));
 

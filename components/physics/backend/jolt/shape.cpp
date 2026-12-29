@@ -13,6 +13,9 @@
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 
 #include <algorithm>
+#include <list>
+#include <map>
+#include <mutex>
 #include <stdexcept>
 
 namespace Physics::Jolt
@@ -52,6 +55,55 @@ namespace Physics::Jolt
             return checked(JPH::MeshShapeSettings(std::move(vertices), std::move(triangles)).Create());
         }
 
+        // Instances of one immutable NIF mesh share the cooked acceleration structure.
+        // Signed child transforms are baked into the triangles and must match exactly.
+        JPH::ShapeRefC cooked(const std::shared_ptr<const TriangleMesh>& source, const Resource::CollisionChild* child)
+        {
+            struct Entry
+            {
+                std::weak_ptr<const TriangleMesh> mOwner;
+                glm::mat4 mMatrix;
+                Misc::Vec3f mScale;
+                JPH::ShapeRefC mShape;
+                std::list<const TriangleMesh*>::iterator mPosition;
+            };
+            static std::mutex mutex;
+            static std::list<const TriangleMesh*> recent;
+            static std::map<const TriangleMesh*, Entry> cache;
+            const auto matrix = child ? child->mTransform : glm::mat4(1.f);
+            const auto scale = child ? child->mScale : Misc::Vec3f(1, 1, 1);
+            {
+                std::lock_guard lock(mutex);
+                if (auto it = cache.find(source.get()); it != cache.end())
+                {
+                    const auto& entry = it->second;
+                    if (!entry.mOwner.expired() && entry.mMatrix == matrix && entry.mScale == scale)
+                    {
+                        recent.splice(recent.begin(), recent, entry.mPosition);
+                        return entry.mShape;
+                    }
+                }
+            }
+            auto shape = mesh(*source, child);
+            // A cache miss can race a preload. Replace a stale address or another
+            // transform without freeing large batches of Jolt shapes on the calling thread.
+            decltype(cache)::node_type retired;
+            std::lock_guard lock(mutex);
+            if (auto it = cache.find(source.get()); it != cache.end())
+            {
+                recent.erase(it->second.mPosition);
+                retired = cache.extract(it);
+            }
+            else if (cache.size() >= 2048)
+            {
+                retired = cache.extract(recent.back());
+                recent.pop_back();
+            }
+            recent.push_front(source.get());
+            cache.emplace(source.get(), Entry{ source, matrix, scale, shape, recent.begin() });
+            return shape;
+        }
+
         JPH::ShapeRefC upright(const JPH::ShapeRefC& shape)
         {
             const auto rotation = JPH::Quat::sRotation(JPH::Vec3::sAxisX(), JPH::JPH_PI / 2);
@@ -89,7 +141,7 @@ namespace Physics::Jolt
                 {
                     if (!value)
                         throw std::invalid_argument("Missing Jolt collision mesh");
-                    return mesh(*value, nullptr);
+                    return cooked(value, nullptr);
                 }
             }, shape);
         }
@@ -105,7 +157,7 @@ namespace Physics::Jolt
         {
             if (const auto* indexed = std::get_if<std::shared_ptr<const TriangleMesh>>(&child.mShape); indexed && *indexed)
             {
-                compound.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), mesh(**indexed, &child));
+                compound.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), cooked(*indexed, &child));
                 continue;
             }
             const auto shape = checked(primitive(child.mShape)->ScaleShape(vector(child.mScale)));

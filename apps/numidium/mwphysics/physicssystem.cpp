@@ -126,7 +126,10 @@ namespace MWPhysics
 
     std::shared_ptr<const void> PhysicsSystem::preloadCollision(VFS::Path::NormalizedView mesh, bool instance)
     {
-        return mShapeManager->getShape(mesh);
+        auto shape = mShapeManager->getShape(mesh);
+        if (shape && shape->hasCollision())
+            Physics::WorldQueries::preload(*shape);
+        return shape;
     }
 
     bool PhysicsSystem::toggleDebugRendering()
