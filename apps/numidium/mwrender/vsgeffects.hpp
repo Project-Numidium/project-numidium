@@ -40,6 +40,8 @@ namespace MWRender
         struct ShadowCache;
         std::shared_ptr<ShadowCache> mCache;
         vsg::ref_ptr<vsg::Camera> mReflection;
+        unsigned mMirrorFrames = 0, mMirrorSkipped = 0;
+        double mMirrorCoverage = 0;
         std::vector<vsg::ref_ptr<vsg::Camera>> mCascades;
         vsg::ref_ptr<vsg::vec4Array> mViewData, mMirrorData, mForegroundData;
         vsg::ref_ptr<vsg::vec4Array> mData;

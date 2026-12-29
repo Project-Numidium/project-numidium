@@ -425,7 +425,72 @@ namespace MWRender
                 Projection::create(), vsg::LookAt::create(), vsg::ViewportState::create(0, 0, size, size));
         }
 
-        void mirrorCamera(vsg::Camera& camera, const vsg::LookAt& main, double height, vsg::dmat4 projection)
+        // The composite reconstructs a world ray from UV. Its vertical
+        // component is affine, so extrema of the visible water footprint
+        // occur at corners and at the intersections with the four edges.
+        VkRect2D waterRegion(const vsg::dmat4& inverse, const vsg::dmat4& projection, double height, unsigned size)
+        {
+            const double dz = height - inverse[3].z;
+            if (std::abs(dz) < .01 || std::getenv("NUMIDIUM_VSG_FULL_REFLECTION"))
+                return { { 0, 0 }, { size, size } };
+            auto depth = [&](const vsg::dvec2& uv) {
+                const double x = (2 * uv.x - 1 + projection[2][0]) / projection[0][0];
+                const double y = (2 * uv.y - 1 + projection[2][1]) / projection[1][1];
+                const double z = x * inverse[0].z + y * inverse[1].z - inverse[2].z;
+                return projection[3][2] * z / dz - projection[2][2];
+            };
+            vsg::dvec2 lo(1, 1), hi(0, 0);
+            auto include = [&](vsg::dvec2 p) {
+                p.x = 1 - p.x;
+                for (unsigned i = 0; i < 2; ++i)
+                {
+                    lo[i] = std::min(lo[i], p[i]);
+                    hi[i] = std::max(hi[i], p[i]);
+                }
+            };
+            constexpr double lower = -1e-6, upper = 1.000001;
+            const vsg::dvec2 corners[] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+            for (unsigned i = 0; i < 4; ++i)
+            {
+                const auto a = corners[i], b = corners[(i + 1) % 4];
+                const double from = depth(a), to = depth(b);
+                if (from >= lower && from <= upper)
+                    include(a);
+                for (double limit : { lower, upper })
+                    if ((from < limit) != (to < limit))
+                        include(a + (b - a) * ((limit - from) / (to - from)));
+            }
+            if (hi.x < lo.x)
+                return {};
+            // composite.frag offsets each axis by at most 0.1. Include
+            // filtering and rasterization margins, including on small RTTs.
+            const double margin = .1 * size + 2;
+            const int x = std::max(0, int(std::floor(lo.x * size - margin)));
+            const int y = std::max(0, int(std::floor(lo.y * size - margin)));
+            return { { x, y },
+                { std::min(size, unsigned(std::ceil(hi.x * size + margin))) - x,
+                    std::min(size, unsigned(std::ceil(hi.y * size + margin))) - y } };
+        }
+
+        // Retain the full attachment and its texel grid. Resize only the
+        // rendering region. Compilation and resource visitors always see the
+        // complete view, even when the player is looking away from the water.
+        struct MirrorPass final : vsg::Inherit<vsg::Group, MirrorPass>
+        {
+            vsg::ref_ptr<vsg::ViewportState> mRegion;
+            mutable bool mNeedsClear = false;
+
+            void traverse(vsg::RecordTraversal& visitor) const override
+            {
+                // A first clear establishes the sampled image layout even when
+                // the first frame contains no visible water.
+                if (std::exchange(mNeedsClear, false) || mRegion->scissors.front().extent.width)
+                    vsg::Group::traverse(visitor);
+            }
+        };
+
+        void mirrorCamera(vsg::Camera& camera, const vsg::LookAt& main, double height, vsg::dmat4 projection,
+            const VkRect2D& region, unsigned size)
         {
             auto& look = static_cast<vsg::LookAt&>(*camera.viewMatrix);
             look.eye = main.eye;
@@ -446,6 +511,15 @@ namespace MWRender
             if (denom > 1e-6)
                 for (unsigned i = 0; i < 4; ++i)
                     projection[i][2] = projection[i][3] - plane[i] / denom;
+            // Crop after installing the oblique plane. Mapping this tighter
+            // frustum into the matching sub-viewport preserves the original UVs.
+            if (region.extent.width)
+                for (unsigned column = 0; column < 4; ++column)
+                {
+                    auto& p = projection[column];
+                    p.x = ((p.x + p.w) * size - 2. * region.offset.x * p.w) / region.extent.width - p.w;
+                    p.y = ((p.y + p.w) * size - 2. * region.offset.y * p.w) / region.extent.height - p.w;
+                }
             static_cast<Projection&>(*camera.projectionMatrix).mMatrix = projection;
         }
 
@@ -688,7 +762,22 @@ namespace MWRender
         auto& data = *mData;
         if (mReflection)
         {
-            mirrorCamera(*mReflection, look, height, projection);
+            const auto area = waterRegion(inverse, projection, height, config.mReflection);
+            // VSG pushes the camera's dynamic viewport when entering a View.
+            // Set it on the camera so it also applies to bins and recompiled branches.
+            mReflection->viewportState->set(area.offset.x, area.offset.y, area.extent.width, area.extent.height);
+            mirrorCamera(*mReflection, look, height, projection, area, config.mReflection);
+            mMirrorSkipped += area.extent.width == 0;
+            mMirrorCoverage
+                += double(area.extent.width) * area.extent.height / (config.mReflection * config.mReflection);
+            if (++mMirrorFrames == 120)
+            {
+                if (std::getenv("NUMIDIUM_VSG_PROFILE"))
+                    Log(Debug::Info) << "VSG mirror: skipped=" << mMirrorSkipped
+                                     << " coverage=" << mMirrorCoverage / mMirrorFrames;
+                mMirrorSkipped = mMirrorFrames = 0;
+                mMirrorCoverage = 0;
+            }
             auto& mirror = *mMirrorData;
             std::copy(view.begin(), view.end(), mirror.begin());
             mirror[lighting].y = 0;
@@ -708,7 +797,7 @@ namespace MWRender
             (*mForegroundData)[lighting].y = 1;
             mForegroundData->dirty();
         }
-        if (mReflection && config.mDetail >= 2)
+        if (mReflection && mReflection->viewportState->scissors.front().extent.width && config.mDetail >= 2)
             mAuxiliary.mReflection
                 = vsg::mat4(mReflection->projectionMatrix->transform() * mReflection->viewMatrix->transform());
         for (unsigned i = 0; i < 4; ++i)
@@ -719,8 +808,9 @@ namespace MWRender
         data[8] = vsg::vec4(vsg::dvec4(projection[0][0], projection[1][1], projection[3][2], -projection[2][2]));
         data[9] = vsg::vec4{ float(projection[2][0]), float(projection[2][1]), float(water.mSunlightScattering.get()),
             float(water.mWobblyShores.get()) };
-        data[10] = vsg::vec4{ float(config.mWater), float(bool(mReflection)), float(water.mShader && water.mRefraction),
-            float(water.mRainRippleDetail.get()) };
+        data[10] = vsg::vec4{ float(config.mWater),
+            float(mReflection && mReflection->viewportState->scissors.front().extent.width),
+            float(water.mShader && water.mRefraction), float(water.mRainRippleDetail.get()) };
         const auto clip = projection * look.transform();
         const bool reuse = config.mTemporal && !changed && vsg::length(look.eye - mPreviousEye) < 512.;
         const auto reprojection = reuse ? mPreviousClip * vsg::inverse(clip) : vsg::dmat4{};
@@ -849,8 +939,15 @@ namespace MWRender
             }
             auto mirror = sceneView(mReflection, litView(group, mMirrorData, shadows), ScenePass::Reflection);
             mirror->bins.push_back(makeBlendBin());
-            reflection.mGraph->addChild(mirror);
-            graphs.mReflection.addChild(reflection.mGraph);
+            auto region = MirrorPass::create();
+            region->mRegion = mReflection->viewportState;
+            region->addChild(mirror);
+            reflection.mGraph->addChild(region);
+            auto pass = MirrorPass::create();
+            pass->mRegion = mReflection->viewportState;
+            pass->mNeedsClear = true;
+            pass->addChild(reflection.mGraph);
+            graphs.mReflection.addChild(pass);
             mirrorColor = reflection.mColor;
         }
         auto foregroundBinding = config.mWater ? environmentBinding(mForegroundData, shadows, sky) : nullptr;
