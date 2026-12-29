@@ -71,6 +71,11 @@ local seenInterior = false
 local returned = 0
 local elapsed = 0
 
+local function OnDisconnect(reason)
+    print('EXTERIOR_DISCONNECT', reason)
+    Services.MenuService.Quit()
+end
+
 Services.RunService.WorldEntered:Connect(function()
     entered = true
 end)
@@ -79,6 +84,8 @@ Services.RunService.PreRender:Connect(function(dt)
     if not entered then
         if not started then
             started = true
+            Services.NetworkService.ConnectionFailed:Connect(OnDisconnect)
+            Services.NetworkService.Disconnected:Connect(OnDisconnect)
             Services.NetworkService:StartSinglePlayer('Esm3ExteriorCell:-2:-9')
         end
 
@@ -197,7 +204,9 @@ def check(binary, data, profile, cycles, renderer, night=False, effects=False):
     text = log.read_text(encoding="utf-8", errors="replace")
     if (process.returncode or " E] " in text or "EXTERIOR_RETURNED" not in text
             or text.count("PAGE_TRAVEL") != 4 * cycles + 2):
-        raise SystemExit(f"Travel failed. See {log}")
+        reason = re.search(r"EXTERIOR_DISCONNECT[ \t]+([^\n]*)", text)
+        detail = f" ({reason[1]})" if reason else ""
+        raise SystemExit(f"Travel failed{detail}. See {log}")
     eyes = re.findall(r"PAGE_EYE\s+Vector3\(([-\d.]+), ([-\d.]+),", text)
     visited = {(int(float(x) // 8192), int(float(y) // 8192)) for x, y in eyes}
     if not {(-2, -9), (-2, -8), (-1, -9), (-1, -8)} <= visited:

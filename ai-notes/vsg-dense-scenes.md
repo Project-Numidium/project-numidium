@@ -49,6 +49,23 @@ The client publishes frozen snapshots through `PerformanceService` from `EngineR
 - F4 reports process resident memory where available, current cache entries, cumulative cache hit percentages, work queues and the active terrain and page selection. Resident memory is not GPU memory.
 - Run `scripts/test_vsg_diagnostics.py --numidium <client> --data <Morrowind Data Files> --oblivion <Oblivion Data>` to compare the closed, compact, graph, detailed and resources-only captures and measure pre-overlay, visible and post-overlay intervals. Run the SDL input test separately for key classification and repeat suppression.
 
+## Phases 6.6–6.9 — continuous exterior streaming
+
+- **6.6.** Set `NUMIDIUM_STREAM_PROFILE=1` for inclusive wall times of at least 1 ms. The log distinguishes simulation ticks, scripts, actor placement, region loads and eviction, geometry, physics construction, client grid and cell work, terrain waits, navigation, scenery and background preparation. Nested spans overlap. The regular VSG profiler still measures compilation and GPU passes.
+- **6.7.** A session worker prepares static query scenes with the neighboring geometry needed for sweeps across seams. Only the simulation thread registers objects and applies current door positions, mechanisms and disabled bodies. Simulation never waits for a worker result. Missing or failed preparations use the authoritative on-demand path. Worlds with dynamic rigid bodies retain synchronous initialization.
+- **6.8.** Continuous movement retires and activates peripheral cells one at a time, keeping each cell atomic for gameplay and navigation. Initial loads, teleports and interiors retain the synchronous path. A captured set of immutable scenery models and placement transforms feeds an independent VSG branch. The previous selection stays visible while the replacement is built. Only the main thread publishes it and schedules Vulkan compilation. The client cell preloader also cooks Jolt meshes and both terrain triangulations. Nearby door preloading still follows the existing settings.
+- **6.9.** Morrowind sets `ExteriorLookAhead` to eight seconds in the trusted locomotion module. This is an internal game policy, independent of the client's terrain prediction setting. The existing server exterior grid projects actual displacement toward the next cell and replication strip. The session bounds its work at 24 queued requests, 12 ready scenes and 36 recently read collision sources. The client prioritizes predicted exterior positions and retains up to 32 terrain tiles. The Jolt mesh cache holds up to 2,048 cooked shapes with matching source identity and signed child transform.
+
+### Autosave comparison
+
+Use `python scripts/test_vsg_streaming.py --numidium <client> --profile <profile-directory> --world <private-world-UUID>` with a Morrowind save named Autosave and a clear path ahead. The test duplicates the world, settings and client resources in a temporary directory, holds run and forward, and reports the observed camera grid, CPU and present intervals after the first 60 updates. The test leaves a log under `ai-tests/`. Sampled frame times can repeat between updates. Keep the source game closed while copying a live database.
+
+The Ascadian Isles route moved from (0, -6) to (0, -7) and brought in the row containing Pelagiad. The instrumented baseline spent 410.7 ms in one server tick including two physics loads of 211.3 and 189.6 ms. The later client grid change took 94.0 ms, including three cell loads of up to 35.6 ms each. The largest observed present interval was 416.3 ms. See `ai-tests/spin/trace66/log.txt`.
+
+The final forward run and 36-second out-and-back run recorded peak server ticks of 17.3 and 12.6 ms, and peak individual client cell loads of 4.5 and 10.1 ms. Neither required an on-demand physics build during measured movement. The largest sampled intervals were 53.2 and 47.9 ms, with 31.3 and 27.2 ms respectively in VSG compilation. See `ai-tests/spin/final69/` and `ai-tests/spin/back69/`. A separate per-update test sampled 1,741 intervals with 8.4 ms median, 13.2 ms p95 and 34.2 ms peak. The 33 ms target remains open. Recheck the route during phase 8, particularly the cost of compiling and uploading replacement pages.
+
+The automated nighttime teleport route with effects completed 14 moves in 38.0 and 38.5 seconds, including the guild interior and return. Peak resident memory was 2,175 and 2,136 MiB. An earlier run returned to the interface after move nine with no cause in the log. The test now records disconnect reasons. Neither repeat reproduced the interruption.
+
 ## Subsequent batches
 
 - **7â€“9.** Consolidate terrain material passes, update GPU page allocations incrementally, then implement clustered forward lighting.

@@ -1,0 +1,139 @@
+"""Measure continuous exterior travel from a copy of a Morrowind single-player snapshot."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import uuid
+
+
+CLIENT = """
+Numidium.Services.RunService.EngineReady:Connect(function()
+    local services = Numidium.Services
+    local saves = services.SaveService
+    local performance = services.PerformanceService
+    local frame = 0
+    local elapsed = 0
+    local entered = false
+    local previous = nil
+
+    services.RunService.WorldEntered:Connect(function()
+        entered = true
+    end)
+    services.NetworkService.ConnectionFailed:Connect(function(reason)
+        print('STREAM_FAILED', reason)
+        services.MenuService.Quit()
+    end)
+    services.RunService.PreRender:Connect(function(dt)
+        if frame >= 2 and not entered then
+            return
+        end
+        frame += 1
+        if frame == 2 then
+            local world = saves:GetWorlds()[1]
+            local character = saves:GetWorldCharacters(world.Id)[1]
+            for _, slot in saves:GetSnapshots(world.Id, character.Id) do
+                if slot.Description == SNAPSHOT then
+                    print('STREAM_START', slot.Description, slot.Metadata.CellName)
+                    assert(saves:PlayWorld(world.Id, character.Id, slot.Id))
+                    return
+                end
+            end
+            services.MenuService.Quit()
+        elseif frame >= 4 then
+            if frame == 4 then
+                performance:SetMonitoring(true, true, false)
+            end
+            local camera = services.CameraService.CurrentCamera
+            camera.Yaw = 1.57
+            camera.Pitch = 0.12
+            elapsed += dt
+            local pos = camera.Position
+            local cell = tostring(math.floor(pos.X / 8192)) .. ',' .. tostring(math.floor(pos.Y / 8192))
+            if previous ~= cell then
+                previous = cell
+                print('STREAM_CELL', cell, frame)
+            end
+            local stats = performance:GetSnapshot()
+            local times = stats.FrameTimes
+            if frame > 60 then
+                -- A completed present may be observed one update after a simulation stall.
+                print('STREAM_SAMPLE', frame, times[#times], stats.LocalSimulation, stats.Scene, stats.Compile)
+            end
+            if elapsed >= DURATION then
+                print('STREAM_DONE')
+                services.MenuService.Quit()
+            end
+        end
+    end)
+end)
+"""
+
+
+def run(args, output, profile):
+    binary = args.numidium.resolve()
+    data = profile / "user"
+    world = str(args.world)
+    source = args.profile / "multiplayer/worlds" / world
+    if not (source / "singleplayer").is_file():
+        raise SystemExit("Expected a private world")
+    shutil.copytree(source, data / "multiplayer/worlds" / world)
+    shutil.copyfile(args.profile / "multiplayer-account.id", data / "multiplayer-account.id")
+    shutil.copyfile(args.profile / "settings.cfg", profile / "settings.cfg")
+    shutil.copytree(binary.parent / "resources", profile / "resources")
+    (profile / "data").mkdir()
+    source_config = (args.profile / "numidium.cfg").read_text(encoding="utf8")
+    config = f"""no-grab=1
+user-data="{data.as_posix()}"
+data-local="{profile.as_posix()}/data"
+resources="{profile.as_posix()}/resources"
+fallback=Movies_Company_Logo,missing.bik
+"""
+    config += "".join(line for line in source_config.splitlines(True)
+                      if line.startswith(("content=", "data=", "fallback-archive=")))
+    (profile / "numidium.cfg").write_text(config, encoding="utf8")
+    scripts = profile / "resources/vfs/scripts/numidium-v2"
+    startup = CLIENT.replace("DURATION", str(args.seconds)).replace("SNAPSHOT", json.dumps(args.snapshot, ensure_ascii=False))
+    (scripts / "startup.v2.lua").write_text(startup, encoding="utf8")
+    controls = scripts / "morrowind/player_controls.lua"
+    text = controls.read_text(encoding="utf8")
+    for old, new in (("Forward = forward,", "Forward = 1,"), ("Run = run,", "Run = true,")):
+        if text.count(old) != 1:
+            raise SystemExit(f"Unrecognized movement module at {old}")
+        text = text.replace(old, new)
+    controls.write_text(text, encoding="utf8")
+    env = dict(os.environ, NUMIDIUM_DEBUG_LEVEL="INFO", NUMIDIUM_STREAM_PROFILE="1",
+               TEMP=str(profile), TMP=str(profile))
+    log = output / "streaming.log"
+    with log.open("w", encoding="utf8") as stream:
+        subprocess.run([binary, "--replace=config", "--config", profile], cwd=profile, env=env,
+                       stdout=stream, stderr=subprocess.STDOUT, timeout=args.seconds * 2 + 90, check=True)
+    text = log.read_text(encoding="utf8", errors="replace")
+    cells = re.findall(r"STREAM_CELL\s+([\d,-]+)\s+(\d+)", text)
+    if len(cells) < 2 or "STREAM_DONE" not in text or " E] " in text:
+        raise SystemExit(f"Could not verify a crossing. See {log}")
+    samples = [line.split("STREAM_SAMPLE\t")[1].split() for line in text.splitlines() if "STREAM_SAMPLE\t" in line]
+    print("Camera cells and frames", cells)
+    for i, name in enumerate(("present interval", "local simulation", "scene", "compile"), 1):
+        values = [float(row[i]) for row in samples if row[i] != "nil"]
+        print(name, "peak ms after warm-up", round(max(values), 2))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--numidium", type=Path, required=True)
+    parser.add_argument("--profile", type=Path, required=True)
+    parser.add_argument("--world", type=uuid.UUID, required=True)
+    parser.add_argument("--snapshot", default="Autosave")
+    parser.add_argument("--seconds", type=int, default=16)
+    options = parser.parse_args()
+    root = Path(__file__).resolve().parents[1] / "ai-tests"
+    root.mkdir(exist_ok=True)
+    result = Path(tempfile.mkdtemp(prefix="streaming-", dir=root))
+    print(result, flush=True)
+    with tempfile.TemporaryDirectory(dir=result) as scratch:
+        run(options, result, Path(scratch))
