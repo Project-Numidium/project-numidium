@@ -10,7 +10,7 @@
 #include <components/misc/mathutil.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/rng.hpp>
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 #include <components/settings/values.hpp>
 
 #include <components/esm3/loadcrea.hpp>

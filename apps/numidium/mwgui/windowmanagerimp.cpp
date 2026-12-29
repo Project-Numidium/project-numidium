@@ -627,14 +627,14 @@ namespace MWGui
         constexpr unsigned int disablemask = MWRender::sUiOnlyMask;
         if (!enable && getCullMask() != disablemask)
         {
-            mOldUpdateMask = mViewer->getUpdateVisitor()->getTraversalMask();
+            mOldUpdateMask = mViewer->getUpdateMask();
             mOldCullMask = getCullMask();
-            mViewer->getUpdateVisitor()->setTraversalMask(disablemask);
+            mViewer->setUpdateMask(disablemask);
             setCullMask(disablemask);
         }
         else if (enable && getCullMask() == disablemask)
         {
-            mViewer->getUpdateVisitor()->setTraversalMask(mOldUpdateMask);
+            mViewer->setUpdateMask(mOldUpdateMask);
             setCullMask(mOldCullMask);
         }
     }

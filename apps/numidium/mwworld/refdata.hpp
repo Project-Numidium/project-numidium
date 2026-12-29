@@ -15,7 +15,7 @@
 
 namespace SceneUtil
 {
-    class PositionAttitudeTransform;
+    class Placement;
 }
 
 namespace ESM
@@ -43,7 +43,7 @@ namespace MWWorld
 
     class RefData
     {
-        osg::ref_ptr<SceneUtil::PositionAttitudeTransform> mBaseNode;
+        std::shared_ptr<SceneUtil::Placement> mBaseNode;
 
         MWScript::Locals mLocals;
         std::shared_ptr<MWLua::LocalScripts> mLuaScripts;
@@ -95,13 +95,14 @@ namespace MWWorld
         RefData& operator=(RefData&& other);
 
         /// Return base node (can be a null pointer).
-        SceneUtil::PositionAttitudeTransform* getBaseNode();
+        SceneUtil::Placement* getBaseNode();
+        const std::shared_ptr<SceneUtil::Placement>& placement() const { return mBaseNode; }
 
         /// Return base node (can be a null pointer).
-        const SceneUtil::PositionAttitudeTransform* getBaseNode() const;
+        const SceneUtil::Placement* getBaseNode() const;
 
         /// Set base node (can be a null pointer).
-        void setBaseNode(osg::ref_ptr<SceneUtil::PositionAttitudeTransform> base);
+        void setBaseNode(std::shared_ptr<SceneUtil::Placement> base);
 
         void setLocals(const ESM::Script& script);
 

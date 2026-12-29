@@ -2,10 +2,10 @@
 
 #include <cmath>
 
-#include <osg/PositionAttitudeTransform>
+#include <components/render/hierarchy.hpp>
 #include <osg/Texture2D>
 #include <osg/ValueObject>
-#include <osgUtil/UpdateVisitor>
+#include <osg/observer_ptr>
 
 #include <components/debug/debuglog.hpp>
 #include <components/fallback/fallback.hpp>
@@ -14,10 +14,6 @@
 #include <components/render/hierarchy.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
-#include <components/sceneutil/frameextractor.hpp>
-#include <components/sceneutil/lightmanager.hpp>
-#include <components/sceneutil/material.hpp>
-#include <components/sceneutil/nodecallback.hpp>
 #include <components/settings/values.hpp>
 
 #include "../mwworld/class.hpp"
@@ -33,56 +29,7 @@
 namespace MWRender
 {
 
-    class DrawOnceCallback : public SceneUtil::NodeCallback<DrawOnceCallback>
-    {
-    public:
-        DrawOnceCallback(osg::Node* subgraph)
-            : mRendered(false)
-            , mLastRenderedFrame(0)
-            , mSubgraph(subgraph)
-        {
-        }
-
-        void operator()(osg::Node* node, osg::NodeVisitor* nv)
-        {
-            if (!mRendered)
-            {
-                mRendered = true;
-
-                mLastRenderedFrame = nv->getTraversalNumber();
-
-                osg::ref_ptr<osg::FrameStamp> previousFramestamp = const_cast<osg::FrameStamp*>(nv->getFrameStamp());
-                osg::FrameStamp* fs = new osg::FrameStamp(*previousFramestamp);
-                fs->setSimulationTime(mTime);
-
-                nv->setFrameStamp(fs);
-
-                // Advance the separate preview graph before evaluating camera callbacks.
-                mSubgraph->accept(*nv);
-                traverse(node, nv);
-
-                nv->setFrameStamp(previousFramestamp);
-            }
-            else
-            {
-                node->setNodeMask(0);
-            }
-        }
-
-        double mTime = 0;
-        void redrawNextFrame() { mRendered = false; }
-        bool needsRedraw() const { return !mRendered; }
-
-        unsigned int getLastRenderedFrame() const { return mLastRenderedFrame; }
-
-    private:
-        bool mRendered;
-        unsigned int mLastRenderedFrame;
-        osg::ref_ptr<osg::Node> mSubgraph;
-    };
-
-    // The presenter owns the preview render target. This node schedules the isolated animation update.
-    class PreviewNode final : public osg::Node
+    class PreviewNode final : public osg::Referenced
     {
     public:
         PreviewNode(int width, int height)
@@ -90,7 +37,7 @@ namespace MWRender
         {
             mTexture->setTextureSize(width, height);
             mTexture->setInternalFormat(GL_RGBA);
-            mSource->setRoot(*mGroup);
+            mSource->setRoots(std::span(&mGroup, 1));
         }
 
         osg::Matrix projection() const
@@ -98,17 +45,16 @@ namespace MWRender
             return mProjection.value_or(osg::Matrix::perspective(fovYDegrees, mAspectRatio, znear, zfar));
         }
 
-        void addChild(osg::Node* node) { mGroup->addChild(node); }
 
         osg::ref_ptr<osg::Texture2D> mTexture = new osg::Texture2D;
-        std::shared_ptr<SceneUtil::SceneBinding> mSource = std::make_shared<SceneUtil::SceneBinding>();
+        std::shared_ptr<SceneUtil::PlacementSource> mSource = std::make_shared<SceneUtil::PlacementSource>();
         void setViewMatrix(const osg::Matrixf& viewMatrix) { mViewMatrix = viewMatrix; }
 
-        osg::ref_ptr<osg::Group> mGroup = new osg::Group;
+        SceneUtil::PlacementPtr mGroup = std::make_shared<SceneUtil::Placement>();
         osg::Matrixf mViewMatrix;
         std::optional<osg::Matrix> mProjection;
         osg::Vec4f mClear;
-        osg::ref_ptr<SceneUtil::LightManager> mLights;
+        osg::Vec4f mAmbient, mDiffuse, mDirection;
         float mAspectRatio;
 
         static constexpr float fovYDegrees = 12.3f;
@@ -116,44 +62,24 @@ namespace MWRender
         static constexpr float zfar = 10000.f;
     };
 
-    CharacterPreview::CharacterPreview(osg::Group* parent, Resource::ResourceSystem* resourceSystem,
-        const MWWorld::Ptr& character, int sizeX, int sizeY, const osg::Vec3f& position, const osg::Vec3f& lookAt)
-        : PreviewScene(parent, resourceSystem, sizeX, sizeY)
+    CharacterPreview::CharacterPreview(Resource::ResourceSystem* resourceSystem, const MWWorld::Ptr& character,
+        int sizeX, int sizeY, const osg::Vec3f& position, const osg::Vec3f& lookAt)
+        : PreviewScene(resourceSystem, sizeX, sizeY)
         , mPosition(position)
         , mLookAt(lookAt)
         , mCharacter(character)
     {
-        mNode = new osg::PositionAttitudeTransform;
+        mNode = std::make_shared<SceneUtil::Placement>();
         root().addChild(mNode);
         mCharacter.mCell = nullptr;
     }
 
-    PreviewScene::PreviewScene(osg::Group* parent, Resource::ResourceSystem* resourceSystem, int sizeX, int sizeY)
-        : mParent(parent)
-        , mResourceSystem(resourceSystem)
+    PreviewScene::PreviewScene(Resource::ResourceSystem* resourceSystem, int sizeX, int sizeY)
+        : mResourceSystem(resourceSystem)
         , mSizeX(sizeX)
         , mSizeY(sizeY)
     {
         mPreview = new PreviewNode(sizeX, sizeY);
-        mPreview->setNodeMask(Mask_RenderToTexture);
-
-        osg::ref_ptr<SceneUtil::LightManager> lightManager = new SceneUtil::LightManager(
-            SceneUtil::LightSettings{
-                .mClusteredLighting = Settings::shaders().mClusteredLighting,
-                .mMaxLights = Settings::shaders().mMaxLights,
-                .mMaximumLightDistance = Settings::shaders().mMaximumLightDistance,
-                .mLightFadeStart = Settings::shaders().mLightFadeStart,
-                .mLightRadiusMultiplier = Settings::shaders().mLightRadiusMultiplier,
-                .mClusteredGridSize = { 1, 1, 1 },
-                .mClusteredWorkGroupSize = 1,
-            },
-            resourceSystem);
-        osg::ref_ptr<osg::StateSet> stateset = lightManager->getOrCreateStateSet();
-        osg::ref_ptr<SceneUtil::Material> defaultMat(new SceneUtil::Material);
-        defaultMat->updateStateSet(stateset);
-        stateset->setAttribute(defaultMat);
-
-        auto light = std::make_shared<SceneUtil::Light>();
         float diffuseR = Fallback::Map::getFloat("Inventory_DirectionalDiffuseR");
         float diffuseG = Fallback::Map::getFloat("Inventory_DirectionalDiffuseG");
         float diffuseB = Fallback::Map::getFloat("Inventory_DirectionalDiffuseB");
@@ -165,41 +91,30 @@ namespace MWRender
         float positionX = -std::cos(azimuth) * std::sin(altitude);
         float positionY = std::sin(azimuth) * std::sin(altitude);
         float positionZ = std::cos(altitude);
-        light->setPosition(osg::Vec4(positionX, positionY, positionZ, 0.0));
-        light->setDiffuse(osg::Vec4(diffuseR, diffuseG, diffuseB, 1));
-        light->setAmbient(osg::Vec4(ambientR, ambientG, ambientB, 1));
-        light->setSpecular(osg::Vec4(0, 0, 0, 0));
-        light->setConstantAttenuation(1.f);
-        light->setLinearAttenuation(0.f);
-        light->setQuadraticAttenuation(0.f);
-        lightManager->setSunlight(std::move(light));
-
-        mPreview->addChild(lightManager);
-
-        mPreview->mLights = lightManager;
-
-        mDrawOnceCallback = new DrawOnceCallback(mPreview->mGroup);
-        mPreview->addUpdateCallback(mDrawOnceCallback);
-
-        mParent->addChild(mPreview);
+        mPreview->mDirection = osg::Vec4(positionX, positionY, positionZ, 0);
+        mPreview->mAmbient = osg::Vec4(ambientR, ambientG, ambientB, 1);
+        mPreview->mDiffuse = osg::Vec4(diffuseR, diffuseG, diffuseB, 1);
     }
 
     CharacterPreview::~CharacterPreview()
     {
-        // The script's scene graph can outlive the render target when it is resized.
-        if (mNode->getNumParents())
-            mNode->getParent(0)->removeChild(mNode);
+        if (auto parent = mParent.lock())
+            parent->removeChild(mNode);
     }
 
-    osg::Group& PreviewScene::root()
+    SceneUtil::Placement& PreviewScene::root()
     {
-        return *mPreview->mLights;
+        return *mPreview->mGroup;
     }
 
-    void CharacterPreview::attachTo(osg::Group& parent)
+    void CharacterPreview::attachTo(const SceneUtil::PlacementPtr& parent)
     {
-        root().removeChild(mNode);
-        parent.addChild(mNode);
+        if (auto previous = mParent.lock())
+            previous->removeChild(mNode);
+        else
+            root().removeChild(mNode);
+        parent->addChild(mNode);
+        mParent = parent;
     }
 
     void PreviewScene::configure(const ViewSettings& settings, double time)
@@ -223,31 +138,23 @@ namespace MWRender
         {
             node.mProjection = osg::Matrix::perspective(settings.mFov, aspect, n, f);
         }
-        auto light = node.mLights->getSunlight();
-        light->setPosition(osg::Vec4f(settings.mDirection, 0));
-        light->setDiffuse(settings.mDiffuse);
-        light->setAmbient(settings.mAmbient);
-        mDrawOnceCallback->mTime = time;
+        node.mDirection = osg::Vec4f(settings.mDirection, 0);
+        node.mDiffuse = settings.mDiffuse;
+        node.mAmbient = settings.mAmbient;
+        mTime = time;
         redraw();
     }
 
     void PreviewScene::updateIfDirty(osg::FrameStamp* stamp)
     {
-        // CLIENT can change a preview after the viewer update. Keep the skeleton and
-        // its head-following camera on the same pose before this frame is culled.
-        if (!mDrawOnceCallback->needsRedraw())
+        if (!mDirty)
             return;
-
-        osgUtil::UpdateVisitor update;
-        update.setFrameStamp(stamp);
-        update.setTraversalNumber(stamp->getFrameNumber());
-        mPreview->accept(update);
+        mDirty = false;
+        mFrame = stamp->getFrameNumber();
+        mPreview->mSource->sample({ mFrame, stamp->getReferenceTime(), mTime, false });
     }
 
-    PreviewScene::~PreviewScene()
-    {
-        mParent->removeChild(mPreview);
-    }
+    PreviewScene::~PreviewScene() = default;
 
     int PreviewScene::getTextureWidth() const
     {
@@ -274,13 +181,11 @@ namespace MWRender
         if (!link || !link->mNode.valid())
             return std::nullopt;
         auto& node = *link->mNode;
-        const auto light = node.mLights->getSunlight();
         const auto projection = node.projection();
         using Misc::Convert::toGlm;
         return PreviewView{ node.mSource, toGlm(node.mViewMatrix), toGlm(osg::Matrixf(projection)),
-            toGlm(node.mProjection ? node.mClear : osg::Vec4f()), toGlm(light->getAmbient()),
-            toGlm(light->getDiffuse()), toGlm(light->getPosition()),
-            static_cast<unsigned>(node.mTexture->getTextureWidth()),
+            toGlm(node.mProjection ? node.mClear : osg::Vec4f()), toGlm(node.mAmbient), toGlm(node.mDiffuse),
+            toGlm(node.mDirection), static_cast<unsigned>(node.mTexture->getTextureWidth()),
             static_cast<unsigned>(node.mTexture->getTextureHeight()) };
     }
 
@@ -310,16 +215,14 @@ namespace MWRender
 
     void PreviewScene::redraw()
     {
-        mPreview->setNodeMask(Mask_RenderToTexture);
-        mDrawOnceCallback->redrawNextFrame();
+        mDirty = true;
     }
 
     // --------------------------------------------------------------------------------------------------
 
-    InventoryPreview::InventoryPreview(osg::Group* parent, Resource::ResourceSystem* resourceSystem,
-        const MWWorld::Ptr& character, int width, int height)
-        : CharacterPreview(
-              parent, resourceSystem, character, width, height, osg::Vec3f(0, 700, 71), osg::Vec3f(0, 0, 71))
+    InventoryPreview::InventoryPreview(
+        Resource::ResourceSystem* resourceSystem, const MWWorld::Ptr& character, int width, int height)
+        : CharacterPreview(resourceSystem, character, width, height, osg::Vec3f(0, 700, 71), osg::Vec3f(0, 0, 71))
     {
     }
 
@@ -395,7 +298,7 @@ namespace MWRender
             mAnimation->disable("torch");
 
         mAnimation->runAnimation(0.0f);
-        mAnimation->updatePose(mDrawOnceCallback->mTime, 0);
+        mAnimation->updatePose(mTime, 0);
 
         redraw();
     }
@@ -412,7 +315,7 @@ namespace MWRender
 
     int CharacterPreview::slotForHit(const SceneHit& hit) const
     {
-        return mAnimation ? mAnimation->getSlot(hit.mPath, hit.mAttachment) : -1;
+        return mAnimation ? mAnimation->getSlot(hit.mAttachment) : -1;
     }
 
     std::optional<SceneHit> PreviewScene::pick(double projX, double projY)
@@ -425,7 +328,7 @@ namespace MWRender
         };
         // The preview and slot picker use the same pose. Picking never advances the simulation.
         auto& source = *mPreview->mSource;
-        const auto& scene = source.update(mDrawOnceCallback->getLastRenderedFrame());
+        const auto& scene = source.sample({ mFrame, 0., mTime, false });
         const auto hit = Render::pick(scene, unproject(-1.), unproject(1.));
         if (!hit)
             return std::nullopt;
@@ -460,9 +363,9 @@ namespace MWRender
 
     // --------------------------------------------------------------------------------------------------
 
-    RaceSelectionPreview::RaceSelectionPreview(osg::Group* parent, Resource::ResourceSystem* resourceSystem)
+    RaceSelectionPreview::RaceSelectionPreview(Resource::ResourceSystem* resourceSystem)
         : CharacterPreview(
-              parent, resourceSystem, MWMechanics::getPlayer(), 512, 512, osg::Vec3f(0, 125, 8), osg::Vec3f(0, 0, 8))
+            resourceSystem, MWMechanics::getPlayer(), 512, 512, osg::Vec3f(0, 125, 8), osg::Vec3f(0, 0, 8))
         , mBase(*mCharacter.get<ESM::NPC>()->mBase)
         , mRef(ESM::makeBlankCellRef(), &mBase)
         , mPitchRadians(osg::DegreesToRadians(6.f))
@@ -503,7 +406,7 @@ namespace MWRender
     {
         mAnimation->play("idle", 1, BlendMask::BlendMask_All, false, 1.0f, "start", "stop", 0.0f, 0);
         mAnimation->runAnimation(0.f);
-        mAnimation->updatePose(mDrawOnceCallback->mTime, 0);
+        mAnimation->updatePose(mTime, 0);
         updateCamera();
     }
 }

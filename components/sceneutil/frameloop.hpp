@@ -1,9 +1,9 @@
 #ifndef NUMIDIUM_SCENEUTIL_FRAMELOOP_HPP
 #define NUMIDIUM_SCENEUTIL_FRAMELOOP_HPP
 
+#include <functional>
 #include <osg/Camera>
 #include <osg/FrameStamp>
-#include <osgUtil/UpdateVisitor>
 
 #include <components/misc/framehistory.hpp>
 #include <components/myguiplatform/uipresenter.hpp>
@@ -11,12 +11,12 @@
 namespace SceneUtil
 {
     // The client owns the clock and the ordering of input, simulation and presentation.
-    // The update visitor evaluates the remaining authored callbacks on the CPU only.
+    // Simulation owners publish poses before presentation. Only the UI needs a frame hook.
     class FrameLoop final : public osg::Referenced
     {
         osg::ref_ptr<osg::Camera> mCamera = new osg::Camera;
         osg::ref_ptr<osg::FrameStamp> mStamp = new osg::FrameStamp;
-        osg::ref_ptr<osgUtil::UpdateVisitor> mUpdate = new osgUtil::UpdateVisitor;
+        unsigned mUpdateMask = ~0u;
         std::shared_ptr<Misc::FrameHistory> mStats = std::make_shared<Misc::FrameHistory>();
         const Misc::FrameClock::time_point mStart = Misc::FrameClock::now();
         osg::ref_ptr<MyGUIPlatform::UiPresenter> mPresenter;
@@ -29,7 +29,6 @@ namespace SceneUtil
             , mUiOnlyMask(uiOnlyMask)
         {
             mCamera->setViewport(0, 0, 1, 1);
-            mUpdate->setFrameStamp(mStamp);
         }
 
         MyGUIPlatform::UiPresenter* presenter() const { return mPresenter.get(); }
@@ -38,7 +37,8 @@ namespace SceneUtil
         const std::shared_ptr<Misc::FrameHistory>& getViewerStats() const { return mStats; }
         Misc::FrameClock::time_point getStartTick() const { return mStart; }
         osg::Node* getSceneData() const { return mCamera->getNumChildren() ? mCamera->getChild(0) : nullptr; }
-        osgUtil::UpdateVisitor* getUpdateVisitor() const { return mUpdate.get(); }
+        unsigned getUpdateMask() const { return mUpdateMask; }
+        void setUpdateMask(unsigned mask) { mUpdateMask = mask; }
 
         void setSceneData(osg::Node* root)
         {
@@ -65,10 +65,7 @@ namespace SceneUtil
 
         void update()
         {
-            mUpdate->reset();
-            mUpdate->setTraversalNumber(mStamp->getFrameNumber());
-            mCamera->accept(*mUpdate);
-            if (mUpdateUi && (mUpdate->getTraversalMask() & mGuiMask))
+            if (mUpdateUi && (mUpdateMask & mGuiMask))
                 mUpdateUi();
         }
 

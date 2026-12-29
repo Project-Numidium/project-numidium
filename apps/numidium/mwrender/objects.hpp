@@ -1,18 +1,12 @@
 #ifndef GAME_RENDER_OBJECTS_H
 #define GAME_RENDER_OBJECTS_H
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
 
-#include <osg/ref_ptr>
-
 #include "../mwworld/ptr.hpp"
-
-namespace osg
-{
-    class Group;
-}
 
 namespace Resource
 {
@@ -39,10 +33,7 @@ namespace MWRender
     {
         using PtrAnimationMap = std::map<const MWWorld::LiveCellRefBase*, std::unique_ptr<Animation>>;
 
-        typedef std::map<const MWWorld::CellStore*, osg::ref_ptr<osg::Group>> CellMap;
-        CellMap mCellSceneNodes;
         PtrAnimationMap mObjects;
-        osg::ref_ptr<osg::Group> mRootNode;
         Resource::ResourceSystem* mResourceSystem;
         SceneUtil::UnrefQueue& mUnrefQueue;
 
@@ -50,8 +41,7 @@ namespace MWRender
         void insertBegin(const MWWorld::Ptr& ptr);
 
     public:
-        Objects(Resource::ResourceSystem* resourceSystem, const osg::ref_ptr<osg::Group>& rootNode,
-            SceneUtil::UnrefQueue& unrefQueue);
+        Objects(Resource::ResourceSystem* resourceSystem, SceneUtil::UnrefQueue& unrefQueue);
         ~Objects();
         void setWorldScene(std::unique_ptr<WorldScene> scene);
         WorldScene* worldScene() const { return mWorldScene.get(); }
@@ -59,6 +49,7 @@ namespace MWRender
         /// @param allowLight If false, no lights will be created, and particles systems will be removed.
         void insertModel(const MWWorld::Ptr& ptr, const std::string& model, bool allowLight = true);
 
+        void visit(const std::function<void(const MWWorld::Ptr&)>& visitor) const;
         void updatePoses(double time, unsigned frame);
         void insertNPC(const MWWorld::Ptr& ptr);
         void insertCreature(const MWWorld::Ptr& ptr, const std::string& model, bool weaponsShields);

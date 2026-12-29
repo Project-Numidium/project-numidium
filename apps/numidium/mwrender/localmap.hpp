@@ -72,7 +72,8 @@ namespace MWRender
     class LocalMap
     {
     public:
-        LocalMap(osg::Group* root, MapCapture& capture);
+        using BoundsProvider = std::function<osg::BoundingBox(const MWWorld::CellStore*)>;
+        LocalMap(BoundsProvider bounds, MapCapture& capture);
         MapCapture& capture() const { return mCapture; }
         ~LocalMap();
 
@@ -132,8 +133,7 @@ namespace MWRender
 
     private:
         MapCapture& mCapture;
-        osg::ref_ptr<osg::Node> mSceneRoot;
-
+        BoundsProvider mCellBounds;
 
         enum NeighbourCellFlag : std::uint8_t
         {

@@ -3,7 +3,7 @@
 #include <components/esm3/objectstate.hpp>
 #include <components/esm4/loadachr.hpp>
 #include <components/esm4/loadrefr.hpp>
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 
 #include "customdata.hpp"
 
@@ -185,19 +185,19 @@ namespace MWWorld
     RefData::RefData(RefData&& other) = default;
     RefData& RefData::operator=(RefData&& other) = default;
 
-    void RefData::setBaseNode(osg::ref_ptr<SceneUtil::PositionAttitudeTransform> base)
+    void RefData::setBaseNode(std::shared_ptr<SceneUtil::Placement> base)
     {
         mBaseNode = std::move(base);
     }
 
-    SceneUtil::PositionAttitudeTransform* RefData::getBaseNode()
+    SceneUtil::Placement* RefData::getBaseNode()
     {
-        return mBaseNode;
+        return mBaseNode.get();
     }
 
-    const SceneUtil::PositionAttitudeTransform* RefData::getBaseNode() const
+    const SceneUtil::Placement* RefData::getBaseNode() const
     {
-        return mBaseNode;
+        return mBaseNode.get();
     }
 
     void RefData::setLocals(const ESM::Script& script)

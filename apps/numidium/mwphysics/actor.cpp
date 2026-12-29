@@ -4,7 +4,7 @@
 #include <components/debug/debuglog.hpp>
 #include <components/misc/convert.hpp>
 #include <components/resource/collisionshapeinstance.hpp>
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 
 #include "../mwmechanics/creaturestats.hpp"
 #include "../mwworld/class.hpp"
@@ -84,7 +84,7 @@ namespace MWPhysics
 
         if (!mRotationallyInvariant)
         {
-            const SceneUtil::PositionAttitudeTransform* baseNode = mPtr.getRefData().getBaseNode();
+            const SceneUtil::Placement* baseNode = mPtr.getRefData().getBaseNode();
             if (baseNode)
                 mRotation = baseNode->getAttitude();
         }

@@ -6,7 +6,7 @@
 #include <components/misc/mathutil.hpp>
 #include <components/misc/pathgridutils.hpp>
 #include <components/misc/rng.hpp>
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 
 #include "../mwphysics/raycasting.hpp"
 

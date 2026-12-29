@@ -26,7 +26,7 @@
 #include <components/sceneutil/lightcommon.hpp>
 #include <components/sceneutil/material.hpp>
 #include <components/sceneutil/morphgeometry.hpp>
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 #include <components/sceneutil/renderdata.hpp>
 #include <components/sceneutil/riggeometry.hpp>
 #include <components/sceneutil/riggeometryosgaextension.hpp>
@@ -347,37 +347,33 @@ namespace
         check(first->mScene.mNodes.back().mMesh
                 && first->mScene.mNodes.back().mMesh == second->mScene.mNodes.back().mMesh,
             "Native instances should share geometry");
-        osg::ref_ptr<SceneUtil::PositionAttitudeTransform> placement = new SceneUtil::PositionAttitudeTransform;
+        auto placement = std::make_shared<SceneUtil::Placement>();
         placement->setStaticModel(first, true);
         placement->setPosition({ 5, 0, 0 });
-        SceneUtil::SceneBinding source;
-        source.setRoot(*placement);
-        const auto& initial = source.update(1);
-        check(!placement->getNumChildren() && initial.mNodes.size() == first->mScene.mNodes.size() + 1,
+        SceneUtil::PlacementSource source;
+        source.setRoots(std::span(&placement, 1));
+        const auto& initial = source.sample({ 1, 0., 0., false });
+        check(placement->children().empty() && initial.mNodes.size() == first->mScene.mNodes.size() + 1,
             "Presentation materialized a second scene tree");
         const auto id = initial.mNodes.back().mId;
         const glm::dvec3 eye(7.2, 3.2, 6), end(7.2, 3.2, 2);
-        check(Render::pick(initial, eye, end).has_value()
-                && !SceneUtil::querySegment(*placement, eye, end, ~0u, 1).empty(),
-            "Native placement pick");
+        check(Render::pick(initial, eye, end).has_value() && placement->pick(eye, end, ~0u), "Native placement pick");
         SceneUtil::ActorBindings native(first);
         const auto joint = native.order().front();
         auto matrix = native.scene().local(joint);
         matrix[3].x += 10;
         native.publish(joint, matrix);
         first->updateBounds();
-        placement->dirtyBound();
-        const auto& moved = source.update(2);
-        check(moved.mNodes.back().mId == id && !Render::pick(moved, eye, end)
-                && SceneUtil::querySegment(*placement, eye, end, ~0u, 2).empty(),
+        const auto& moved = source.sample({ 2, 0., 0., false });
+        check(moved.mNodes.back().mId == id && !Render::pick(moved, eye, end) && !placement->pick(eye, end, ~0u),
             "Stale pose or unstable native identity");
         placement->setStaticModel(second, true);
-        const auto& replaced = source.update(3);
+        const auto& replaced = source.sample({ 3, 0., 0., false });
         check(replaced.mNodes.back().mId != id && Render::pick(replaced, eye, end)
                 && source.source(replaced.mNodes.size() - 1) == placement.get(),
             "Native instance replacement");
         placement->setStaticModel(nullptr);
-        check(source.update(4).mNodes.size() == 1, "Native instance removal");
+        check(source.sample({ 4, 0., 0., false }).mNodes.size() == 1, "Native instance removal");
         auto& control = second->mScene.mNodes.front();
         second->mSwitches.push_back(0);
         const auto& name = second->mNames.front();
@@ -551,7 +547,7 @@ namespace
         extension.mCustomBones = { 1 };
         check(skeleton->appendBones(extension) && skeleton->hasNode("ArrowBone") && skeleton->mNames.size() == 4,
             "Custom bone subtree was not imported");
-        osg::ref_ptr<SceneUtil::PositionAttitudeTransform> host = new SceneUtil::PositionAttitudeTransform;
+        auto host = std::make_shared<SceneUtil::Placement>();
         SceneUtil::ActorBindings bindings(skeleton);
         const auto hand = bindings.scene().record(41);
         glm::dmat4 translation(1.);
@@ -583,10 +579,10 @@ namespace
         const auto& node = left->mScene.mNodes.front();
         check(node.mDeformation->mPose.front()[3].x == 5.f && host->staticModel()->mMin.x == 5.,
             "Skin did not bind to parent rig");
-        SceneUtil::SceneBinding frame;
-        frame.setRoot(*host);
+        SceneUtil::PlacementSource frame;
+        frame.setRoots(std::span(&host, 1));
         glm::dvec3 from(5.25, .25, 1.), to(5.25, .25, -1.);
-        check(Render::pick(frame.update(2), from, to) && !SceneUtil::querySegment(*host, from, to, ~0u, 2).empty(),
+        check(Render::pick(frame.sample({ 2, 0., 0., false }), from, to) && host->pick(from, to, ~0u),
             "Native skin picking ignored deformation");
         const auto socket = bindings.find("Tri Left", slot);
         check(socket && bindings.owns(slot, socket), "Missing attachment socket");
@@ -595,10 +591,11 @@ namespace
         bindings.publish(hand, translation);
         bindings.finishPose(1., 0.f);
         host->setStaticModel(bindings.presentation(), true);
-        check(!Render::pick(frame.update(3), from, to) && node.mDeformation->mPose.front()[3].x == 10.f,
+        check(!Render::pick(frame.sample({ 3, 0., 0., false }), from, to)
+                && node.mDeformation->mPose.front()[3].x == 10.f,
             "Stale native skin pose");
         bindings.unmount(slot);
-        check(!bindings.scene().contains(arrow) && !bindings.find("Tri Left") && !host->getNumChildren(),
+        check(!bindings.scene().contains(arrow) && !bindings.find("Tri Left") && host->children().empty(),
             "Native socket survived removal");
 
         SceneUtil::ActorBindings indexed(skeleton->instantiate());
@@ -720,23 +717,47 @@ namespace
         model->mScene.mRoots = { 0 };
         model->mMin = { 0., 0., 0. };
         model->mMax = { 1., 1., 0. };
-        osg::ref_ptr<SceneUtil::PositionAttitudeTransform> placement = new SceneUtil::PositionAttitudeTransform;
+        auto placement = std::make_shared<SceneUtil::Placement>();
         placement->setStaticModel(model);
         placement->setScale({ 2, 3, 1 });
         placement->setPosition({ 10, 0, 1 });
-        root->addChild(placement, true);
         model->mNames.push_back("static");
-        const auto capture = SceneUtil::describeHierarchy(*root);
+        auto parent = std::make_shared<SceneUtil::Placement>();
+        parent->addChild(placement);
+        SceneUtil::PlacementSource placements;
+        placements.setRoots(std::span(&parent, 1));
+        const auto capture = placements.snapshot();
         check(capture.mInfo.back().mName == "static" && capture.mInfo.back().mVertices == 3,
             "Static placement missing from hierarchy dump");
-        const auto extent = SceneUtil::sceneBounds(*root, ~0u);
-        check(placement->getNumChildren() == 0 && extent.xMax() == 12 && extent.yMax() == 3,
+        const auto extent = parent->bounds();
+        check(placement->children().empty() && extent.xMax() == 12 && extent.yMax() == 3,
             "Native static placement must provide bounds without a duplicate model");
-        check(segment(~0u).empty(), "Unexpected hit on distant static");
-        placement->setPosition({ 0, 0, 1 });
-        const auto moved = segment(~0u);
-        check(moved.size() == 1 && moved[0].mFraction == .5 && moved[0].mPath.back() == placement.get(),
-            "Moved static lost its picking identity");
+        const glm::dvec3 from(.2, .2, 3.), to(.2, .2, -1.);
+        check(!parent->pick(from, to, ~0u), "Unexpected hit on distant static");
+        parent->setPosition({ -10, 0, 0 });
+        const auto moved = parent->pick(from, to, ~0u);
+        check(moved && moved->mFraction == .5, "Incorrect nonuniform parent-space pick");
+        placement->setNodeMask(2);
+        check(!parent->pick(from, to, 1) && !parent->bounds(1).valid(), "Masked placement participated in query");
+        check(placements.sample({}).mNodes.size() == 2, "Static grid asset rendered twice");
+        placement->setStaticModel(model, true);
+        const auto& visible = placements.sample({ 1, 0., 0., false });
+        const auto modelId = visible.mNodes.back().mId;
+        check(Render::pick(visible, from, to) && placements.source(2) == placement.get(), "Nested placement identity");
+        bool cycle = false;
+        try
+        {
+            placement->addChild(parent);
+        }
+        catch (const std::invalid_argument&)
+        {
+            cycle = true;
+        }
+        check(cycle, "Placement cycle accepted");
+        parent->removeChild(placement);
+        check(placements.sample({}).mNodes.size() == 1, "Removed projectile remained visible");
+        parent->addChild(placement);
+        check(placements.sample({}).mNodes.back().mId == modelId, "Reparented model lost identity");
     }
 
     void checkSharedState()

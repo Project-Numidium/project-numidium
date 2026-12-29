@@ -16,7 +16,8 @@ namespace osg
 
 namespace SceneUtil
 {
-    class SceneBinding;
+    class Placement;
+    class PlacementSource;
 }
 
 namespace MWRender
@@ -31,7 +32,7 @@ namespace MWRender
         std::set<const MWWorld::CellStore*> mCells;
         std::map<const MWWorld::LiveCellRefBase*, std::unique_ptr<Entry>> mEntries;
         std::shared_ptr<InteriorLayer> mLayer;
-        std::shared_ptr<SceneUtil::SceneBinding> mActorSource;
+        std::shared_ptr<SceneUtil::PlacementSource> mActorSource;
         std::uint32_t mNextId = 0;
         bool mDirty = false;
 
@@ -48,7 +49,7 @@ namespace MWRender
         /// True when the presenter is supplying the water surface.
         void update(const Render::CameraView& view, const Render::Perspective& projection, const Render::Color& ambient,
             const Render::Color& sun, const osg::Vec4f& direction, const Render::Color& fog, float fogStart,
-            float fogEnd, osg::Group* player, ExteriorFrame exterior);
+            float fogEnd, const std::shared_ptr<SceneUtil::Placement>& player, ExteriorFrame exterior);
     };
 }
 

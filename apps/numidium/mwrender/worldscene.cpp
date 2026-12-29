@@ -11,9 +11,8 @@
 #include <components/misc/strings/algorithm.hpp>
 #include <components/resource/niffilemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
-#include <components/sceneutil/frameextractor.hpp>
 #include <components/sceneutil/lightcommon.hpp>
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 #include <components/settings/values.hpp>
 #include <components/vfs/manager.hpp>
 
@@ -27,7 +26,7 @@ namespace MWRender
     {
         const MWWorld::CellStore* mCell;
         std::uint32_t mId;
-        osg::ref_ptr<SceneUtil::PositionAttitudeTransform> mNode;
+        std::shared_ptr<SceneUtil::Placement> mNode;
         bool mConverted = false;
         VFS::Path::Normalized mModel;
         std::optional<Render::Light> mLight;
@@ -41,7 +40,7 @@ namespace MWRender
         : mPresenter(presenter)
         , mCamera(camera)
         , mResources(resources)
-        , mActorSource(std::make_shared<SceneUtil::SceneBinding>())
+        , mActorSource(std::make_shared<SceneUtil::PlacementSource>())
     {
     }
 
@@ -68,7 +67,7 @@ namespace MWRender
     {
         auto entry = std::make_unique<Entry>();
         entry->mCell = ptr.getCell();
-        entry->mNode = ptr.getRefData().getBaseNode();
+        entry->mNode = ptr.getRefData().placement();
         // Render-local identity also covers dropped items without a content file.
         entry->mId = ++mNextId;
         if (allowLight && ptr.getType() == ESM::Light::sRecordId)
@@ -112,7 +111,7 @@ namespace MWRender
     {
         auto entry = std::make_unique<Entry>();
         entry->mCell = ptr.getCell();
-        entry->mNode = ptr.getRefData().getBaseNode();
+        entry->mNode = ptr.getRefData().placement();
         entry->mId = ++mNextId;
         entry->mActor = true;
         mEntries.emplace(ptr.mRef, std::move(entry));
@@ -142,7 +141,7 @@ namespace MWRender
 
     void WorldScene::update(const Render::CameraView& view, const Render::Perspective& projection,
         const Render::Color& ambient, const Render::Color& sun, const osg::Vec4f& direction, const Render::Color& fog,
-        float fogStart, float fogEnd, osg::Group* player, ExteriorFrame exterior)
+        float fogStart, float fogEnd, const std::shared_ptr<SceneUtil::Placement>& player, ExteriorFrame exterior)
     {
         const bool rebuild = std::exchange(mDirty, false);
         const auto* current = *mCells.begin();
@@ -186,7 +185,7 @@ namespace MWRender
         }
         if (!mLayer)
             return;
-        std::vector<osg::Group*> actors;
+        std::vector<SceneUtil::PlacementPtr> actors;
         if (player)
             actors.push_back(player);
         for (const auto& [key, entry] : mEntries)

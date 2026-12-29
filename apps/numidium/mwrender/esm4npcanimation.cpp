@@ -60,8 +60,8 @@ namespace MWRender
         return modelPaths;
     }
 
-    ESM4NpcAnimation::ESM4NpcAnimation(
-        const MWWorld::Ptr& ptr, osg::ref_ptr<osg::Group> parentNode, Resource::ResourceSystem* resourceSystem)
+    ESM4NpcAnimation::ESM4NpcAnimation(const MWWorld::Ptr& ptr, std::shared_ptr<SceneUtil::Placement> parentNode,
+        Resource::ResourceSystem* resourceSystem)
         : Animation(ptr, std::move(parentNode), resourceSystem)
     {
         setObjectRoot(mPtr.getClass().getCorrectedModel(mPtr), true, false);

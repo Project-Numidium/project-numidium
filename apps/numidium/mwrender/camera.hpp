@@ -136,7 +136,6 @@ namespace MWRender
 
     private:
         MWWorld::Ptr mTrackingPtr;
-        osg::ref_ptr<const osg::Node> mTrackingNode;
         osg::Vec3d mTrackedPosition;
         float mHeightScale;
         int mCollisionType;
@@ -188,7 +187,6 @@ namespace MWRender
         void updateFocalPointOffset(float duration);
         void updatePosition();
 
-        osg::ref_ptr<osg::Callback> mUpdateCallback;
 
         // Used to rotate player to the direction of view after exiting preview or vanity mode.
         osg::Vec3f mDeferredRotation;

@@ -1,6 +1,6 @@
 #include "effectmanager.hpp"
 
-#include <osg/PositionAttitudeTransform>
+#include <cmath>
 
 #include <components/misc/resourcehelpers.hpp>
 #include <components/resource/imagemanager.hpp>
@@ -8,9 +8,7 @@
 #include <components/resource/scenemanager.hpp>
 #include <components/resource/scenemodel.hpp>
 #include <components/sceneutil/actorbindings.hpp>
-#include <components/sceneutil/positionattitudetransform.hpp>
-
-#include <components/sceneutil/controller.hpp>
+#include <components/sceneutil/placement.hpp>
 
 #include "animation.hpp"
 #include "util.hpp"
@@ -21,110 +19,142 @@
 namespace MWRender
 {
 
-    EffectManager::EffectManager(osg::ref_ptr<osg::Group> parent, Resource::ResourceSystem* resourceSystem)
-        : mParentNode(std::move(parent))
-        , mResourceSystem(resourceSystem)
+    Render::TextureFrames loadEnchantTextures(Resource::ResourceSystem& resources)
     {
+        auto frames = std::make_shared<std::vector<Render::TexturePtr>>();
+        for (unsigned i = 0; i < 32; ++i)
+        {
+            auto path = std::string("textures/magicitem/caust") + (i < 10 ? "0" : "") + std::to_string(i) + ".dds";
+            frames->push_back(resources.getImageManager()->getImage(VFS::Path::Normalized(path)));
+        }
+        return frames;
     }
 
-    EffectManager::~EffectManager()
+    EffectModel::EffectModel(Resource::ResourceSystem& resources, VFS::Path::NormalizedView path,
+        std::string_view texture, bool spin, bool magic, bool ambient)
+        : mResources(resources)
+        , mModel(std::make_shared<SceneUtil::Placement>())
+        , mSpin(spin)
+        , mRoot(std::make_shared<SceneUtil::Placement>())
     {
-        clear();
+        auto instance = resources.getSceneManager()->getSceneModel(path)->instantiate();
+        Render::TexturePtr image;
+        if (!texture.empty())
+            image = resources.getImageManager()->getImage(
+                Misc::ResourceHelpers::correctTexturePath(VFS::Path::Normalized(texture), *resources.getVFS()));
+        instance->configureEffect(image, magic, ambient);
+        mBindings = std::make_shared<SceneUtil::ActorBindings>(instance);
+        mPose = std::make_shared<AnimationPose>(*mBindings);
+        mRoot->setNodeMask(Mask_Effect);
+        mRoot->addChild(mModel);
+        sample(0., 0.f);
     }
+
+    void EffectModel::attach(std::string_view name, VFS::Path::NormalizedView path)
+    {
+        if (const auto parent = mBindings->find(name))
+        {
+            auto child = mResources.getSceneManager()->getSceneModel(path)->instantiate();
+            mBindings->mount(parent, std::move(child), glm::dmat4(1.));
+            sample(mTime, static_cast<float>(mTime));
+        }
+    }
+
+    void EffectModel::glow(const osg::Vec4f& color)
+    {
+        if (!mFrames)
+            mFrames = loadEnchantTextures(mResources);
+        mTint = { color.r(), color.g(), color.b() };
+        sample(mTime, static_cast<float>(mTime));
+    }
+
+    void EffectModel::light(const osg::Vec4f& color, float radius)
+    {
+        if (!mLight)
+        {
+            mLight = std::make_shared<SceneUtil::Placement>();
+            mLight->setNodeMask(Mask_Lighting);
+            mRoot->addChild(mLight);
+        }
+        auto model = std::make_shared<Render::StaticModel>();
+        model->mScene.mRoots.push_back(0);
+        model->mScene.mNodes.emplace_back().mLight
+            = Render::PointLight{ { color.r(), color.g(), color.b(), color.a() }, radius };
+        mLight->setStaticModel(std::move(model), true);
+    }
+
+    float EffectModel::duration() const
+    {
+        return mBindings->model()->mDuration;
+    }
+    void EffectModel::advance(float dt)
+    {
+        sample(mTime + dt, static_cast<float>(mTime + dt));
+    }
+
+    void EffectModel::sample(double time, float clipTime)
+    {
+        mTime = time;
+        if (mSpin)
+            mModel->setAttitude(osg::Quat(time * 2. * osg::PI, osg::Vec3f(0, -1, 0)));
+        mPose->update(time, glm::vec3(0), clipTime);
+        Render::TexturePtr glow;
+        if (mFrames)
+            glow = (*mFrames)[static_cast<size_t>(std::fmod(std::max(0., time) * 16., double(mFrames->size())))];
+        mModel->setStaticModel(mBindings->presentation(1.f, glow, mTint, mFrames), true);
+    }
+
+    EffectManager::EffectManager(Resource::ResourceSystem* resourceSystem)
+        : mResourceSystem(resourceSystem)
+    {
+    }
+    EffectManager::~EffectManager() = default;
 
     void EffectManager::addEffect(VFS::Path::NormalizedView model, std::string_view textureOverride,
         const osg::Vec3f& worldPosition, float scale, bool isMagicVFX, bool useAmbientLight, std::string_view effectId,
         bool loop)
     {
-        Effect effect;
-        effect.mAnimTime = std::make_shared<EffectAnimationTime>();
-        effect.mLoop = loop;
-        effect.mEffectId = effectId;
-
-        if (auto source = mResourceSystem->getSceneManager()->getSceneModel(model))
-        {
-            auto instance = source->instantiate();
-            Render::TexturePtr texture;
-            if (!textureOverride.empty())
-                texture = mResourceSystem->getImageManager()->getImage(Misc::ResourceHelpers::correctTexturePath(
-                    VFS::Path::Normalized(textureOverride), *mResourceSystem->getVFS()));
-            instance->configureEffect(texture, isMagicVFX, useAmbientLight);
-            effect.mMaxControllerLength = instance->mDuration;
-            effect.mBindings = std::make_shared<SceneUtil::ActorBindings>(instance);
-            effect.mPose = std::make_shared<AnimationPose>(*effect.mBindings);
-            effect.mPose->update(0., glm::vec3(0));
-            osg::ref_ptr<SceneUtil::PositionAttitudeTransform> placement = new SceneUtil::PositionAttitudeTransform;
-            placement->setPosition(worldPosition);
-            placement->setScale({ scale, scale, scale });
-            placement->setNodeMask(Mask_Effect);
-            placement->setStaticModel(instance, true);
-            effect.mTransform = placement;
-            mParentNode->addChild(placement);
-            mEffects.push_back(std::move(effect));
-            return;
-        }
+        auto instance = std::make_shared<EffectModel>(
+            *mResourceSystem, model, textureOverride, false, isMagicVFX, useAmbientLight);
+        instance->mRoot->setPosition(worldPosition);
+        instance->mRoot->setScale({ scale, scale, scale });
+        mEffects.push_back({ std::string(effectId), loop, std::move(instance) });
     }
 
     void EffectManager::removeEffect(std::string_view effectId)
     {
-        mEffects.erase(std::remove_if(mEffects.begin(), mEffects.end(),
-                           [effectId, this](Effect& effect) {
-                               if (effectId == effect.mEffectId)
-                               {
-                                   mParentNode->removeChild(effect.mTransform);
-                                   return true;
-                               }
-
-                               return false;
-                           }),
-            mEffects.end());
+        std::erase_if(mEffects, [&](const auto& effect) { return effect.mEffectId == effectId; });
     }
 
     void EffectManager::update(float dt)
     {
-        mEffects.erase(std::remove_if(mEffects.begin(), mEffects.end(),
-                           [dt, this](Effect& effect) {
-                               bool remove = false;
-                               effect.mAnimTime->addTime(dt);
-                               if (effect.mAnimTime->getTime() >= effect.mMaxControllerLength)
-                               {
-                                   if (effect.mLoop)
-                                   {
-                                       float remainder = effect.mAnimTime->getTime() - effect.mMaxControllerLength;
-                                       effect.mAnimTime->resetTime(remainder);
-                                   }
-                                   else
-                                   {
-                                       mParentNode->removeChild(effect.mTransform);
-                                       remove = true;
-                                   }
-                               }
-
-                               if (!remove && effect.mPose)
-                               {
-                                   effect.mTime += dt;
-                                   effect.mPose->update(effect.mTime, glm::vec3(0), effect.mAnimTime->getTime());
-                                   effect.mBindings->model()->updateBounds();
-                                   effect.mTransform->dirtyBound();
-                               }
-                               return remove;
-                           }),
-            mEffects.end());
+        std::erase_if(mEffects, [dt](Effect& effect) {
+            effect.mTime += dt;
+            const float length = effect.mModel->duration();
+            if (!effect.mLoop && effect.mTime >= length)
+                return true;
+            const double clip = length > 0 ? std::fmod(effect.mTime, length) : effect.mTime;
+            effect.mModel->sample(effect.mTime, static_cast<float>(clip));
+            return false;
+        });
     }
 
-    void EffectManager::appendRoots(std::vector<osg::Group*>& roots) const
+    void EffectManager::appendRoots(std::vector<SceneUtil::PlacementPtr>& roots)
     {
         for (const auto& effect : mEffects)
-            roots.push_back(effect.mTransform.get());
+            roots.push_back(effect.mModel->mRoot);
+        std::erase_if(mExternal, [&](const auto& ref) {
+            if (auto effect = ref.lock())
+            {
+                roots.push_back(effect->mRoot);
+                return false;
+            }
+            return true;
+        });
     }
 
     void EffectManager::clear()
     {
-        for (const auto& effect : mEffects)
-        {
-            mParentNode->removeChild(effect.mTransform);
-        }
         mEffects.clear();
     }
-
 }

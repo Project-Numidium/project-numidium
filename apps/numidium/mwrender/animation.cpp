@@ -1,4 +1,5 @@
 #include "animation.hpp"
+#include "effectmanager.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
@@ -44,7 +45,7 @@
 #include <components/sceneutil/lightcommon.hpp>
 #include <components/sceneutil/lightmanager.hpp>
 #include <components/sceneutil/lightutil.hpp>
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 #include <components/sceneutil/skeleton.hpp>
 #include <components/sceneutil/statesetupdater.hpp>
 #include <components/sceneutil/util.hpp>
@@ -145,8 +146,8 @@ namespace MWRender
         std::shared_ptr<const SceneUtil::AnimBlendRules> mAnimBlendRules;
     };
 
-    Animation::Animation(
-        const MWWorld::Ptr& ptr, osg::ref_ptr<osg::Group> parentNode, Resource::ResourceSystem* resourceSystem)
+    Animation::Animation(const MWWorld::Ptr& ptr, std::shared_ptr<SceneUtil::Placement> parentNode,
+        Resource::ResourceSystem* resourceSystem)
         : mInsert(std::move(parentNode))
         , mPtr(ptr)
         , mResourceSystem(resourceSystem)
@@ -690,15 +691,12 @@ namespace MWRender
                 const auto scene = mBindings->presentation(mAlpha * mActorFade, glow, mSpellColor, mGlowFrames);
                 if (mNativePlacement->staticModel() != scene.get())
                     mNativePlacement->setStaticModel(scene, true);
-                else
-                    mNativePlacement->dirtyBound();
                 mLastPose = frame;
                 mPoseRevision = mBindings->revision();
             }
             else if (mNativeModel->mHasGeometry && (animate || switched))
             {
                 mNativeModel->updateBounds();
-                mInsert->dirtyBound();
             }
         }
     }
@@ -1111,9 +1109,9 @@ namespace MWRender
             Log(Debug::Warning) << "Incomplete custom bone extension for " << model;
         {
             // One world placement publishes the rig and all mounted branches.
-            osg::ref_ptr<SceneUtil::PositionAttitudeTransform> host = new SceneUtil::PositionAttitudeTransform;
+            std::shared_ptr<SceneUtil::Placement> host = std::make_shared<SceneUtil::Placement>();
             mObjectRoot = host;
-            mNativePlacement = host;
+            mNativePlacement = host.get();
             if (isCreature)
                 for (size_t i = 0; i < mNativeModel->mNames.size(); ++i)
                     if (Misc::StringUtils::ciStartsWith(mNativeModel->mNames[i], "tri bip"))
@@ -1139,15 +1137,8 @@ namespace MWRender
 
     void Animation::loadGlowFrames()
     {
-        if (mGlowFrames)
-            return;
-        auto frames = std::make_shared<std::vector<Render::TexturePtr>>();
-        for (unsigned i = 0; i < 32; ++i)
-        {
-            auto path = std::string("textures/magicitem/caust") + (i < 10 ? "0" : "") + std::to_string(i) + ".dds";
-            frames->push_back(mResourceSystem->getImageManager()->getImage(VFS::Path::Normalized(path)));
-        }
-        mGlowFrames = std::move(frames);
+        if (!mGlowFrames)
+            mGlowFrames = loadEnchantTextures(*mResourceSystem);
     }
 
     void Animation::enchant(Render::SceneIndex part, const osg::Vec4f& color)
@@ -1266,13 +1257,13 @@ namespace MWRender
         {
             // A static placement acquires a separate effect tree on first use.
             if (mNativeModel)
-                mNativePlacement = static_cast<SceneUtil::PositionAttitudeTransform*>(mInsert.get());
+                mNativePlacement = mInsert.get();
             else
             {
                 mNativeModel = std::make_shared<Resource::SceneModel>();
                 mBindings = std::make_shared<SceneUtil::ActorBindings>(mNativeModel);
-                mNativePlacement = new SceneUtil::PositionAttitudeTransform;
-                mObjectRoot = mNativePlacement;
+                mObjectRoot = std::make_shared<SceneUtil::Placement>();
+                mNativePlacement = mObjectRoot.get();
                 mInsert->addChild(mObjectRoot);
             }
         }
@@ -1453,10 +1444,7 @@ namespace MWRender
     glm::dmat4 Animation::nodeWorld(Render::SceneIndex index) const
     {
         // The actor placement is the boundary between model and world space.
-        osg::Matrixd placement;
-        if (const auto* transform = mInsert->asTransform())
-            transform->computeLocalToWorldMatrix(placement, nullptr);
-        return Misc::Convert::toGlmDouble(placement) * bindings()->scene().transform(index);
+        return mInsert->matrix() * bindings()->scene().transform(index);
     }
 
     PartHolderPtr Animation::mountNative(
@@ -1585,14 +1573,14 @@ namespace MWRender
 
     ObjectAnimation::ObjectAnimation(const MWWorld::Ptr& ptr, const std::string& model,
         Resource::ResourceSystem* resourceSystem, bool animated, bool allowLight, bool nativeScene)
-        : Animation(ptr, osg::ref_ptr<osg::Group>(ptr.getRefData().getBaseNode()), resourceSystem)
+        : Animation(ptr, ptr.getRefData().placement(), resourceSystem)
     {
         if (!model.empty())
         {
             const auto source = mResourceSystem->getSceneManager()->getSceneModel(VFS::Path::Normalized(model));
             if (source)
             {
-                auto* placement = static_cast<SceneUtil::PositionAttitudeTransform*>(mInsert.get());
+                auto* placement = mInsert.get();
                 const bool enchanted = !ptr.getClass().getEnchantment(ptr).empty();
                 if (animated || enchanted || !allowLight || source->requiresRig() || source->animated()
                     || !source->mSwitches.empty() || source->mBillboard)
@@ -1631,7 +1619,6 @@ namespace MWRender
                 if (mNativeModel->select(Constants::HerbalismLabel, 1))
                 {
                     mNativeModel->updateBounds();
-                    mInsert->dirtyBound();
                 }
                 return;
             }

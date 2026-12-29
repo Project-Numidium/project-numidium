@@ -1,6 +1,8 @@
 #include "scenenode.hpp"
 #include "../bindingcontext.hpp"
 #include "viewport.hpp"
+#include <components/resource/scenemodel.hpp>
+#include <components/sceneutil/actorbindings.hpp>
 
 #include "../../mwbase/environment.hpp"
 #include "../../mwbase/statemanager.hpp"
@@ -61,7 +63,8 @@ namespace LuaV2
         {
             if (glm::any(glm::greaterThan(glm::abs(position), Math::Vector3(1e7))))
                 throw std::invalid_argument("Invalid scene coordinate");
-            node.mTransform->setPosition({ position.x, position.y, position.z });
+            node.mTransform->setPosition(
+                { static_cast<float>(position.x), static_cast<float>(position.y), static_cast<float>(position.z) });
         }
 
         void setRotation(SceneNode& node, const Math::Quaternion& rotation)
@@ -108,7 +111,7 @@ namespace LuaV2
             parent.mTransform->addChild(node.mTransform);
         }
 
-        int addNode(lua_State* lua, Kind kind, std::string name, osg::Node* model = nullptr)
+        int addNode(lua_State* lua, Kind kind, std::string name, std::shared_ptr<Resource::SceneModel> model = {})
         {
             const auto& ref = getHandle(lua);
             auto& view = *ref.mView;
@@ -118,7 +121,10 @@ namespace LuaV2
             node->mName = std::move(name);
             node->mKind = kind;
             if (model)
-                node->mTransform->addChild(model);
+            {
+                node->mBindings = std::make_shared<SceneUtil::ActorBindings>(std::move(model));
+                node->mTransform->setStaticModel(node->mBindings->presentation(), true);
+            }
             view.mNodes.push_back(node);
             moveTo(*node, *ref.mNode.lock());
             if (kind == Kind::Player)
@@ -143,8 +149,8 @@ namespace LuaV2
             auto resources = MWBase::Environment::get().getResourceSystem();
             if (!path.value().ends_with(".nif") || !resources->getVFS()->exists(path))
                 throw std::invalid_argument("Expected an existing VFS .nif model");
-            const auto model = resources->getSceneManager()->getInstance(path);
-            return addNode(lua, Kind::Model, std::string(path.value()), model.get());
+            const auto model = resources->getSceneManager()->getSceneModel(path)->instantiate();
+            return addNode(lua, Kind::Model, std::string(path.value()), model);
         }
 
         int addLocalPlayer(lua_State* lua)

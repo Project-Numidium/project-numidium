@@ -289,7 +289,7 @@ endif()
 add_component_dir (render scene actor image texture hierarchy rig)
 
 add_component_dir (sceneutil
-    textureimage colladascene frameextractor actorbindings
+    textureimage colladascene frameextractor actorbindings placement
     renderdata
     clone attach visitor util statesetupdater stateupdater controller skeleton riggeometry morphgeometry lightcontroller
     lightmanager lightutil positionattitudetransform workqueue pathgridutil waterutil optimizer

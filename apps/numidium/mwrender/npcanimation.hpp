@@ -115,7 +115,7 @@ namespace MWRender
          * @param disableSounds    Same as \a disableListener but for playing items sounds
          * @param viewMode
          */
-        NpcAnimation(const MWWorld::Ptr& ptr, osg::ref_ptr<osg::Group> parentNode,
+        NpcAnimation(const MWWorld::Ptr& ptr, std::shared_ptr<SceneUtil::Placement> parentNode,
             Resource::ResourceSystem* resourceSystem, bool disableSounds = false, ViewMode viewMode = VM_Normal);
         virtual ~NpcAnimation();
 
@@ -161,7 +161,7 @@ namespace MWRender
         void rebuild();
 
         /// Get the inventory slot that the given node path leads into, or -1 if not found.
-        int getSlot(const osg::NodePath& path, Render::SceneIndex part = {}) const;
+        int getSlot(Render::SceneIndex part = {}) const;
 
         const PartHolder* getPart(ESM::PartReferenceType type) const { return mObjectParts[type].get(); }
 

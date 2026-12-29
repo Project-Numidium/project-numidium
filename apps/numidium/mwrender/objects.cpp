@@ -4,7 +4,7 @@
 
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/algorithm.hpp>
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 #include <components/sceneutil/unrefqueue.hpp>
 #include <components/sceneutil/userdata.hpp>
 
@@ -21,10 +21,8 @@
 namespace MWRender
 {
 
-    Objects::Objects(Resource::ResourceSystem* resourceSystem, const osg::ref_ptr<osg::Group>& rootNode,
-        SceneUtil::UnrefQueue& unrefQueue)
-        : mRootNode(rootNode)
-        , mResourceSystem(resourceSystem)
+    Objects::Objects(Resource::ResourceSystem* resourceSystem, SceneUtil::UnrefQueue& unrefQueue)
+        : mResourceSystem(resourceSystem)
         , mUnrefQueue(unrefQueue)
     {
     }
@@ -37,34 +35,13 @@ namespace MWRender
     Objects::~Objects()
     {
         mObjects.clear();
-
-        for (CellMap::iterator iter = mCellSceneNodes.begin(); iter != mCellSceneNodes.end(); ++iter)
-            iter->second->getParent(0)->removeChild(iter->second);
-        mCellSceneNodes.clear();
     }
 
     void Objects::insertBegin(const MWWorld::Ptr& ptr)
     {
         assert(mObjects.find(ptr.mRef) == mObjects.end());
 
-        osg::ref_ptr<osg::Group> cellnode;
-
-        CellMap::iterator found = mCellSceneNodes.find(ptr.getCell());
-        if (found == mCellSceneNodes.end())
-        {
-            cellnode = new osg::Group;
-            cellnode->setName("Cell Root");
-            mRootNode->addChild(cellnode);
-            mCellSceneNodes[ptr.getCell()] = cellnode;
-        }
-        else
-            cellnode = found->second;
-
-        osg::ref_ptr<SceneUtil::PositionAttitudeTransform> insert(new SceneUtil::PositionAttitudeTransform);
-        cellnode->addChild(insert);
-
-        SceneUtil::addUserData(*insert, ptr);
-
+        auto insert = std::make_shared<SceneUtil::Placement>();
         const float* f = ptr.getRefData().getPosition().pos;
 
         insert->setPosition(osg::Vec3(f[0], f[1], f[2]));
@@ -140,14 +117,12 @@ namespace MWRender
 
         if (ptr.getType() == ESM::REC_NPC_4)
         {
-            mObjects.emplace(ptr.mRef,
-                std::make_unique<ESM4NpcAnimation>(
-                    ptr, osg::ref_ptr<osg::Group>(ptr.getRefData().getBaseNode()), mResourceSystem));
+            mObjects.emplace(
+                ptr.mRef, std::make_unique<ESM4NpcAnimation>(ptr, ptr.getRefData().placement(), mResourceSystem));
         }
         else
         {
-            auto anim = std::make_unique<NpcAnimation>(
-                ptr, osg::ref_ptr<osg::Group>(ptr.getRefData().getBaseNode()), mResourceSystem);
+            auto anim = std::make_unique<NpcAnimation>(ptr, ptr.getRefData().placement(), mResourceSystem);
 
             NpcAnimation* listener = anim.get();
             if (mObjects.emplace(ptr.mRef, std::move(anim)).second)
@@ -182,8 +157,6 @@ namespace MWRender
                 ptr.getClass().getContainerStore(ptr).setContListener(nullptr);
             }
 
-            ptr.getRefData().getBaseNode()->getParent(0)->removeChild(ptr.getRefData().getBaseNode());
-
             ptr.getRefData().setBaseNode(nullptr);
             return true;
         }
@@ -214,46 +187,26 @@ namespace MWRender
                 ++iter;
         }
 
-        CellMap::iterator cell = mCellSceneNodes.find(store);
-        if (cell != mCellSceneNodes.end())
+    }
+    void Objects::updatePtr(const MWWorld::Ptr& old, const MWWorld::Ptr& cur)
+    {
+        if (!cur.getRefData().getBaseNode())
+            return;
+        if (mWorldScene)
+            mWorldScene->move(old, cur);
+        auto entry = mObjects.extract(old.mRef);
+        if (!entry.empty())
         {
-            cell->second->getParent(0)->removeChild(cell->second);
-            mCellSceneNodes.erase(cell);
+            entry.key() = cur.mRef;
+            entry.mapped()->updatePtr(cur);
+            mObjects.insert(std::move(entry));
         }
     }
 
-    void Objects::updatePtr(const MWWorld::Ptr& old, const MWWorld::Ptr& cur)
+    void Objects::visit(const std::function<void(const MWWorld::Ptr&)>& visitor) const
     {
-        osg::ref_ptr<osg::Node> objectNode = cur.getRefData().getBaseNode();
-        if (!objectNode)
-            return;
-
-        MWWorld::CellStore* newCell = cur.getCell();
-        if (mWorldScene)
-            mWorldScene->move(old, cur);
-
-        osg::Group* cellnode;
-        if (mCellSceneNodes.find(newCell) == mCellSceneNodes.end())
-        {
-            cellnode = new osg::Group;
-            mRootNode->addChild(cellnode);
-            mCellSceneNodes[newCell] = cellnode;
-        }
-        else
-        {
-            cellnode = mCellSceneNodes[newCell];
-        }
-
-        if (MWWorld::Ptr* ptr = SceneUtil::findUserData<MWWorld::Ptr>(*objectNode))
-            *ptr = cur;
-
-        if (objectNode->getNumParents())
-            objectNode->getParent(0)->removeChild(objectNode);
-        cellnode->addChild(objectNode);
-
-        PtrAnimationMap::iterator iter = mObjects.find(old.mRef);
-        if (iter != mObjects.end())
-            iter->second->updatePtr(cur);
+        for (const auto& [key, animation] : mObjects)
+            visitor(animation->getPtr());
     }
 
     Animation* Objects::getAnimation(const MWWorld::Ptr& ptr)

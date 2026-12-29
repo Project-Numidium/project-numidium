@@ -1,7 +1,11 @@
 #pragma once
 
+#include <components/sceneutil/placement.hpp>
 #include <memory>
-#include <osg/PositionAttitudeTransform>
+namespace SceneUtil
+{
+    class ActorBindings;
+}
 #include <string>
 
 struct lua_State;
@@ -20,7 +24,8 @@ namespace LuaV2
         };
         Kind mKind = Kind::Group;
         std::string mName;
-        osg::ref_ptr<osg::PositionAttitudeTransform> mTransform = new osg::PositionAttitudeTransform;
+        SceneUtil::PlacementPtr mTransform = std::make_shared<SceneUtil::Placement>();
+        std::shared_ptr<SceneUtil::ActorBindings> mBindings;
         SceneNode* mParent = nullptr;
         std::vector<SceneNode*> mChildren;
     };

@@ -4,8 +4,9 @@
 #include <optional>
 #include <string>
 
-#include <osg/PositionAttitudeTransform>
-#include <osg/ref_ptr>
+#include <memory>
+#include <osg/Quat>
+#include <osg/Vec4f>
 
 #include <components/esm3/effectlist.hpp>
 #include <components/vfs/pathutil.hpp>
@@ -39,7 +40,7 @@ namespace Resource
 
 namespace MWRender
 {
-    class EffectAnimationTime;
+    class EffectModel;
     class RenderingManager;
 }
 
@@ -49,8 +50,7 @@ namespace MWWorld
     class ProjectileManager
     {
     public:
-        ProjectileManager(osg::Group* parent, Resource::ResourceSystem* resourceSystem,
-            MWRender::RenderingManager* rendering, MWPhysics::PhysicsSystem* physics);
+        ProjectileManager(MWRender::RenderingManager* rendering, MWPhysics::PhysicsSystem* physics);
 
         /// If caster is an actor, the bolt is aimed at movingTarget if given, otherwise the actor's facing orientation
         /// is used. If caster is not an actor, fallbackDirection is used.
@@ -75,16 +75,15 @@ namespace MWWorld
         void saveLoaded(const ESM::ESMReader& reader);
 
     private:
-        osg::ref_ptr<osg::Group> mParent;
-        Resource::ResourceSystem* mResourceSystem;
         MWRender::RenderingManager* mRendering;
         MWPhysics::PhysicsSystem* mPhysics;
         float mCleanupTimer;
 
         struct State
         {
-            osg::ref_ptr<osg::PositionAttitudeTransform> mNode;
-            std::shared_ptr<MWRender::EffectAnimationTime> mEffectAnimationTime;
+            osg::Vec3f mPosition;
+            osg::Quat mOrientation;
+            std::shared_ptr<MWRender::EffectModel> mVisual;
 
             ESM::RefNum mCaster;
             MWWorld::Ptr mCasterHandle;

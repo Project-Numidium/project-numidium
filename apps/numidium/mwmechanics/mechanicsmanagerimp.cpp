@@ -12,7 +12,7 @@
 #include <components/esm3/loadmgef.hpp>
 #include <components/esm3/stolenitems.hpp>
 
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 
 #include "../mwworld/class.hpp"
 #include "../mwworld/esmstore.hpp"

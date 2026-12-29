@@ -3,13 +3,6 @@
 
 #include <osg/Transform>
 
-#include <memory>
-
-namespace Render
-{
-    struct StaticModel;
-}
-
 namespace SceneUtil
 {
 
@@ -26,8 +19,6 @@ namespace SceneUtil
             , _position(pat._position)
             , _attitude(pat._attitude)
             , _scale(pat._scale)
-            , mModel(pat.mModel)
-            , mPresentModel(pat.mPresentModel)
         {
         }
 
@@ -54,16 +45,6 @@ namespace SceneUtil
         }
         inline const osg::Vec3f& getScale() const { return _scale; }
 
-        void setStaticModel(std::shared_ptr<const Render::StaticModel> model, bool present = false)
-        {
-            mModel = std::move(model);
-            mPresentModel = present;
-            dirtyBound();
-        }
-        std::shared_ptr<const Render::StaticModel> presentedModel() const { return mPresentModel ? mModel : nullptr; }
-        const Render::StaticModel* staticModel() const { return mModel.get(); }
-        osg::BoundingSphere computeBound() const override;
-
         bool computeLocalToWorldMatrix(osg::Matrix& matrix, osg::NodeVisitor* nv) const override;
         bool computeWorldToLocalMatrix(osg::Matrix& matrix, osg::NodeVisitor* nv) const override;
 
@@ -73,8 +54,6 @@ namespace SceneUtil
         osg::Vec3f _position;
         osg::Quat _attitude;
         osg::Vec3f _scale;
-        std::shared_ptr<const Render::StaticModel> mModel;
-        bool mPresentModel = false;
     };
 
 }

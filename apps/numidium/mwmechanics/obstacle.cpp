@@ -5,7 +5,7 @@
 
 #include <components/detournavigator/agentbounds.hpp>
 #include <components/esm3/loaddoor.hpp>
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/world.hpp"

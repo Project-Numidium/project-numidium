@@ -6,7 +6,7 @@
 #include <components/misc/rng.hpp>
 #include <components/settings/values.hpp>
 
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 
 #include <components/esm3/loadench.hpp>
 #include <components/esm3/loadmgef.hpp>

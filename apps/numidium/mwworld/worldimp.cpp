@@ -40,7 +40,7 @@
 #include <components/resource/scenemanager.hpp>
 
 #include <components/sceneutil/lightmanager.hpp>
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 #include <components/sceneutil/workqueue.hpp>
 
 #include <components/detournavigator/agentbounds.hpp>
@@ -282,8 +282,7 @@ namespace MWWorld
 
         mRendering = std::make_unique<MWRender::RenderingManager>(
             viewer, rootNode, mResourceSystem, workQueue, *mNavigator, mGroundcoverStore, unrefQueue);
-        mProjectileManager = std::make_unique<ProjectileManager>(
-            mRendering->getLightRoot()->asGroup(), mResourceSystem, mRendering.get(), mPhysics.get());
+        mProjectileManager = std::make_unique<ProjectileManager>(mRendering.get(), mPhysics.get());
 
         mWeatherManager = std::make_unique<MWWorld::WeatherManager>(*mRendering, *mWeatherStore);
         mRendering->preloadCommonAssets(*mWeatherStore.get());

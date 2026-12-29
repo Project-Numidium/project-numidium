@@ -123,7 +123,8 @@ namespace Render
         unsigned mMask = ~0u;
 
         template <class Visitor>
-        void traverse(Visitor&& visit, bool allChildren = false) const
+        void traverse(Visitor&& visit, bool allChildren = false, const glm::dmat4& initial = glm::dmat4(1.),
+            unsigned mask = ~0u) const
         {
             struct Step
             {
@@ -136,12 +137,12 @@ namespace Render
             stack.reserve(32);
             const auto enter = [&](size_t index) {
                 const auto& node = mNodes.at(index);
-                if (!(mMask & node.mMask))
+                if (!(mask & mMask & node.mMask))
                     return;
                 if (std::find(path.begin(), path.end(), &node) != path.end())
                     throw std::runtime_error("Cycle in scene hierarchy");
                 path.push_back(&node);
-                const auto parent = stack.empty() ? glm::dmat4(1.0) : stack.back().mWorld;
+                const auto parent = stack.empty() ? initial : stack.back().mWorld;
                 const auto world = !node.mLocal ? parent : node.mAbsolute ? *node.mLocal : parent * *node.mLocal;
                 stack.push_back({ 0, world });
                 visit(index, ScenePath(path), world);
@@ -185,7 +186,8 @@ namespace Render
     };
 
     // Intersect a finite world-space segment with the active, deformed triangles of a model.
-    std::optional<MeshHit> pick(const Hierarchy& scene, const glm::dvec3& from, const glm::dvec3& to);
+    std::optional<MeshHit> pick(const Hierarchy& scene, const glm::dvec3& from, const glm::dvec3& to,
+        const glm::dmat4& initial = glm::dmat4(1.), unsigned mask = ~0u);
 
     // Ordered hits allow callers to resolve merged meshes and skip filtered objects.
     std::vector<MeshHit> intersections(const Hierarchy& scene, const glm::dvec3& from, const glm::dvec3& to);

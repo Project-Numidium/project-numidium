@@ -5,7 +5,7 @@
 #include <MyGUI_TextIterator.h>
 #include <MyGUI_UString.h>
 
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 #include <components/vfs/pathutil.hpp>
 
 #include "../mwgui/tooltips.hpp"

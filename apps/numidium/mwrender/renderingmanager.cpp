@@ -37,9 +37,8 @@
 #include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/lightmanager.hpp>
 #include <components/sceneutil/material.hpp>
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 #include <components/sceneutil/renderdata.hpp>
-#include <components/sceneutil/stateupdater.hpp>
 #include <components/sceneutil/texmat.hpp>
 #include <components/sceneutil/userdata.hpp>
 #include <components/sceneutil/visitor.hpp>
@@ -216,12 +215,12 @@ namespace MWRender
         mRecastMesh = std::make_unique<RecastMesh>(mRootNode, Settings::navigator().mEnableRecastMeshRender);
         mPathgrid = std::make_unique<Pathgrid>(mRootNode);
 
-        mObjects = std::make_unique<Objects>(mResourceSystem, sceneRoot, unrefQueue);
+        mObjects = std::make_unique<Objects>(mResourceSystem, unrefQueue);
         auto* camera = mViewer->getCamera();
         if (auto* presenter = dynamic_cast<InteriorPresenter*>(mViewer->presenter()))
             mObjects->setWorldScene(std::make_unique<WorldScene>(*presenter, *camera, *mResourceSystem));
 
-        mEffectManager = std::make_unique<EffectManager>(sceneRoot, mResourceSystem);
+        mEffectManager = std::make_unique<EffectManager>(mResourceSystem);
 
         const std::string& normalMapPattern = Settings::shaders().mNormalMapPattern;
         const std::string& heightMapPattern = Settings::shaders().mNormalHeightMapPattern;
@@ -235,19 +234,6 @@ namespace MWRender
         WorldspaceChunkMgr& chunkMgr = getWorldspaceChunkMgr(ESM::Cell::sDefaultWorldspaceId);
         mTerrain = chunkMgr.mTerrain.get();
         mObjectPaging = chunkMgr.mObjectPaging.get();
-
-        mStateUpdater = new SceneUtil::StateUpdater();
-        sceneRoot->addUpdateCallback(mStateUpdater);
-
-        mSharedUniformStateUpdater = new SceneUtil::SharedUniformStateUpdater(Settings::fog().mSkyBlendingStart);
-        rootNode->addUpdateCallback(mSharedUniformStateUpdater);
-
-        mPerViewUniformStateUpdater = new SceneUtil::PerViewUniformStateUpdater(mResourceSystem->getSceneManager(),
-            mResourceSystem->getSceneManager()->getShaderManager().reserveGlobalTextureUnits(
-                Shader::ShaderManager::Slot::OpaqueDepthTexture),
-            mResourceSystem->getSceneManager()->getShaderManager().reserveGlobalTextureUnits(
-                Shader::ShaderManager::Slot::OpaqueColorTexture));
-        rootNode->addCullCallback(mPerViewUniformStateUpdater);
 
         const auto* viewport = viewer->getCamera()->getViewport();
         mPostProcessor = std::make_unique<PostProcessor>(
@@ -306,7 +292,6 @@ namespace MWRender
         NifOsg::Loader::setSoftEffectEnabled(Settings::shaders().mSoftParticles);
         SptOsg::Loader::setBillboardNodeMask(Mask_Billboard);
 
-        mStateUpdater->setFogEnd(mViewDistance);
 
         // Hopefully, anything genuinely requiring the default alpha func of GL_ALWAYS explicitly sets it
         mViewer->getSceneData()->getOrCreateStateSet()->setAttribute(Shader::RemovedAlphaFunc::getInstance(GL_ALWAYS));
@@ -364,24 +349,43 @@ namespace MWRender
     std::unique_ptr<PreviewScene> RenderingManager::createPreviewScene(int width, int height, const MWWorld::Ptr& actor)
     {
         if (!actor.isEmpty())
-            return std::make_unique<InventoryPreview>(mRootNode, mResourceSystem, actor, width, height);
-        return std::make_unique<PreviewScene>(mRootNode, mResourceSystem, width, height);
+            return std::make_unique<InventoryPreview>(mResourceSystem, actor, width, height);
+        return std::make_unique<PreviewScene>(mResourceSystem, width, height);
     }
 
     std::unique_ptr<InventoryPreview> RenderingManager::createInventoryPreview(const MWWorld::Ptr& character)
     {
-        return std::make_unique<InventoryPreview>(mRootNode, mResourceSystem, character);
+        return std::make_unique<InventoryPreview>(mResourceSystem, character);
     }
 
     std::unique_ptr<RaceSelectionPreview> RenderingManager::createRaceSelectionPreview()
     {
-        return std::make_unique<RaceSelectionPreview>(mRootNode, mResourceSystem);
+        return std::make_unique<RaceSelectionPreview>(mResourceSystem);
     }
 
     std::unique_ptr<LocalMap> RenderingManager::createLocalMap()
     {
         auto* presenter = mViewer->presenter();
-        return std::make_unique<LocalMap>(mRootNode, dynamic_cast<MapCapture&>(*presenter));
+        auto bounds = [this](const MWWorld::CellStore* cell) {
+            osg::BoundingBox result;
+            constexpr unsigned mask = Mask_Scene | Mask_Terrain | Mask_Object | Mask_Static | Mask_Billboard;
+            mObjects->visit([&](const MWWorld::Ptr& ptr) {
+                if (ptr.getCell() == cell)
+                    if (const auto* placement = ptr.getRefData().getBaseNode())
+                        result.expandBy(placement->bounds(mask));
+            });
+            if (cell->isExterior())
+            {
+                const auto record = cell->getCell();
+                const osg::Vec2f center(record->getGridX() + .5f, record->getGridY() + .5f);
+                float low = 0, high = 0;
+                mTerrainStorage->getMinMaxHeights(1.f, center, record->getWorldSpace(), low, high);
+                result.expandBy(osg::Vec3f(0, 0, low));
+                result.expandBy(osg::Vec3f(0, 0, high));
+            }
+            return result;
+        };
+        return std::make_unique<LocalMap>(std::move(bounds), dynamic_cast<MapCapture&>(*presenter));
     }
 
     const std::shared_ptr<SceneUtil::WorkQueue>& RenderingManager::getWorkQueue() const
@@ -589,15 +593,12 @@ namespace MWRender
             return mPathgrid->toggleRenderMode(mode);
         else if (mode == Render_Wireframe)
         {
-            bool wireframe = !mStateUpdater->getWireframe();
-            mStateUpdater->setWireframe(wireframe);
-            return wireframe;
+            mWireframe = !mWireframe;
+            return mWireframe;
         }
         else if (mode == Render_Water)
         {
-            const bool enabled = mWater->toggle();
-            mStateUpdater->setWaterEnabled(mWater->isVisible());
-            return enabled;
+            return mWater->toggle();
         }
         else if (mode == Render_Scene)
         {
@@ -653,14 +654,7 @@ namespace MWRender
         {
             mEffectManager->update(dt);
             mSky->update(dt);
-
-            float windSpeed = mSky->getBaseWindSpeed();
-            mSharedUniformStateUpdater->setWindSpeed(windSpeed);
         }
-
-        // A cell transition can reposition the player while simulation time is stopped.
-        if (mPlayerAnimation)
-            mSharedUniformStateUpdater->setPlayerPos(mPlayerAnimation->getPtr().getRefData().getPosition().asVec3());
 
         updateNavMesh();
         updateRecastMesh();
@@ -677,6 +671,7 @@ namespace MWRender
         if (mPlayerAnimation)
             mPlayerAnimation->updatePose(stamp->getSimulationTime(), stamp->getFrameNumber());
 
+        mCamera->updateCamera(mViewer->getCamera());
         float fogStart = mFog->getFogStart(false);
         float fogEnd = mFog->getFogEnd(false);
         osg::Vec4f fogColor = mFog->getFogColor(false);
@@ -687,12 +682,6 @@ namespace MWRender
 
         bool isUnderwater = mWater->isUnderwater(mCamera->getPosition());
 
-        mStateUpdater->setFogColor(fogColor);
-        mStateUpdater->setFogStart(fogStart);
-        mStateUpdater->setFogEnd(fogEnd);
-        mStateUpdater->setUnderwaterFogStart(fogUnderwaterStart);
-        mStateUpdater->setUnderwaterFogEnd(fogUnderwaterEnd);
-        mStateUpdater->setUnderwaterFogColor(fogUnderwaterColor);
 
         mViewer->getCamera()->setClearColor(isUnderwater ? fogUnderwaterColor : fogColor);
 
@@ -711,28 +700,20 @@ namespace MWRender
             scene->update(mCamera->getRenderView(), getPerspective(), color(mAmbientColor),
                 color(mSunLight->getDiffuse()), mSunLight->getPosition(),
                 color(isUnderwater ? fogUnderwaterColor : fogColor), isUnderwater ? fogUnderwaterStart : fogStart,
-                isUnderwater ? fogUnderwaterEnd : fogEnd, mPlayerNode.get(), std::move(exterior));
+                isUnderwater ? fogUnderwaterEnd : fogEnd, mPlayerNode, std::move(exterior));
         }
         auto* camera = mViewer->getCamera();
         {
             if (auto* presenter = dynamic_cast<InteriorPresenter*>(mViewer->presenter()))
             {
-                // Both client scene models and projectiles are attached directly
-                // to the lighting root. Free-standing effects own a transform too.
-                std::vector<osg::Group*> effects;
+                std::vector<SceneUtil::PlacementPtr> effects;
                 mEffectManager->appendRoots(effects);
-                for (unsigned i = 0; i < mSceneRoot->getNumChildren(); ++i)
-                {
-                    auto* child = mSceneRoot->getChild(i);
-                    if (child->getNodeMask() == Mask_Effect && child->asGroup())
-                        effects.push_back(child->asGroup());
-                }
                 if (effects.empty())
                     mEffectSource.reset();
                 else
                 {
                     if (!mEffectSource)
-                        mEffectSource = std::make_shared<SceneUtil::SceneBinding>();
+                        mEffectSource = std::make_shared<SceneUtil::PlacementSource>();
                     mEffectSource->setRoots(effects, camera->getCullMask());
                 }
                 presenter->setEffects(mEffectSource);
@@ -789,7 +770,6 @@ namespace MWRender
     {
         mWater->setEnabled(enabled);
         mSky->setWaterEnabled(enabled);
-        mStateUpdater->setWaterEnabled(mWater->isVisible());
 
     }
 
@@ -797,7 +777,6 @@ namespace MWRender
     {
         mWater->setHeight(height);
         mSky->setWaterHeight(height);
-        mStateUpdater->setWaterHeight(height);
 
     }
 
@@ -816,10 +795,10 @@ namespace MWRender
 
     osg::BoundingBox RenderingManager::getObjectBounds(const MWWorld::Ptr& ptr, unsigned int ignoreMask) const
     {
-        SceneUtil::PositionAttitudeTransform* baseNode = ptr.getRefData().getBaseNode();
+        SceneUtil::Placement* baseNode = ptr.getRefData().getBaseNode();
         if (baseNode == nullptr)
             return {};
-        return SceneUtil::sceneBounds(*baseNode, ~ignoreMask);
+        return baseNode->bounds(~ignoreMask);
     }
 
     RenderingManager::RayResult RenderingManager::castRay(const osg::Vec3f& origin, const osg::Vec3f& dest,
@@ -851,8 +830,33 @@ namespace MWRender
         }
 
         using namespace Misc::Convert;
-        const auto hits = SceneUtil::querySegment(*mRootNode, toGlmDouble(osg::Vec3d(origin)),
-            toGlmDouble(osg::Vec3d(dest)), mask, stamp->getFrameNumber(), pages);
+        const auto from = toGlmDouble(osg::Vec3d(origin));
+        const auto to = toGlmDouble(osg::Vec3d(dest));
+        std::vector<RayResult> candidates;
+        const auto add = [&](RayResult result, const auto& hit) {
+            result.mHit = true;
+            result.mHitPointWorld = toOsg(glm::vec3(hit.mPosition));
+            result.mHitNormalWorld = toOsg(glm::vec3(hit.mNormal));
+            result.mRatio = static_cast<float>(hit.mFraction);
+            candidates.push_back(std::move(result));
+        };
+        auto test = [&](const MWWorld::Ptr& ptr) {
+            if (const auto* placement = ptr.getRefData().getBaseNode())
+                if (auto hit = placement->pick(from, to, mask))
+                {
+                    RayResult result{};
+                    result.mHitObject = ptr;
+                    add(std::move(result), *hit);
+                }
+        };
+        mObjects->visit(test);
+        if (mPlayerAnimation)
+            test(mPlayerAnimation->getPtr());
+
+        // Only terrain and merged page refnums still use the page adapter.
+        std::vector<SceneUtil::SceneHit> hits;
+        if (pages.mBranch && !pages.mRoots.empty())
+            hits = SceneUtil::querySegment(*pages.mBranch, from, to, mask, stamp->getFrameNumber(), pages);
         for (const auto& hit : hits)
         {
             RayResult result{};
@@ -873,6 +877,12 @@ namespace MWRender
             }
             if (!terrain && result.mHitObject.isEmpty() && !result.mHitRefnum.isSet())
                 continue;
+            add(std::move(result), hit);
+        }
+        std::stable_sort(
+            candidates.begin(), candidates.end(), [](const auto& a, const auto& b) { return a.mRatio < b.mRatio; });
+        for (const auto& result : candidates)
+        {
             if (std::any_of(ignoreList.begin(), ignoreList.end(), [&](const MWWorld::Ptr& ignored) {
                     return ignored == result.mHitObject
                         || (result.mHitRefnum.isSet() && !ignored.isEmpty()
@@ -887,10 +897,6 @@ namespace MWRender
                 if (!filter(object))
                     continue;
             }
-            result.mHit = true;
-            result.mHitPointWorld = toOsg(glm::vec3(hit.mPosition));
-            result.mHitNormalWorld = toOsg(glm::vec3(hit.mNormal));
-            result.mRatio = static_cast<float>(hit.mFraction);
             return result;
         }
         return {};
@@ -916,6 +922,14 @@ namespace MWRender
     {
         mObjects->updatePtr(old, updated);
         mActorsPaths->updatePtr(old, updated);
+    }
+
+    std::shared_ptr<EffectModel> RenderingManager::createEffectModel(
+        VFS::Path::NormalizedView path, std::string_view texture, bool spin)
+    {
+        auto model = std::make_shared<EffectModel>(*mResourceSystem, path, texture, spin, true, false);
+        mEffectManager->track(model);
+        return model;
     }
 
     void RenderingManager::spawnEffect(VFS::Path::NormalizedView model, std::string_view texture,
@@ -970,15 +984,9 @@ namespace MWRender
     {
         if (!mPlayerNode)
         {
-            mPlayerNode = new SceneUtil::PositionAttitudeTransform;
+            mPlayerNode = std::make_shared<SceneUtil::Placement>();
             mPlayerNode->setNodeMask(Mask_Player);
-            mPlayerNode->setName("Player Root");
-            mSceneRoot->addChild(mPlayerNode);
         }
-
-        mPlayerNode->setUserDataContainer(new osg::DefaultUserDataContainer);
-        SceneUtil::addUserData(*mPlayerNode, player);
-
         player.getRefData().setBaseNode(mPlayerNode);
 
         mWater->removeEmitter(player);
@@ -987,7 +995,7 @@ namespace MWRender
 
     void RenderingManager::renderPlayer(const MWWorld::Ptr& player)
     {
-        mPlayerAnimation = std::make_unique<NpcAnimation>(player, player.getRefData().getBaseNode(), mResourceSystem);
+        mPlayerAnimation = std::make_unique<NpcAnimation>(player, mPlayerNode, mResourceSystem);
 
         mCamera->setAnimation(mPlayerAnimation.get());
         mCamera->attachTo(player);
@@ -1045,22 +1053,13 @@ namespace MWRender
         const auto perspective = getPerspective();
         const auto matrices = SceneUtil::projectionMatrices(perspective, SceneUtil::AutoDepth::isReversed());
         mViewer->getCamera()->setProjectionMatrix(matrices.mCulling);
-        mPerViewUniformStateUpdater->setProjectionMatrix(matrices.mDrawing);
 
-        mSharedUniformStateUpdater->setNear(perspective.mNear);
-        mSharedUniformStateUpdater->setFar(perspective.mFar);
 
-        setScreenRes(perspective.mWidth, perspective.mHeight);
 
         const float distance = terrainViewDistance();
         for (auto& [id, chunks] : mWorldspaceChunks)
             chunks.mTerrain->setViewDistance(distance);
 
-    }
-
-    void RenderingManager::setScreenRes(int width, int height)
-    {
-        mSharedUniformStateUpdater->setScreenRes(static_cast<float>(width), static_cast<float>(height));
     }
 
     void RenderingManager::updateTextureFiltering()
@@ -1083,7 +1082,6 @@ namespace MWRender
 
         mSunLight->setAmbient(color);
 
-        mStateUpdater->setAmbientColor(color);
     }
 
     float RenderingManager::terrainViewDistance() const
@@ -1241,7 +1239,6 @@ namespace MWRender
                     defines["particlePointLighting"] = Settings::shaders().mParticlePointLighting ? "1" : "0";
                     mResourceSystem->getSceneManager()->getShaderManager().setGlobalDefines(defines);
 
-                    mStateUpdater->reset();
 
                 }
 
@@ -1341,7 +1338,7 @@ namespace MWRender
         if (ptr.isEmpty())
             return {};
 
-        osg::ref_ptr<SceneUtil::PositionAttitudeTransform> rootNode = ptr.getRefData().getBaseNode();
+        std::shared_ptr<SceneUtil::Placement> rootNode = ptr.getRefData().placement();
 
         // Recalculate bounds on the ptr's template when the object is not loaded or is loaded but paged
         MWWorld::Scene* worldScene = MWBase::Environment::get().getWorldScene();
@@ -1375,7 +1372,7 @@ namespace MWRender
                 }
             }
 
-            rootNode = new SceneUtil::PositionAttitudeTransform;
+            rootNode = std::make_shared<SceneUtil::Placement>();
             rootNode->setStaticModel(modelForBounds(*mResourceSystem, model));
 
             const float refScale = ptr.getCellRef().getScale();
@@ -1391,12 +1388,12 @@ namespace MWRender
             if (ptr.getClass().isNpc())
             {
                 rootNode->setNodeMask(Mask_Actor);
-                animation = std::make_unique<NpcAnimation>(ptr, osg::ref_ptr<osg::Group>(rootNode), mResourceSystem);
+                animation = std::make_unique<NpcAnimation>(ptr, rootNode, mResourceSystem);
                 animation->updatePose(0., 0);
             }
         }
 
-        return SceneUtil::sceneBounds(*rootNode, ~(Mask_ParticleSystem | Mask_Effect), true);
+        return rootNode->bounds(~(Mask_ParticleSystem | Mask_Effect));
     }
 
     void RenderingManager::resetFieldOfView()
@@ -1410,14 +1407,26 @@ namespace MWRender
     }
     void RenderingManager::exportSceneGraph(const MWWorld::Ptr& ptr, const std::filesystem::path& filename)
     {
-        osg::Node* node = mViewer->getSceneData();
+        std::vector<SceneUtil::PlacementPtr> roots;
+        const auto add = [&](const MWWorld::Ptr& object) {
+            if (auto placement = object.getRefData().placement())
+                roots.push_back(std::move(placement));
+        };
         if (!ptr.isEmpty())
-            node = ptr.getRefData().getBaseNode();
-
+            add(ptr);
+        else
+        {
+            mObjects->visit(add);
+            if (mPlayerNode)
+                roots.push_back(mPlayerNode);
+            mEffectManager->appendRoots(roots);
+        }
         auto* capture = dynamic_cast<SceneCapture*>(mViewer->presenter());
-        if (!node || !capture)
+        if (roots.empty() || !capture)
             throw std::runtime_error("No scene available for export");
-        capture->writeHierarchy(SceneUtil::describeHierarchy(*node), filename);
+        SceneUtil::PlacementSource source;
+        source.setRoots(roots);
+        capture->writeHierarchy(source.snapshot(), filename);
     }
 
     LandManager* RenderingManager::getLandManager() const

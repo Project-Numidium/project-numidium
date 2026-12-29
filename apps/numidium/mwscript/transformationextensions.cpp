@@ -1,6 +1,6 @@
 #include <components/debug/debuglog.hpp>
 
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 
 #include <components/esm3/loadcell.hpp>
 

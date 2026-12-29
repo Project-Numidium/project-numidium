@@ -30,7 +30,7 @@
 
 #include <components/settings/values.hpp>
 
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 
 #include "../mwrender/animation.hpp"
 

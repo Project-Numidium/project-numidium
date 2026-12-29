@@ -41,7 +41,7 @@ namespace Resource
 
 namespace SceneUtil
 {
-    class PositionAttitudeTransform;
+    class Placement;
     struct KeyframeHolder;
     class LightSource;
     class ActorBindings;
@@ -189,11 +189,11 @@ namespace MWRender
         std::unordered_set<std::string_view> mSupportedAnimations;
         mutable std::vector<std::pair<std::string, MWWorld::MovementDirectionFlags>> mSupportedDirections;
 
-        osg::ref_ptr<osg::Group> mInsert;
+        std::shared_ptr<SceneUtil::Placement> mInsert;
         friend class WeaponAnimation;
         mutable std::shared_ptr<SceneUtil::ActorBindings> mBindings;
         std::shared_ptr<Resource::SceneModel> mNativeModel;
-        SceneUtil::PositionAttitudeTransform* mNativePlacement = nullptr;
+        SceneUtil::Placement* mNativePlacement = nullptr;
         int mActivity = 2;
         unsigned mLastPose = 0;
         std::uint64_t mPoseRevision = 0;
@@ -203,7 +203,7 @@ namespace MWRender
             std::optional<std::string_view> filter = {}, bool light = false);
         glm::dmat4 nodeWorld(Render::SceneIndex index) const;
 
-        osg::ref_ptr<osg::Group> mObjectRoot;
+        std::shared_ptr<SceneUtil::Placement> mObjectRoot;
 
         // The node expected to accumulate movement during movement animations.
         size_t mAccumRoot = Render::NoParent;
@@ -322,8 +322,8 @@ namespace MWRender
         void animationEnded(AnimState& state) const;
 
     public:
-        Animation(
-            const MWWorld::Ptr& ptr, osg::ref_ptr<osg::Group> parentNode, Resource::ResourceSystem* resourceSystem);
+        Animation(const MWWorld::Ptr& ptr, std::shared_ptr<SceneUtil::Placement> parentNode,
+            Resource::ResourceSystem* resourceSystem);
 
         /// Must be thread safe
         virtual ~Animation();

@@ -21,7 +21,6 @@
 namespace osg
 {
     class Group;
-    class PositionAttitudeTransform;
 }
 
 namespace Resource
@@ -31,7 +30,8 @@ namespace Resource
 
 namespace SceneUtil
 {
-    class SceneBinding;
+    class Placement;
+    class PlacementSource;
     class FrameLoop;
 }
 
@@ -58,9 +58,6 @@ namespace SceneUtil
     class WorkQueue;
     class LightManager;
     class UnrefQueue;
-    class PerViewUniformStateUpdater;
-    class SharedUniformStateUpdater;
-    class StateUpdater;
     class Light;
 }
 
@@ -87,6 +84,7 @@ namespace MWRender
 {
 
     class EffectManager;
+    class EffectModel;
     class ScreenshotManager;
     class FogManager;
     class SkyManager;
@@ -207,6 +205,8 @@ namespace MWRender
 
         SkyManager* getSkyManager();
 
+        std::shared_ptr<EffectModel> createEffectModel(
+            VFS::Path::NormalizedView path, std::string_view texture, bool spin);
         void spawnEffect(VFS::Path::NormalizedView model, std::string_view texture, const osg::Vec3f& worldPosition,
             float scale = 1.f, bool isMagicVFX = true, bool useAmbientLight = true, std::string_view effectId = {},
             bool loop = false);
@@ -284,7 +284,6 @@ namespace MWRender
 
         void updateProjectionMatrix();
 
-        void setScreenRes(int width, int height);
 
         void setNavMeshMode(Settings::NavMeshRenderMode value);
 
@@ -350,15 +349,13 @@ namespace MWRender
         std::unique_ptr<FogManager> mFog;
         std::unique_ptr<ScreenshotManager> mScreenshotManager;
         std::unique_ptr<EffectManager> mEffectManager;
-        std::shared_ptr<SceneUtil::SceneBinding> mEffectSource;
+        std::shared_ptr<SceneUtil::PlacementSource> mEffectSource;
         std::unique_ptr<PostProcessor> mPostProcessor;
         std::unique_ptr<NpcAnimation> mPlayerAnimation;
-        osg::ref_ptr<SceneUtil::PositionAttitudeTransform> mPlayerNode;
+        std::shared_ptr<SceneUtil::Placement> mPlayerNode;
         std::unique_ptr<Camera> mCamera;
 
-        osg::ref_ptr<SceneUtil::StateUpdater> mStateUpdater;
-        osg::ref_ptr<SceneUtil::SharedUniformStateUpdater> mSharedUniformStateUpdater;
-        osg::ref_ptr<SceneUtil::PerViewUniformStateUpdater> mPerViewUniformStateUpdater;
+        bool mWireframe = false;
 
         osg::Vec4f mAmbientColor;
         float mNightEyeFactor;

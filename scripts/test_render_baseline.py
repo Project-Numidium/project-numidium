@@ -113,8 +113,30 @@ EFFECTS = '''
             shot = renderer:CreateModel('w/magic_target_frost.nif')
             shot:SetPose(point, Vector3.new(0, 1, 0), 0)
             shot:SetLight(Vector3.new(0.4, 0.7, 1), 300)
+            enchanted = renderer:CreateModel('w/w_knife_iron.nif')
+            enchanted:SetGlow(Vector3.new(1, 0.5, 0.2))
+            enchanted:SetPose(point, Vector3.new(1, 0, 0), 0)
+        elseif frame == 60 then
+            local renderer = Services.RenderService
+            local Vector3 = Numidium.Vector3
+            local point = assert(renderer:WorldPointFromViewport(0.5, 0.5, 150))
+
+            shot:Destroy()
+            shot = renderer:CreateModel('e/vfx_pattern02.nif')
+            shot:Attach('Dummy01', 'w/magic_target_frost.nif')
+            shot:Attach('Dummy02', 'w/magic_target_frost.nif')
+            shot:SetPose(point, Vector3.new(0, 1, 0), 0.2, -1)
+            shot:SetLight(Vector3.new(0.4, 0.7, 1), 66)
             renderer:PlayEffectAt('vfx_defaulthit.nif', point, 1)
+        elseif frame > 60 and frame < 100 then
+            local point = assert(Services.RenderService:WorldPointFromViewport(0.5, 0.5, 150))
+            local age = (frame - 60) / 60
+
+            enchanted:SetPose(point, Numidium.Vector3.new(1, 0, 0), age)
+            shot:SetPose(point, Numidium.Vector3.new(0, 1, 0), age + 0.2, -2 * math.pi * age)
         elseif frame == 100 then
+            enchanted:Destroy()
+            enchanted = nil
             shot:Destroy()
             shot = nil
         elseif frame == 101 and settle < 2.5 then
@@ -137,7 +159,7 @@ def capture(binary, data, profile, name, cell, renderer="vulkan", visibility=Non
     if effects:
         if name == "guild":
             source = entry.read_text(encoding="utf-8").replace(
-                "local samples = {}", "local samples = {}\n    local shot\n    local settle = 0")
+                "local samples = {}", "local samples = {}\n    local shot\n    local enchanted\n    local settle = 0")
             entry.write_text(source.replace("        frame += 1", "        frame += 1" + EFFECTS), encoding="utf-8")
         with (profile / "settings.cfg").open("a", encoding="utf-8") as settings:
             settings.write("[Water]\nshader = true\nrefraction = true\nreflection detail = 4\nrtt size = 512\n"
@@ -195,7 +217,7 @@ def capture(binary, data, profile, name, cell, renderer="vulkan", visibility=Non
             raise SystemExit(f"Expected effects passes missing in {profile}")
         if name == "guild":
             roots = re.findall(r"VSG effect roots: (\d+)", result.stdout)
-            if "2" not in roots or roots[-1] != "0":
+            if "2" not in roots or "3" not in roots or roots[-1] != "0":
                 raise SystemExit(f"Unexpected projectile and impact lifecycle {roots} in {profile}")
     if renderer == "vulkan":
         if "VSG client UI ready with native Vulkan targets" not in result.stdout:

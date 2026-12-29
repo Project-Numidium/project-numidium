@@ -31,7 +31,7 @@ namespace SceneUtil
     // The page selector supplies the active roots for a procedural branch of the world.
     struct QueryPages
     {
-        const osg::Node* mBranch = nullptr;
+        osg::Node* mBranch = nullptr;
         std::vector<osg::Group*> mRoots;
     };
 

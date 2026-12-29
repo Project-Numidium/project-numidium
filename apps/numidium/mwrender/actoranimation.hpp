@@ -33,8 +33,8 @@ namespace MWRender
     class ActorAnimation : public Animation, public MWWorld::ContainerStoreListener
     {
     public:
-        ActorAnimation(
-            const MWWorld::Ptr& ptr, osg::ref_ptr<osg::Group> parentNode, Resource::ResourceSystem* resourceSystem);
+        ActorAnimation(const MWWorld::Ptr& ptr, std::shared_ptr<SceneUtil::Placement> parentNode,
+            Resource::ResourceSystem* resourceSystem);
         virtual ~ActorAnimation();
 
         void itemAdded(const MWWorld::ConstPtr& item, int count) override;

@@ -1,0 +1,91 @@
+#ifndef NUMIDIUM_SCENEUTIL_PLACEMENT_HPP
+#define NUMIDIUM_SCENEUTIL_PLACEMENT_HPP
+
+#include <components/render/scenesource.hpp>
+#include <glm/mat4x4.hpp>
+#include <osg/BoundingBox>
+#include <osg/Quat>
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace Render
+{
+    struct StaticModel;
+    struct MeshHit;
+    struct HierarchySnapshot;
+}
+
+namespace SceneUtil
+{
+    class Placement;
+    using PlacementPtr = std::shared_ptr<Placement>;
+
+    // Gameplay still exchanges OSG math values. No scene node, visitor or parent
+    // pointer is needed to publish a placement or query its model.
+    class Placement
+    {
+        osg::Vec3f mPosition{}, mScale{ 1, 1, 1 };
+        osg::Quat mAttitude;
+        mutable std::optional<glm::dmat4> mMatrix;
+        unsigned mMask = ~0u;
+        std::shared_ptr<const Render::StaticModel> mModel;
+        bool mPresent = false;
+        std::vector<PlacementPtr> mChildren;
+        std::uint64_t mId, mFirst = 0;
+
+        friend class PlacementSource;
+
+    public:
+        Placement();
+        Placement(const Placement&) = delete;
+        Placement& operator=(const Placement&) = delete;
+        const osg::Vec3f& getPosition() const { return mPosition; }
+        const osg::Quat& getAttitude() const { return mAttitude; }
+        const osg::Vec3f& getScale() const { return mScale; }
+        unsigned getNodeMask() const { return mMask; }
+        void setPosition(const osg::Vec3f& p)
+        {
+            mPosition = p;
+            mMatrix.reset();
+        }
+        void setAttitude(const osg::Quat& q)
+        {
+            mAttitude = q;
+            mMatrix.reset();
+        }
+        void setScale(const osg::Vec3f& s)
+        {
+            mScale = s;
+            mMatrix.reset();
+        }
+        void setNodeMask(unsigned mask) { mMask = mask; }
+        const glm::dmat4& matrix() const;
+        void setStaticModel(std::shared_ptr<const Render::StaticModel> model, bool present = false);
+        const Render::StaticModel* staticModel() const { return mModel.get(); }
+        const Render::StaticModel* presentedModel() const { return mPresent ? mModel.get() : nullptr; }
+        void addChild(const PlacementPtr& child);
+        void removeChild(const PlacementPtr& child);
+        const auto& children() const { return mChildren; }
+        osg::BoundingBox bounds(unsigned mask = ~0u) const;
+        std::optional<Render::MeshHit> pick(const glm::dvec3& from, const glm::dvec3& to, unsigned mask) const;
+    };
+
+    class PlacementSource final : public Render::SceneSource
+    {
+        struct Impl;
+        std::unique_ptr<Impl> mImpl;
+
+    public:
+        PlacementSource();
+        ~PlacementSource();
+        void setRoots(std::span<const PlacementPtr> roots, unsigned mask = ~0u);
+        const Render::Hierarchy& sample(Render::FrameTime time) override;
+        const Placement* source(size_t index) const;
+        Render::HierarchySnapshot snapshot();
+    };
+}
+#endif

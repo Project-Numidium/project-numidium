@@ -1,6 +1,8 @@
 #include "viewport.hpp"
 #include "../bindingcontext.hpp"
 #include "../inventoryadapter.hpp"
+#include <components/resource/scenemodel.hpp>
+#include <components/sceneutil/actorbindings.hpp>
 
 #include "../../mwbase/environment.hpp"
 #include "../../mwbase/world.hpp"
@@ -110,7 +112,7 @@ namespace LuaV2
             {
                 auto& actor = static_cast<MWRender::InventoryPreview&>(*scene);
                 actor.rebuild();
-                actor.attachTo(*mPlayer->mTransform);
+                actor.attachTo(mPlayer->mTransform);
                 mRefreshActor = true;
             }
             mTexture = std::move(texture);
@@ -122,6 +124,12 @@ namespace LuaV2
             actor.updatePtr(world.getPlayerPtr());
             actor.update(mHiddenSlots);
         }
+        for (const auto& node : mNodes)
+            if (node->mBindings)
+            {
+                node->mBindings->finishPose(mTime, static_cast<float>(mTime));
+                node->mTransform->setStaticModel(node->mBindings->presentation(), true);
+            }
         world.getRenderingManager()->updatePreview(*mScene, mView, mTime);
         mDirty = false;
         mAdvance = false;

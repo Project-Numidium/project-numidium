@@ -4,7 +4,7 @@
 
 #include <components/misc/mathutil.hpp>
 #include <components/sceneutil/nodecallback.hpp>
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 #include <components/sceneutil/renderdata.hpp>
 
 #include "../mwbase/environment.hpp"
@@ -20,31 +20,6 @@
 #include "../mwphysics/raycasting.hpp"
 
 #include "npcanimation.hpp"
-
-namespace
-{
-
-    class UpdateRenderCameraCallback : public SceneUtil::NodeCallback<UpdateRenderCameraCallback, osg::Camera*>
-    {
-    public:
-        UpdateRenderCameraCallback(MWRender::Camera* cam)
-            : mCamera(cam)
-        {
-        }
-
-        void operator()(osg::Camera* cam, osg::NodeVisitor* nv)
-        {
-            // traverse first to update animations, in case the camera is attached to an animated node
-            traverse(cam, nv);
-
-            mCamera->updateCamera(cam);
-        }
-
-    private:
-        MWRender::Camera* mCamera;
-    };
-
-}
 
 namespace MWRender
 {
@@ -76,14 +51,9 @@ namespace MWRender
         , mDeferredRotation(osg::Vec3f())
         , mDeferredRotationDisabled(false)
     {
-        mUpdateCallback = new UpdateRenderCameraCallback(this);
-        mCamera->addUpdateCallback(mUpdateCallback);
     }
 
-    Camera::~Camera()
-    {
-        mCamera->removeUpdateCallback(mUpdateCallback);
-    }
+    Camera::~Camera() = default;
 
     osg::Vec3d Camera::calculateTrackedPosition() const
     {
@@ -94,13 +64,12 @@ namespace MWRender
             if (const auto head = mAnimation->getNodeWorldTransform("Head"))
                 return head->getTrans();
         }
-        if (!mTrackingNode)
-            return osg::Vec3d();
-        osg::NodePathList nodepaths = mTrackingNode->getParentalNodePaths();
-        if (nodepaths.empty())
-            return osg::Vec3d();
-        osg::Matrix worldMat = osg::computeLocalToWorld(nodepaths[0]);
-        osg::Vec3d res = worldMat.getTrans();
+        if (mTrackingPtr.isEmpty() || mMode == Mode::FirstPerson)
+            return {};
+        const auto* placement = mTrackingPtr.getRefData().getBaseNode();
+        if (!placement)
+            return {};
+        osg::Vec3d res(placement->getPosition());
         if (mMode != Mode::FirstPerson)
             res.z() += mHeight * mHeightScale;
         return res;
@@ -379,14 +348,12 @@ namespace MWRender
         if (mMode == Mode::FirstPerson)
         {
             mAnimation->setViewMode(NpcAnimation::VM_FirstPerson);
-            mTrackingNode = nullptr;
             mHeightScale = 1.f;
         }
         else
         {
             mAnimation->setViewMode(NpcAnimation::VM_Normal);
-            SceneUtil::PositionAttitudeTransform* transform = mTrackingPtr.getRefData().getBaseNode();
-            mTrackingNode = transform;
+            SceneUtil::Placement* transform = mTrackingPtr.getRefData().getBaseNode();
             if (transform)
                 mHeightScale = transform->getScale().z();
             else

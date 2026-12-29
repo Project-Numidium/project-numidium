@@ -1,16 +1,13 @@
 #include "renderservice.hpp"
 
-#include <osg/PositionAttitudeTransform>
+#include "../../../mwrender/effectmanager.hpp"
+#include <components/sceneutil/placement.hpp>
 
 #include <components/lua/binding.hpp>
 #include <components/luav2/datatypes/math.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
-#include <components/sceneutil/controller.hpp>
-#include <components/sceneutil/lightmanager.hpp>
-#include <components/sceneutil/util.hpp>
-#include <components/sceneutil/visitor.hpp>
 
 #include "../../../mwbase/environment.hpp"
 #include "../../../mwbase/soundmanager.hpp"
@@ -31,27 +28,12 @@ namespace LuaV2
 
         struct SceneModel
         {
-            osg::ref_ptr<osg::PositionAttitudeTransform> mRoot = new osg::PositionAttitudeTransform;
-            std::shared_ptr<MWRender::EffectAnimationTime> mTime = std::make_shared<MWRender::EffectAnimationTime>();
+            std::shared_ptr<MWRender::EffectModel> mVisual;
             std::vector<MWBase::Sound*> mSounds;
-            osg::ref_ptr<SceneUtil::LightSource> mLight;
-
             ~SceneModel()
             {
                 for (auto* sound : mSounds)
                     MWBase::Environment::get().getSoundManager()->stopSound(sound);
-                if (mRoot->getNumParents())
-                    mRoot->getParent(0)->removeChild(mRoot);
-            }
-
-            void add(osg::Group* parent, VFS::Path::NormalizedView path, std::string_view texture)
-            {
-                auto resources = MWBase::Environment::get().getResourceSystem();
-                auto instance = resources->getSceneManager()->getInstance(path, parent);
-                SceneUtil::AssignControllerSourcesVisitor assign(mTime);
-                instance->accept(assign);
-                if (!texture.empty())
-                    MWRender::overrideFirstRootTexture(VFS::Path::toNormalized(texture), resources, *instance);
             }
         };
 
@@ -90,10 +72,8 @@ namespace LuaV2
         int create(lua_State* lua)
         {
             auto value = std::make_unique<SceneModel>();
-            value->mRoot->setNodeMask(MWRender::Mask_Effect);
-            value->mRoot->addCullCallback(new SceneUtil::LightListCallback);
-            value->add(value->mRoot, mesh(lua, 2), lua_isnoneornil(lua, 3) ? std::string_view{} : checkString(lua, 3));
-            MWBase::Environment::get().getWorld()->getRenderingManager()->getLightRoot()->addChild(value->mRoot);
+            value->mVisual = MWBase::Environment::get().getWorld()->getRenderingManager()->createEffectModel(
+                mesh(lua, 2), lua_isnoneornil(lua, 3) ? std::string_view{} : checkString(lua, 3), false);
             pushUserdata(lua, modelType, std::move(value));
             return 1;
         }
@@ -101,10 +81,7 @@ namespace LuaV2
         int attach(lua_State* lua)
         {
             auto& value = model(lua);
-            SceneUtil::FindByNameVisitor find(std::string(checkString(lua, 2)));
-            value.mRoot->accept(find);
-            if (find.mFoundNode)
-                value.add(find.mFoundNode, mesh(lua, 3), {});
+            value.mVisual->attach(checkString(lua, 2), mesh(lua, 3));
             return 0;
         }
 
@@ -120,10 +97,10 @@ namespace LuaV2
                 osg::Quat rotation;
                 const osg::Vec3f forward(0, 1, 0);
                 rotation.makeRotate(forward, direction);
-                value.mRoot->setAttitude(osg::Quat(roll, forward) * rotation);
+                value.mVisual->mRoot->setAttitude(osg::Quat(roll, forward) * rotation);
             }
-            value.mRoot->setPosition(position);
-            value.mTime->resetTime(static_cast<float>(age));
+            value.mVisual->mRoot->setPosition(position);
+            value.mVisual->sample(age, static_cast<float>(age));
             for (auto* sound : value.mSounds)
                 sound->setPosition(position);
             return 0;
@@ -132,31 +109,15 @@ namespace LuaV2
         int setGlow(lua_State* lua)
         {
             auto& value = model(lua);
-            SceneUtil::addEnchantedGlow(
-                value.mRoot, MWBase::Environment::get().getResourceSystem(), osg::Vec4f(vector(lua, 2, 1), 1.f));
+            value.mVisual->glow(osg::Vec4f(vector(lua, 2, 1), 1.f));
             return 0;
         }
 
         int setLight(lua_State* lua)
         {
             auto& value = model(lua);
-            SceneUtil::Light light;
-            light.setAmbient(osg::Vec4(1, 1, 1, 1));
-            light.setDiffuse(osg::Vec4(vector(lua, 2, 1), 1));
-            light.setSpecular(osg::Vec4(0, 0, 0, 0));
-            light.setConstantAttenuation(0.f);
-            light.setLinearAttenuation(0.1f);
-            light.setQuadraticAttenuation(0.f);
-            light.setPosition(osg::Vec4f(osg::Vec3f(value.mRoot->getPosition()), 1.f));
             const auto radius = std::clamp(Math::number(lua, 3), 0., 1e5);
-            if (!value.mLight)
-            {
-                value.mLight = new SceneUtil::LightSource;
-                value.mLight->setNodeMask(MWRender::Mask_Lighting);
-                value.mRoot->addChild(value.mLight);
-            }
-            value.mLight->setRadius(static_cast<float>(radius));
-            value.mLight->setLight(light);
+            value.mVisual->light(osg::Vec4f(vector(lua, 2, 1), 1.f), static_cast<float>(radius));
             return 0;
         }
 
@@ -165,7 +126,8 @@ namespace LuaV2
             auto& value = model(lua);
             const auto id = ESM::RefId::deserializeText(checkString(lua, 2));
             if (auto* sound = MWBase::Environment::get().getSoundManager()->playSound3D(
-                    osg::Vec3f(value.mRoot->getPosition()), id, 1, 1, MWSound::Type::Sfx, MWSound::PlayMode::Loop))
+                    osg::Vec3f(value.mVisual->mRoot->getPosition()), id, 1, 1, MWSound::Type::Sfx,
+                    MWSound::PlayMode::Loop))
                 value.mSounds.push_back(sound);
             return 0;
         }

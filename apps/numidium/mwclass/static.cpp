@@ -2,7 +2,7 @@
 
 #include <components/esm3/loadstat.hpp>
 #include <components/esm4/loadstat.hpp>
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 
 #include "../mwphysics/physicssystem.hpp"
 #include "../mwworld/cellstore.hpp"

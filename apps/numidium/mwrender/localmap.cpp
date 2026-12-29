@@ -4,7 +4,6 @@
 
 #include <cstdint>
 
-#include <components/sceneutil/frameextractor.hpp>
 #include <osg/Fog>
 #include <osg/PolygonMode>
 #include <osg/Texture2D>
@@ -14,11 +13,6 @@
 #include <components/esm3/loadcell.hpp>
 #include <components/misc/constants.hpp>
 #include <components/myguiplatform/myguitexture.hpp>
-#include <components/sceneutil/depth.hpp>
-#include <components/sceneutil/fog.hpp>
-#include <components/sceneutil/lightmanager.hpp>
-#include <components/sceneutil/nodecallback.hpp>
-#include <components/sceneutil/visitor.hpp>
 #include <components/settings/values.hpp>
 
 #include "../mwbase/environment.hpp"
@@ -49,19 +43,15 @@ namespace
 
 namespace MWRender
 {
-    LocalMap::LocalMap(osg::Group* root, MapCapture& capture)
+    LocalMap::LocalMap(BoundsProvider bounds, MapCapture& capture)
         : mCapture(capture)
+        , mCellBounds(std::move(bounds))
         , mMapResolution(static_cast<int>(
               Settings::map().mLocalMapResolution * MWBase::Environment::get().getWindowManager()->getScalingFactor()))
         , mMapWorldSize(Constants::CellSizeInUnits)
         , mAngle(0.f)
         , mInterior(false)
     {
-        SceneUtil::FindByNameVisitor find("Scene Root");
-        root->accept(find);
-        mSceneRoot = find.mFoundNode;
-        if (!mSceneRoot)
-            throw std::runtime_error("no scene root found");
     }
 
     LocalMap::~LocalMap() = default;
@@ -247,9 +237,11 @@ namespace MWRender
         const int x = cell->getCell()->getGridX();
         const int y = cell->getCell()->getGridY();
 
-        osg::BoundingSphere bound = mSceneRoot->getBound();
-        float zmin = bound.center().z() - bound.radius();
-        float zmax = bound.center().z() + bound.radius();
+        // Leave one cell of vertical margin for paged meshes extending above
+        // the terrain, including models whose origins are in neighboring cells.
+        const auto bounds = mCellBounds(cell);
+        const float zmin = (bounds.valid() ? bounds.zMin() : 0.f) - mMapWorldSize;
+        const float zmax = (bounds.valid() ? bounds.zMax() : 0.f) + mMapWorldSize;
 
         setupRenderToTexture(x, y, x * mMapWorldSize + mMapWorldSize / 2.f, y * mMapWorldSize + mMapWorldSize / 2.f,
             osg::Vec3d(0, 1, 0), zmin, zmax);
@@ -279,8 +271,7 @@ namespace MWRender
 
     void LocalMap::requestInteriorMap(const MWWorld::CellStore* cell)
     {
-        const auto bounds = SceneUtil::sceneBounds(
-            *mSceneRoot, Mask_Scene | Mask_Terrain | Mask_Object | Mask_Static | Mask_Billboard);
+        const auto bounds = mCellBounds(cell);
 
         // If we're in an empty cell, bail out
         // The operations in this function are only valid for finite bounds

@@ -5,7 +5,9 @@
 #include <optional>
 #include <osg/ref_ptr>
 
-#include <osg/PositionAttitudeTransform>
+#include <components/sceneutil/placement.hpp>
+#include <osg/FrameStamp>
+#include <osg/Vec4f>
 
 #include <components/esm3/loadnpc.hpp>
 #include <components/render/rig.hpp>
@@ -34,7 +36,6 @@ namespace MWRender
 {
 
     class NpcAnimation;
-    class DrawOnceCallback;
     class PreviewNode;
 
     struct ViewSettings
@@ -66,7 +67,7 @@ namespace MWRender
     struct SceneHit
     {
         Render::SceneIndex mAttachment;
-        osg::NodePath mPath;
+        std::vector<const SceneUtil::Placement*> mPath;
         osg::Vec3f mPosition;
         osg::Vec3f mNormal;
     };
@@ -74,7 +75,7 @@ namespace MWRender
     class PreviewScene
     {
     public:
-        PreviewScene(osg::Group* parent, Resource::ResourceSystem* resourceSystem, int width, int height);
+        PreviewScene(Resource::ResourceSystem* resourceSystem, int width, int height);
         virtual ~PreviewScene();
         PreviewScene(const PreviewScene&) = delete;
         PreviewScene& operator=(const PreviewScene&) = delete;
@@ -85,13 +86,14 @@ namespace MWRender
         void redraw();
         void configure(const ViewSettings& settings, double time);
         void updateIfDirty(osg::FrameStamp* stamp);
-        osg::Group& root();
+        SceneUtil::Placement& root();
         std::optional<SceneHit> pick(double x, double y);
 
     protected:
-        osg::ref_ptr<osg::Group> mParent;
         Resource::ResourceSystem* mResourceSystem;
-        osg::ref_ptr<DrawOnceCallback> mDrawOnceCallback;
+        double mTime = 0.;
+        unsigned mFrame = 0;
+        bool mDirty = true;
         osg::ref_ptr<PreviewNode> mPreview;
         int mSizeX;
         int mSizeY;
@@ -100,11 +102,11 @@ namespace MWRender
     class CharacterPreview : public PreviewScene
     {
     public:
-        CharacterPreview(osg::Group* parent, Resource::ResourceSystem* resourceSystem, const MWWorld::Ptr& character,
-            int sizeX, int sizeY, const osg::Vec3f& position, const osg::Vec3f& lookAt);
+        CharacterPreview(Resource::ResourceSystem* resourceSystem, const MWWorld::Ptr& character, int sizeX, int sizeY,
+            const osg::Vec3f& position, const osg::Vec3f& lookAt);
         ~CharacterPreview() override;
         void rebuild();
-        void attachTo(osg::Group& parent);
+        void attachTo(const SceneUtil::PlacementPtr& parent);
         int slotForHit(const SceneHit& hit) const;
 
     protected:
@@ -117,15 +119,16 @@ namespace MWRender
         MWWorld::Ptr mCharacter;
 
         std::unique_ptr<MWRender::NpcAnimation> mAnimation;
-        osg::ref_ptr<osg::PositionAttitudeTransform> mNode;
+        SceneUtil::PlacementPtr mNode;
+        std::weak_ptr<SceneUtil::Placement> mParent;
         std::string mCurrentAnimGroup;
     };
 
     class InventoryPreview : public CharacterPreview
     {
     public:
-        InventoryPreview(osg::Group* parent, Resource::ResourceSystem* resourceSystem, const MWWorld::Ptr& character,
-            int width = 512, int height = 1024);
+        InventoryPreview(Resource::ResourceSystem* resourceSystem, const MWWorld::Ptr& character, int width = 512,
+            int height = 1024);
 
         void updatePtr(const MWWorld::Ptr& ptr);
 
@@ -150,7 +153,7 @@ namespace MWRender
         void onSetup() override;
 
     public:
-        RaceSelectionPreview(osg::Group* parent, Resource::ResourceSystem* resourceSystem);
+        RaceSelectionPreview(Resource::ResourceSystem* resourceSystem);
         virtual ~RaceSelectionPreview();
 
         void setAngle(float angleRadians);

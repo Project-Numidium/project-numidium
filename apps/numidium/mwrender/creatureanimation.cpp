@@ -7,7 +7,7 @@
 #include <components/resource/resourcesystem.hpp>
 #include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/lightcommon.hpp>
-#include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/placement.hpp>
 #include <components/sceneutil/visitor.hpp>
 #include <components/settings/values.hpp>
 
@@ -20,7 +20,7 @@ namespace MWRender
 
     CreatureAnimation::CreatureAnimation(
         const MWWorld::Ptr& ptr, const std::string& model, Resource::ResourceSystem* resourceSystem, bool animated)
-        : ActorAnimation(ptr, osg::ref_ptr<osg::Group>(ptr.getRefData().getBaseNode()), resourceSystem)
+        : ActorAnimation(ptr, ptr.getRefData().placement(), resourceSystem)
     {
         MWWorld::LiveCellRef<ESM::Creature>* ref = mPtr.get<ESM::Creature>();
 
@@ -38,7 +38,7 @@ namespace MWRender
 
     CreatureWeaponAnimation::CreatureWeaponAnimation(
         const MWWorld::Ptr& ptr, const std::string& model, Resource::ResourceSystem* resourceSystem, bool animated)
-        : ActorAnimation(ptr, osg::ref_ptr<osg::Group>(ptr.getRefData().getBaseNode()), resourceSystem)
+        : ActorAnimation(ptr, ptr.getRefData().placement(), resourceSystem)
         , WeaponAnimation(static_cast<Animation&>(*this))
         , mShowWeapons(false)
         , mShowCarriedLeft(false)

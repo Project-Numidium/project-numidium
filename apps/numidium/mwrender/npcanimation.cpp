@@ -1,4 +1,5 @@
 #include "npcanimation.hpp"
+#include <components/sceneutil/placement.hpp>
 
 #include <osg/Depth>
 #include <osg/MatrixTransform>
@@ -261,7 +262,7 @@ namespace MWRender
         mAmmunition.reset();
     }
 
-    NpcAnimation::NpcAnimation(const MWWorld::Ptr& ptr, osg::ref_ptr<osg::Group> parentNode,
+    NpcAnimation::NpcAnimation(const MWWorld::Ptr& ptr, std::shared_ptr<SceneUtil::Placement> parentNode,
         Resource::ResourceSystem* resourceSystem, bool disableSounds, ViewMode viewMode)
         : ActorAnimation(ptr, std::move(parentNode), resourceSystem)
         , WeaponAnimation(static_cast<Animation&>(*this))
@@ -321,7 +322,7 @@ namespace MWRender
         MWBase::Environment::get().getMechanicsManager()->forceStateUpdate(mPtr);
     }
 
-    int NpcAnimation::getSlot(const osg::NodePath& path, Render::SceneIndex part) const
+    int NpcAnimation::getSlot(Render::SceneIndex part) const
     {
         if (!mBindings)
             return -1;
@@ -329,15 +330,6 @@ namespace MWRender
             for (int i = 0; i < ESM::PRT_Count; ++i)
                 if (mObjectParts[i] && mBindings->owns(mObjectParts[i]->index(), part))
                     return mPartslots[i];
-        for (auto it = path.rbegin(); it != path.rend(); ++it)
-        {
-            const auto hit = mBindings->index(**it);
-            if (!hit)
-                continue;
-            for (int i = 0; i < ESM::PRT_Count; ++i)
-                if (mObjectParts[i] && mBindings->owns(mObjectParts[i]->index(), hit))
-                    return mPartslots[i];
-        }
         return -1;
     }
 
