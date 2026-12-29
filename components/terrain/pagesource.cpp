@@ -35,7 +35,6 @@ namespace Terrain
         std::vector<std::uint64_t> mTiles;
         std::vector<SceneUtil::PlacementPtr> mObjects;
         std::uint64_t mNext = 1;
-        SceneUtil::PlacementSource mBinding;
     };
 
     PageSource::PageSource()
@@ -52,7 +51,6 @@ namespace Terrain
         state.mObjects.clear();
         state.mKeys.clear();
         state.mTiles.clear();
-        state.mBinding.setRoots({}, 0);
     }
 
     bool PageSource::select(QuadTreeWorld& world, const glm::dvec3& eye, double referenceTime)
@@ -82,10 +80,9 @@ namespace Terrain
         return true;
     }
 
-    const Render::Hierarchy& PageSource::objects(unsigned frame, unsigned mask)
+    std::function<Render::Hierarchy()> PageSource::captureObjects(unsigned frame, unsigned mask) const
     {
-        mImpl->mBinding.setRoots(mImpl->mObjects, mask);
-        return mImpl->mBinding.sample({ frame, 0., 0., false });
+        return SceneUtil::PlacementSource::capturePages(mImpl->mObjects, frame, mask);
     }
 
     std::span<const std::uint64_t> PageSource::tiles() const

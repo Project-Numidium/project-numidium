@@ -1,4 +1,5 @@
 #include "vsgexterior.hpp"
+#include <components/misc/streamingprofile.hpp>
 
 #include "vsgviews.hpp"
 
@@ -11,11 +12,13 @@
 #include <components/render/hierarchy.hpp>
 #include <components/terrain/pagesource.hpp>
 #include <components/terrain/quadtreeworld.hpp>
+#include <components/terrain/storage.hpp>
 
 #include <vsg/all.h>
 
 #include <algorithm>
 #include <cstring>
+#include <future>
 #include <map>
 
 #include "atmosphere.frag.hpp"
@@ -162,7 +165,18 @@ namespace MWRender
     struct VsgExterior::Impl
     {
         VsgTextures mTextures;
-        VsgActors mObjects;
+        std::unique_ptr<VsgActors> mFront;
+        std::unique_ptr<VsgActors> mBack;
+        // All auxiliary views retain these groups across a scenery swap.
+        vsg::ref_ptr<vsg::Group> mObjects = vsg::Group::create();
+        vsg::ref_ptr<vsg::Group> mCasters = vsg::Group::create();
+        vsg::ref_ptr<vsg::Group> mStaticCasters = vsg::Group::create();
+        vsg::ref_ptr<vsg::Group> mCompute = vsg::Group::create();
+        bool mPaging = false;
+        bool mImmediate = true;
+        bool mRefresh = false;
+        vsg::dvec3 mEye{};
+        std::future<void> mPending;
         Terrain::QuadTreeWorld* mWorld = nullptr;
         Terrain::PageSource mView;
         // Grid changes rebuild parent transforms even when the stitched terrain mesh is unchanged.
@@ -188,7 +202,8 @@ namespace MWRender
 
         Impl(const VFS::Manager& vfs, vsg::ref_ptr<vsg::vec4Array> lights)
             : mTextures(vfs)
-            , mObjects(lights)
+            , mFront(std::make_unique<VsgActors>(lights))
+            , mBack(std::make_unique<VsgActors>(lights))
             , mLights(vsg::DescriptorBuffer::create(lights, 0))
         {
             vsg::DescriptorSetLayoutBindings bindings;
@@ -211,7 +226,7 @@ namespace MWRender
             mSkyData->properties.dataVariance = mWaterData->properties.dataVariance = vsg::DYNAMIC_DATA;
             mRoot->addChild(mClouds);
             mRoot->addChild(mLand);
-            mRoot->addChild(mObjects.root());
+            mRoot->addChild(mObjects);
         }
 
         vsg::ref_ptr<vsg::StateGroup> pass(Pipeline program, vsg::ref_ptr<vsg::vec4Array> params, Image map, Image mask)
@@ -291,6 +306,7 @@ namespace MWRender
             if (mWorld != frame.mTerrain)
             {
                 mWorld = frame.mTerrain;
+                mImmediate = true;
                 mView.reset();
                 mTiles.clear();
                 mDirty = true;
@@ -298,6 +314,7 @@ namespace MWRender
             if (mMask != mask)
             {
                 mMask = mask;
+                mImmediate = true;
                 mDirty = true;
             }
             const bool sky = (mask & Mask_Sky) && (frame.mSkyEnabled || frame.mUnderwater);
@@ -390,11 +407,38 @@ namespace MWRender
             }
         }
 
+        void publish()
+        {
+            mObjects->children = { mFront->root() };
+            mCasters->children = { mFront->objects() };
+            mStaticCasters->children = { mFront->staticCasters() };
+            if (mPaging)
+                mCompute->children = { mFront->compute() };
+        }
+
         bool update(unsigned frame)
         {
-            if (!mDirty)
-                return false;
+            bool swapped = false;
+            if (mPending.valid()
+                && (mImmediate || mPending.wait_for(std::chrono::seconds(0)) == std::future_status::ready))
+            {
+                mPending.get();
+                if (!mImmediate)
+                {
+                    std::swap(mFront, mBack);
+                    publish();
+                    swapped = true;
+                }
+            }
+            if (!mDirty && !mRefresh)
+                return swapped;
+            if (mPending.valid())
+                return false; // Coalesce movement while the last complete selection stays visible.
+            if (swapped)
+                return true; // Leave the previous frame slot alone until its fence has passed.
             mDirty = false;
+            if (mTiles.empty())
+                mImmediate = true;
             decltype(mTiles) next;
             mLand->children.clear();
             size_t reused = 0;
@@ -416,11 +460,28 @@ namespace MWRender
                     mLand->addChild(node);
             }
             mTiles = std::move(next);
-            const auto& objects = mView.objects(frame, mMask & (Mask_Static | Mask_Groundcover | Mask_Billboard));
-            mObjects.update(objects, VsgActors::Mode::Pages);
+            if (mRefresh || mImmediate)
+            {
+                auto capture = mView.captureObjects(frame, mMask & (Mask_Static | Mask_Groundcover | Mask_Billboard));
+                if (mImmediate || !mPaging || pages.empty())
+                {
+                    mFront->update(capture(), VsgActors::Mode::Pages);
+                    publish();
+                }
+                else
+                {
+                    mBack->sharePageImages(*mFront);
+                    mPending = std::async(std::launch::async, [target = mBack.get(), data = std::move(capture)] {
+                        Misc::StreamingProfile profile("worker.scenery");
+                        target->update(data(), VsgActors::Mode::Pages);
+                    });
+                }
+                mImmediate = false;
+                mRefresh = false;
+            }
             mTextures.prune();
             Log(Debug::Verbose) << "VSG terrain: " << mLand->children.size() << " chunks, " << reused << " reused, "
-                                << objects.mRoots.size() << " object pages, " << mTextures.size() << " textures";
+                                << pages.size() << " object pages, " << mTextures.size() << " textures";
             return true;
         }
     };
@@ -445,8 +506,10 @@ namespace MWRender
     vsg::ref_ptr<vsg::Group> VsgExterior::enablePaging(
         vsg::ref_ptr<vsg::Camera> camera, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount)
     {
-        mImpl->mObjects.enablePaging(camera, drawCount);
-        return mImpl->mObjects.compute();
+        mImpl->mFront->enablePaging(camera, drawCount);
+        mImpl->mBack->enablePaging(camera, drawCount);
+        mImpl->mPaging = true;
+        return mImpl->mCompute;
     }
 
     void VsgExterior::prepare(const AuxiliaryViews& views, unsigned slot)
@@ -456,17 +519,32 @@ namespace MWRender
             views.mStats->mTerrain = static_cast<unsigned>(mImpl->mTiles.size());
             views.mStats->mTextures = static_cast<unsigned>(mImpl->mTextures.size());
         }
-        mImpl->mObjects.prepare(views, slot);
+        mImpl->mFront->prepare(views, slot);
     }
 
     void VsgExterior::selectPages(const vsg::dvec3& eye, double referenceTime)
     {
-        if (mImpl->mWorld)
-            mImpl->mDirty |= mImpl->mView.select(*mImpl->mWorld, { eye.x, eye.y, eye.z }, referenceTime);
+        if (!mImpl->mWorld)
+            return;
+        if (mImpl->mView.select(*mImpl->mWorld, { eye.x, eye.y, eye.z }, referenceTime))
+        {
+            mImpl->mRefresh = true;
+            mImpl->mDirty = true;
+        }
+        // Large discontinuities (teleports and restores) must not present the previous region.
+        if (mImpl->mRefresh || mImpl->mPending.valid())
+        {
+            auto& world = *mImpl->mWorld;
+            const float cellSize = world.getStorage()->getCellWorldSize(world.getWorldspace());
+            if (vsg::length(eye - mImpl->mEye) > cellSize / 8)
+                mImpl->mImmediate = mImpl->mDirty = true;
+        }
+        mImpl->mEye = eye;
     }
 
     bool VsgExterior::update(unsigned frame)
     {
+        Misc::StreamingProfile profile("renderer.exterior");
         return mImpl->update(frame);
     }
 
@@ -481,17 +559,17 @@ namespace MWRender
     }
     vsg::ref_ptr<vsg::Group> VsgExterior::staticCasters() const
     {
-        return mImpl->mObjects.staticCasters();
+        return mImpl->mStaticCasters;
     }
 
     vsg::ref_ptr<vsg::Group> VsgExterior::casters() const
     {
-        return mImpl->mObjects.objects();
+        return mImpl->mCasters;
     }
 
     vsg::ref_ptr<vsg::Group> VsgExterior::objects() const
     {
-        return mImpl->mObjects.root();
+        return mImpl->mObjects;
     }
     vsg::ref_ptr<vsg::ImageInfo> VsgExterior::surfaceMap() const
     {

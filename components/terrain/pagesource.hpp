@@ -4,6 +4,7 @@
 #include <glm/vec3.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -68,7 +69,7 @@ namespace Terrain
         ~PageSource();
         void reset();
         bool select(QuadTreeWorld& world, const glm::dvec3& eye, double referenceTime);
-        const Render::Hierarchy& objects(unsigned frame, unsigned mask);
+        std::function<Render::Hierarchy()> captureObjects(unsigned frame, unsigned mask) const;
         std::span<const std::uint64_t> tiles() const;
         LandTile tile(QuadTreeWorld& world, size_t index) const;
     };

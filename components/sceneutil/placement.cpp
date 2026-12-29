@@ -138,6 +138,13 @@ namespace SceneUtil
             std::shared_ptr<const Render::StaticModel> mModel;
         };
         std::vector<PlacementPtr> mRoots;
+        struct Frozen
+        {
+            glm::dmat4 mLocal;
+            unsigned mMask;
+            std::uint64_t mId, mFirst;
+        };
+        std::vector<Frozen> mFrozen;
         std::vector<Entry> mActive, mNext;
         Render::Hierarchy mScene;
         bool mExport = false;
@@ -163,7 +170,8 @@ namespace SceneUtil
                 else
                     nodes[mActive[e.mParent].mIndex].mChildren.push_back({ e.mIndex });
                 auto& placement = nodes.emplace_back();
-                placement.mId = e.mPlacement->mId;
+                const auto* frozen = mFrozen.empty() ? nullptr : &mFrozen[&e - mActive.data()];
+                placement.mId = frozen ? frozen->mId : e.mPlacement->mId;
                 if (!e.mModel)
                     continue;
                 const auto first = nodes.size();
@@ -172,7 +180,7 @@ namespace SceneUtil
                 for (const auto& src : e.mModel->mScene.mNodes)
                 {
                     auto& dst = nodes.emplace_back();
-                    dst.mId = e.mPlacement->mFirst + nodes.size() - first - 1;
+                    dst.mId = (frozen ? frozen->mFirst : e.mPlacement->mFirst) + nodes.size() - first - 1;
                     dst.mAttachment = src.mAttachment;
                     dst.mAbsolute = src.mAbsolute;
                     dst.mMesh = src.mMesh;
@@ -189,12 +197,13 @@ namespace SceneUtil
             for (const auto& e : mActive)
             {
                 auto& p = mScene.mNodes[e.mIndex];
-                p.mLocal = e.mPlacement->matrix();
-                p.mMask = e.mPlacement->getNodeMask();
+                const auto* frozen = mFrozen.empty() ? nullptr : &mFrozen[&e - mActive.data()];
+                p.mLocal = frozen ? frozen->mLocal : e.mPlacement->matrix();
+                p.mMask = frozen ? frozen->mMask : e.mPlacement->getNodeMask();
                 if (!e.mModel)
                     continue;
                 const auto& model = *e.mModel;
-                if (!mExport && (p.mMask & mScene.mMask))
+                if (!frozen && !mExport && (p.mMask & mScene.mMask))
                     model.mLastVisible = frame;
                 for (size_t i = 0; i < model.mScene.mNodes.size(); ++i)
                 {
@@ -223,6 +232,8 @@ namespace SceneUtil
             }
             for (auto i : mScene.mRoots)
                 mScene.mNodes[i].mBounds.mRadius = -1.;
+            if (!mFrozen.empty())
+                return; // Paged draws use their own mesh and region bounds.
             for (const auto& e : mActive)
                 if (e.mParent == Render::NoParent)
                 {
@@ -235,6 +246,29 @@ namespace SceneUtil
                 }
         }
     };
+
+    std::function<Render::Hierarchy()> PlacementSource::capturePages(
+        std::span<const PlacementPtr> roots, unsigned frame, unsigned mask)
+    {
+        auto state = std::make_shared<Impl>();
+        state->mScene.mMask = mask;
+        for (const auto& root : roots)
+            state->append(root, Render::NoParent);
+        state->mActive.swap(state->mNext);
+        state->mFrozen.reserve(state->mActive.size());
+        for (auto& entry : state->mActive)
+        {
+            const auto p = std::move(entry.mPlacement);
+            if (entry.mModel && (p->mMask & mask))
+                entry.mModel->mLastVisible = frame;
+            state->mFrozen.push_back({ p->matrix(), p->mMask, p->mId, p->mFirst });
+        }
+        return [state = std::move(state)] {
+            state->rebuild();
+            state->refresh(0);
+            return std::move(state->mScene);
+        };
+    }
 
     PlacementSource::PlacementSource()
         : mImpl(std::make_unique<Impl>())

@@ -7,6 +7,7 @@
 #include <glm/mat4x4.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -86,6 +87,9 @@ namespace SceneUtil
         const Render::Hierarchy& sample(Render::FrameTime time) override;
         const Placement* source(size_t index) const;
         Render::HierarchySnapshot snapshot();
+        // Capture transforms before scheduling a worker. Only for immutable scenery models.
+        static std::function<Render::Hierarchy()> capturePages(
+            std::span<const PlacementPtr> roots, unsigned frame, unsigned mask);
     };
 }
 #endif

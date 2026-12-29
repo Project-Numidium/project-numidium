@@ -1,4 +1,5 @@
 #include "vsgpages.hpp"
+#include <components/misc/streamingprofile.hpp>
 #include "vsgvisibility.hpp"
 
 #include <components/debug/debuglog.hpp>
@@ -538,6 +539,7 @@ namespace MWRender
 
     void VsgPages::build(std::span<const PageInstance* const> placements, vsg::Group& root, vsg::Group& casters)
     {
+        Misc::StreamingProfile profile("renderer.pages");
         mImpl->build(placements, root, casters);
     }
 
