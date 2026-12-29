@@ -421,6 +421,7 @@ namespace MWRender
             raster->cullMode = VK_CULL_MODE_NONE;
             auto depth = vsg::DepthStencilState::create();
             depth->depthCompareOp = VK_COMPARE_OP_ALWAYS;
+            depth->depthWriteEnable = stage == CompositeStage::Water;
             auto states
                 = vsg::GraphicsPipelineStates{ vsg::VertexInputState::create(), vsg::InputAssemblyState::create(),
                       raster, vsg::MultisampleState::create(), vsg::ColorBlendState::create(), depth };
@@ -673,9 +674,12 @@ namespace MWRender
     }
 
     bool VsgEffects::prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::vec4Array& lights,
-        const VsgExterior* exterior, const Render::LightingProfile& profile)
+        const VsgExterior* exterior, const Render::LightingProfile& profile, bool separateDepth)
     {
         Configuration config;
+        // Keep world depth in the scene target. The window depth attachment is
+        // reserved for the view model, even with post-processing disabled.
+        config.mSeparateDepth = separateDepth;
         config.mHdr = profile.mExposure > 0;
         config.mOutputWidth = extent.width;
         config.mOutputHeight = extent.height;

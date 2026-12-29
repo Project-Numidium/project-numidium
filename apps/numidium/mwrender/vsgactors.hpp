@@ -39,7 +39,8 @@ namespace MWRender
         vsg::ref_ptr<vsg::Group> firstPerson() const;
         vsg::ref_ptr<vsg::Group> staticCasters() const;
         vsg::ref_ptr<vsg::Group> objects() const;
-        // True only when the set of drawable parts changed and needs compilation.
+        bool playerChanged() const;
+        // The player branches are tracked separately from the world.
         bool update(
             const Render::Hierarchy& scene, Mode mode = Mode::World, std::uint64_t stars = 0, float opacity = 0.f);
     };

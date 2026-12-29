@@ -541,6 +541,13 @@ namespace MWRender
             if (mViewer->getCullMask() & Mask_Debug)
                 exterior.mDebugOverlay = mDebugOverlay;
             exterior.mTerrain = dynamic_cast<Terrain::QuadTreeWorld*>(mTerrain);
+            // Select pages around the same body in either perspective. Detached
+            // cameras still stream from the eye, and all culling uses the real eye.
+            if (mPlayerNode && mCamera->getMode() != Camera::Mode::Static)
+            {
+                const auto& position = mPlayerNode->getPosition();
+                exterior.mPageAnchor = { position.x(), position.y(), position.z() };
+            }
             exterior.mTime = mViewer->time().mSimulation;
             mWater->describeSurface(exterior);
             exterior.mUnderwater = isUnderwater;

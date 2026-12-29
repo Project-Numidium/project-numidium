@@ -16,6 +16,7 @@
 #include <bit>
 #include <cstring>
 #include <map>
+#include <optional>
 
 #include "actor.vert.hpp"
 #include "interior.frag.hpp"
@@ -26,6 +27,19 @@ namespace MWRender
 {
     namespace
     {
+        // Both variants remain visible to compilation and resource collection.
+        // Only record draws for the active one, including in auxiliary views.
+        struct PlayerGroup final : vsg::Inherit<vsg::Group, PlayerGroup>
+        {
+            bool mEnabled = false;
+
+            void traverse(vsg::RecordTraversal& visitor) const override
+            {
+                if (mEnabled)
+                    vsg::Group::traverse(visitor);
+            }
+        };
+
         template <class T, class U>
         T matrix(const U& source)
         {
@@ -200,8 +214,10 @@ namespace MWRender
         vsg::ref_ptr<vsg::Group> mRoot = vsg::Group::create();
         // Share each compiled part with auxiliary views that need just one category.
         vsg::ref_ptr<vsg::Group> mCharacters = vsg::Group::create();
-        vsg::ref_ptr<vsg::Group> mPlayer = vsg::Group::create();
-        vsg::ref_ptr<vsg::Group> mFirstPerson = vsg::Group::create();
+        vsg::ref_ptr<PlayerGroup> mPlayer = PlayerGroup::create();
+        vsg::ref_ptr<PlayerGroup> mFirstPerson = PlayerGroup::create();
+        bool mPlayerChanged = false;
+        std::optional<std::uint64_t> mPlayerId;
         vsg::ref_ptr<vsg::Group> mStaticCasters = vsg::Group::create();
         vsg::ref_ptr<vsg::Group> mObjects = vsg::Group::create();
         vsg::ref_ptr<vsg::DescriptorBuffer> mLights;
@@ -538,7 +554,7 @@ namespace MWRender
                 passes->addChild(
                     colorViews, vsg::DepthSorted::create(transparentBin, vsg::dsphere(0., 0., 0., 100.), state));
                 part.mRoot->addChild(passes);
-                mChanged = true;
+                (mGroupByRoot && path.front()->mMask == Mask_Player ? mPlayerChanged : mChanged) = true;
             }
             auto& data = *part.mParticles;
             static_assert(sizeof(Render::Particle) == stride * sizeof(vsg::vec4));
@@ -568,6 +584,13 @@ namespace MWRender
                 hands |= entry->mMask == Mask_FirstPerson;
                 cast &= entry->mMask != Mask_Billboard && entry->mMask != Mask_Groundcover;
             }
+            const bool player = mGroupByRoot && path.front()->mMask == Mask_Player;
+            if (player)
+            {
+                mPlayerId = path.front()->mId;
+                (hands ? mFirstPerson : mPlayer)->mEnabled = true;
+            }
+            auto& changed = player ? mPlayerChanged : mChanged;
             auto [it, inserted] = mParts.try_emplace(mKey);
             auto& part = it->second;
             if (!inserted && (part.mAnimatedMaterial || part.mBindings))
@@ -593,11 +616,13 @@ namespace MWRender
             {
                 if (node.mMesh)
                     create(part, path, cast);
-                mChanged = true;
+                changed = true;
             }
             if (node.mParticles)
                 particles(part, path, *node.mParticles);
-            mChanged |= part.mHands != hands || part.mCast != cast || part.mMask != path.front()->mMask;
+            if (!inserted && part.mMask != path.front()->mMask && part.mMask == Mask_Player)
+                mPlayerChanged = true;
+            changed |= part.mHands != hands || part.mCast != cast || part.mMask != path.front()->mMask;
             if (part.mPage)
             {
                 const auto transform = matrix<vsg::dmat4>(world);
@@ -614,12 +639,43 @@ namespace MWRender
 
         bool update(const Render::Hierarchy& scene)
         {
+            const bool hadPlayer = mPlayerId.has_value();
             mChanged = false;
+            mPlayerChanged = false;
+            const bool wasFirstPerson = mFirstPerson->mEnabled;
+            mPlayerId.reset();
+            mPlayer->mEnabled = mFirstPerson->mEnabled = false;
             mReusedBindings = 0;
             for (auto& [key, part] : mParts)
                 part.mSeen = false;
             scene.traverse([&](size_t, Render::ScenePath path, const glm::dmat4& world) { emit(path, world); });
-            const auto removed = std::erase_if(mParts, [](const auto& entry) { return !entry.second.mSeen; });
+            mChanged |= hadPlayer != mPlayerId.has_value();
+            if (mPlayerId && wasFirstPerson != mFirstPerson->mEnabled)
+                Log(Debug::Verbose) << "VSG player perspective: " << (mFirstPerson->mEnabled ? "first" : "third");
+            std::erase_if(mParts, [&](const auto& entry) {
+                const auto& part = entry.second;
+                if (part.mSeen)
+                    return false;
+                if (mGroupByRoot && part.mMask == Mask_Player)
+                {
+                    // Retain at most the other view of this same player. On
+                    // reactivation discard obsolete equipment before recording.
+                    if (part.mGroup == mPlayerId && !(part.mHands ? mFirstPerson : mPlayer)->mEnabled)
+                        return false;
+                    mPlayerChanged = true;
+                }
+                else
+                    mChanged = true;
+                return true;
+            });
+            if (mPlayerChanged)
+            {
+                mPlayer->children.clear();
+                mFirstPerson->children.clear();
+                for (const auto& [path, part] : mParts)
+                    if (part.mMask == Mask_Player && part.mRoot)
+                        (part.mHands ? mFirstPerson : mPlayer)->addChild(part.mRoot);
+            }
             const auto updateBounds = [&] {
                 for (auto index : scene.mRoots)
                 {
@@ -634,7 +690,7 @@ namespace MWRender
                         : vsg::dsphere(0., 0., 0., 1.e12);
                 }
             };
-            if (!mChanged && !removed)
+            if (!mChanged)
             {
                 updateBounds();
                 return false;
@@ -642,8 +698,8 @@ namespace MWRender
             mBounds.clear();
             mRoot->children.clear();
             mCharacters->children.clear();
-            mPlayer->children.clear();
-            mFirstPerson->children.clear();
+            if (mPlayerId)
+                mRoot->addChild(mPlayer);
             mObjects->children.clear();
             if (mPages)
             {
@@ -664,9 +720,9 @@ namespace MWRender
                     continue;
                 // Cull a live actor and its attachments together. Paged
                 // geometry already has individual bounds, previews use a separate camera.
-                if (mGroupByRoot && part.mHands)
-                    mFirstPerson->addChild(part.mRoot);
-                else if (mGroupByRoot)
+                if (mGroupByRoot && part.mMask == Mask_Player)
+                    continue;
+                if (mGroupByRoot)
                 {
                     auto& group = mBounds[part.mGroup];
                     if (!group)
@@ -674,7 +730,7 @@ namespace MWRender
                         group = vsg::CullGroup::create();
                         mRoot->addChild(group);
                         const auto mask = part.mMask;
-                        auto& category = mask == Mask_Player ? mPlayer : mask == Mask_Actor ? mCharacters : mObjects;
+                        auto& category = mask == Mask_Actor ? mCharacters : mObjects;
                         category->addChild(group);
                     }
                     group->addChild(part.mRoot);
@@ -748,6 +804,11 @@ namespace MWRender
         mImpl->mStarField = stars;
         mImpl->mStarOpacity = opacity;
         return mImpl->update(scene);
+    }
+
+    bool VsgActors::playerChanged() const
+    {
+        return mImpl->mPlayerChanged;
     }
 
     vsg::ref_ptr<vsg::Group> VsgActors::characters() const

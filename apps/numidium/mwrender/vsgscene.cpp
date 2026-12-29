@@ -28,7 +28,6 @@
 
 #include <SDL3/SDL.h>
 #include <vsg/app/Window.h>
-#include <vsg/commands/ClearAttachments.h>
 #include <vsg/maths/transform.h>
 #include <vsg/nodes/MatrixTransform.h>
 
@@ -153,6 +152,7 @@ namespace MWRender
         VsgEffects mEffects;
         bool mSupportsHdr = false;
         std::unique_ptr<VsgExterior> mExterior;
+        std::optional<vsg::dvec3> mPageAnchor;
         std::unique_ptr<VsgModels> mModels;
         std::unique_ptr<VsgActors> mActors, mWeather, mTransient;
         std::shared_ptr<Render::SceneSource> mActorSource, mWeatherSource, mEffectSource;
@@ -176,7 +176,6 @@ namespace MWRender
         bool mDebug = std::getenv("NUMIDIUM_DEBUG_COLLISION") != nullptr;
         Render::DebugGeometry mGeometry;
         vsg::ref_ptr<Projection> mHandsProjection = Projection::create();
-        bool mDrawHands = false;
         unsigned mSample = 0;
         bool mGridChanged = false;
         bool mIndirect = false;
@@ -507,6 +506,9 @@ namespace MWRender
             impl.mStarOpacity = frame.mStarOpacity;
             impl.mWeatherSource = frame.mWeather;
         }
+        impl.mPageAnchor.reset();
+        if (frame.mPageAnchor)
+            impl.mPageAnchor = vector(*frame.mPageAnchor);
         impl.mExterior->setFrame(mask, frame);
     }
 
@@ -537,8 +539,8 @@ namespace MWRender
         impl.updateLights();
         if (impl.mExterior)
             impl.mExterior->setLighting(lighting);
-        const bool changed
-            = impl.mEffects.prepare(extent, *impl.mCamera, *impl.mLights, impl.mExterior.get(), lighting);
+        const bool changed = impl.mEffects.prepare(
+            extent, *impl.mCamera, *impl.mLights, impl.mExterior.get(), lighting, impl.mActors != nullptr);
         auto auxiliary = impl.mEffects.auxiliary();
         auxiliary.mMap = drawMap;
         auxiliary.mStats = stats;
@@ -547,8 +549,7 @@ namespace MWRender
             impl.mEffects.report(*stats);
         if (impl.mExterior)
             impl.mExterior->prepare(auxiliary, slot);
-        const bool hands = impl.mActors && !impl.mActors->firstPerson()->children.empty();
-        if (hands)
+        if (impl.mActors)
         {
             auto& projection = *impl.mHandsProjection;
             projection.fieldOfViewY = Settings::camera().mFirstPersonFieldOfView;
@@ -557,8 +558,7 @@ namespace MWRender
             projection.aspectRatio = impl.mProjection->aspectRatio;
             projection.mOffset = impl.mProjection->mOffset;
         }
-        const bool previous = std::exchange(impl.mDrawHands, hands);
-        return changed || hands != previous;
+        return changed;
     }
 
     void VsgScene::attach(const SceneGraphs& graphs, vsg::RenderGraph& output)
@@ -566,16 +566,14 @@ namespace MWRender
         auto& impl = *mImpl;
         impl.mEffects.attach(graphs, output, impl.mCamera, impl.mRoot, impl.mModels->root(), impl.mActors.get(),
             impl.mTransientRoot, impl.mExterior.get(), impl.mLights);
-        if (impl.mDrawHands)
+        if (impl.mActors)
         {
             // The view model uses its own FOV and fresh reverse depth. Never
             // include it in the shadow, map, reflection or temporal history.
             const auto extent = graphs.mMain.window->extent2D();
-            VkClearAttachment depth{};
-            depth.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
-            depth.clearValue.depthStencil = { 0, 0 };
-            output.addChild(vsg::ClearAttachments::create(vsg::ClearAttachments::Attachments{ depth },
-                vsg::ClearAttachments::Rects{ { { { 0, 0 }, extent }, 0, 1 } }));
+            // RenderGraph clears the dedicated window depth once. Keep this view
+            // registered across POV changes so its compile context stays valid.
+            output.clearValues.back().depthStencil = { 0, 0 };
             auto camera = vsg::Camera::create(
                 impl.mHandsProjection, impl.mLook, vsg::ViewportState::create(0, 0, extent.width, extent.height));
             output.addChild(sceneView(camera, unshadowedView(impl.mActors->firstPerson())));
@@ -607,7 +605,7 @@ namespace MWRender
             collectLights(scene);
         }
         if (mImpl->mExterior)
-            mImpl->mExterior->selectPages(mImpl->mLook->eye, time.mReference);
+            mImpl->mExterior->selectPages(mImpl->mPageAnchor.value_or(mImpl->mLook->eye), time.mReference);
         const auto pages = mImpl->mExterior ? mImpl->mExterior->update(time.mFrame) : VsgExterior::Changes{};
         const bool grid = std::exchange(mImpl->mGridChanged, false);
         if (mImpl->mSkyTransform)
@@ -640,6 +638,9 @@ namespace MWRender
             add(mImpl->mActors->root());
             add(mImpl->mActors->characters());
             add(mImpl->mActors->objects());
+        }
+        if (mImpl->mActors && mImpl->mActors->playerChanged())
+        {
             add(mImpl->mActors->player());
             add(mImpl->mActors->firstPerson());
         }

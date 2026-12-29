@@ -7,7 +7,9 @@
 #include <components/render/scene.hpp>
 #include <components/render/scenesource.hpp>
 #include <components/render/texture.hpp>
+#include <array>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -41,6 +43,7 @@ namespace MWRender
     {
         std::shared_ptr<const Render::DebugOverlay> mDebugOverlay;
         Terrain::QuadTreeWorld* mTerrain = nullptr;
+        std::optional<std::array<double, 3>> mPageAnchor;
         std::shared_ptr<Render::SceneSource> mWeather;
         bool mSkyEnabled = false;
         std::shared_ptr<const Render::Hierarchy> mAtmosphere, mClouds;

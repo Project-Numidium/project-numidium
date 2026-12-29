@@ -29,12 +29,14 @@ namespace MWRender
             int mDetail = 0;
             bool mWater = false, mObjects = false, mActors = false, mPlayer = false, mTerrain = false;
             bool mHdr = false;
+            bool mSeparateDepth = false;
             bool mPost = false;
             bool mTemporal = false;
             unsigned mOutputWidth = 0, mOutputHeight = 0;
             bool offscreen() const
             {
-                return mHdr || mWater || mPost || mShadow || mTemporal || mOutputWidth != mWidth || mOutputHeight != mHeight;
+                return mSeparateDepth || mHdr || mWater || mPost || mShadow || mTemporal
+                    || mOutputWidth != mWidth || mOutputHeight != mHeight;
             }
             bool operator==(const Configuration&) const = default;
         } mConfig;
@@ -58,7 +60,7 @@ namespace MWRender
         void report(Misc::Performance& stats) const;
         void invalidateShadows();
         bool prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::vec4Array& lights, const VsgExterior* exterior,
-            const Render::LightingProfile& profile);
+            const Render::LightingProfile& profile, bool separateDepth);
         const AuxiliaryViews& auxiliary() const { return mAuxiliary; }
         void attach(const SceneGraphs& graphs, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Camera> camera,
             vsg::ref_ptr<vsg::Group> scene, vsg::ref_ptr<vsg::Group> models, const VsgActors* actors,
