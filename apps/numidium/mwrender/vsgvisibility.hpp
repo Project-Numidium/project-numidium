@@ -43,6 +43,13 @@ namespace MWRender
         PFN_vkCmdDrawIndexedIndirectCountKHR mDrawCompact = nullptr;
         VkDeviceSize mCountOffset = 0;
         uint32_t mDrawCount = 1, mDrawLimit = 1;
+        void assignPageGeometry(const vsg::BufferInfoList& vertices, vsg::ref_ptr<vsg::BufferInfo> elements)
+        {
+            arrays = vertices;
+            indices = elements;
+            indexType = VK_INDEX_TYPE_UINT32;
+        }
+
         void occluders(const vsg::vec3Array& vertices, const vsg::ushortArray& elements, float winding);
         void occluders(const vsg::vec3Array& vertices, const vsg::uintArray& elements, uint32_t first, uint32_t length);
         void record(vsg::CommandBuffer& command) const override;
@@ -95,6 +102,8 @@ namespace MWRender
         mutable std::vector<uint32_t> mDirty;
         uint32_t mFaceCount = 0;
         uint32_t mNext = 0;
+        // Only a submitted, immutable page selection can seed its successor.
+        mutable vsg::ref_ptr<const VsgVisibility> mPrevious;
         mutable bool mInitial = true;
         mutable bool mViewsChanged = true;
         bool mOcclusion;

@@ -494,7 +494,7 @@ namespace MWRender
                 }
                 else
                 {
-                    mBack->sharePageImages(*mFront);
+                    mBack->sharePageResources(*mFront);
                     mPending = std::async(std::launch::async, [target = mBack.get(), data = std::move(capture)] {
                         Misc::StreamingProfile profile("worker.scenery");
                         target->update(data(), VsgActors::Mode::Pages);

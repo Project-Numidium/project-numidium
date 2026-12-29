@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <tuple>
 
 #include "indexed_actor.hpp"
 #include "indexed_interior.hpp"
@@ -35,11 +36,21 @@ namespace MWRender
         // placements with particles, hair and other transparent geometry.
         struct BlendGeometry final : vsg::Inherit<vsg::VertexIndexDraw, BlendGeometry>
         {
+            BlendGeometry() { indexType = VK_INDEX_TYPE_UINT32; }
+            vsg::ref_ptr<vsg::BindVertexBuffers> mTransforms;
+
+            void compile(vsg::Context& context) override
+            {
+                vsg::VertexIndexDraw::compile(context);
+                mTransforms->compile(context);
+            }
+
             void bind(vsg::CommandBuffer& cmd) const
             {
                 const auto& data = _vulkanData[cmd.deviceID];
                 vkCmdBindVertexBuffers(cmd.vk(), 0, static_cast<uint32_t>(data.vkBuffers.size()), data.vkBuffers.data(),
                     data.offsets.data());
+                mTransforms->record(cmd);
                 vkCmdBindIndexBuffer(cmd.vk(), indices->buffer->vk(cmd.deviceID), indices->offset, indexType);
             }
         };
@@ -246,7 +257,7 @@ namespace MWRender
                 region.mBox.add(bound.center + radius);
                 region.mLeaves.push_back(leaf);
             }
-            void finish(vsg::DataList arrays, vsg::ref_ptr<vsg::uintArray> indices)
+            void finish(const IndirectMesh& draw)
             {
                 for (auto& [page, region] : mRegions)
                 {
@@ -256,9 +267,9 @@ namespace MWRender
                 auto transforms = vsg::mat4Array::create(static_cast<uint32_t>(mMatrices.size()));
                 std::copy(mMatrices.begin(), mMatrices.end(), transforms->begin());
                 std::vector<vsg::mat4>().swap(mMatrices);
-                arrays.push_back(transforms);
-                mGeometry->assignArrays(arrays);
-                mGeometry->assignIndices(indices);
+                mGeometry->arrays = draw.arrays;
+                mGeometry->indices = draw.indices;
+                mGeometry->mTransforms = vsg::BindVertexBuffers::create(4, vsg::DataList{ transforms });
                 // Declare the bin and shared allocation to compilation and resource visitors.
                 addChild(vsg::DepthSorted::create(transparentBin, vsg::dsphere{}, mGeometry));
             }
@@ -393,12 +404,77 @@ namespace MWRender
                     mLights, vsg::DescriptorBuffer::create(data, 1), vsg::DescriptorImage::create(textures, 2) });
         }
 
+        using Runs = std::map<uint32_t, std::vector<const PageInstance*>>;
+        using Meshes = std::map<std::pair<const Render::Mesh*, uint32_t>, Runs>;
+        // Retain one generation of immutable vertex/index ranges per scenery slot.
+        // Include the vertex material index and occluder eligibility in the key.
+        using GeometryKey = std::vector<std::tuple<std::shared_ptr<const Render::Mesh>, uint32_t, bool>>;
+        struct Geometry
+        {
+            vsg::BufferInfoList mArrays;
+            vsg::ref_ptr<vsg::BufferInfo> mIndices;
+            std::vector<std::vector<IndirectMesh::Face>> mFaces;
+        };
+        std::map<GeometryKey, std::shared_ptr<const Geometry>> mGeometry;
+
+        static Geometry pack(const Meshes& meshes, bool indexed)
+        {
+            Geometry result;
+            auto draw = IndirectMesh::create();
+            uint32_t vertices = 0, elements = 0;
+            for (const auto& [key, runs] : meshes)
+            {
+                const auto* mesh = key.first;
+                vertices += static_cast<uint32_t>(mesh->mPositions.size());
+                elements += static_cast<uint32_t>(mesh->mIndices.size());
+            }
+            auto ids = indexed ? vsg::uintArray::create(vertices) : nullptr;
+            auto positions = vsg::vec3Array::create(vertices);
+            auto normals = vsg::vec3Array::create(vertices, vsg::vec3{});
+            auto colors = vsg::vec4Array::create(vertices, vsg::vec4(1, 1, 1, 1));
+            auto uv = vsg::vec2Array::create(vertices, vsg::vec2{});
+            auto indices = vsg::uintArray::create(elements);
+            uint32_t base = 0, first = 0;
+            for (const auto& [key, runs] : meshes)
+            {
+                const auto* mesh = key.first;
+                const auto count = static_cast<uint32_t>(mesh->mPositions.size());
+                const auto length = static_cast<uint32_t>(mesh->mIndices.size());
+                const auto copy = [&](const auto& source, auto& target) {
+                    static_assert(sizeof(source.front()) == sizeof((*target)[0]));
+                    if (source.size() == count)
+                        std::memcpy(&(*target)[base], source.data(), count * sizeof(source.front()));
+                };
+                if (indexed)
+                    std::fill_n(&(*ids)[base], count, key.second);
+                copy(mesh->mPositions, positions);
+                copy(mesh->mNormals, normals);
+                copy(mesh->mColors, colors);
+                copy(mesh->mUV, uv);
+                std::transform(mesh->mIndices.begin(), mesh->mIndices.end(), &(*indices)[first],
+                    [base](unsigned i) { return base + i; });
+                draw->mFaces.clear();
+                if (runs.begin()->second.front()->mSolid)
+                    draw->occluders(*positions, *indices, first, length);
+                result.mFaces.push_back(std::move(draw->mFaces));
+                base += count;
+                first += length;
+            }
+            vsg::DataList arrays{ positions, normals, colors, uv };
+            if (indexed)
+                arrays.push_back(ids);
+            for (auto& array : arrays)
+                result.mArrays.push_back(vsg::BufferInfo::create(array));
+            result.mIndices = vsg::BufferInfo::create(indices);
+            return result;
+        }
+
         // Share a geometry range across all placements of the same mesh. A material
         // binds once for all its pages. Split long runs to bound work per compute lane.
         void build(std::span<const PageInstance* const> placements, vsg::Group& root, vsg::Group& casters)
         {
-            using Runs = std::map<uint32_t, std::vector<const PageInstance*>>;
-            using Meshes = std::map<std::pair<const Render::Mesh*, uint32_t>, Runs>;
+            decltype(mGeometry) next;
+            size_t reused = 0;
             std::map<const PageMaterial*, uint32_t> slots;
             std::vector<const PageMaterial*> entries;
             std::vector<vsg::ref_ptr<vsg::StateCommand>> tables;
@@ -415,7 +491,10 @@ namespace MWRender
             if (!tables.empty())
                 Log(Debug::Verbose) << "VSG indexed materials: " << entries.size() << " in " << tables.size()
                                     << " tables";
-            std::map<std::pair<unsigned, vsg::ref_ptr<vsg::StateCommand>>, Meshes> materials;
+            // Order tables by slot, independent of the address of a newly
+            // allocated descriptor. Unchanged runs then keep their GPU offsets.
+            using Material = std::tuple<unsigned, uint32_t, vsg::ref_ptr<vsg::StateCommand>>;
+            std::map<Material, Meshes> materials;
             std::map<uint64_t, uint32_t> pages;
             for (const auto* instance : placements)
             {
@@ -423,7 +502,7 @@ namespace MWRender
                     = pages.try_emplace(instance->mRegion, static_cast<uint32_t>(pages.size())).first->second;
                 const auto slot = instance->mMaterial ? slots.at(instance->mMaterial.get()) : 0;
                 const auto& binding = instance->mMaterial ? tables[slot / tableSize] : instance->mBinding;
-                materials[{ instance->mMaterial ? indexedMode : instance->mBlend, binding }]
+                materials[{ instance->mMaterial ? indexedMode : instance->mBlend, slot / tableSize, binding }]
                          [{ instance->mGeometry.get(), slot % tableSize }][page]
                              .push_back(instance);
             }
@@ -432,43 +511,36 @@ namespace MWRender
             mCompute->addChild(mVisibility);
             for (const auto& [material, meshes] : materials)
             {
-                const bool indexed = material.first == indexedMode;
-                uint32_t vertices = 0, elements = 0;
+                const auto& [mode, table, binding] = material;
+                const bool indexed = mode == indexedMode;
+                GeometryKey layout;
                 for (const auto& [key, runs] : meshes)
                 {
-                    const auto* mesh = key.first;
-                    vertices += static_cast<uint32_t>(mesh->mPositions.size());
-                    elements += static_cast<uint32_t>(mesh->mIndices.size());
+                    const auto* item = runs.begin()->second.front();
+                    layout.emplace_back(item->mGeometry, indexed ? key.second : tableSize, item->mSolid);
                 }
-                auto ids = indexed ? vsg::uintArray::create(vertices) : nullptr;
-                auto positions = vsg::vec3Array::create(vertices);
-                auto normals = vsg::vec3Array::create(vertices, vsg::vec3{});
-                auto colors = vsg::vec4Array::create(vertices, vsg::vec4(1, 1, 1, 1));
-                auto uv = vsg::vec2Array::create(vertices, vsg::vec2{});
-                auto indices = vsg::uintArray::create(elements);
+                auto [entry, inserted] = next.try_emplace(std::move(layout));
+                if (inserted)
+                {
+                    if (auto cached = mGeometry.find(entry->first); cached != mGeometry.end())
+                    {
+                        entry->second = std::move(cached->second);
+                        ++reused;
+                    }
+                    else
+                        entry->second = std::make_shared<const Geometry>(pack(meshes, indexed));
+                }
+                const auto& geometry = *entry->second;
                 auto draw = IndirectMesh::create();
-                auto blended = !indexed && material.first ? BlendPages::create() : nullptr;
+                auto blended = !indexed && mode ? BlendPages::create() : nullptr;
                 if (blended)
                     blended->mWater = mWater;
-                uint32_t base = 0, first = 0;
+                uint32_t first = 0;
+                size_t range = 0;
                 for (const auto& [key, runs] : meshes)
                 {
                     const auto* mesh = key.first;
-                    const auto count = static_cast<uint32_t>(mesh->mPositions.size());
                     const auto length = static_cast<uint32_t>(mesh->mIndices.size());
-                    const auto copy = [&](const auto& source, auto& target) {
-                        static_assert(sizeof(source.front()) == sizeof((*target)[0]));
-                        if (source.size() == count)
-                            std::memcpy(&(*target)[base], source.data(), count * sizeof(source.front()));
-                    };
-                    if (indexed)
-                        std::fill_n(&(*ids)[base], count, key.second);
-                    copy(mesh->mPositions, positions);
-                    copy(mesh->mNormals, normals);
-                    copy(mesh->mColors, colors);
-                    copy(mesh->mUV, uv);
-                    std::transform(mesh->mIndices.begin(), mesh->mIndices.end(), &(*indices)[first],
-                        [base](unsigned i) { return base + i; });
                     const auto& c = mesh->mBounds.mCenter;
                     draw->mSphere = vsg::dsphere(c.x, c.y, c.z, mesh->mBounds.mRadius);
                     // Camera-facing geometry rotates about its origin. Bound
@@ -478,9 +550,7 @@ namespace MWRender
                             = vsg::dsphere(vsg::dvec3{}, vsg::length(draw->mSphere.center) + draw->mSphere.radius);
                     // The packed draw spans many meshes, so replace its candidate
                     // triangles for each range before expanding the placements.
-                    draw->mFaces.clear();
-                    if (runs.begin()->second.front()->mSolid)
-                        draw->occluders(*positions, *indices, first, length);
+                    draw->mFaces = geometry.mFaces[range++];
                     for (const auto& [page, instances] : runs)
                     {
                         for (size_t i = 0; i < instances.size();)
@@ -496,36 +566,34 @@ namespace MWRender
                             }
                         }
                     }
-                    base += count;
                     first += length;
                 }
                 auto state = vsg::StateGroup::create();
                 state->add(mPagePipelines[indexed ? indexedMode : 0]);
-                state->add(material.second);
-                vsg::DataList arrays{ positions, normals, colors, uv };
-                if (indexed)
-                    arrays.push_back(ids);
-                draw->assignArrays(arrays);
-                draw->assignIndices(indices);
-                draw->indexCount = elements;
+                state->add(binding);
+                draw->assignPageGeometry(geometry.mArrays, geometry.mIndices);
+                draw->indexCount = first;
                 // Shadow depth uses coverage, never blend order. Share the same
                 // vertex/index arrays and use compacted GPU instances per cascade.
                 state->addChild(draw);
                 if (blended)
                 {
-                    blended->finish(arrays, indices);
+                    blended->finish(*draw);
                     auto color = vsg::StateGroup::create();
-                    color->add(mPagePipelines[material.first]);
-                    color->add(material.second);
+                    color->add(mPagePipelines[mode]);
+                    color->add(binding);
                     color->addChild(blended);
                     root.addChild(color);
-                    if (material.first == 2)
+                    if (mode == 2)
                         continue;
                 }
                 else
                     root.addChild(state);
                 casters.addChild(state);
             }
+            mGeometry.swap(next);
+            if (std::getenv("NUMIDIUM_STREAM_PROFILE"))
+                Log(Debug::Info) << "VSG geometry reuse: " << reused << " of " << mGeometry.size();
         }
     };
 
@@ -536,6 +604,14 @@ namespace MWRender
     }
 
     VsgPages::~VsgPages() = default;
+
+    void VsgPages::shareGeometry(const VsgPages& source)
+    {
+        // Share immutable vertex/index allocations only. Visibility, sort
+        // buffers and transforms belong to their individual frame branches.
+        if (mImpl->mGeometry.empty())
+            mImpl->mGeometry = source.mImpl->mGeometry;
+    }
 
     void VsgPages::build(std::span<const PageInstance* const> placements, vsg::Group& root, vsg::Group& casters)
     {

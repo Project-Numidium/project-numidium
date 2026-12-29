@@ -12,6 +12,8 @@
 #include <components/render/hierarchy.hpp>
 #include <vsg/all.h>
 
+#include <algorithm>
+
 namespace MWRender
 {
     namespace
@@ -74,6 +76,7 @@ namespace MWRender
         bool mSeen = false;
 
         vsg::ref_ptr<vsg::Switch> mOnce;
+        vsg::ref_ptr<vsg::View> mMapView;
         vsg::ref_ptr<vsg::Group> mWorld;
 
         Target(Render::UiTexturePtr texture, vsg::Device* device, unsigned w, unsigned h)
@@ -88,20 +91,29 @@ namespace MWRender
             mRender->clearValues.resize(2);
         }
 
-        Target(Render::UiTexturePtr texture, vsg::Device* device, const MapView& map, const VsgScene& scene)
-            : Target(texture, device, map.mWidth, map.mWidth)
+        Target(vsg::Device* device, unsigned width, const VsgScene& scene, const Target* shared)
+            : Target({}, device, width, width)
         {
             mWorld = scene.root();
             mOnce = vsg::Switch::create();
-            mOnce->addChild(true, mRender);
+            mOnce->addChild(false, mRender);
+            auto camera = vsg::Camera::create(mProjection, mLook, vsg::ViewportState::create(0, 0, width, width));
+            mMapView = sceneView(camera, scene.mapRoot(), ScenePass::Map);
+            if (shared)
+                mMapView->share(*shared->mMapView);
+            mRender->addChild(mMapView);
+        }
+
+        void setTile(Render::UiTexturePtr texture, const MapView& map)
+        {
+            mTexture = texture;
+            mOnce->setAllChildren(true);
             PreviewView view{};
             view.mProjection = map.mProjection;
             view.mView = map.mView;
             view.mClear = { 0, 0, 0, 1 };
             setCamera(view);
-            auto camera
-                = vsg::Camera::create(mProjection, mLook, vsg::ViewportState::create(0, 0, map.mWidth, map.mWidth));
-            mRender->addChild(sceneView(camera, scene.mapRoot(), ScenePass::Map));
+
             Log(Debug::Verbose) << "VSG local map tile: " << map.mWidth;
         }
 
@@ -152,8 +164,8 @@ namespace MWRender
 
     bool VsgPreviews::needsMap() const
     {
-        for (const auto& [texture, target] : mTargets)
-            if (target->mOnce && target->mOnce->children.front().mask)
+        for (const auto& target : mMapSlots)
+            if (target->mOnce->children.front().mask)
                 return true;
         return false;
     }
@@ -161,12 +173,18 @@ namespace MWRender
     bool VsgPreviews::update(
         vsg::Window& window, const VsgScene* scene, std::span<const MyGUIPlatform::Batch> batches, unsigned frame)
     {
-        bool changed = false;
+        bool changed
+            = std::erase_if(mMapSlots, [&](const auto& slot) { return !scene || slot->mWorld != scene->root(); }) != 0;
         for (auto& [texture, target] : mTargets)
-        {
             target->mSeen = false;
-            if (target->mOnce)
-                target->mOnce->setAllChildren(false);
+        // Keep the compiled views when the minimap crosses a tile boundary.
+        // Reserve existing references before assigning any free slot.
+        for (auto& slot : mMapSlots)
+        {
+            slot->mOnce->setAllChildren(false);
+            if (slot->mTexture
+                && std::ranges::none_of(batches, [&](const auto& batch) { return batch.mTexture == slot->mTexture; }))
+                slot->mTexture.reset();
         }
         for (const auto& batch : batches)
         {
@@ -176,13 +194,21 @@ namespace MWRender
             {
                 if (!scene)
                     continue;
-                auto& tile = mTargets[batch.mTexture.get()];
-                if (!tile || tile->mWorld != scene->root())
+                if (find(batch.mTexture.get()))
+                    continue;
+                const auto matches = [&](const auto& slot) { return slot->mColor->image->extent.width == map->mWidth; };
+                auto available = std::ranges::find_if(
+                    mMapSlots, [&](const auto& slot) { return !slot->mTexture && matches(slot); });
+                if (available == mMapSlots.end())
                 {
-                    tile = std::make_shared<Target>(batch.mTexture, window.getDevice().get(), *map, *scene);
+                    const auto old = std::ranges::find_if(mMapSlots, matches);
+                    const auto* shared = old == mMapSlots.end() ? nullptr : old->get();
+                    mMapSlots.push_back(
+                        std::make_shared<Target>(window.getDevice().get(), map->mWidth, *scene, shared));
+                    available = std::prev(mMapSlots.end());
                     changed = true;
                 }
-                tile->mSeen = true;
+                (*available)->setTile(batch.mTexture, *map);
                 continue;
             }
             auto view = describePreview(*batch.mTexture);
@@ -197,20 +223,41 @@ namespace MWRender
             if (!target->mSeen)
                 changed |= target->update(*view, frame);
         }
+        // A corner can expose four tiles at once. Bound the spare image
+        // budget and release extra views after large map requests.
+        if (!mMapSlots.empty())
+        {
+            const auto width = mMapSlots.front()->mColor->image->extent.width;
+            const size_t reserve = width <= 512 ? 4 : 1;
+            while (mMapSlots.size() < reserve)
+            {
+                mMapSlots.push_back(
+                    std::make_shared<Target>(window.getDevice().get(), width, *scene, mMapSlots.front().get()));
+                changed = true;
+            }
+            for (size_t i = mMapSlots.size(); i > 0 && mMapSlots.size() > reserve; --i)
+                if (!mMapSlots[i - 1]->mTexture)
+                {
+                    mMapSlots.erase(mMapSlots.begin() + (i - 1));
+                    changed = true;
+                }
+        }
         return std::erase_if(mTargets, [](const auto& entry) { return !entry.second->mSeen; }) != 0 || changed;
     }
 
     void VsgPreviews::attach(vsg::CommandGraph& graph) const
     {
+        for (const auto& slot : mMapSlots)
+            graph.addChild(slot->mOnce);
         for (const auto& [texture, target] : mTargets)
-            if (target->mOnce)
-                graph.addChild(target->mOnce);
-            else
-                graph.addChild(target->mRender);
+            graph.addChild(target->mRender);
     }
 
     vsg::ref_ptr<vsg::ImageView> VsgPreviews::find(const Render::UiTexture* texture) const
     {
+        for (const auto& slot : mMapSlots)
+            if (slot->mTexture.get() == texture)
+                return slot->mColor;
         if (auto it = mTargets.find(texture); it != mTargets.end())
             return it->second->mColor;
         return {};

@@ -10,6 +10,7 @@
 #include "vsgui.hpp"
 
 #include <components/debug/debuglog.hpp>
+#include <components/misc/streamingprofile.hpp>
 #include <components/myguiplatform/uibatch.hpp>
 #include <components/sdlutil/display.hpp>
 #include <components/sdlutil/sdlvideowrapper.hpp>
@@ -544,6 +545,7 @@ namespace MWRender
                 // The detached frame graph is read-only until the compile finishes.
                 // UI staging uses a separate context and does not mutate graph topology.
                 return std::async(std::launch::async, [this, rebuild, changes = std::move(changes)] {
+                    Misc::StreamingProfile profile(rebuild ? "renderer.rebuild" : "renderer.compileBranches");
                     if (!rebuild)
                         compileBranches(changes);
                     else if (const auto result = mViewer->compile(); !result)

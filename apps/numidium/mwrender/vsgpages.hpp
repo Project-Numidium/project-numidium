@@ -50,6 +50,7 @@ namespace MWRender
         VsgPages(vsg::ref_ptr<vsg::Camera> camera, vsg::ref_ptr<vsg::PipelineLayout> layout,
             vsg::ref_ptr<vsg::DescriptorBuffer> lights, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount);
         ~VsgPages();
+        void shareGeometry(const VsgPages& source);
         void build(std::span<const PageInstance* const> placements, vsg::Group& root, vsg::Group& casters);
         void prepare(const AuxiliaryViews& views, unsigned slot);
         vsg::ref_ptr<vsg::Group> compute() const;

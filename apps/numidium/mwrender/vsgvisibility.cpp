@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstdlib>
+#include <cstring>
 #include <stdexcept>
 
 #include "paged_visibility.comp.hpp"
@@ -35,6 +36,31 @@ namespace MWRender
                 bytes -= length;
                 offset += length;
             }
+        }
+
+        // Compare only immutable inputs, never GPU-written visibility flags or counters.
+        template <class T>
+        size_t uploadChanges(VkCommandBuffer cmd, VkBuffer buffer, VkDeviceSize offset, const std::vector<T>& data,
+            const std::vector<T>* previous)
+        {
+            const auto bytes = std::as_bytes(std::span(data));
+            const auto old = previous ? std::as_bytes(std::span(*previous)) : std::span<const std::byte>{};
+            // Coalesce adjacent changes so even a fully replaced page uses
+            // the maximum inline transfer size.
+            size_t first = 0, skipped = 0;
+            for (size_t start = 0; start < bytes.size() && start < old.size(); start += 4096)
+            {
+                const size_t size = std::min<size_t>(4096, bytes.size() - start);
+                if (start + size <= old.size() && std::memcmp(old.data() + start, bytes.data() + start, size) == 0)
+                {
+                    upload(cmd, buffer, offset + first, bytes.data() + first, start - first);
+                    first = start + size;
+                    skipped += size;
+                }
+            }
+            if (first < bytes.size())
+                upload(cmd, buffer, offset + first, bytes.data() + first, bytes.size() - first);
+            return bytes.size() - skipped;
         }
 
         void barrier(VkCommandBuffer cmd, VkPipelineStageFlags from, VkAccessFlags writes, VkPipelineStageFlags to,
@@ -105,9 +131,10 @@ namespace MWRender
 
     VsgVisibility::VsgVisibility(vsg::ref_ptr<vsg::Camera> camera, const VsgVisibility* previous,
         PFN_vkCmdDrawIndexedIndirectCountKHR drawCompact)
-        : mCamera(camera)
-        , mDrawCompact(drawCompact)
+        : mDrawCompact(drawCompact)
+        , mCamera(camera)
         , mPipeline(previous ? previous->mPipeline : nullptr)
+        , mPrevious(previous && previous->mRegions && !previous->mInitial ? previous : nullptr)
         , mOcclusion(!std::getenv("NUMIDIUM_VSG_NO_OCCLUSION"))
         , mMeasureOcclusion(std::getenv("NUMIDIUM_VSG_OCCLUSION_STATS") != nullptr)
     {
@@ -211,10 +238,21 @@ namespace MWRender
         mFaceCount = static_cast<uint32_t>(mFaces.size());
         vsg::DescriptorSetLayoutBindings bindings;
         vsg::Descriptors descriptors;
-        const auto allocate = [&](VkDeviceSize bytes, VkBufferUsageFlags usage,
+        // Each scenery slot owns its own buffers. The record barrier orders
+        // writes after earlier submissions. Host-mapped order lists stay private.
+        unsigned reused = 0;
+        const auto allocate = [&](VkDeviceSize bytes, VkBufferUsageFlags usage, vsg::ref_ptr<vsg::Buffer> buffer,
                                   VkMemoryPropertyFlags properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) {
-            auto buffer = vsg::createBufferAndMemory(context.device.get(), bytes,
-                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | usage, VK_SHARING_MODE_EXCLUSIVE, properties);
+            if (buffer && buffer->size >= bytes && buffer->size / 4 <= bytes)
+                ++reused;
+            else
+            {
+                const auto capacity = !mPages.empty() && properties == VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
+                    ? (bytes + bytes / 8 + 255) & ~VkDeviceSize(255)
+                    : bytes;
+                buffer = vsg::createBufferAndMemory(context.device.get(), capacity,
+                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | usage, VK_SHARING_MODE_EXCLUSIVE, properties);
+            }
             if (!buffer)
                 throw std::runtime_error("Cannot allocate VSG visibility storage");
             const auto binding = static_cast<uint32_t>(bindings.size());
@@ -224,12 +262,14 @@ namespace MWRender
                     binding, 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER));
             return buffer;
         };
-        mInput = allocate(mInstances.size() * sizeof(Instance), VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        mInput = allocate(mInstances.size() * sizeof(Instance), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            mPrevious ? mPrevious->mInput : nullptr);
         // One allocation per output, with non-overlapping runs per view.
         // Switching effects does not invalidate the compiled model resources.
         const VkDeviceSize transformStride = mInstances.size() * sizeof(vsg::mat4);
         const VkDeviceSize commandStride = mBatches * sizeof(VkDrawIndexedIndirectCommand);
-        auto transforms = allocate(scenePassCount * transformStride, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        auto transforms = allocate(scenePassCount * transformStride, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+            mPrevious ? mPrevious->mMeshes.front()->mTransforms : nullptr);
         const auto& limits = context.device->getPhysicalDevice()->getProperties().limits;
         const VkDeviceSize commandCount = scenePassCount * VkDeviceSize(mBatches) + 2ull * mBlendCount;
         VkDeviceSize commandBytes = commandCount * sizeof(VkDrawIndexedIndirectCommand);
@@ -253,9 +293,11 @@ namespace MWRender
             commandBytes += counters;
             Log(Debug::Verbose) << "VSG compact indirect groups: " << mMeshes.size();
         }
-        mCommands = allocate(commandBytes, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        mCommands = allocate(commandBytes, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            mPrevious ? mPrevious->mCommands : nullptr);
         mDepth = allocate(hierarchyBytes + mFaces.size() * sizeof(IndirectMesh::Face),
-            VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+            VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            mPrevious ? mPrevious->mDepth : nullptr);
         // The two fenced readback records follow any transparent order lists.
         // Non-paged models need no additional shader binding or storage descriptor.
         constexpr auto host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
@@ -265,9 +307,12 @@ namespace MWRender
             if (mBatches >= (1u << 22))
                 throw std::runtime_error("Too many transparent page runs");
             readbackBytes += 4ull * (1 + mBlendCount) * sizeof(vsg::uivec4);
-            mOrder
-                = allocate(readbackBytes, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, host);
-            mRegions = allocate(mPages.size() * sizeof(Page), VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+            mOrder = allocate(
+                readbackBytes, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, nullptr, host);
+            mRegions = allocate(mPages.size() * sizeof(Page), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                mPrevious ? mPrevious->mRegions : nullptr);
+            if (std::getenv("NUMIDIUM_STREAM_PROFILE"))
+                Log(Debug::Info) << "VSG page buffer reuse: " << reused << " of 5";
         }
         else
             mOrder = vsg::createBufferAndMemory(
@@ -431,11 +476,25 @@ namespace MWRender
         const auto depth = mDepth->vk(command.deviceID);
         if (mInitial)
         {
-            upload(cmd, input, 0, mInstances.data(), mInstances.size() * sizeof(Instance));
-            if (!mPages.empty())
+            if (mRegions)
+            {
+                const auto instances = uploadChanges(cmd, input, 0, mInstances,
+                    mPrevious && mInput == mPrevious->mInput ? &mPrevious->mInstances : nullptr);
+                const auto faces = uploadChanges(cmd, depth, hierarchyBytes, mFaces,
+                    mPrevious && mDepth == mPrevious->mDepth ? &mPrevious->mFaces : nullptr);
                 upload(cmd, mRegions->vk(command.deviceID), 0, mPages.data(), mPages.size() * sizeof(Page));
-            upload(cmd, depth, hierarchyBytes, mFaces.data(), mFaces.size() * sizeof(IndirectMesh::Face));
-            std::vector<IndirectMesh::Face>().swap(mFaces);
+                if (std::getenv("NUMIDIUM_STREAM_PROFILE"))
+                    Log(Debug::Info) << "VSG page input bytes: " << instances + faces << " of "
+                                     << mInstances.size() * sizeof(Instance)
+                            + mFaces.size() * sizeof(IndirectMesh::Face);
+                mPrevious = {};
+            }
+            else
+            {
+                upload(cmd, input, 0, mInstances.data(), mInstances.size() * sizeof(Instance));
+                upload(cmd, depth, hierarchyBytes, mFaces.data(), mFaces.size() * sizeof(IndirectMesh::Face));
+                std::vector<IndirectMesh::Face>().swap(mFaces);
+            }
             mInitial = false;
         }
         else if (!mDirty.empty())

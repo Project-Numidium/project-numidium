@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import statistics
 import subprocess
 import tempfile
 import uuid
@@ -121,6 +122,20 @@ fallback=Movies_Company_Logo,missing.bik
     for i, name in enumerate(("present interval", "local simulation", "scene", "compile"), 1):
         values = [float(row[i]) for row in samples if row[i] != "nil"]
         print(name, "peak ms after warm-up", round(max(values), 2))
+        if i == 1:
+            percentiles = statistics.quantiles(values, n=100)
+            print("sampled intervals", len(values), "median ms", round(statistics.median(values), 2),
+                  "p95 ms", round(percentiles[94], 2), "p99 ms", round(percentiles[98], 2))
+    for name in ("geometry reuse", "page buffer reuse", "page input bytes"):
+        counts = re.findall(rf"VSG {name}: (\d+) of (\d+)", text)
+        # Each alternating scenery branch needs an initial allocation.
+        if len(counts) > 2:
+            total, possible = (sum(map(int, column)) for column in zip(*counts[2:]))
+            print(name, "after first two selections", total, "of", possible)
+            if args.check_reuse and name != "page input bytes" and not total:
+                raise SystemExit(f"No {name} in {log}")
+        elif args.check_reuse:
+            raise SystemExit(f"Too few scenery updates for {name} in {log}")
 
 
 if __name__ == "__main__":
@@ -130,6 +145,7 @@ if __name__ == "__main__":
     parser.add_argument("--world", type=uuid.UUID, required=True)
     parser.add_argument("--snapshot", default="Autosave")
     parser.add_argument("--seconds", type=int, default=16)
+    parser.add_argument("--check-reuse", action="store_true", help="Require repeated paged scenery updates")
     options = parser.parse_args()
     root = Path(__file__).resolve().parents[1] / "ai-tests"
     root.mkdir(exist_ok=True)

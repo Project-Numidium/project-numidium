@@ -4,6 +4,7 @@
 #include <components/myguiplatform/uipresenter.hpp>
 #include <components/render/uitexture.hpp>
 #include <map>
+#include <vector>
 #include <vsg/app/CommandGraph.h>
 #include <vsg/state/ImageView.h>
 
@@ -14,6 +15,7 @@ namespace MWRender
     {
         struct Target;
         std::map<const Render::UiTexture*, std::shared_ptr<Target>> mTargets;
+        std::vector<std::shared_ptr<Target>> mMapSlots;
 
     public:
         bool needsMap() const;

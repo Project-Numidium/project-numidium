@@ -715,11 +715,13 @@ namespace MWRender
     }
     VsgActors::~VsgActors() = default;
 
-    void VsgActors::sharePageImages(const VsgActors& source)
+    void VsgActors::sharePageResources(const VsgActors& source)
     {
-        // Seed a cold staging branch with the live branch's compiled, immutable textures.
+        // Seed a cold staging branch with the live branch's compiled, immutable resources.
         if (mImpl->mImages.empty())
             mImpl->mImages = source.mImpl->mImages;
+        if (mImpl->mPages && source.mImpl->mPages)
+            mImpl->mPages->shareGeometry(*source.mImpl->mPages);
     }
 
     void VsgActors::enablePaging(vsg::ref_ptr<vsg::Camera> camera, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount)
