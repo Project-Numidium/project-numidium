@@ -95,8 +95,7 @@ namespace MWRender
         void addPartGroup(int group, int priority, const std::vector<ESM::PartReference>& parts,
             bool enchantedGlow = false, osg::Vec4f* glowColor = nullptr);
 
-
-        osg::ref_ptr<RotateController> mFirstPersonNeckController;
+        std::shared_ptr<RotateController> mFirstPersonNeckController;
 
         static bool isFemalePart(const ESM::BodyPart* bodypart);
         static NpcType getNpcType(const MWWorld::Ptr& ptr);
@@ -148,7 +147,7 @@ namespace MWRender
         void releaseArrow(float attackStrength, float attackWindUp) override;
 
         osg::Group* getArrowBone() override;
-        osg::Node* getWeaponNode() override;
+        const PartHolder* weaponPart() const override;
         Resource::ResourceSystem* getResourceSystem() override;
 
         // WeaponAnimation

@@ -30,6 +30,7 @@ namespace MWRender
             const MWWorld::Ptr& ptr, osg::ref_ptr<osg::Group> parentNode, Resource::ResourceSystem* resourceSystem);
 
     private:
+        std::vector<PartHolderPtr> mParts;
         void insertPart(std::string_view model);
 
         // Works for FO3/FNV/TES5

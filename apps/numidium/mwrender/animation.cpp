@@ -13,11 +13,9 @@
 #include <osgParticle/ParticleSystem>
 
 #include <osgAnimation/Bone>
-#include <osgAnimation/UpdateBone>
 
 #include <components/debug/debuglog.hpp>
 
-#include <components/nifosg/particle.hpp>
 
 #include <components/resource/animblendrulesmanager.hpp>
 #include <components/resource/keyframemanager.hpp>
@@ -339,59 +337,6 @@ namespace
         std::string_view mEffectId;
     };
 
-    void assignBoneBlendCallbackRecursive(MWRender::BoneAnimBlendController* controller, osg::Node* parent, bool isRoot)
-    {
-        // Attempt to cast node to an osgAnimation::Bone
-        if (!isRoot && dynamic_cast<osgAnimation::Bone*>(parent))
-        {
-            // Wrapping in a custom callback object allows for nested callback chaining, otherwise it has link to self
-            // issues we need to share the base BoneAnimBlendController as that contains blending information and is
-            // guaranteed to update before
-            osgAnimation::Bone* bone = static_cast<osgAnimation::Bone*>(parent);
-            osg::ref_ptr<osg::Callback> cb = new MWRender::BoneAnimBlendControllerWrapper(controller, bone);
-
-            // Ensure there is no other AnimBlendController - this can happen when using
-            // multiple animations with different roots, such as NPC animation
-            osg::Callback* updateCb = bone->getUpdateCallback();
-            while (updateCb)
-            {
-                if (dynamic_cast<MWRender::BoneAnimBlendController*>(updateCb))
-                {
-                    osg::ref_ptr<osg::Callback> nextCb = updateCb->getNestedCallback();
-                    bone->removeUpdateCallback(updateCb);
-                    updateCb = nextCb;
-                }
-                else
-                {
-                    updateCb = updateCb->getNestedCallback();
-                }
-            }
-
-            // Find UpdateBone callback and bind to just after that (order is important)
-            // NOTE: if it doesn't have an UpdateBone callback, we shouldn't be doing blending!
-            updateCb = bone->getUpdateCallback();
-            while (updateCb)
-            {
-                if (dynamic_cast<osgAnimation::UpdateBone*>(updateCb))
-                {
-                    // Override the immediate callback after the UpdateBone
-                    osg::ref_ptr<osg::Callback> lastCb = updateCb->getNestedCallback();
-                    updateCb->setNestedCallback(cb);
-                    if (lastCb)
-                        cb->setNestedCallback(lastCb);
-                    break;
-                }
-
-                updateCb = updateCb->getNestedCallback();
-            }
-        }
-
-        // Traverse child bones if this is a group
-        osg::Group* group = parent->asGroup();
-        if (group)
-            for (unsigned int i = 0; i < group->getNumChildren(); ++i)
-                assignBoneBlendCallbackRecursive(controller, group->getChild(i), false);
-    }
 }
 
 namespace MWRender
@@ -484,32 +429,6 @@ namespace MWRender
         }
     }
 
-    class ResetAccumRootCallback : public SceneUtil::NodeCallback<ResetAccumRootCallback, osg::MatrixTransform*>
-    {
-    public:
-        void operator()(osg::MatrixTransform* transform, osg::NodeVisitor* nv)
-        {
-            osg::Matrix mat = transform->getMatrix();
-            osg::Vec3f position = mat.getTrans();
-            position = osg::componentMultiply(mResetAxes, position);
-            mat.setTrans(position);
-            transform->setMatrix(mat);
-
-            traverse(transform, nv);
-        }
-
-        void setAccumulate(const osg::Vec3f& accumulate)
-        {
-            // anything that accumulates (1.f) should be reset in the callback to (0.f)
-            mResetAxes.x() = accumulate.x() != 0.f ? 0.f : 1.f;
-            mResetAxes.y() = accumulate.y() != 0.f ? 0.f : 1.f;
-            mResetAxes.z() = accumulate.z() != 0.f ? 0.f : 1.f;
-        }
-
-    private:
-        osg::Vec3f mResetAxes;
-    };
-
     Animation::Animation(
         const MWWorld::Ptr& ptr, osg::ref_ptr<osg::Group> parentNode, Resource::ResourceSystem* resourceSystem)
         : mInsert(std::move(parentNode))
@@ -554,9 +473,6 @@ namespace MWRender
     void Animation::setAccumulation(const osg::Vec3f& accum)
     {
         mAccumulate = accum;
-
-        if (mResetAccumRootCallback)
-            mResetAccumRootCallback->setAccumulate(mAccumulate);
     }
 
     // controllerName is used for Collada animated deforming models
@@ -643,14 +559,12 @@ namespace MWRender
 
         animsrc->mKeyframes = std::move(keyframes);
 
-        const NodeMap& nodeMap = getNodeMap();
         const auto& controllerMap = animsrc->mKeyframes->mKeyframeControllers;
         for (SceneUtil::KeyframeHolder::KeyframeControllerMap::const_iterator it = controllerMap.begin();
              it != controllerMap.end(); ++it)
         {
             std::string bonename = Misc::StringUtils::lowerCase(it->first);
-            NodeMap::const_iterator found = nodeMap.find(bonename);
-            if (found == nodeMap.end())
+            if (!jointIndex(bonename))
             {
                 Log(Debug::Warning) << "Warning: addAnimSource: can't find bone '" + bonename << "' in " << baseModel
                                     << " (referenced by " << kfname << ")";
@@ -674,29 +588,27 @@ namespace MWRender
             mSupportedAnimations.insert(group);
 
         SceneUtil::AssignControllerSourcesVisitor assignVisitor(mAnimationTimePtr[0]);
-        mObjectRoot->accept(assignVisitor);
+        bindings()->visitControllers(bindings()->index(*mObjectRoot), assignVisitor);
 
         // Determine the movement accumulation bone if necessary
-        if (!mAccumRoot)
+        if (mAccumRoot == Render::NoParent)
         {
             // Priority matters! bip01 is preferred.
             static const std::initializer_list<std::string_view> accumRootNames = { "bip01", "root bone" };
-            NodeMap::const_iterator found = nodeMap.end();
             for (const std::string_view& name : accumRootNames)
             {
-                found = nodeMap.find(name);
-                if (found == nodeMap.end())
+                if (!jointIndex(name))
                     continue;
                 for (SceneUtil::KeyframeHolder::KeyframeControllerMap::const_iterator it = controllerMap.begin();
                      it != controllerMap.end(); ++it)
                 {
                     if (Misc::StringUtils::ciEqual(it->first, name))
                     {
-                        mAccumRoot = found->second;
+                        mAccumRoot = mRig->find(name);
                         break;
                     }
                 }
-                if (mAccumRoot)
+                if (mAccumRoot != Render::NoParent)
                     break;
             }
         }
@@ -1018,72 +930,49 @@ namespace MWRender
         mTextKeyListener = listener;
     }
 
-    const Animation::NodeMap& Animation::getNodeMap() const
+    Render::SceneIndex Animation::jointIndex(std::string_view name) const
     {
-        if (!mRig && mObjectRoot)
+        if (!mObjectRoot)
+            return {};
+        if (!mRig)
         {
-            auto bindings = SceneUtil::indexJoints(*mObjectRoot, mRequiresBoneMap);
-            mNodeMap = SceneUtil::mapJoints(bindings);
-            mRig = std::make_unique<Render::Rig>(std::move(bindings.mRig));
+            auto joints = bindings()->joints(mRequiresBoneMap);
+            mJointIndices = std::move(joints.mIndices);
+            mRig = std::make_unique<Render::Rig>(std::move(joints.mRig));
         }
-        return mNodeMap;
+        const auto joint = mRig->find(name);
+        if (joint == Render::NoParent || !mBindings->scene().contains(mJointIndices[joint]))
+            return {};
+        return mJointIndices[joint];
     }
 
-    template <typename ControllerType>
-    inline osg::Callback* Animation::handleBlendTransform(const osg::ref_ptr<osg::Node>& node,
-        osg::ref_ptr<SceneUtil::KeyframeController> keyframeController,
-        std::map<osg::ref_ptr<osg::Node>, osg::ref_ptr<ControllerType>>& blendControllers,
-        const AnimBlendStateData& stateData, const std::shared_ptr<const SceneUtil::AnimBlendRules>& blendRules,
-        const AnimState& active)
+    osg::Group* Animation::jointGroup(std::string_view name) const
     {
-        osg::ref_ptr<ControllerType> animController;
-        if (blendControllers.contains(node))
-        {
-            animController = blendControllers.at(node);
-            animController->setKeyframeTrack(keyframeController, stateData, blendRules);
-        }
-        else
-        {
-            animController = new ControllerType(keyframeController, stateData, blendRules);
-            blendControllers.emplace(node, animController);
+        const auto id = jointIndex(name);
+        return id ? mBindings->node(id)->asGroup() : nullptr;
+    }
 
-            if constexpr (std::is_same_v<ControllerType, BoneAnimBlendController>)
-                assignBoneBlendCallbackRecursive(animController, node, true);
-        }
+    AnimationPose& Animation::pose()
+    {
+        if (!mPose)
+            mPose = std::make_unique<AnimationPose>(*bindings());
+        return *mPose;
+    }
 
-        keyframeController->mTime = active.mTime;
-
-        osg::Callback* asCallback = animController->getAsCallback();
-        if constexpr (std::is_same_v<ControllerType, BoneAnimBlendController>)
-        {
-            // IMPORTANT: we must gather all transforms at point of change before next update
-            // instead of at the root update callback because the root bone may require blending.
-            if (animController->getBlendTrigger())
-                animController->gatherRecursiveBoneTransforms(static_cast<osgAnimation::Bone*>(node.get()));
-
-            // Register blend callback after the initial animation callback
-            node->addUpdateCallback(asCallback);
-            mActiveControllers.emplace_back(node, asCallback);
-
-            return keyframeController->getAsCallback();
-        }
-        else
-            return asCallback;
+    void Animation::updatePose(double time, unsigned frame)
+    {
+        if (!mObjectRoot || (mSkeleton && !mSkeleton->shouldUpdate(frame)))
+            return;
+        if (!mPose && !mBindings && !mObjectRoot->getUpdateCallback()
+            && !mObjectRoot->getNumChildrenRequiringUpdateTraversal())
+            return;
+        pose().update(time, Misc::Convert::toGlm(mAccumulate));
     }
 
     void Animation::resetActiveGroups()
     {
-        // remove all previous external controllers from the scene graph
-        for (auto it = mActiveControllers.begin(); it != mActiveControllers.end(); ++it)
-        {
-            osg::Node* node = it->first;
-            node->removeUpdateCallback(it->second);
-
-            // Should be no longer needed with OSG 3.4
-            it->second->setNestedCallback(nullptr);
-        }
-
-        mActiveControllers.clear();
+        if (mPose)
+            mPose->clearTracks();
 
         mAccumCtrl = nullptr;
 
@@ -1115,42 +1004,16 @@ namespace MWRender
                 for (AnimSource::ControllerMap::iterator it = animsrc->mControllerMap[blendMask].begin();
                      it != animsrc->mControllerMap[blendMask].end(); ++it)
                 {
-                    osg::ref_ptr<osg::Node> node = getNodeMap().at(
-                        it->first); // this should not throw, we already checked for the node existing in addAnimSource
-
-                    const bool useSmoothAnims = Settings::game().mSmoothAnimTransitions;
-
-                    osg::Callback* callback = it->second->getAsCallback();
-                    if (useSmoothAnims)
-                    {
-                        if (dynamic_cast<NifOsg::MatrixTransform*>(node.get()))
-                        {
-                            callback = handleBlendTransform<NifAnimBlendController>(node, it->second,
-                                mAnimBlendControllers, stateData, animsrc->mAnimBlendRules, active->second);
-                        }
-                        else if (dynamic_cast<osgAnimation::Bone*>(node.get()))
-                        {
-                            callback = handleBlendTransform<BoneAnimBlendController>(node, it->second,
-                                mBoneAnimBlendControllers, stateData, animsrc->mAnimBlendRules, active->second);
-                        }
-                    }
-
-                    node->addUpdateCallback(callback);
-                    mActiveControllers.emplace_back(node, callback);
-
-                    if (blendMask == 0 && node == mAccumRoot)
-                    {
+                    const auto id = jointIndex(it->first);
+                    if (!id)
+                        continue;
+                    const bool root
+                        = blendMask == 0 && mAccumRoot != Render::NoParent && id == mJointIndices[mAccumRoot];
+                    if (root)
                         mAccumCtrl = it->second;
-
-                        // make sure reset is last in the chain of callbacks
-                        if (!mResetAccumRootCallback)
-                        {
-                            mResetAccumRootCallback = new ResetAccumRootCallback;
-                            mResetAccumRootCallback->setAccumulate(mAccumulate);
-                        }
-                        mAccumRoot->addUpdateCallback(mResetAccumRootCallback);
-                        mActiveControllers.emplace_back(mAccumRoot, mResetAccumRootCallback);
-                    }
+                    const auto* rules
+                        = Settings::game().mSmoothAnimTransitions ? animsrc->mAnimBlendRules.get() : nullptr;
+                    pose().bind(id, *it->second, stateData, rules, root);
                 }
             }
         }
@@ -1230,7 +1093,7 @@ namespace MWRender
 
     float Animation::getVelocity(std::string_view groupname) const
     {
-        if (!mAccumRoot)
+        if (mAccumRoot == Render::NoParent)
             return 0.0f;
 
         std::map<std::string, float>::const_iterator found = mAnimVelocities.find(groupname);
@@ -1254,7 +1117,7 @@ namespace MWRender
         const AnimSource::ControllerMap& ctrls = (*animsrc)->mControllerMap[0];
         for (AnimSource::ControllerMap::const_iterator it = ctrls.begin(); it != ctrls.end(); ++it)
         {
-            if (Misc::StringUtils::ciEqual(it->first, mAccumRoot->getName()))
+            if (Misc::StringUtils::ciEqual(it->first, (*mRig)[mAccumRoot].mName))
             {
                 velocity = calcAnimVelocity(keys, it->second, mAccumulate, groupname);
                 break;
@@ -1275,7 +1138,7 @@ namespace MWRender
                 const AnimSource::ControllerMap& ctrls2 = (*animiter)->mControllerMap[0];
                 for (AnimSource::ControllerMap::const_iterator it = ctrls2.begin(); it != ctrls2.end(); ++it)
                 {
-                    if (Misc::StringUtils::ciEqual(it->first, mAccumRoot->getName()))
+                    if (Misc::StringUtils::ciEqual(it->first, (*mRig)[mAccumRoot].mName))
                     {
                         velocity = calcAnimVelocity(keys2, it->second, mAccumulate, groupname);
                         break;
@@ -1499,16 +1362,16 @@ namespace MWRender
             if (mTransparencyUpdater)
                 mObjectRoot->removeCullCallback(mTransparencyUpdater);
             previousStateset = mObjectRoot->getStateSet();
-            mObjectRoot->getParent(0)->removeChild(mObjectRoot);
+            mInsert->removeChild(mObjectRoot);
         }
         mObjectRoot = nullptr;
         mSkeleton = nullptr;
 
-        mNodeMap.clear();
+        mJointIndices.clear();
         mRig.reset();
-        mNifRecordIndexToNodePath.clear();
-        mActiveControllers.clear();
-        mAccumRoot = nullptr;
+        mPose.reset();
+        mBindings.reset();
+        mAccumRoot = Render::NoParent;
         mAccumCtrl = nullptr;
 
         std::string defaultSkeleton;
@@ -1667,11 +1530,9 @@ namespace MWRender
             parentNode = mInsert;
         else
         {
-            NodeMap::const_iterator found = getNodeMap().find(bonename);
-            if (found == getNodeMap().end())
+            parentNode = jointGroup(bonename);
+            if (!parentNode)
                 throw std::runtime_error("Can't find bone " + std::string{ bonename });
-
-            parentNode = found->second;
         }
 
         osg::ref_ptr<osg::MatrixTransform> trans = new osg::MatrixTransform;
@@ -1802,19 +1663,15 @@ namespace MWRender
 
     const osg::Node* Animation::getNode(std::string_view name) const
     {
-        NodeMap::const_iterator found = getNodeMap().find(name);
-        if (found == getNodeMap().end())
-            return nullptr;
-        else
-            return found->second;
+        return jointGroup(name);
     }
 
     std::optional<osg::Matrixf> Animation::getNodeWorldTransform(std::string_view name) const
     {
-        const osg::Node* node = getNode(name);
-        if (node == nullptr)
+        const auto id = jointIndex(name);
+        if (!id)
             return std::nullopt;
-        return Misc::Convert::toOsg(glm::mat4(SceneUtil::actorTransform(*node)));
+        return Misc::Convert::toOsg(glm::mat4(nodeWorld(id)));
     }
 
     std::optional<osg::Matrixf> Animation::getHeadWorldTransform() const
@@ -1901,35 +1758,12 @@ namespace MWRender
         mRootController = addRotateController("bip01");
     }
 
-    osg::ref_ptr<RotateController> Animation::addRotateController(std::string_view bone)
+    std::shared_ptr<RotateController> Animation::addRotateController(std::string_view bone, bool requireTrack)
     {
-        auto iter = getNodeMap().find(bone);
-        if (iter == getNodeMap().end())
-            return nullptr;
-        osg::MatrixTransform* node = iter->second;
-
-        bool foundKeyframeCtrl = false;
-        osg::Callback* cb = node->getUpdateCallback();
-        while (cb)
-        {
-            if (dynamic_cast<NifAnimBlendController*>(cb) || dynamic_cast<BoneAnimBlendController*>(cb)
-                || dynamic_cast<SceneUtil::KeyframeController*>(cb))
-            {
-                foundKeyframeCtrl = true;
-                break;
-            }
-            cb = cb->getNestedCallback();
-        }
-        // Note: AnimBlendController also does the reset so if one is present - we should add the rotation node
-        // Without KeyframeController the orientation will not be reseted each frame, so
-        // RotateController shouldn't be used for such nodes.
-        if (!foundKeyframeCtrl)
-            return nullptr;
-
-        osg::ref_ptr<RotateController> controller(new RotateController(mObjectRoot.get()));
-        node->addUpdateCallback(controller);
-        mActiveControllers.emplace_back(node, controller);
-        return controller;
+        const auto id = jointIndex(bone);
+        if (!id)
+            return {};
+        return pose().rotate(id, requireTrack);
     }
 
     void Animation::setHeadPitch(float pitchRadians)
@@ -1959,18 +1793,37 @@ namespace MWRender
 
     std::optional<osg::Matrixf> Animation::getNodeTransformRelativeToBase(int nifRecordIndex)
     {
-        auto nodePathFound = mNifRecordIndexToNodePath.find(nifRecordIndex);
-        if (nodePathFound == mNifRecordIndexToNodePath.end())
+        if (!mObjectRoot || nifRecordIndex < 0)
+            return std::nullopt;
+        const auto id = bindings()->scene().record(static_cast<unsigned>(nifRecordIndex));
+        if (!id)
+            return std::nullopt;
+        return Misc::Convert::toOsg(glm::mat4(mBindings->scene().transform(id)));
+    }
+
+    const std::shared_ptr<SceneUtil::ActorBindings>& Animation::bindings() const
+    {
+        if (!mBindings)
         {
-            NifOsg::FindGroupByRecordIndex visitor(nifRecordIndex);
-            mInsert->accept(visitor);
-            if (!visitor.mFound)
-                return std::nullopt;
-            osg::NodePath nodePath = visitor.mFoundPath;
-            nodePath.erase(nodePath.begin());
-            nodePathFound = mNifRecordIndexToNodePath.emplace(nifRecordIndex, nodePath).first;
+            mBindings = std::make_shared<SceneUtil::ActorBindings>(*mObjectRoot);
+            if (mSkeleton)
+                mSkeleton->setBindings(mBindings);
         }
-        return osg::computeLocalToWorld(nodePathFound->second);
+        return mBindings;
+    }
+
+    glm::dmat4 Animation::nodeWorld(Render::SceneIndex index) const
+    {
+        // The actor placement is the boundary between model and world space.
+        osg::Matrixd placement;
+        if (const auto* transform = mInsert->asTransform())
+            transform->computeLocalToWorldMatrix(placement, nullptr);
+        return Misc::Convert::toGlmDouble(placement) * bindings()->scene().transform(index);
+    }
+
+    PartHolderPtr Animation::mount(osg::Group& parent, osg::Node& part, VFS::Path::NormalizedView model)
+    {
+        return std::make_unique<PartHolder>(bindings(), parent, part, model);
     }
 
     void Animation::removeFromSceneImpl()
@@ -2021,14 +1874,14 @@ namespace MWRender
 
     // ------------------------------------------------------
 
-    float Animation::AnimationTime::getValue(osg::NodeVisitor*)
+    float Animation::AnimationTime::getValue(double)
     {
         if (mTimePtr)
             return *mTimePtr;
         return 0.f;
     }
 
-    float EffectAnimationTime::getValue(osg::NodeVisitor*)
+    float EffectAnimationTime::getValue(double)
     {
         return mTime;
     }
@@ -2113,24 +1966,22 @@ namespace MWRender
 
     // ------------------------------
 
-    PartHolder::PartHolder(osg::ref_ptr<osg::Node> node, VFS::Path::NormalizedView model)
-        : mNode(std::move(node))
+    PartHolder::PartHolder(std::shared_ptr<SceneUtil::ActorBindings> scene, osg::Group& owner, osg::Node& part,
+        VFS::Path::NormalizedView model)
+        : mScene(std::move(scene))
+        , mIndex(mScene->mount(owner, part))
         , mModel(model)
     {
     }
 
+    osg::ref_ptr<osg::Node> PartHolder::getNode() const
+    {
+        return mScene->node(mIndex);
+    }
+
     PartHolder::~PartHolder()
     {
-        if (mNode.get() && !mNode->getNumParents())
-            Log(Debug::Verbose) << "Part \"" << mNode->getName() << "\" has no parents";
-
-        if (mNode.get() && mNode->getNumParents())
-        {
-            if (mNode->getNumParents() > 1)
-                Log(Debug::Verbose) << "Part \"" << mNode->getName() << "\" has multiple (" << mNode->getNumParents()
-                                    << ") parents";
-            mNode->getParent(0)->removeChild(mNode);
-        }
+        mScene->unmount(mIndex);
     }
 
     float Animation::AnimState::getCompletion() const

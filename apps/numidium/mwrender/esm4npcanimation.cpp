@@ -94,8 +94,9 @@ namespace MWRender
     {
         if (model.empty())
             return;
-        mResourceSystem->getSceneManager()->getInstance(
-            Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(model)), mObjectRoot.get());
+        const auto path = Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(model));
+        auto part = mResourceSystem->getSceneManager()->getInstance(path);
+        mParts.push_back(mount(*mObjectRoot, *part, path));
     }
 
     template <class Record>

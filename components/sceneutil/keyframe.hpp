@@ -12,7 +12,6 @@
 
 namespace SceneUtil
 {
-    /// @note Derived classes are expected to derive from osg::Callback and implement getAsCallback().
     class KeyframeController : public SceneUtil::Controller, public virtual osg::Object
     {
     public:
@@ -23,16 +22,9 @@ namespace SceneUtil
         {
         }
 
-        std::shared_ptr<float> mTime = std::make_shared<float>(0.0f);
-
         using KfTransform = Render::KeyTransform;
 
         virtual osg::Vec3f getTranslation(float time) const { return osg::Vec3f(); }
-
-        virtual KfTransform getCurrentTransformation(osg::NodeVisitor* nv) { return KfTransform(); }
-
-        /// @note We could drop this function in favour of osg::Object::asCallback from OSG 3.6 on.
-        virtual osg::Callback* getAsCallback() = 0;
     };
 
     /// Wrapper object containing the animation track and its KeyframeControllers.

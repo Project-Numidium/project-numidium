@@ -1,12 +1,12 @@
 #include "actorbindings.hpp"
 
+#include "controller.hpp"
 #include "riggeometry.hpp"
 #include "riggeometryosgaextension.hpp"
 #include "util.hpp"
 
 #include <components/misc/convert.hpp>
 
-#include <osg/Camera>
 #include <osgAnimation/Bone>
 
 #include <unordered_set>
@@ -19,7 +19,7 @@ namespace SceneUtil
         // Traverse the simulation inputs in file order, including inactive switch children.
         // The caller supplies the parent index to pass down, or nullopt to prune a branch.
         template <class Node, class Visit>
-        void scan(Node& root, Visit&& visit)
+        void scan(Node& root, Visit&& visit, bool includeMasked = false)
         {
             struct Entry
             {
@@ -30,7 +30,7 @@ namespace SceneUtil
             std::vector<Entry> stack;
             std::unordered_set<Node*> path;
             const auto enter = [&](Node& node, size_t parent) {
-                if (!node.getNodeMask() || path.contains(&node))
+                if ((!includeMasked && !node.getNodeMask()) || path.contains(&node))
                     return;
                 if (const auto index = visit(node, parent); index && node.asGroup())
                 {
@@ -54,34 +54,174 @@ namespace SceneUtil
         }
     }
 
-    glm::dmat4 actorTransform(const osg::Node& node, const osg::Node* root)
+    namespace
     {
-        glm::dmat4 result(1.);
-        // A single-parent chain is usual. Detect malformed cycles without allocating a path per query.
-        const osg::Node* slow = &node;
-        bool advance = false;
-        for (auto* current = &node; current; current = current->getNumParents() ? current->getParent(0) : nullptr)
+        glm::dmat4 localMatrix(const osg::Node& node)
         {
-            if (const auto* transform = current->asTransform())
-            {
-                const bool absolute = transform->getReferenceFrame() != osg::Transform::RELATIVE_RF;
-                if (dynamic_cast<const osg::Camera*>(current) && (absolute || !current->getNumParents()))
-                    break;
-                osg::Matrixd local;
+            osg::Matrixd local;
+            if (const auto* transform = node.asTransform())
                 transform->computeLocalToWorldMatrix(local, nullptr);
-                result = Misc::Convert::toGlmDouble(local) * result;
-                if (absolute)
-                    break;
+            return Misc::Convert::toGlmDouble(local);
+        }
+    }
+
+    ActorBindings::ActorBindings(osg::Node& root)
+    {
+        append(root, {});
+    }
+
+    ActorBindings::Index ActorBindings::append(osg::Node& root, Index owner)
+    {
+        const size_t start = mOrder.size();
+        scan(
+            root,
+            [&](osg::Node& node, size_t parent) -> std::optional<size_t> {
+                const auto* transform = node.asTransform();
+                const auto id = mScene.add(parent == Render::NoParent ? owner : mOrder[parent], localMatrix(node),
+                    transform && transform->getReferenceFrame() != osg::Transform::RELATIVE_RF);
+                if (id.mSlot >= mSources.size())
+                    mSources.resize(id.mSlot + 1);
+                mSources[id.mSlot] = &node;
+                mIndices.try_emplace(&node, id);
+                mOrder.push_back(id);
+                if (node.asGroup() && !node.getName().empty())
+                    mGroups[node.getName()].push_back(id);
+                unsigned record = 0;
+                // Record numbers are local to a file. Equipment cannot replace the actor's collision targets.
+                if (!owner && node.getUserValue("recordIndex", record))
+                    mScene.bindRecord(record, id);
+                return mOrder.size() - 1;
+            },
+            true);
+        ++mRevision;
+        return mOrder.at(start);
+    }
+
+    ActorBindings::Index ActorBindings::mount(osg::Group& parent, osg::Node& part)
+    {
+        const auto owner = index(parent);
+        if (!owner)
+            throw std::invalid_argument("Missing actor attachment parent");
+        if (index(part))
+            throw std::invalid_argument("Actor part is already mounted");
+        const auto id = append(part, owner);
+        mMounts.emplace(id.mSlot, owner);
+        if (!parent.addChild(&part))
+        {
+            unmount(id);
+            throw std::runtime_error("Cannot attach actor part");
+        }
+        return id;
+    }
+
+    void ActorBindings::unmount(Index part)
+    {
+        if (!mScene.contains(part) || !mMounts.contains(part.mSlot))
+            return;
+        const auto removed = mScene.remove(part);
+        // Detach nested mounts as well. Another consumer can still hold the removed mesh.
+        for (auto id : removed)
+        {
+            if (const auto it = mMounts.find(id.mSlot); it != mMounts.end())
+            {
+                mSources[it->second.mSlot]->asGroup()->removeChild(mSources[id.mSlot]);
+                mMounts.erase(it);
             }
-            if (current == root || !current->getNumParents())
-                break;
-            if (advance)
-                slow = slow->getParent(0);
-            advance = !advance;
-            if (current->getParent(0) == slow)
-                throw std::runtime_error("Cycle in actor attachment path");
+        }
+        for (auto id : removed)
+        {
+            auto& source = mSources[id.mSlot];
+            if (auto it = mGroups.find(source->getName()); it != mGroups.end())
+            {
+                std::erase(it->second, id);
+                if (it->second.empty())
+                    mGroups.erase(it);
+            }
+            if (index(*source) == id)
+                mIndices.erase(source.get());
+            source = nullptr;
+        }
+        std::erase_if(mOrder, [&](Index id) { return !mScene.contains(id); });
+        ++mRevision;
+    }
+
+    void ActorBindings::visitControllers(Index root, ControllerVisitor& visitor) const
+    {
+        if (!mScene.contains(root))
+            return;
+        std::vector<Index> pending{ root };
+        while (!pending.empty())
+        {
+            const auto id = pending.back();
+            pending.pop_back();
+            visitor.visitControllers(*node(id));
+            const auto children = mScene.children(id);
+            pending.insert(pending.end(), children.rbegin(), children.rend());
+        }
+    }
+
+    ActorBindings::Index ActorBindings::index(const osg::Node& node) const
+    {
+        const auto it = mIndices.find(&node);
+        return it == mIndices.end() ? Index{} : it->second;
+    }
+
+    osg::Node* ActorBindings::node(Index id) const
+    {
+        return mScene.contains(id) ? mSources[id.mSlot].get() : nullptr;
+    }
+
+    bool ActorBindings::owns(Index root, Index descendant) const
+    {
+        if (!mScene.contains(descendant))
+            return false;
+        for (auto step = descendant; step; step = mScene.parent(step))
+            if (step == root)
+                return true;
+        return false;
+    }
+
+    osg::Group* ActorBindings::group(std::string_view name, Index root) const
+    {
+        const auto it = mGroups.find(name);
+        if (it != mGroups.end())
+            for (auto id : it->second)
+                if ((!root || owns(root, id)) && node(id)->getNodeMask())
+                    return node(id)->asGroup();
+        return nullptr;
+    }
+
+    JointBindings ActorBindings::joints(bool bonesOnly) const
+    {
+        JointBindings result;
+        std::vector<size_t> parents(mSources.size(), Render::NoParent);
+        std::vector<bool> hidden(mSources.size());
+        for (const auto id : mOrder)
+        {
+            const auto parent = mScene.parent(id);
+            auto* source = node(id);
+            hidden[id.mSlot] = !source->getNodeMask() || (parent && hidden[parent.mSlot]);
+            if (hidden[id.mSlot])
+                continue;
+            const auto joint = parent ? parents[parent.mSlot] : Render::NoParent;
+            if (auto* transform = dynamic_cast<osg::MatrixTransform*>(source))
+            {
+                result.mSources.push_back(transform);
+                result.mIndices.push_back(id);
+                parents[id.mSlot] = result.mRig.add({ source->getName(), joint, glm::mat4(mScene.local(id)) },
+                    !bonesOnly || dynamic_cast<osgAnimation::Bone*>(source));
+            }
+            else
+                parents[id.mSlot] = joint;
         }
         return result;
+    }
+
+    void ActorBindings::publish(Index id, const glm::dmat4& matrix)
+    {
+        mScene.setLocal(id, matrix);
+        auto* target = node(id)->asTransform()->asMatrixTransform();
+        target->setMatrix(osg::Matrixd(&matrix[0][0]));
     }
 
     NodeMap mapJoints(const JointBindings& bindings)

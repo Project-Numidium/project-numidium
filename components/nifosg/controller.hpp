@@ -70,6 +70,7 @@ namespace NifOsg
         META_Object(NifOsg, GeomMorpherController)
 
         void operator()(SceneUtil::MorphGeometry*, osg::NodeVisitor*);
+        void sample(SceneUtil::MorphGeometry* node, float input);
 
     private:
         std::vector<FloatInterpolator> mKeyFrames;
@@ -96,9 +97,6 @@ namespace NifOsg
         META_Object(NifOsg, KeyframeController)
 
         osg::Vec3f getTranslation(float time) const override;
-        osg::Callback* getAsCallback() override { return this; }
-
-        KfTransform getCurrentTransformation(osg::NodeVisitor* nv) override;
         KfTransform sample(float time) const;
 
         void operator()(NifOsg::MatrixTransform*, osg::NodeVisitor*);
@@ -140,6 +138,7 @@ namespace NifOsg
         bool calculate(float time) const;
 
     public:
+        unsigned mask(float time) const { return calculate(time) ? ~0u : mMask; }
         VisController(const Nif::NiVisController* ctrl, unsigned int mask);
         VisController();
         VisController(const VisController& copy, const osg::CopyOp& copyop);
@@ -157,6 +156,7 @@ namespace NifOsg
         double mStartingTime{ 0 };
 
     public:
+        double angle(float input, double time);
         RollController(const Nif::NiRollController* interpolator);
         RollController() = default;
         RollController(const RollController& copy, const osg::CopyOp& copyop);
@@ -247,6 +247,7 @@ namespace NifOsg
                            public SceneUtil::Controller
     {
     public:
+        std::optional<osg::Vec3f> sample(float time) const;
         PathController(const Nif::NiPathController* ctrl);
         PathController() = default;
         PathController(const PathController& copy, const osg::CopyOp& copyop);
@@ -276,6 +277,8 @@ namespace NifOsg
         void operator()(NifOsg::MatrixTransform*, osg::NodeVisitor*);
 
         void setTarget(osg::Group* target);
+        osg::Group* target() const { return mTarget.get(); }
+        std::optional<osg::Quat> sample(osg::Vec3f direction, const osg::Matrixf& parentWorld) const;
 
         void remapTargets(const SceneUtil::CopyOp& copyop) override;
 

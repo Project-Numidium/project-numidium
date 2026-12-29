@@ -18,7 +18,8 @@ namespace SceneUtil
 
         META_Node(SceneUtil, Skeleton)
 
-        std::uint64_t revision() const { return mRevision; }
+        std::uint64_t revision();
+        void setBindings(std::weak_ptr<ActorBindings> bindings);
         size_t bind(std::string_view name);
         const glm::mat4* matrix(size_t index) const { return mPose.matrix(index); }
 
@@ -37,6 +38,7 @@ namespace SceneUtil
         void setActive(ActiveType active);
 
         bool getActive() const;
+        bool shouldUpdate(unsigned frame) const;
         void markVisible(unsigned int frame) { mLastCullFrameNumber = frame; }
 
         void traverse(osg::NodeVisitor& nv) override;
@@ -47,9 +49,11 @@ namespace SceneUtil
         void childRemoved(unsigned int, unsigned int) override;
 
     private:
+        std::weak_ptr<ActorBindings> mBindings;
         JointBindings mJoints;
         Render::RigPose mPose;
         std::uint64_t mRevision = 1;
+        std::uint64_t mSceneRevision = 0;
         bool mDirty = true;
 
         ActiveType mActive;

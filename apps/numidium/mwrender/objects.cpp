@@ -125,6 +125,13 @@ namespace MWRender
             mWorldScene->insertActor(ptr);
     }
 
+    void Objects::updatePoses(double time, unsigned frame)
+    {
+        for (const auto& [ref, animation] : mObjects)
+            if (animation)
+                animation->updatePose(time, frame);
+    }
+
     void Objects::insertNPC(const MWWorld::Ptr& ptr)
     {
         insertBegin(ptr);

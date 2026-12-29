@@ -34,7 +34,7 @@ namespace SceneUtil
         }
     }
 
-    osg::ref_ptr<osg::Node> attach(osg::ref_ptr<const osg::Node> toAttach, osg::Node* master, std::string_view filter,
+    PreparedPart preparePart(osg::ref_ptr<const osg::Node> toAttach, osg::Group* master, std::string_view filter,
         osg::Group* attachNode, Resource::SceneManager* sceneManager, const osg::Quat* attitude)
     {
         if (dynamic_cast<const SceneUtil::Skeleton*>(toAttach.get()))
@@ -51,15 +51,13 @@ namespace SceneUtil
             {
                 osg::ref_ptr<osg::Node> newHandle = handle->getChild(0);
                 handle->removeChild(newHandle);
-                master->asGroup()->addChild(newHandle);
                 mergeUserData(toAttach->getUserDataContainer(), newHandle);
-                return newHandle;
+                return { master, newHandle };
             }
             else
             {
-                master->asGroup()->addChild(handle);
                 mergeUserData(toAttach->getUserDataContainer(), handle);
-                return handle;
+                return { master, handle };
             }
         }
         else
@@ -90,8 +88,7 @@ namespace SceneUtil
                 handle->addChild(clonedToAttach);
                 clonedToAttach = handle;
             }
-            attachNode->addChild(clonedToAttach);
-            return clonedToAttach;
+            return { attachNode, clonedToAttach };
         }
     }
 }

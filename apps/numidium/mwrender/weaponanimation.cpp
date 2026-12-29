@@ -2,6 +2,7 @@
 
 #include <components/misc/convert.hpp>
 #include <components/sceneutil/actorbindings.hpp>
+#include <components/sceneutil/util.hpp>
 
 #include <osg/MatrixTransform>
 
@@ -25,7 +26,7 @@
 namespace MWRender
 {
 
-    float WeaponAnimationTime::getValue(osg::NodeVisitor*)
+    float WeaponAnimationTime::getValue(double)
     {
         if (mWeaponGroup.empty())
             return 0;
@@ -52,8 +53,9 @@ namespace MWRender
         setGroup(mWeaponGroup, mRelativeTime);
     }
 
-    WeaponAnimation::WeaponAnimation()
-        : mPitchFactor(0)
+    WeaponAnimation::WeaponAnimation(Animation& owner)
+        : mOwner(owner)
+        , mPitchFactor(0)
     {
     }
 
@@ -91,9 +93,11 @@ namespace MWRender
                 return;
             VFS::Path::Normalized model(ammo->getClass().getCorrectedModel(*ammo));
 
-            osg::ref_ptr<osg::Node> arrow = getResourceSystem()->getSceneManager()->getInstance(model, parent);
+            osg::ref_ptr<osg::Node> arrow = getResourceSystem()->getSceneManager()->getInstance(model);
 
-            mAmmunition = std::make_unique<PartHolder>(arrow, model);
+            mAmmunition = mOwner.mount(*parent, *arrow, model);
+            if (!ammo->getClass().getEnchantment(*ammo).empty())
+                SceneUtil::addEnchantedGlow(arrow, getResourceSystem(), ammo->getClass().getEnchantmentColor(*ammo));
         }
     }
 
@@ -104,10 +108,10 @@ namespace MWRender
 
     std::optional<osg::Vec3f> WeaponAnimation::attachmentPosition(bool ammunition)
     {
-        auto* node = ammunition ? (mAmmunition ? mAmmunition->getNode().get() : nullptr) : getWeaponNode();
-        if (!node)
+        const auto* part = ammunition ? mAmmunition.get() : weaponPart();
+        if (!part || !mOwner.bindings()->scene().contains(part->index()))
             return std::nullopt;
-        return Misc::Convert::toOsg(glm::vec3(SceneUtil::actorTransform(*node)[3]));
+        return Misc::Convert::toOsg(glm::vec3(mOwner.nodeWorld(part->index())[3]));
     }
 
     void WeaponAnimation::releaseArrow(MWWorld::Ptr actor, float attackStrength, float attackWindUp)
@@ -174,22 +178,10 @@ namespace MWRender
         }
     }
 
-    void WeaponAnimation::addControllers(const Animation::NodeMap& nodes,
-        std::vector<std::pair<osg::ref_ptr<osg::Node>, osg::ref_ptr<osg::Callback>>>& map, osg::Node* objectRoot)
+    void WeaponAnimation::addControllers()
     {
-        for (int i = 0; i < 2; ++i)
-        {
-            mSpineControllers[i] = nullptr;
-
-            Animation::NodeMap::const_iterator found = nodes.find(i == 0 ? "bip01 spine1" : "bip01 spine2");
-            if (found != nodes.end())
-            {
-                osg::Node* node = found->second;
-                mSpineControllers[i] = new RotateController(objectRoot);
-                node->addUpdateCallback(mSpineControllers[i]);
-                map.emplace_back(node, mSpineControllers[i]);
-            }
-        }
+        mSpineControllers[0] = mOwner.addRotateController("bip01 spine1", false);
+        mSpineControllers[1] = mOwner.addRotateController("bip01 spine2", false);
     }
 
     void WeaponAnimation::deleteControllers()

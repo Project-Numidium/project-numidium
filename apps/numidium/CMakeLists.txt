@@ -355,6 +355,10 @@ if(BUILD_TESTING AND NOT ANDROID)
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/../numidium_tests/checkclientimports.cmake")
     endif()
 
+    numidium_add_executable(numidium-animation-test ../numidium_tests/mwrender/testanimationpose.cpp)
+    target_link_libraries(numidium-animation-test PRIVATE numidium-lib)
+    add_test(NAME numidium-animation-pose COMMAND numidium-animation-test)
+
     numidium_add_executable(numidium-voice-test ../numidium_tests/mwluav2/testvoice.cpp)
     target_link_libraries(numidium-voice-test PRIVATE numidium-lib)
     add_test(NAME numidium-voice-lifetime COMMAND numidium-voice-test)

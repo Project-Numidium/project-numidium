@@ -19,11 +19,30 @@ namespace SceneUtil
     {
     }
 
+    void Skeleton::setBindings(std::weak_ptr<ActorBindings> bindings)
+    {
+        mBindings = std::move(bindings);
+        markDirty();
+    }
+
+    std::uint64_t Skeleton::revision()
+    {
+        if (auto scene = mBindings.lock(); scene && scene->revision() != mSceneRevision)
+        {
+            mSceneRevision = scene->revision();
+            markDirty();
+        }
+        return mRevision;
+    }
+
     size_t Skeleton::bind(std::string_view name)
     {
         if (mDirty)
         {
-            mJoints = indexJoints(*this);
+            if (auto bindings = mBindings.lock())
+                mJoints = bindings->joints();
+            else
+                mJoints = indexJoints(*this);
             mPose.reset(mJoints.mRig);
             mDirty = false;
         }
@@ -33,9 +52,14 @@ namespace SceneUtil
     void Skeleton::updateBoneMatrices(unsigned int traversalNumber)
     {
         mLastFrameNumber = traversalNumber;
-        if (!mDirty)
-            mPose.update(mJoints.mRig, traversalNumber,
-                [&](size_t i) { return Misc::Convert::toGlm(osg::Matrixf(mJoints.mSources[i]->getMatrix())); });
+        if (mDirty)
+            return;
+        const auto bindings = mBindings.lock();
+        mPose.update(mJoints.mRig, traversalNumber, [&](size_t i) {
+            if (bindings && !mJoints.mIndices.empty())
+                return glm::mat4(bindings->scene().local(mJoints.mIndices[i]));
+            return Misc::Convert::toGlm(osg::Matrixf(mJoints.mSources[i]->getMatrix()));
+        });
     }
 
     void Skeleton::setActive(ActiveType active)
@@ -55,16 +79,15 @@ namespace SceneUtil
         mDirty = true;
     }
 
+    bool Skeleton::shouldUpdate(unsigned frame) const
+    {
+        return !mLastFrameNumber || mActive == Active || (mActive == SemiActive && mLastCullFrameNumber + 3 > frame);
+    }
+
     void Skeleton::traverse(osg::NodeVisitor& nv)
     {
-        if (nv.getVisitorType() == osg::NodeVisitor::UPDATE_VISITOR)
-        {
-            if (mActive == Inactive && mLastFrameNumber != 0)
-                return;
-            if (mActive == SemiActive && mLastFrameNumber != 0 && mLastCullFrameNumber + 3 <= nv.getTraversalNumber())
-                return;
-        }
-
+        if (nv.getVisitorType() == osg::NodeVisitor::UPDATE_VISITOR && !shouldUpdate(nv.getTraversalNumber()))
+            return;
         osg::Group::traverse(nv);
     }
 

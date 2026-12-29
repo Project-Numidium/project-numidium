@@ -138,8 +138,6 @@ namespace MWRender
         void onSetup() override;
     };
 
-    class UpdateCameraCallback;
-
     class RaceSelectionPreview : public CharacterPreview
     {
         ESM::NPC mBase;
@@ -160,7 +158,7 @@ namespace MWRender
         void setPrototype(const ESM::NPC& proto);
 
     private:
-        osg::ref_ptr<UpdateCameraCallback> mUpdateCameraCallback;
+        void updateCamera();
 
         float mPitchRadians;
     };

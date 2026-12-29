@@ -57,11 +57,12 @@ namespace MWRender
         PartHolderPtr attachMesh(
             VFS::Path::NormalizedView model, std::string_view bonename, const osg::Vec4f* glowColor = nullptr);
 
-        osg::ref_ptr<osg::Node> attach(
+        PartHolderPtr attach(
             VFS::Path::NormalizedView model, std::string_view bonename, std::string_view bonefilter, bool isLight);
 
         PartHolderPtr mScabbard;
         PartHolderPtr mHolsteredShield;
+        std::vector<PartHolderPtr> mQuiver;
 
     private:
         void addHiddenItemLight(const MWWorld::ConstPtr& item, const ESM::Light* esmLight);

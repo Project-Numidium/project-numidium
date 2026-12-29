@@ -2,6 +2,103 @@
 
 namespace Render
 {
+    SceneIndex ActorScene::add(SceneIndex parent, glm::dmat4 local, bool absolute)
+    {
+        if (parent && !contains(parent))
+            throw std::invalid_argument("Invalid actor scene parent");
+        const size_t slot = mFree.empty() ? mNodes.size() : mFree.back();
+        if (mFree.empty())
+            mNodes.emplace_back();
+        else
+            mFree.pop_back();
+        auto& node = mNodes[slot];
+        node.mGeneration = mNext++;
+        node.mLocal = local;
+        node.mAbsolute = absolute;
+        node.mParent = parent;
+        const SceneIndex index{ slot, node.mGeneration };
+        if (parent)
+            mNodes[parent.mSlot].mChildren.push_back(index);
+        return index;
+    }
+
+    bool ActorScene::contains(SceneIndex index) const
+    {
+        return index.mSlot < mNodes.size() && index.mGeneration && mNodes[index.mSlot].mGeneration == index.mGeneration;
+    }
+
+    const ActorScene::Node& ActorScene::get(SceneIndex index) const
+    {
+        if (!contains(index))
+            throw std::out_of_range("Stale actor scene index");
+        return mNodes[index.mSlot];
+    }
+
+    SceneIndex ActorScene::parent(SceneIndex index) const
+    {
+        return get(index).mParent;
+    }
+
+    void ActorScene::setLocal(SceneIndex index, const glm::dmat4& local)
+    {
+        if (!contains(index))
+            throw std::out_of_range("Stale actor scene index");
+        mNodes[index.mSlot].mLocal = local;
+    }
+
+    const glm::dmat4& ActorScene::local(SceneIndex index) const
+    {
+        return get(index).mLocal;
+    }
+
+    glm::dmat4 ActorScene::transform(SceneIndex index) const
+    {
+        glm::dmat4 result(1.);
+        while (index)
+        {
+            const auto& node = get(index);
+            result = node.mLocal * result;
+            if (node.mAbsolute)
+                break;
+            index = node.mParent;
+        }
+        return result;
+    }
+
+    std::vector<SceneIndex> ActorScene::remove(SceneIndex root)
+    {
+        if (!contains(root))
+            return {};
+        if (const auto owner = parent(root))
+            std::erase(mNodes[owner.mSlot].mChildren, root);
+        std::vector<SceneIndex> removed{ root };
+        for (size_t i = 0; i < removed.size(); ++i)
+        {
+            const auto index = removed[i];
+            auto& node = mNodes[index.mSlot];
+            removed.insert(removed.end(), node.mChildren.begin(), node.mChildren.end());
+            if (node.mRecord && record(*node.mRecord) == index)
+                mRecords.erase(*node.mRecord);
+            node = {};
+            mFree.push_back(index.mSlot);
+        }
+        return removed;
+    }
+
+    void ActorScene::bindRecord(unsigned record, SceneIndex index)
+    {
+        if (!contains(index) || mNodes[index.mSlot].mRecord)
+            throw std::invalid_argument("Invalid actor record binding");
+        mRecords.try_emplace(record, index);
+        mNodes[index.mSlot].mRecord = record;
+    }
+
+    SceneIndex ActorScene::record(unsigned record) const
+    {
+        const auto it = mRecords.find(record);
+        return it == mRecords.end() ? SceneIndex{} : it->second;
+    }
+
     size_t Rig::add(Joint joint, bool searchable)
     {
         const size_t index = mJoints.size();

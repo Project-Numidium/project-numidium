@@ -395,7 +395,7 @@ namespace MWRender
             mAnimation->disable("torch");
 
         mAnimation->runAnimation(0.0f);
-
+        mAnimation->updatePose(mDrawOnceCallback->mTime, 0);
 
         redraw();
     }
@@ -470,6 +470,7 @@ namespace MWRender
     void RaceSelectionPreview::setAngle(float angleRadians)
     {
         mNode->setAttitude(osg::Quat(mPitchRadians, osg::Vec3(1, 0, 0)) * osg::Quat(angleRadians, osg::Vec3(0, 0, 1)));
+        updateCamera();
         redraw();
     }
 
@@ -480,57 +481,24 @@ namespace MWRender
         rebuild();
     }
 
-    class UpdateCameraCallback : public SceneUtil::NodeCallback<UpdateCameraCallback, PreviewNode*>
+    void RaceSelectionPreview::updateCamera()
     {
-    public:
-        UpdateCameraCallback(
-            osg::ref_ptr<const osg::Node> nodeToFollow, const osg::Vec3& posOffset, const osg::Vec3& lookAtOffset)
-            : mNodeToFollow(std::move(nodeToFollow))
-            , mPosOffset(posOffset)
-            , mLookAtOffset(lookAtOffset)
+        if (!mAnimation)
+            return;
+        if (const auto head = mAnimation->getNodeWorldTransform("Bip01 Head"))
         {
-        }
-
-        void operator()(PreviewNode* node, osg::NodeVisitor* nv)
-        {
-            // Update keyframe controllers in the scene graph first...
-            traverse(node, nv);
-
-            // Now update camera utilizing the updated head position
-            osg::NodePathList nodepaths = mNodeToFollow->getParentalNodePaths();
-            if (nodepaths.empty())
-                return;
-            osg::Matrix worldMat = osg::computeLocalToWorld(nodepaths[0]);
-            osg::Vec3 headOffset = worldMat.getTrans();
-
-            auto viewMatrix
-                = osg::Matrixf::lookAt(headOffset + mPosOffset, headOffset + mLookAtOffset, osg::Vec3(0, 0, 1));
-            node->setViewMatrix(viewMatrix);
-        }
-
-    private:
-        osg::ref_ptr<const osg::Node> mNodeToFollow;
-        osg::Vec3 mPosOffset;
-        osg::Vec3 mLookAtOffset;
-    };
-
-    void RaceSelectionPreview::onSetup()
-    {
-        mAnimation->play("idle", 1, BlendMask::BlendMask_All, false, 1.0f, "start", "stop", 0.0f, 0);
-        mAnimation->runAnimation(0.f);
-
-        // attach camera to follow the head node
-        if (mUpdateCameraCallback)
-            mPreview->removeUpdateCallback(mUpdateCameraCallback);
-
-        const osg::Node* head = mAnimation->getNode("Bip01 Head");
-        if (head)
-        {
-            mUpdateCameraCallback = new UpdateCameraCallback(head, mPosition, mLookAt);
-            mPreview->addUpdateCallback(mUpdateCameraCallback);
+            const osg::Vec3f offset = head->getTrans();
+            mPreview->setViewMatrix(osg::Matrixf::lookAt(offset + mPosition, offset + mLookAt, osg::Vec3(0, 0, 1)));
         }
         else
             Log(Debug::Error) << "Error: Bip01 Head node not found";
     }
 
+    void RaceSelectionPreview::onSetup()
+    {
+        mAnimation->play("idle", 1, BlendMask::BlendMask_All, false, 1.0f, "start", "stop", 0.0f, 0);
+        mAnimation->runAnimation(0.f);
+        mAnimation->updatePose(mDrawOnceCallback->mTime, 0);
+        updateCamera();
+    }
 }

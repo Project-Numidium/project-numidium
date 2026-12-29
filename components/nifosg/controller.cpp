@@ -47,7 +47,7 @@ namespace NifOsg
 
     void KeyframeController::operator()(NifOsg::MatrixTransform* node, osg::NodeVisitor* nv)
     {
-        auto [translation, rotation, scale] = getCurrentTransformation(nv);
+        auto [translation, rotation, scale] = hasInput() ? sample(getInputValue(nv)) : KfTransform{};
 
         if (rotation)
         {
@@ -66,11 +66,6 @@ namespace NifOsg
             node->setScale(*scale);
 
         traverse(node, nv);
-    }
-
-    KeyframeController::KfTransform KeyframeController::getCurrentTransformation(osg::NodeVisitor* nv)
-    {
-        return hasInput() ? sample(getInputValue(nv)) : KfTransform{};
     }
 
     KeyframeController::KfTransform KeyframeController::sample(float time) const
@@ -116,24 +111,25 @@ namespace NifOsg
     void GeomMorpherController::operator()(SceneUtil::MorphGeometry* node, osg::NodeVisitor* nv)
     {
         if (hasInput())
-        {
-            if (mKeyFrames.size() <= 1)
-                return;
-            float input = getInputValue(nv);
-            unsigned int i = 1;
-            for (std::vector<FloatInterpolator>::iterator it = mKeyFrames.begin() + 1; it != mKeyFrames.end();
-                 ++it, ++i)
-            {
-                float val = 0;
-                if (!(*it).empty())
-                {
-                    val = it->interpKey(input);
-                    if (i < mWeights.size())
-                        val *= mWeights[i];
-                }
+            sample(node, getInputValue(nv));
+    }
 
-                node->setWeight(i, val);
+    void GeomMorpherController::sample(SceneUtil::MorphGeometry* node, float input)
+    {
+        if (mKeyFrames.size() <= 1)
+            return;
+        unsigned int i = 1;
+        for (std::vector<FloatInterpolator>::iterator it = mKeyFrames.begin() + 1; it != mKeyFrames.end(); ++it, ++i)
+        {
+            float val = 0;
+            if (!(*it).empty())
+            {
+                val = it->interpKey(input);
+                if (i < mWeights.size())
+                    val *= mWeights[i];
             }
+
+            node->setWeight(i, val);
         }
     }
 
@@ -229,10 +225,7 @@ namespace NifOsg
     void VisController::operator()(osg::Node* node, osg::NodeVisitor* nv)
     {
         if (hasInput())
-        {
-            bool vis = calculate(getInputValue(nv));
-            node->setNodeMask(vis ? ~0 : mMask);
-        }
+            node->setNodeMask(mask(getInputValue(nv)));
         traverse(node, nv);
     }
 
@@ -255,28 +248,19 @@ namespace NifOsg
     {
     }
 
+    double RollController::angle(float input, double time)
+    {
+        const double duration = time - mStartingTime;
+        mStartingTime = time;
+        return mData.interpKey(input) * duration * 60.;
+    }
+
     void RollController::operator()(osg::MatrixTransform* node, osg::NodeVisitor* nv)
     {
         traverse(node, nv);
-
         if (hasInput())
-        {
-            double newTime = nv->getFrameStamp()->getSimulationTime();
-            double duration = newTime - mStartingTime;
-            mStartingTime = newTime;
-
-            float value = mData.interpKey(getInputValue(nv));
-
-            // Rotate around "roll" axis.
-            // Note: in original game rotation speed is the framerate-dependent in a very tricky way.
-            // Do not replicate this behaviour until we will really need it.
-            // For now consider controller's current value as an angular speed in radians per 1/60 seconds.
-            node->preMult(osg::Matrix::rotate(value * duration * 60.f, 0, 0, 1));
-
-            // Note: doing it like this means RollControllers are not compatible with KeyframeControllers.
-            // KeyframeController currently wins the conflict.
-            // However unlikely that is, NetImmerse might combine the transformations somehow.
-        }
+            node->preMult(
+                osg::Matrix::rotate(angle(getInputValue(nv), nv->getFrameStamp()->getSimulationTime()), 0, 0, 1));
     }
 
     AlphaController::AlphaController() {}
@@ -480,18 +464,18 @@ namespace NifOsg
         return percent;
     }
 
+    std::optional<osg::Vec3f> PathController::sample(float time) const
+    {
+        if (mPath.empty() || mPercent.empty())
+            return std::nullopt;
+        return mPath.interpKey(getPercent(time));
+    }
+
     void PathController::operator()(NifOsg::MatrixTransform* node, osg::NodeVisitor* nv)
     {
-        if (mPath.empty() || mPercent.empty() || !hasInput())
-        {
-            traverse(node, nv);
-            return;
-        }
-
-        float time = getInputValue(nv);
-        float percent = getPercent(time);
-        node->setTranslation(mPath.interpKey(percent));
-
+        if (hasInput())
+            if (auto position = sample(getInputValue(nv)))
+                node->setTranslation(*position);
         traverse(node, nv);
     }
 
@@ -532,26 +516,21 @@ namespace NifOsg
         const osg::NodePath& nodePath = nv->getNodePath();
         const osg::Matrixf nodeWorldMat = osg::computeLocalToWorld(nodePath);
         osg::Vec3f worldDir = targetMats.front().getTrans() - nodeWorldMat.getTrans();
-        float len = worldDir.length();
-        if (len < 1e-6f)
-        {
-            traverse(node, nv);
-            return;
-        }
-
-        worldDir /= len;
-
-        osg::Matrixf parentWorldInv;
+        osg::Matrixf parent;
         if (nodePath.size() > 1)
-        {
-            osg::NodePath parentPath(nodePath.begin(), nodePath.end() - 1);
-            osg::Matrixf parentWorld = osg::computeLocalToWorld(parentPath);
-            if (!parentWorldInv.invert(parentWorld))
-            {
-                traverse(node, nv);
-                return;
-            }
-        }
+            parent = osg::computeLocalToWorld(osg::NodePath(nodePath.begin(), nodePath.end() - 1));
+        if (const auto rotation = sample(worldDir, parent))
+            node->setRotation(*rotation);
+        traverse(node, nv);
+    }
+
+    std::optional<osg::Quat> LookAtController::sample(osg::Vec3f worldDir, const osg::Matrixf& parentWorld) const
+    {
+        const float len = worldDir.length();
+        osg::Matrixf parentWorldInv;
+        if (len < 1e-6f || !parentWorldInv.invert(parentWorld))
+            return std::nullopt;
+        worldDir /= len;
 
         // Build a constrained look-at rotation matrix.
         // Which axis is "forward" depends on the flag; preferred up is world Z.
@@ -567,10 +546,7 @@ namespace NifOsg
         osg::Vec3f left = up ^ forward;
         float leftLen = left.length();
         if (leftLen < 1e-6f)
-        {
-            traverse(node, nv);
-            return;
-        }
+            return std::nullopt;
 
         left /= leftLen;
         up = forward ^ left;
@@ -600,9 +576,7 @@ namespace NifOsg
 
         osg::Quat rotation;
         rotation.set(rotMat);
-        node->setRotation(rotation);
-
-        traverse(node, nv);
+        return rotation;
     }
 
     void LookAtController::remapTargets(const SceneUtil::CopyOp& copyop)

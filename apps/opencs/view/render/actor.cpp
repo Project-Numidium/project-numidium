@@ -117,7 +117,8 @@ namespace CSVRender
         if (!mesh.empty() && node != mNodeMap.end())
         {
             auto instance = sceneMgr->getInstance(VFS::Path::toNormalized(mesh));
-            SceneUtil::attach(instance, mSkeleton, boneName, node->second, sceneMgr);
+            auto part = SceneUtil::preparePart(instance, mSkeleton, boneName, node->second, sceneMgr);
+            part.mParent->addChild(part.mRoot);
         }
     }
 

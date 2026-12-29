@@ -669,6 +669,11 @@ namespace MWRender
         }
         mCamera->update(dt, paused);
 
+        const auto* stamp = mViewer->getFrameStamp();
+        mObjects->updatePoses(stamp->getSimulationTime(), stamp->getFrameNumber());
+        if (mPlayerAnimation)
+            mPlayerAnimation->updatePose(stamp->getSimulationTime(), stamp->getFrameNumber());
+
         float fogStart = mFog->getFogStart(false);
         float fogEnd = mFog->getFogEnd(false);
         osg::Vec4f fogColor = mFog->getFogColor(false);

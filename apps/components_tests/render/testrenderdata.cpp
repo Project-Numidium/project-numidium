@@ -62,6 +62,48 @@ namespace
             throw std::runtime_error(message);
     }
 
+    void checkActorScene()
+    {
+        osg::ref_ptr<osg::MatrixTransform> base = new osg::MatrixTransform(osg::Matrix::translate(3., 0., 0.));
+        osg::ref_ptr<osg::MatrixTransform> bone = new osg::MatrixTransform(osg::Matrix::translate(4., 0., 0.));
+        bone->setName("Hand");
+        bone->setUserValue("recordIndex", 7u);
+        base->addChild(bone);
+        SceneUtil::ActorBindings bindings(*base);
+        const auto hand = bindings.index(*bone);
+        const auto& scene = bindings.scene();
+        check(bindings.group("hand") == bone.get() && scene.record(7) == hand && !scene.record(8),
+            "Joint and record lookup");
+        check(scene.transform(hand)[3].x == 7., "Collision transform omitted model root");
+        osg::ref_ptr<osg::MatrixTransform> weapon = new osg::MatrixTransform(osg::Matrix::translate(1., 0., 0.));
+        weapon->setUserValue("recordIndex", 7u);
+        osg::ref_ptr<osg::Group> other = new osg::Group;
+        other->addChild(weapon);
+        const auto part = bindings.mount(*bone, *weapon);
+        osg::ref_ptr<osg::Group> arrow = new osg::Group;
+        arrow->setName("ArrowBone");
+        const auto nested = bindings.mount(*weapon, *arrow);
+        check(
+            scene.record(7) == hand && bindings.owns(part, nested) && bindings.group("arrowbone", part) == arrow.get(),
+            "Mounted asset replaced base collision or lost nested socket");
+        auto local = scene.local(hand);
+        local[3].x = 16.;
+        bindings.publish(hand, local);
+        check(scene.transform(nested)[3].x == 20. && scene.transform(scene.record(7))[3].x == 19.,
+            "Collision and attachment disagree on sampled joint");
+        bindings.unmount(part);
+        check(!scene.contains(nested) && !bindings.node(part) && !bindings.group("ArrowBone") && !bone->getNumChildren()
+                && other->getChild(0) == weapon.get() && !weapon->getNumChildren(),
+            "Unmount removed another parent or left stale indices");
+        osg::ref_ptr<osg::Group> replacement = new osg::Group;
+        const auto reused = bindings.mount(*bone, *replacement);
+        bindings.unmount(nested);
+        check(scene.contains(reused) && !scene.contains(nested) && reused.mSlot == nested.mSlot,
+            "A stale holder detached the replacement");
+        bindings.unmount(reused);
+        check(bindings.order().size() == 2, "Removed equipment retained in pose order");
+    }
+
     void checkRig()
     {
         Render::Rig rig;
@@ -112,10 +154,13 @@ namespace
         hand->setName("Hand");
         parent->addChild(hand);
         actor->addChild(parent);
-        check(SceneUtil::actorTransform(*hand)[3].x == 3. && SceneUtil::findGroup(*actor, "hand") == hand.get(),
+        const SceneUtil::ActorBindings relative(*actor);
+        check(relative.scene().transform(relative.index(*hand))[3].x == 3.
+                && SceneUtil::findGroup(*actor, "hand") == hand.get(),
             "Attachment endpoint");
         hand->setReferenceFrame(osg::Transform::ABSOLUTE_RF);
-        check(SceneUtil::actorTransform(*hand)[3].x == 1., "Absolute attachment transform");
+        const SceneUtil::ActorBindings absolute(*actor);
+        check(absolute.scene().transform(absolute.index(*hand))[3].x == 1., "Absolute attachment transform");
         hand->setReferenceFrame(osg::Transform::RELATIVE_RF);
 
         auto mesh = std::make_shared<Render::Mesh>();
@@ -726,6 +771,7 @@ int main(int argc, char** argv)
         checkImages();
         checkCollada();
         checkSceneBinding();
+        checkActorScene();
         checkRig();
         checkSkinBinding();
         checkFaceBinding();

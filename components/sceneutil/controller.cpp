@@ -21,10 +21,13 @@ namespace SceneUtil
 
     float Controller::getInputValue(osg::NodeVisitor* nv)
     {
-        if (mFunction)
-            return mFunction->calculate(mSource->getValue(nv));
-        else
-            return mSource->getValue(nv);
+        return inputAt(nv && nv->getFrameStamp() ? nv->getFrameStamp()->getSimulationTime() : 0.);
+    }
+
+    float Controller::inputAt(double simulationTime) const
+    {
+        const auto value = mSource->getValue(simulationTime);
+        return mFunction ? mFunction->calculate(value) : value;
     }
 
     void Controller::setSource(std::shared_ptr<ControllerSource> source)
@@ -49,9 +52,9 @@ namespace SceneUtil
 
     FrameTimeSource::FrameTimeSource() {}
 
-    float FrameTimeSource::getValue(osg::NodeVisitor* nv)
+    float FrameTimeSource::getValue(double simulationTime)
     {
-        return static_cast<float>(nv->getFrameStamp()->getSimulationTime());
+        return static_cast<float>(simulationTime);
     }
 
     ControllerVisitor::ControllerVisitor()
@@ -76,6 +79,13 @@ namespace SceneUtil
 
     void ControllerVisitor::applyNode(osg::Node& node)
     {
+        visitControllers(node);
+        if (node.getNumChildrenRequiringUpdateTraversal() > 0)
+            traverse(node);
+    }
+
+    void ControllerVisitor::visitControllers(osg::Node& node)
+    {
         osg::Callback* callback = node.getUpdateCallback();
         while (callback)
         {
@@ -93,9 +103,6 @@ namespace SceneUtil
 
             callback = callback->getNestedCallback();
         }
-
-        if (node.getNumChildrenRequiringUpdateTraversal() > 0)
-            traverse(node);
     }
 
     AssignControllerSourcesVisitor::AssignControllerSourcesVisitor()

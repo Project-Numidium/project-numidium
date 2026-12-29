@@ -10,6 +10,48 @@
 
 namespace Render
 {
+    // A handle identifies one occurrence, including when two parts share a mesh.
+    struct SceneIndex
+    {
+        size_t mSlot = NoParent;
+        std::uint64_t mGeneration = 0;
+        bool operator==(const SceneIndex&) const = default;
+        explicit operator bool() const { return mSlot != NoParent; }
+    };
+
+    // Parent links and local matrices are authoritative for animation, mounted parts and collision.
+    // A removed slot may be reused, but a stale handle must never resolve to its replacement.
+    class ActorScene
+    {
+    public:
+        SceneIndex add(SceneIndex parent, glm::dmat4 local, bool absolute = false);
+        bool contains(SceneIndex index) const;
+        SceneIndex parent(SceneIndex index) const;
+        std::span<const SceneIndex> children(SceneIndex index) const { return get(index).mChildren; }
+        void setLocal(SceneIndex index, const glm::dmat4& local);
+        const glm::dmat4& local(SceneIndex index) const;
+        glm::dmat4 transform(SceneIndex index) const;
+        std::vector<SceneIndex> remove(SceneIndex root);
+        void bindRecord(unsigned record, SceneIndex index);
+        SceneIndex record(unsigned record) const;
+
+    private:
+        struct Node
+        {
+            SceneIndex mParent;
+            std::vector<SceneIndex> mChildren;
+            glm::dmat4 mLocal{ 1. };
+            std::uint64_t mGeneration = 0;
+            std::optional<unsigned> mRecord;
+            bool mAbsolute = false;
+        };
+        std::vector<Node> mNodes;
+        std::vector<size_t> mFree;
+        std::unordered_map<unsigned, SceneIndex> mRecords;
+        std::uint64_t mNext = 1;
+        const Node& get(SceneIndex index) const;
+    };
+
     // Parent-first indices. Multiple roots and duplicate names are valid. The first match wins.
     class Rig
     {

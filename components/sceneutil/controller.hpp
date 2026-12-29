@@ -12,14 +12,14 @@ namespace SceneUtil
     {
     public:
         virtual ~ControllerSource() {}
-        virtual float getValue(osg::NodeVisitor* nv) = 0;
+        virtual float getValue(double simulationTime) = 0;
     };
 
     class FrameTimeSource : public ControllerSource
     {
     public:
         FrameTimeSource();
-        float getValue(osg::NodeVisitor* nv) override;
+        float getValue(double simulationTime) override;
     };
 
     /// @note ControllerFunctions may be shared - you should not hold any state in it. That is why all its methods are
@@ -47,6 +47,7 @@ namespace SceneUtil
         bool hasInput() const;
 
         float getInputValue(osg::NodeVisitor* nv);
+        float inputAt(double simulationTime) const;
 
         void setSource(std::shared_ptr<ControllerSource> source);
         void setFunction(std::shared_ptr<ControllerFunction> function);
@@ -75,6 +76,7 @@ namespace SceneUtil
         void apply(osg::Geometry& node) override;
 
         void applyNode(osg::Node& node);
+        void visitControllers(osg::Node& node);
 
         virtual void visit(osg::Node& node, Controller& ctrl) = 0;
     };

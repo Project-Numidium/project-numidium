@@ -122,7 +122,7 @@ namespace MWRender
         void setBlinkStart(float value);
         void setBlinkStop(float value);
 
-        float getValue(osg::NodeVisitor* nv) override;
+        float getValue(double simulationTime) override;
     };
 
     // --------------------------------------------------------------------------------------------------------------
@@ -190,7 +190,7 @@ namespace MWRender
         }
     }
 
-    float HeadAnimationTime::getValue(osg::NodeVisitor*)
+    float HeadAnimationTime::getValue(double)
     {
         return mValue;
     }
@@ -264,6 +264,7 @@ namespace MWRender
     NpcAnimation::NpcAnimation(const MWWorld::Ptr& ptr, osg::ref_ptr<osg::Group> parentNode,
         Resource::ResourceSystem* resourceSystem, bool disableSounds, ViewMode viewMode)
         : ActorAnimation(ptr, std::move(parentNode), resourceSystem)
+        , WeaponAnimation(static_cast<Animation&>(*this))
         , mViewMode(viewMode)
         , mShowWeapons(false)
         , mShowCarriedLeft(true)
@@ -322,15 +323,16 @@ namespace MWRender
 
     int NpcAnimation::getSlot(const osg::NodePath& path) const
     {
-        for (int i = 0; i < ESM::PRT_Count; ++i)
+        if (!mBindings)
+            return -1;
+        for (auto it = path.rbegin(); it != path.rend(); ++it)
         {
-            const PartHolder* const part = mObjectParts[i].get();
-            if (part == nullptr)
+            const auto hit = mBindings->index(**it);
+            if (!hit)
                 continue;
-            if (std::find(path.begin(), path.end(), part->getNode().get()) != path.end())
-            {
-                return mPartslots[i];
-            }
+            for (int i = 0; i < ESM::PRT_Count; ++i)
+                if (mObjectParts[i] && mBindings->owns(mObjectParts[i]->index(), hit))
+                    return mPartslots[i];
         }
         return -1;
     }
@@ -573,11 +575,11 @@ namespace MWRender
     PartHolderPtr NpcAnimation::insertBoundedPart(VFS::Path::NormalizedView model, std::string_view bonename,
         std::string_view bonefilter, bool enchantedGlow, osg::Vec4f* glowColor, bool isLight)
     {
-        osg::ref_ptr<osg::Node> attached = attach(model, bonename, bonefilter, isLight);
+        auto attached = attach(model, bonename, bonefilter, isLight);
         if (enchantedGlow)
-            mGlowUpdater = SceneUtil::addEnchantedGlow(attached, mResourceSystem, *glowColor);
+            mGlowUpdater = SceneUtil::addEnchantedGlow(attached->getNode(), mResourceSystem, *glowColor);
 
-        return std::make_unique<PartHolder>(std::move(attached), model);
+        return attached;
     }
 
     osg::Vec3f NpcAnimation::runAnimation(float timepassed)
@@ -670,9 +672,7 @@ namespace MWRender
 
                     if (weaponBonename != bonename)
                     {
-                        const NodeMap& nodeMap = getNodeMap();
-                        NodeMap::const_iterator found = nodeMap.find(weaponBonename);
-                        if (found != nodeMap.end())
+                        if (jointIndex(weaponBonename))
                             bonename = weaponBonename;
                     }
                 }
@@ -705,39 +705,36 @@ namespace MWRender
         }
 
         osg::Node* node = mObjectParts[type]->getNode();
-        if (node->getNumChildrenRequiringUpdateTraversal() > 0)
+        std::shared_ptr<SceneUtil::ControllerSource> src;
+        if (type == ESM::PRT_Head)
         {
-            std::shared_ptr<SceneUtil::ControllerSource> src;
-            if (type == ESM::PRT_Head)
-            {
-                src = mHeadAnimationTime;
+            src = mHeadAnimationTime;
 
-                if (const SceneUtil::TextKeyMap* keys = SceneUtil::findUserData<SceneUtil::TextKeyMap>(*node))
-                {
-                    for (const auto& key : *keys)
-                    {
-                        if (Misc::StringUtils::ciEqual(key.second, "talk: start"))
-                            mHeadAnimationTime->setTalkStart(key.first);
-                        if (Misc::StringUtils::ciEqual(key.second, "talk: stop"))
-                            mHeadAnimationTime->setTalkStop(key.first);
-                        if (Misc::StringUtils::ciEqual(key.second, "blink: start"))
-                            mHeadAnimationTime->setBlinkStart(key.first);
-                        if (Misc::StringUtils::ciEqual(key.second, "blink: stop"))
-                            mHeadAnimationTime->setBlinkStop(key.first);
-                    }
-                }
-                SceneUtil::ForceControllerSourcesVisitor assignVisitor(std::move(src));
-                node->accept(assignVisitor);
-            }
-            else
+            if (const SceneUtil::TextKeyMap* keys = SceneUtil::findUserData<SceneUtil::TextKeyMap>(*node))
             {
-                if (type == ESM::PRT_Weapon)
-                    src = mWeaponAnimationTime;
-                else
-                    src = mAnimationTimePtr[0];
-                SceneUtil::AssignControllerSourcesVisitor assignVisitor(std::move(src));
-                node->accept(assignVisitor);
+                for (const auto& key : *keys)
+                {
+                    if (Misc::StringUtils::ciEqual(key.second, "talk: start"))
+                        mHeadAnimationTime->setTalkStart(key.first);
+                    if (Misc::StringUtils::ciEqual(key.second, "talk: stop"))
+                        mHeadAnimationTime->setTalkStop(key.first);
+                    if (Misc::StringUtils::ciEqual(key.second, "blink: start"))
+                        mHeadAnimationTime->setBlinkStart(key.first);
+                    if (Misc::StringUtils::ciEqual(key.second, "blink: stop"))
+                        mHeadAnimationTime->setBlinkStop(key.first);
+                }
             }
+            SceneUtil::ForceControllerSourcesVisitor assignVisitor(std::move(src));
+            bindings()->visitControllers(mObjectParts[type]->index(), assignVisitor);
+        }
+        else
+        {
+            if (type == ESM::PRT_Weapon)
+                src = mWeaponAnimationTime;
+            else
+                src = mAnimationTimePtr[0];
+            SceneUtil::AssignControllerSourcesVisitor assignVisitor(std::move(src));
+            bindings()->visitControllers(mObjectParts[type]->index(), assignVisitor);
         }
 
         return true;
@@ -803,23 +800,12 @@ namespace MWRender
 
         if (mViewMode == VM_FirstPerson)
         {
-            // If there is no active animation, then the bip01 neck node will not be updated each frame, and the
-            // RotateController will accumulate rotations.
-            if (mStates.size() > 0)
-            {
-                NodeMap::iterator found = mNodeMap.find("bip01 neck");
-                if (found != mNodeMap.end())
-                {
-                    osg::MatrixTransform* node = found->second.get();
-                    mFirstPersonNeckController = new RotateController(mObjectRoot.get());
-                    node->addUpdateCallback(mFirstPersonNeckController);
-                    mActiveControllers.emplace_back(node, mFirstPersonNeckController);
-                }
-            }
+            if (!mStates.empty())
+                mFirstPersonNeckController = addRotateController("bip01 neck", false);
         }
         else if (mViewMode == VM_Normal)
         {
-            WeaponAnimation::addControllers(mNodeMap, mActiveControllers, mObjectRoot.get());
+            WeaponAnimation::addControllers();
         }
     }
 
@@ -870,7 +856,7 @@ namespace MWRender
             MWMechanics::CreatureStats& stats = cls.getCreatureStats(mPtr);
             if (stats.getDrawState() == MWMechanics::DrawState::Nothing)
             {
-                if (SceneUtil::findGroup(*mObjectRoot, "Bip01 AttachShield") || mViewMode == VM_FirstPerson)
+                if (bindings()->group("Bip01 AttachShield") || mViewMode == VM_FirstPerson)
                 {
                     const MWWorld::InventoryStore& inv = cls.getInventoryStore(mPtr);
                     const MWWorld::ConstContainerStoreIterator shield
@@ -920,17 +906,6 @@ namespace MWRender
     void NpcAnimation::attachArrow()
     {
         WeaponAnimation::attachArrow(mPtr);
-
-        const MWWorld::InventoryStore& inv = mPtr.getClass().getInventoryStore(mPtr);
-        MWWorld::ConstContainerStoreIterator ammo = inv.getSlot(MWWorld::InventoryStore::Slot_Ammunition);
-        if (ammo != inv.end() && !ammo->getClass().getEnchantment(*ammo).empty())
-        {
-            osg::Group* bone = getArrowBone();
-            if (bone != nullptr && bone->getNumChildren())
-                SceneUtil::addEnchantedGlow(
-                    bone->getChild(0), mResourceSystem, ammo->getClass().getEnchantmentColor(*ammo));
-        }
-
         updateQuiver();
     }
 
@@ -966,17 +941,14 @@ namespace MWRender
         osg::Group* bone = getBoneByName(MWMechanics::getWeaponType(ammoType)->mAttachBone);
         if (bone == nullptr)
         {
-            bone = SceneUtil::findGroup(*part->getNode(), "ArrowBone");
+            bone = bindings()->group("ArrowBone", part->index());
         }
         return bone;
     }
 
-    osg::Node* NpcAnimation::getWeaponNode()
+    const PartHolder* NpcAnimation::weaponPart() const
     {
-        const PartHolder* const part = mObjectParts[ESM::PRT_Weapon].get();
-        if (part == nullptr)
-            return nullptr;
-        return part->getNode();
+        return mObjectParts[ESM::PRT_Weapon].get();
     }
 
     Resource::ResourceSystem* NpcAnimation::getResourceSystem()

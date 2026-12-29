@@ -10,6 +10,7 @@
 #include "../mwworld/ptr.hpp"
 
 #include <components/misc/strings/algorithm.hpp>
+#include <components/render/rig.hpp>
 #include <components/sceneutil/animblendrules.hpp>
 #include <components/sceneutil/controller.hpp>
 #include <components/sceneutil/nodecallback.hpp>
@@ -24,11 +25,6 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-
-namespace Render
-{
-    class Rig;
-}
 
 namespace ESM
 {
@@ -48,17 +44,16 @@ namespace SceneUtil
     class LightSource;
     class LightListCallback;
     class Skeleton;
+    class ActorBindings;
     struct LightCommon;
 }
 
 namespace MWRender
 {
 
-    class ResetAccumRootCallback;
     class RotateController;
     class TransparencyUpdater;
 
-    using ActiveControllersVector = std::vector<std::pair<osg::ref_ptr<osg::Node>, osg::ref_ptr<osg::Callback>>>;
 
     class EffectAnimationTime : public SceneUtil::ControllerSource
     {
@@ -66,7 +61,7 @@ namespace MWRender
         float mTime;
 
     public:
-        float getValue(osg::NodeVisitor* nv) override;
+        float getValue(double simulationTime) override;
 
         void addTime(float duration);
         void resetTime(float time);
@@ -82,16 +77,19 @@ namespace MWRender
     class PartHolder
     {
     public:
-        PartHolder(osg::ref_ptr<osg::Node> node, VFS::Path::NormalizedView model);
+        PartHolder(std::shared_ptr<SceneUtil::ActorBindings> scene, osg::Group& owner, osg::Node& part,
+            VFS::Path::NormalizedView model);
 
         ~PartHolder();
 
-        const osg::ref_ptr<osg::Node>& getNode() const { return mNode; }
+        osg::ref_ptr<osg::Node> getNode() const;
+        Render::SceneIndex index() const { return mIndex; }
 
         const VFS::Path::Normalized& getModel() const { return mModel; }
 
     private:
-        osg::ref_ptr<osg::Node> mNode;
+        std::shared_ptr<SceneUtil::ActorBindings> mScene;
+        Render::SceneIndex mIndex;
         VFS::Path::Normalized mModel;
 
         void operator=(const PartHolder&);
@@ -131,10 +129,6 @@ namespace MWRender
 
         virtual bool updateCarriedLeftVisible(ESM::RefId weaptype) const { return false; }
 
-        typedef std::unordered_map<std::string, osg::ref_ptr<osg::MatrixTransform>, Misc::StringUtils::CiHash,
-            Misc::StringUtils::CiEqual>
-            NodeMap;
-
     protected:
         class AnimationTime : public SceneUtil::ControllerSource
         {
@@ -145,13 +139,13 @@ namespace MWRender
             void setTimePtr(std::shared_ptr<float> time) { mTimePtr = std::move(time); }
             std::shared_ptr<float> getTimePtr() const { return mTimePtr; }
 
-            float getValue(osg::NodeVisitor* nv) override;
+            float getValue(double simulationTime) override;
         };
 
         class NullAnimationTime : public SceneUtil::ControllerSource
         {
         public:
-            float getValue(osg::NodeVisitor* nv) override { return 0.f; }
+            float getValue(double simulationTime) override { return 0.f; }
         };
 
         struct AnimSource;
@@ -196,32 +190,27 @@ namespace MWRender
         mutable std::vector<std::pair<std::string, MWWorld::MovementDirectionFlags>> mSupportedDirections;
 
         osg::ref_ptr<osg::Group> mInsert;
-        std::map<int, osg::NodePath> mNifRecordIndexToNodePath;
+        friend class WeaponAnimation;
+        mutable std::shared_ptr<SceneUtil::ActorBindings> mBindings;
+        const std::shared_ptr<SceneUtil::ActorBindings>& bindings() const;
+        PartHolderPtr mount(osg::Group& parent, osg::Node& part, VFS::Path::NormalizedView model);
+        glm::dmat4 nodeWorld(Render::SceneIndex index) const;
 
         osg::ref_ptr<osg::Group> mObjectRoot;
         SceneUtil::Skeleton* mSkeleton;
 
         // The node expected to accumulate movement during movement animations.
-        osg::ref_ptr<osg::Node> mAccumRoot;
+        size_t mAccumRoot = Render::NoParent;
 
         // The controller animating that node.
         osg::ref_ptr<SceneUtil::KeyframeController> mAccumCtrl;
 
-        // Used to reset the position of the accumulation root every frame - the movement should be applied to the
-        // physics system
-        osg::ref_ptr<ResetAccumRootCallback> mResetAccumRootCallback;
-
-        // Keep track of controllers that we added to our scene graph.
-        // We may need to rebuild these controllers when the active animation groups / sources change.
-        ActiveControllersVector mActiveControllers;
-
-        // Keep track of the animation controllers for easy access
-        std::map<osg::ref_ptr<osg::Node>, osg::ref_ptr<NifAnimBlendController>> mAnimBlendControllers;
-        std::map<osg::ref_ptr<osg::Node>, osg::ref_ptr<BoneAnimBlendController>> mBoneAnimBlendControllers;
+        std::unique_ptr<AnimationPose> mPose;
+        AnimationPose& pose();
 
         std::shared_ptr<AnimationTime> mAnimationTimePtr[sNumBlendMasks];
 
-        mutable NodeMap mNodeMap;
+        mutable std::vector<Render::SceneIndex> mJointIndices;
         mutable std::unique_ptr<Render::Rig> mRig;
 
         MWWorld::Ptr mPtr;
@@ -232,16 +221,16 @@ namespace MWRender
 
         TextKeyListener* mTextKeyListener;
 
-        osg::ref_ptr<RotateController> mHeadController;
-        osg::ref_ptr<RotateController> mSpineController;
-        osg::ref_ptr<RotateController> mRootController;
+        std::shared_ptr<RotateController> mHeadController;
+        std::shared_ptr<RotateController> mSpineController;
+        std::shared_ptr<RotateController> mRootController;
         float mHeadYawRadians;
         float mHeadPitchRadians;
         float mUpperBodyYawRadians;
         float mLegsYawRadians;
         float mBodyPitchRadians;
 
-        osg::ref_ptr<RotateController> addRotateController(std::string_view bone);
+        std::shared_ptr<RotateController> addRotateController(std::string_view bone, bool requireTrack = true);
 
         bool mHasMagicEffects;
 
@@ -260,7 +249,8 @@ namespace MWRender
         bool mPlayScriptedOnly;
         bool mRequiresBoneMap;
 
-        const NodeMap& getNodeMap() const;
+        Render::SceneIndex jointIndex(std::string_view name) const;
+        osg::Group* jointGroup(std::string_view name) const;
 
         /* Sets the appropriate animations on the bone groups based on priority by finding
          * the highest priority AnimationStates and linking the appropriate controllers stored
@@ -313,21 +303,8 @@ namespace MWRender
 
         void clearAnimSources();
 
-        /**
-         * Provided to allow derived classes adding their own controllers. Note, the controllers must be added to
-         * mActiveControllers so they get cleaned up properly on the next controller rebuild. A controller rebuild may
-         * be necessary to ensure correct ordering.
-         */
         virtual void addControllers();
-
         void removeFromSceneImpl();
-
-        template <typename ControllerType>
-        inline osg::Callback* handleBlendTransform(const osg::ref_ptr<osg::Node>& node,
-            osg::ref_ptr<SceneUtil::KeyframeController> keyframeController,
-            std::map<osg::ref_ptr<osg::Node>, osg::ref_ptr<ControllerType>>& blendControllers,
-            const AnimBlendStateData& stateData, const std::shared_ptr<const SceneUtil::AnimBlendRules>& blendRules,
-            const AnimState& active);
 
         void animationEnded(AnimState& state) const;
 
@@ -337,6 +314,7 @@ namespace MWRender
 
         /// Must be thread safe
         virtual ~Animation();
+        void updatePose(double time, unsigned frame);
 
         MWWorld::ConstPtr getPtr() const { return mPtr; }
 

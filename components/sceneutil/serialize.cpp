@@ -298,9 +298,6 @@ namespace SceneUtil
             // ignore the below for now to avoid warning spam
             const char* ignore[] = {
                 "Debug::DebugDrawer",
-                "MWRender::NifAnimBlendController",
-                "MWRender::BoneAnimBlendController",
-                "MWRender::BoneAnimBlendControllerWrapper",
                 "SceneUtil::CompositeStateSetUpdater",
                 "SceneUtil::TemplateRef",
                 "SceneUtil::UBOManager",

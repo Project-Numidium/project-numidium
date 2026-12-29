@@ -49,7 +49,7 @@ namespace MWRender
         void releaseArrow(float attackStrength, float attackWindUp) override;
         // WeaponAnimation
         osg::Group* getArrowBone() override;
-        osg::Node* getWeaponNode() override;
+        const PartHolder* weaponPart() const override;
         Resource::ResourceSystem* getResourceSystem() override;
         void showWeapon(bool show) override { showWeapons(show); }
         void setWeaponGroup(const std::string& group, bool relativeDuration) override

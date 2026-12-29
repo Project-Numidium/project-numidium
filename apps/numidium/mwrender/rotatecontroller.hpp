@@ -1,44 +1,25 @@
 #ifndef NUMIDIUM_MWRENDER_ROTATECONTROLLER_H
 #define NUMIDIUM_MWRENDER_ROTATECONTROLLER_H
 
-#include <components/sceneutil/nodecallback.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <osg/Quat>
-
-namespace osg
-{
-    class MatrixTransform;
-}
 
 namespace MWRender
 {
-
-    /// Applies a rotation in \a relativeTo's space.
-    /// @note Assumes that the node being rotated has its "original" orientation set every frame by a different
-    /// controller. The rotation is then applied on top of that orientation.
-    class RotateController : public SceneUtil::NodeCallback<RotateController, osg::MatrixTransform*>
+    // Procedural aiming is applied after the authored pose, in actor space.
+    class RotateController
     {
     public:
-        RotateController(osg::Node* relativeTo);
-
-        void setEnabled(bool enabled);
+        void setEnabled(bool enabled) { mEnabled = enabled; }
         void setOffset(const osg::Vec3f& offset);
         void setRotate(const osg::Quat& rotate);
+        void apply(glm::dmat4& local, const glm::dmat4& parent) const;
 
-        const osg::Vec3f& getOffset() const { return mOffset; }
-
-        const osg::Quat& getRotate() const { return mRotate; }
-
-        osg::Node* getRelativeTo() const { return mRelativeTo; }
-
-        void operator()(osg::MatrixTransform* node, osg::NodeVisitor* nv);
-
-    protected:
-        bool mEnabled;
-        osg::Vec3f mOffset;
-        osg::Quat mRotate;
-        osg::Node* mRelativeTo;
+    private:
+        bool mEnabled = true;
+        glm::dvec3 mOffset{};
+        glm::dquat mRotation{ 1., 0., 0., 0. };
     };
-
 }
 
 #endif

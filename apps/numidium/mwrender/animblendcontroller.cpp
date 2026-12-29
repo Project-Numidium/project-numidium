@@ -1,23 +1,32 @@
 #include "animblendcontroller.hpp"
 
-#include <components/sceneutil/actorbindings.hpp>
-
-#include <components/misc/convert.hpp>
-
 #include "rotatecontroller.hpp"
 
 #include <components/debug/debuglog.hpp>
+#include <components/misc/convert.hpp>
+#include <components/nifosg/controller.hpp>
+#include <components/sceneutil/actorbindings.hpp>
+#include <components/sceneutil/animblendrules.hpp>
+#include <components/sceneutil/morphgeometry.hpp>
+#include <components/sceneutil/osgacontroller.hpp>
 
 #include <osgAnimation/Bone>
+#include <osgAnimation/UpdateBone>
 
-#include <cassert>
-#include <string>
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <cmath>
+#include <unordered_map>
+#include <variant>
 #include <vector>
 
 namespace MWRender
 {
     namespace
     {
+        using EasingFn = float (*)(float);
+        using Index = Render::SceneIndex;
+
         // Animation Easing/Blending functions
         namespace Easings
         {
@@ -135,226 +144,369 @@ namespace MWRender
             };
         }
 
-        osg::Vec3f vec3fLerp(float t, const osg::Vec3f& start, const osg::Vec3f& end)
+        struct Transition
         {
-            return start + (end - start) * t;
+            AnimBlendStateData mState;
+            osg::ref_ptr<SceneUtil::KeyframeController> mTrack;
+            EasingFn mEasing = Easings::sineOut;
+            float mDuration = 0;
+            std::optional<double> mStart;
+
+            void bind(SceneUtil::KeyframeController& track, const AnimBlendStateData& state,
+                const SceneUtil::AnimBlendRules* rules)
+            {
+                if (mTrack == &track && mState.mGroupname == state.mGroupname && mState.mStartKey == state.mStartKey)
+                    return;
+                mDuration = 0;
+                mStart.reset();
+                if (rules)
+                {
+                    if (auto rule = rules->findBlendingRule(
+                            mState.mGroupname, mState.mStartKey, state.mGroupname, state.mStartKey))
+                    {
+                        const auto it = Easings::easingsMap.find(rule->mEasing);
+                        if (it != Easings::easingsMap.end())
+                        {
+                            mEasing = it->second;
+                            mDuration = rule->mDuration;
+                        }
+                        else
+                            Log(Debug::Warning) << "Unknown animation easing " << rule->mEasing;
+                    }
+                }
+                mTrack = &track;
+                mState = state;
+            }
+
+            float factor(double time)
+            {
+                if (!mStart)
+                    mStart = time;
+                if (mDuration <= 0. || time >= *mStart + mDuration)
+                    return 1.f;
+                return mEasing(std::max(0.f, static_cast<float>((time - *mStart) / mDuration)));
+            }
+        };
+
+        // Keep rotation independent of scale. NIF tracks can animate only one component,
+        // including a scale of zero, and aiming must never feed back into the next sample.
+        struct LocalPose
+        {
+            glm::vec3 mTranslation{};
+            glm::dquat mRotation{ 1., 0., 0., 0. };
+            glm::dvec3 mScale{ 1. };
+
+            explicit LocalPose(const glm::dmat4& matrix)
+                : mTranslation(matrix[3])
+            {
+                glm::dmat3 basis(matrix);
+                for (int i = 0; i < 3; ++i)
+                {
+                    mScale[i] = glm::length(basis[i]);
+                    if (mScale[i] != 0.)
+                        basis[i] /= mScale[i];
+                }
+                if (glm::determinant(basis) < 0.)
+                {
+                    mScale.x = -mScale.x;
+                    basis[0] = -basis[0];
+                }
+                if (glm::determinant(basis) > 0.)
+                    mRotation = glm::normalize(glm::quat_cast(basis));
+            }
+
+            glm::dmat4 matrix() const
+            {
+                auto local = glm::scale(glm::mat4_cast(mRotation), mScale);
+                local[3] = glm::dvec4(mTranslation, 1.);
+                return local;
+            }
+
+            void apply(const Render::KeyTransform& value)
+            {
+                if (value.mTranslation)
+                    mTranslation = *value.mTranslation;
+                if (value.mRotation)
+                    mRotation = *value.mRotation;
+                if (value.mScale)
+                    mScale = glm::dvec3(*value.mScale);
+            }
+        };
+
+        struct LookAt
+        {
+            osg::ref_ptr<NifOsg::LookAtController> mTrack;
+            Index mTarget;
+        };
+
+        using AuthoredTrack = std::variant<osg::ref_ptr<NifOsg::KeyframeController>,
+            osg::ref_ptr<NifOsg::PathController>, osg::ref_ptr<NifOsg::GeomMorpherController>,
+            osg::ref_ptr<NifOsg::VisController>, osg::ref_ptr<NifOsg::RollController>, LookAt>;
+
+        struct Channel
+        {
+            Index mIndex;
+            LocalPose mLocal;
+            LocalPose mFrom;
+            Transition mBlend;
+            bool mActive = false;
+            bool mAccumulate = false;
+            bool mBone = false;
+            std::vector<std::shared_ptr<RotateController>> mRotations;
+            std::vector<AuthoredTrack> mAuthored;
+            Channel* mDriver = nullptr;
+
+            Channel(Index index, const glm::dmat4& matrix)
+                : mIndex(index)
+                , mLocal(matrix)
+                , mFrom(mLocal)
+            {
+            }
+        };
+
+        std::optional<AuthoredTrack> authored(osg::Callback* cb, const SceneUtil::ActorBindings& bindings)
+        {
+            if (auto* look = dynamic_cast<NifOsg::LookAtController*>(cb))
+                return LookAt{ look, look->target() ? bindings.index(*look->target()) : Index{} };
+            if (auto* track = dynamic_cast<NifOsg::KeyframeController*>(cb))
+                return osg::ref_ptr<NifOsg::KeyframeController>(track);
+            if (auto* track = dynamic_cast<NifOsg::PathController*>(cb))
+                return osg::ref_ptr<NifOsg::PathController>(track);
+            if (auto* track = dynamic_cast<NifOsg::GeomMorpherController*>(cb))
+                return osg::ref_ptr<NifOsg::GeomMorpherController>(track);
+            if (auto* track = dynamic_cast<NifOsg::VisController*>(cb))
+                return osg::ref_ptr<NifOsg::VisController>(track);
+            if (auto* track = dynamic_cast<NifOsg::RollController*>(cb))
+                return osg::ref_ptr<NifOsg::RollController>(track);
+            return std::nullopt;
         }
     }
 
-    AnimBlendController::AnimBlendController(const osg::ref_ptr<SceneUtil::KeyframeController>& keyframeTrack,
-        const AnimBlendStateData& newState, const std::shared_ptr<const SceneUtil::AnimBlendRules>& blendRules)
-        : mEasingFn(&Easings::sineOut)
+    struct AnimationPose::Impl
     {
-        setKeyframeTrack(keyframeTrack, newState, blendRules);
-    }
+        SceneUtil::ActorBindings& mBindings;
+        std::unordered_map<size_t, Channel> mChannels;
+        std::vector<Channel*> mOrder;
+        std::uint64_t mRevision = 0;
+        bool mDirty = true;
 
-    AnimBlendController::AnimBlendController()
-        : mEasingFn(&Easings::sineOut)
-    {
-    }
-
-    NifAnimBlendController::NifAnimBlendController(const osg::ref_ptr<SceneUtil::KeyframeController>& keyframeTrack,
-        const AnimBlendStateData& newState, const std::shared_ptr<const SceneUtil::AnimBlendRules>& blendRules)
-        : AnimBlendController(keyframeTrack, newState, blendRules)
-    {
-    }
-
-    BoneAnimBlendController::BoneAnimBlendController(const osg::ref_ptr<SceneUtil::KeyframeController>& keyframeTrack,
-        const AnimBlendStateData& newState, const std::shared_ptr<const SceneUtil::AnimBlendRules>& blendRules)
-        : AnimBlendController(keyframeTrack, newState, blendRules)
-    {
-    }
-
-    void AnimBlendController::setKeyframeTrack(const osg::ref_ptr<SceneUtil::KeyframeController>& kft,
-        const AnimBlendStateData& newState, const std::shared_ptr<const SceneUtil::AnimBlendRules>& blendRules)
-    {
-        // If animation has changed then start blending
-        if (newState.mGroupname != mAnimState.mGroupname || newState.mStartKey != mAnimState.mStartKey
-            || kft != mKeyframeTrack)
+        explicit Impl(SceneUtil::ActorBindings& bindings)
+            : mBindings(bindings)
         {
-            // Default blend settings
-            mBlendDuration = 0;
-            mEasingFn = &Easings::sineOut;
+        }
 
-            if (blendRules)
+        Channel& channel(Index id)
+        {
+            auto it = mChannels.find(id.mSlot);
+            if (it != mChannels.end() && it->second.mIndex != id)
+                mChannels.erase(it);
+            return mChannels.try_emplace(id.mSlot, id, mBindings.scene().local(id)).first->second;
+        }
+
+        void adoptTracks()
+        {
+            const auto& scene = mBindings.scene();
+            std::erase_if(mChannels, [&](const auto& pair) { return !scene.contains(pair.second.mIndex); });
+            for (const auto id : mBindings.order())
             {
-                // Finds a matching blend rule either in this or previous ruleset
-                auto blendRule = blendRules->findBlendingRule(
-                    mAnimState.mGroupname, mAnimState.mStartKey, newState.mGroupname, newState.mStartKey);
-
-                if (blendRule)
+                auto* node = mBindings.node(id);
+                const bool bone = dynamic_cast<osgAnimation::Bone*>(node) != nullptr;
+                // Adopt the controller once, after game code has assigned its clock. Leave
+                // material, light and particle callbacks on the simulation adapter.
+                for (osg::ref_ptr<osg::Callback> cb = node->getUpdateCallback(); cb;)
                 {
-                    if (const auto it = Easings::easingsMap.find(blendRule->mEasing); it != Easings::easingsMap.end())
+                    osg::ref_ptr<osg::Callback> next = cb->getNestedCallback();
+                    if (auto track = authored(cb, mBindings))
                     {
-                        mEasingFn = it->second;
-                        mBlendDuration = blendRule->mDuration;
+                        channel(id).mAuthored.push_back(std::move(*track));
+                        node->removeUpdateCallback(cb);
                     }
+                    else if (bone && dynamic_cast<osgAnimation::UpdateBone*>(cb.get()))
+                        node->removeUpdateCallback(cb);
+                    cb = next;
+                }
+                if (bone)
+                    channel(id).mBone = true;
+            }
+            mRevision = mBindings.revision();
+        }
+
+        void rebuild()
+        {
+            mOrder.clear();
+            if (mRevision != mBindings.revision())
+                adoptTracks();
+            const auto& scene = mBindings.scene();
+            for (const auto id : mBindings.order())
+            {
+                const auto found = mChannels.find(id.mSlot);
+                if (found == mChannels.end())
+                    continue;
+                auto& item = found->second;
+                item.mDriver = item.mActive ? &item : nullptr;
+                if (item.mBone && !item.mDriver)
+                {
+                    for (auto parent = scene.parent(id); parent; parent = scene.parent(parent))
+                    {
+                        const auto it = mChannels.find(parent.mSlot);
+                        if (it != mChannels.end() && it->second.mDriver)
+                        {
+                            item.mDriver = it->second.mDriver;
+                            break;
+                        }
+                    }
+                }
+                if (!item.mDriver || !item.mDriver->mBlend.mStart)
+                    item.mFrom = item.mLocal;
+                if (item.mBone || item.mActive || !item.mAuthored.empty() || !item.mRotations.empty())
+                    mOrder.push_back(&item);
+            }
+            mDirty = false;
+        }
+
+        void update(Channel& item, double time, const glm::vec3& accumulate)
+        {
+            auto* node = mBindings.node(item.mIndex);
+            const auto& scene = mBindings.scene();
+            const auto parent = scene.parent(item.mIndex);
+            auto& pose = item.mLocal;
+            double roll = 0.;
+            bool transformed = item.mDriver || item.mBone || !item.mRotations.empty();
+            const auto sampleAuthored = [&](const auto& track) {
+                using T = std::decay_t<decltype(track)>;
+                if constexpr (std::is_same_v<T, LookAt>)
+                {
+                    if (!scene.contains(track.mTarget))
+                        return;
+                    const auto dir = scene.transform(track.mTarget)[3] - scene.transform(item.mIndex)[3];
+                    if (auto rotation = track.mTrack->sample(Misc::Convert::toOsg(glm::vec3(dir)),
+                            Misc::Convert::toOsg(glm::mat4(scene.transform(parent)))))
+                    {
+                        pose.mRotation = Misc::Convert::toGlm(*rotation);
+                        transformed = true;
+                    }
+                }
+                else if (track->hasInput())
+                {
+                    const float input = track->inputAt(time);
+                    using Controller = std::remove_pointer_t<decltype(track.get())>;
+                    if constexpr (std::is_same_v<Controller, NifOsg::GeomMorpherController>)
+                        track->sample(static_cast<SceneUtil::MorphGeometry*>(node), input);
+                    else if constexpr (std::is_same_v<Controller, NifOsg::VisController>)
+                        node->setNodeMask(track->mask(input));
                     else
                     {
-                        Log(Debug::Warning)
-                            << "Warning: animation blending rule contains invalid easing type: " << blendRule->mEasing;
+                        transformed = true;
+                        if constexpr (std::is_same_v<Controller, NifOsg::KeyframeController>)
+                            pose.apply(track->sample(input));
+                        else if constexpr (std::is_same_v<Controller, NifOsg::PathController>)
+                        {
+                            if (auto position = track->sample(input))
+                                pose.mTranslation = Misc::Convert::toGlm(*position);
+                        }
+                        else
+                            roll += track->angle(input, time);
                     }
                 }
-            }
-
-            mAnimBlendRules = blendRules;
-            mKeyframeTrack = kft;
-            mAnimState = newState;
-            mBlendTrigger = true;
-        }
-    }
-
-    void AnimBlendController::calculateInterpFactor(float time)
-    {
-        if (mBlendDuration != 0)
-            mTimeFactor = std::min((time - mBlendStartTime) / mBlendDuration, 1.0f);
-        else
-            mTimeFactor = 1;
-
-        mInterpActive = mTimeFactor < 1.0;
-
-        if (mInterpActive)
-            mInterpFactor = mEasingFn(mTimeFactor);
-        else
-            mInterpFactor = 1.0f;
-    }
-
-    void BoneAnimBlendController::gatherRecursiveBoneTransforms(osgAnimation::Bone* bone, bool isRoot)
-    {
-        // Incase group traversal encountered something that isnt a bone
-        if (!bone)
-            return;
-
-        mBlendBoneTransforms[bone] = bone->getMatrix();
-
-        osg::Group* group = bone->asGroup();
-        if (group)
-        {
-            for (unsigned int i = 0; i < group->getNumChildren(); ++i)
-                gatherRecursiveBoneTransforms(dynamic_cast<osgAnimation::Bone*>(group->getChild(i)), false);
-        }
-    }
-
-    void BoneAnimBlendController::applyBoneBlend(osgAnimation::Bone* bone)
-    {
-        // If we are done with interpolation then we can safely skip this as the bones are correct
-        if (!mInterpActive)
-            return;
-
-        // Shouldn't happen, but potentially an edge case where a new bone was added
-        // between gatherRecursiveBoneTransforms and this update
-        // currently Project Numidium will never do this
-        assert(mBlendBoneTransforms.find(bone) != mBlendBoneTransforms.end());
-
-        // Every frame the osgAnimation controller updates this
-        // so it is ok that we update it directly below
-        const osg::Matrixf& currentSampledMatrix = bone->getMatrix();
-        const osg::Matrixf& lastSampledMatrix = mBlendBoneTransforms.at(bone);
-
-        const osg::Vec3f scale = currentSampledMatrix.getScale();
-        const osg::Quat rotation = currentSampledMatrix.getRotate();
-        const osg::Vec3f translation = currentSampledMatrix.getTrans();
-
-        const osg::Quat blendRotation = lastSampledMatrix.getRotate();
-        const osg::Vec3f blendTrans = lastSampledMatrix.getTrans();
-
-        osg::Quat lerpedRot;
-        lerpedRot.slerp(mInterpFactor, blendRotation, rotation);
-
-        osg::Matrixf lerpedMatrix;
-        lerpedMatrix.makeRotate(lerpedRot);
-        lerpedMatrix.setTrans(vec3fLerp(mInterpFactor, blendTrans, translation));
-
-        // Scale is not lerped based on the idea that it is much more likely that scale animation will be used to
-        // instantly hide/show objects in which case the scale interpolation is undesirable.
-        lerpedMatrix = osg::Matrixd::scale(scale) * lerpedMatrix;
-
-        // Apply new blended matrix
-        osgAnimation::Bone* boneParent = bone->getBoneParent();
-        bone->setMatrix(lerpedMatrix);
-        if (boneParent)
-            bone->setMatrixInSkeletonSpace(lerpedMatrix * boneParent->getMatrixInSkeletonSpace());
-        else
-            bone->setMatrixInSkeletonSpace(lerpedMatrix);
-    }
-
-    void BoneAnimBlendController::operator()(osgAnimation::Bone* node, osg::NodeVisitor* nv)
-    {
-        // HOW THIS WORKS: This callback method is called only for bones with attached keyframe controllers
-        // such as bip01, bip01 spine1 etc. The child bones of these controllers have their own callback wrapper
-        // which will call this instance's applyBoneBlend for each child bone. The order of update is important
-        // as the blending calculations expect the bone's skeleton matrix to be at the sample point
-        float time = static_cast<float>(nv->getFrameStamp()->getSimulationTime());
-        assert(node != nullptr);
-
-        if (mBlendTrigger)
-        {
-            mBlendTrigger = false;
-            mBlendStartTime = time;
-        }
-
-        calculateInterpFactor(time);
-
-        if (mInterpActive)
-            applyBoneBlend(node);
-
-        SceneUtil::NodeCallback<BoneAnimBlendController, osgAnimation::Bone*>::traverse(node, nv);
-    }
-
-    void NifAnimBlendController::operator()(NifOsg::MatrixTransform* node, osg::NodeVisitor* nv)
-    {
-        auto transform = mKeyframeTrack->getCurrentTransformation(nv);
-        float time = static_cast<float>(nv->getFrameStamp()->getSimulationTime());
-
-        if (mBlendTrigger)
-        {
-            mBlendTrigger = false;
-            mBlendStartTime = time;
-
-            // Nif mRotationScale is used here because it's unaffected by the side-effects of RotationController
-            mBlendStartRot = node->mRotationScale.toOsgMatrix().getRotate();
-            mBlendStartTrans = node->getMatrix().getTrans();
-
-            // Subtract any rotate controller's offset from start transform (if it appears after this callback)
-            // this is required otherwise the blend start will be with an offset, then offset could be applied again
-            // fixes an issue with camera jumping during first person sneak jumping camera
-            osg::Callback* updateCb = node->getUpdateCallback()->getNestedCallback();
-            while (updateCb)
+            };
+            for (const auto& track : item.mAuthored)
+                std::visit(sampleAuthored, track);
+            if (!transformed)
+                return;
+            if (item.mDriver)
             {
-                MWRender::RotateController* rotateController = dynamic_cast<MWRender::RotateController*>(updateCb);
-                if (rotateController)
+                auto& transition = item.mDriver->mBlend;
+                const float input = transition.mTrack->inputAt(time);
+                Render::KeyTransform key;
+                if (auto* nif = dynamic_cast<NifOsg::KeyframeController*>(transition.mTrack.get()))
                 {
-                    const osg::Quat& rotate = rotateController->getRotate();
-                    const osg::Vec3f& offset = rotateController->getOffset();
-
-                    const auto world = SceneUtil::actorTransform(*node, rotateController->getRelativeTo());
-                    osg::Quat worldOrient = Misc::Convert::toOsg(glm::mat4(world)).getRotate();
-                    worldOrient = worldOrient * rotate.inverse();
-                    const osg::Quat worldOrientInverse = worldOrient.inverse();
-
-                    mBlendStartTrans -= worldOrientInverse * offset;
+                    if (item.mActive)
+                        key = nif->sample(input);
                 }
-
-                updateCb = updateCb->getNestedCallback();
+                else if (auto* dae = dynamic_cast<SceneUtil::OsgAnimationController*>(transition.mTrack.get()))
+                {
+                    if (const auto matrix = dae->sample(input, node->getName()))
+                    {
+                        const LocalPose sample(Misc::Convert::toGlm(*matrix));
+                        key.mTranslation = sample.mTranslation;
+                        key.mRotation = sample.mRotation;
+                        pose.mScale = sample.mScale;
+                    }
+                }
+                const float factor = transition.factor(time);
+                if (factor != 1.f)
+                    key = Render::blendKey(key, item.mFrom.mTranslation, item.mFrom.mRotation, factor);
+                pose.apply(key);
+            }
+            if (roll != 0.)
+                pose.mRotation *= glm::angleAxis(roll, glm::dvec3(0., 0., 1.));
+            auto matrix = pose.matrix();
+            if (item.mAccumulate)
+                for (int i = 0; i < 3; ++i)
+                    if (accumulate[i] != 0.f)
+                        matrix[3][i] = 0.;
+            if (!item.mRotations.empty())
+            {
+                const auto world = scene.transform(parent);
+                for (const auto& offset : item.mRotations)
+                    offset->apply(matrix, world);
+            }
+            mBindings.publish(item.mIndex, matrix);
+            if (item.mBone)
+            {
+                auto* bone = static_cast<osgAnimation::Bone*>(node);
+                bone->setMatrixInSkeletonSpace(Misc::Convert::toOsg(glm::mat4(scene.transform(item.mIndex))));
             }
         }
+    };
 
-        calculateInterpFactor(time);
+    AnimationPose::AnimationPose(SceneUtil::ActorBindings& bindings)
+        : mImpl(std::make_unique<Impl>(bindings))
+    {
+    }
 
-        if (mInterpActive)
+    AnimationPose::~AnimationPose() = default;
+
+    void AnimationPose::clearTracks()
+    {
+        for (auto& [slot, item] : mImpl->mChannels)
         {
-            const glm::dquat rotation(mBlendStartRot.w(), mBlendStartRot.x(), mBlendStartRot.y(), mBlendStartRot.z());
-            transform = Render::blendKey(transform, Misc::Convert::toGlm(mBlendStartTrans), rotation, mInterpFactor);
+            // Do not leave an offset baked into a joint that loses its clip.
+            if (!item.mRotations.empty() && !item.mAccumulate && mImpl->mBindings.scene().contains(item.mIndex))
+                mImpl->mBindings.publish(item.mIndex, item.mLocal.matrix());
+            item.mActive = false;
+            item.mAccumulate = false;
+            item.mRotations.clear();
         }
-        if (transform.mTranslation)
-            node->setTranslation(Misc::Convert::toOsg(*transform.mTranslation));
-        if (transform.mRotation)
-            node->setRotation(Misc::Convert::toOsg(*transform.mRotation));
-        else
-            node->setRotation(node->mRotationScale); // Undo first-person rotation offsets from the previous frame.
-        if (transform.mScale)
-            node->setScale(*transform.mScale);
+        mImpl->mDirty = true;
+    }
 
-        SceneUtil::NodeCallback<NifAnimBlendController, NifOsg::MatrixTransform*>::traverse(node, nv);
+    void AnimationPose::bind(Index id, SceneUtil::KeyframeController& track, const AnimBlendStateData& state,
+        const SceneUtil::AnimBlendRules* rules, bool accumulate)
+    {
+        auto& item = mImpl->channel(id);
+        item.mBlend.bind(track, state, rules);
+        item.mActive = true;
+        item.mAccumulate = accumulate;
+        mImpl->mDirty = true;
+    }
+
+    std::shared_ptr<RotateController> AnimationPose::rotate(Index id, bool requireTrack)
+    {
+        if (!id)
+            return {};
+        auto& item = mImpl->channel(id);
+        if (requireTrack && !item.mActive)
+            return {};
+        mImpl->mDirty = true;
+        return item.mRotations.emplace_back(std::make_shared<RotateController>());
+    }
+
+    void AnimationPose::update(double time, const glm::vec3& accumulate)
+    {
+        if (mImpl->mDirty || mImpl->mRevision != mImpl->mBindings.revision())
+            mImpl->rebuild();
+        for (auto* item : mImpl->mOrder)
+            mImpl->update(*item, time, accumulate);
     }
 }

@@ -39,6 +39,7 @@ namespace MWRender
     CreatureWeaponAnimation::CreatureWeaponAnimation(
         const MWWorld::Ptr& ptr, const std::string& model, Resource::ResourceSystem* resourceSystem, bool animated)
         : ActorAnimation(ptr, osg::ref_ptr<osg::Group>(ptr.getRefData().getBaseNode()), resourceSystem)
+        , WeaponAnimation(static_cast<Animation&>(*this))
         , mShowWeapons(false)
         , mShowCarriedLeft(false)
     {
@@ -121,9 +122,7 @@ namespace MWRender
                 bonename = MWMechanics::getWeaponType(type)->mAttachBone;
                 if (bonename != "Weapon Bone")
                 {
-                    const NodeMap& nodeMap = getNodeMap();
-                    NodeMap::const_iterator found = nodeMap.find(bonename);
-                    if (found == nodeMap.end())
+                    if (!jointIndex(bonename))
                         bonename = "Weapon Bone";
                 }
             }
@@ -141,10 +140,8 @@ namespace MWRender
 
         try
         {
-            osg::ref_ptr<osg::Node> attached
-                = attach(itemModel, bonename, bonename, item.getType() == ESM::Light::sRecordId);
-
-            scene = std::make_unique<PartHolder>(attached, itemModel);
+            scene = attach(itemModel, bonename, bonename, item.getType() == ESM::Light::sRecordId);
+            auto attached = scene->getNode();
 
             if (!item.getClass().getEnchantment(item).empty())
                 mGlowUpdater
@@ -173,7 +170,7 @@ namespace MWRender
                 source = mAnimationTimePtr[0];
 
             SceneUtil::AssignControllerSourcesVisitor assignVisitor(std::move(source));
-            attached->accept(assignVisitor);
+            bindings()->visitControllers(scene->index(), assignVisitor);
 
             if (item.getType() == ESM::Light::sRecordId)
                 addExtraLight(scene->getNode()->asGroup(), SceneUtil::LightCommon(*item.get<ESM::Light>()->mBase));
@@ -198,17 +195,6 @@ namespace MWRender
     void CreatureWeaponAnimation::attachArrow()
     {
         WeaponAnimation::attachArrow(mPtr);
-
-        const MWWorld::InventoryStore& inv = mPtr.getClass().getInventoryStore(mPtr);
-        MWWorld::ConstContainerStoreIterator ammo = inv.getSlot(MWWorld::InventoryStore::Slot_Ammunition);
-        if (ammo != inv.end() && !ammo->getClass().getEnchantment(*ammo).empty())
-        {
-            osg::Group* bone = getArrowBone();
-            if (bone != nullptr && bone->getNumChildren())
-                SceneUtil::addEnchantedGlow(
-                    bone->getChild(0), mResourceSystem, ammo->getClass().getEnchantmentColor(*ammo));
-        }
-
         updateQuiver();
     }
 
@@ -240,14 +226,14 @@ namespace MWRender
         osg::Group* bone = getBoneByName(MWMechanics::getWeaponType(ammoType)->mAttachBone);
         if (bone == nullptr)
         {
-            bone = SceneUtil::findGroup(*mWeapon->getNode(), "ArrowBone");
+            bone = bindings()->group("ArrowBone", mWeapon->index());
         }
         return bone;
     }
 
-    osg::Node* CreatureWeaponAnimation::getWeaponNode()
+    const PartHolder* CreatureWeaponAnimation::weaponPart() const
     {
-        return mWeapon ? mWeapon->getNode().get() : nullptr;
+        return mWeapon.get();
     }
 
     Resource::ResourceSystem* CreatureWeaponAnimation::getResourceSystem()
@@ -259,7 +245,7 @@ namespace MWRender
     {
         Animation::addControllers();
         if (mObjectRoot)
-            WeaponAnimation::addControllers(mNodeMap, mActiveControllers, mObjectRoot.get());
+            WeaponAnimation::addControllers();
     }
 
     osg::Vec3f CreatureWeaponAnimation::runAnimation(float duration)
