@@ -20,6 +20,13 @@ namespace LuaV2
 {
     struct WidgetNode;
 
+    enum class UiLayer
+    {
+        Standard,
+        Loading,
+        PassiveOverlay
+    };
+
     class MyGuiRenderer
     {
     public:
@@ -32,7 +39,7 @@ namespace LuaV2
         void clear(Nodes nodes);
         void prune(Nodes nodes);
         void setModalRoot(const WidgetNode* root) { mModalRoot = root; }
-        void apply(Nodes nodes, const char* layer, bool visible);
+        void apply(Nodes nodes, UiLayer layer, bool visible);
 
     private:
         void updateWidgets(WidgetNode& parent);

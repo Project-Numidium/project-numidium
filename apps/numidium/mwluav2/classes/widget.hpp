@@ -193,7 +193,8 @@ namespace LuaV2
         std::vector<std::shared_ptr<WidgetNode>> mNodes;
         std::vector<PendingSignal> mPendingSignals;
         std::shared_ptr<Signal> mNotification;
-        bool mLoadingLayer = false;
+        UiLayer mLayer = UiLayer::Standard;
+        void selectLayer(UiLayer layer);
         bool mHierarchyChanged = false;
     };
 

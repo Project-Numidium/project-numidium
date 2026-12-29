@@ -3037,6 +3037,10 @@ export type UIService = {
     IsHUDVisible: (self: UIService) -> boolean,
     IsFullHelpEnabled: (self: UIService) -> boolean,
     SetCrosshairHighlighted: (self: UIService, highlighted: boolean) -> (),
+    --- Application CLIENT only. Call once before mounting anything on this script's UI.Root.
+    --- Draw above menus and dialogs, below the pointer. Widgets cannot receive focus or capture
+    --- input. ReservedKeyDown remains available for toggling the overlay.
+    UsePassiveOverlayLayer: (self: UIService) -> (),
     --- Suspend gameplay input and restrict interaction to this widget and its children.
     --- Captures can nest. Release a capture or hide, detach or destroy its root to restore the previous one.
     CaptureInput: (self: UIService, root: Widget, options: InputCaptureOptions?) -> InputCapture,

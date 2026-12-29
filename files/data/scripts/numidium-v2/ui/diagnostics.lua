@@ -60,8 +60,6 @@ local function Panel(name, right, height, accent)
     local root = UI.Frame.new()
     root.Name = name
     root.Enabled = false
-    root.Overlay = true
-    root.ZIndex = 1000
     root.Size = LayoutVector.new(0, Pixels(width), 0, Pixels(height))
     root.Position = if right then LayoutVector.new(1, -Pixels(width + 8), 0, Pixels(8)) else LayoutVector.new(0, Pixels(8), 0, Pixels(8))
 

@@ -54,9 +54,7 @@ namespace LuaV2
     int LoadingService::useLoadingLayer(lua_State* lua)
     {
         auto& screen = *handle<std::shared_ptr<UiRuntime::Screen>>(lua, lua_upvalueindex(1), screenType);
-        if (!screen.mNodes.front()->mChildren.empty())
-            throw std::logic_error("Select the loading layer before mounting widgets on UI.Root");
-        screen.mLoadingLayer = true;
+        screen.selectLayer(UiLayer::Loading);
         return 0;
     }
 
@@ -67,8 +65,9 @@ namespace LuaV2
         const auto& video = handle<std::shared_ptr<WidgetNode>>(lua, 2, nodeType);
         if (!service.mStartupOpen || !service.mStartupVideo.expired())
             throw std::logic_error("Queue one startup video before the first loading frame");
-        if (!screen->mLoadingLayer || video->mScreen.lock() != screen || video->mKind != WidgetKind::VideoFrame
-            || video->mParent != screen->mNodes.front().get() || video->mSource.empty() || video->mLooped)
+        if (screen->mLayer != UiLayer::Loading || video->mScreen.lock() != screen
+            || video->mKind != WidgetKind::VideoFrame || video->mParent != screen->mNodes.front().get()
+            || video->mSource.empty() || video->mLooped)
             throw std::invalid_argument("Expected a non-looping VideoFrame on the loading UI.Root with a source");
         service.mStartupVideo = video;
         return 0;
@@ -146,7 +145,7 @@ namespace LuaV2
                 if (changed)
                     context.mProgressChanged->emit(lua);
                 context.mLoadingFrame->emit(lua, elapsed);
-                if (screen->mLoadingLayer)
+                if (screen->mLayer == UiLayer::Loading)
                 {
                     // Committing may finish a movie. Let the next LoadingFrame callback
                     // see Ended/Failed and select another source on the same VideoFrame.
@@ -180,7 +179,7 @@ namespace LuaV2
             {
                 if (screen->mContext.mLoadingFinished)
                     screen->mContext.mLoadingFinished->emit(lua);
-                if (screen->mLoadingLayer)
+                if (screen->mLayer == UiLayer::Loading)
                     screen->commit(false);
             }
         });

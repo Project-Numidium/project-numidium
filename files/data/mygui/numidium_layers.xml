@@ -23,5 +23,6 @@
     <Layer name="Notification" overlapped="false" pick="false"/>
     <Layer name="Video" overlapped="false" pick="true"/>
     <Layer name="InputBlocker" overlapped="false" pick="true"/>
+    <Layer name="LuaV2Overlay" overlapped="true" pick="false"/>
     <Layer name="Pointer" overlapped="false" pick="false"/>
 </MyGUI>

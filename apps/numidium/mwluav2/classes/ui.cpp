@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <limits>
 #include <map>
+#include <stdexcept>
 #include <utility>
 #include <variant>
 
@@ -104,10 +105,18 @@ namespace LuaV2
         mContext.mPreRender->emit(lua, static_cast<double>(dt));
     }
 
+    void UiRuntime::Screen::selectLayer(UiLayer layer)
+    {
+        const auto& root = *mNodes.front();
+        if (mLayer != UiLayer::Standard || root.mWidget || !root.mChildren.empty())
+            throw std::logic_error("Select a UI layer once before mounting widgets on UI.Root");
+        mLayer = layer;
+    }
+
     void UiRuntime::Screen::commit(bool visible)
     {
         // Move surviving children before retiring their old native parents.
-        mRenderer.apply(mNodes, mLoadingLayer ? "LoadingScreen" : "LuaV2UI", visible);
+        mRenderer.apply(mNodes, mLayer, visible);
         if (std::exchange(mHierarchyChanged, false))
             mRenderer.prune(mNodes);
         std::erase_if(mNodes, [](const auto& node) { return node->mDestroyed; });
@@ -555,9 +564,7 @@ namespace LuaV2
         if (events.empty())
             return;
         auto screens = mScreens;
-        std::erase_if(screens, [&](const auto& screen) {
-            return screen->mLoadingLayer != loadingOnly;
-        });
+        std::erase_if(screens, [&](const auto& screen) { return (screen->mLayer == UiLayer::Loading) != loadingOnly; });
         for (auto& event : events)
         {
             const auto previous = mUserInput->preferredInput();
@@ -662,7 +669,7 @@ namespace LuaV2
         mUiService->update();
         for (const auto& screen : screens)
         {
-            if (screen->mLoadingLayer)
+            if (screen->mLayer == UiLayer::Loading)
                 continue;
             screen->mRenderer.setModalRoot(mUiService->modalRoot());
             screen->commit(true);

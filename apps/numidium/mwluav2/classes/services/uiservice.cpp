@@ -42,6 +42,15 @@ namespace LuaV2
         constexpr char captureType[] = "LuaV2.InputCapture";
         using Token = std::weak_ptr<InputCapture>;
 
+        int usePassiveOverlayLayer(lua_State* lua)
+        {
+            auto& screen = *handle<std::shared_ptr<UiRuntime::Screen>>(lua, lua_upvalueindex(1), screenType);
+            if (!screen.mContext.mApplication)
+                throw std::logic_error("Only application CLIENT scripts can use the passive overlay layer");
+            screen.selectLayer(UiLayer::PassiveOverlay);
+            return 0;
+        }
+
         int release(lua_State* lua);
         int getPointerPosition(lua_State* lua);
         int isPointOverUI(lua_State* lua);
@@ -132,6 +141,8 @@ namespace LuaV2
         setFunction<captureInput>(lua, "CaptureInput", 2);
         pushUserdata(lua, screenType, screen);
         setFunction<getFocusedWidget>(lua, "GetFocusedWidget", 1);
+        pushUserdata(lua, screenType, screen);
+        setFunction<usePassiveOverlayLayer>(lua, "UsePassiveOverlayLayer", 1);
         lua_pushlightuserdata(lua, this);
         setFunction<isInputCaptured>(lua, "IsInputCaptured", 1);
         setFunction<getPointerPosition>(lua, "GetPointerPosition");
@@ -284,6 +295,8 @@ namespace LuaV2
         auto& service = *static_cast<UiService*>(lua_touserdata(lua, lua_upvalueindex(1)));
         const auto& screen = handle<std::shared_ptr<Screen>>(lua, lua_upvalueindex(2), screenType);
         const auto& root = handle<std::shared_ptr<WidgetNode>>(lua, 2, nodeType);
+        if (screen->mLayer == UiLayer::PassiveOverlay)
+            throw std::logic_error("Passive overlays cannot capture input");
         if (root->mScreen.lock() != screen || !attached(*root))
             throw std::invalid_argument("CaptureInput requires a visible, enabled widget attached to this UI.Root");
 
@@ -442,7 +455,7 @@ namespace LuaV2
 
     bool UiService::acceptsInput(const Screen& screen) const
     {
-        return !mSuspended && (!mActive || hasCapture(screen));
+        return screen.mLayer != UiLayer::PassiveOverlay && !mSuspended && (!mActive || hasCapture(screen));
     }
 
     bool UiService::acceptsInput(const WidgetNode& node) const

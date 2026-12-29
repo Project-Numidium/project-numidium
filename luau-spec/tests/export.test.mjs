@@ -146,4 +146,5 @@ test('performance snapshots expose read-only timings and application shortcuts',
         assert.equal(member('PerformanceSnapshot', 'properties', name).readOnly, true);
     }
     assert.ok(member('UserInputService', 'properties', 'ReservedKeyDown'));
+    assert.ok(member('UIService', 'methods', 'UsePassiveOverlayLayer'));
 });

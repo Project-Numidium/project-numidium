@@ -98,6 +98,75 @@ end)
 """
 
 
+# Mount a second application screen *after* the panels. A large widget ZIndex
+# cannot protect one MyGUI root when another root takes the foreground.
+TITLE = """
+local Game = require('scripts.numidium-v2.game')
+local Services = Numidium.Services
+Services.RunService.EngineReady:Connect(function()
+    Game.Initialize()
+    local frame = 0
+    local title
+
+    Services.RunService.PreRender:Connect(function()
+        frame += 1
+        if frame == 10 then
+            title = Game.StartTitle()
+            title.Intro:Advance()
+        elseif frame == 25 then
+            title.Actions.ByName.Exit:FireActivated()
+        elseif frame == 100 then
+            assert(title.ExitDialog.Root.Visible)
+            assert(Services.UIService:GetFocusedWidget() == title.ExitDialog.Cancel.Root)
+            print('TITLE_OVERLAY_OK')
+            Services.MenuService.Quit()
+        end
+    end)
+end)
+"""
+
+
+def check_panels(profile, frame, left, right):
+    width, _, pixel = read_frame(profile / f"userdata/screenshots/vsg-ui-{frame}.bmp")
+
+    def matches(x, y, color):
+        return all(abs(value - expected) < 5 for value, expected in zip(pixel(x, y), color))
+
+    active = sum(matches(9, y, (103, 229, 190)) for y in (20, 145, 350))
+    resources = matches(width - 307, 48, (131, 200, 255))
+    if active != left or resources != right:
+        raise SystemExit(f"Unexpected panels in {profile} frame {frame}: {active}, {resources}")
+
+
+def run_title(binary, data, profile):
+    profile.mkdir()
+    test_oblivion_scene.prepare(binary, data, profile)
+    scripts = profile / "resources/vfs/scripts/numidium-v2"
+    (scripts / "startup.v2.lua").write_text(TITLE, encoding="utf-8")
+    entry = scripts / "diagnostics.v2.lua"
+    entry.write_text(entry.read_text(encoding="utf-8").replace("    Diagnostics.new()", """
+    local overlay = Diagnostics.new()
+    overlay:OnKeyDown({ScanCodeName = 'F3'})
+    overlay:OnKeyDown({ScanCodeName = 'F4'})
+    assert(not pcall(function()
+        Numidium.Services.UIService:CaptureInput(Numidium.UI.Root)
+    end))
+"""), encoding="utf-8")
+    env = dict(os.environ, NUMIDIUM_DEBUG_LEVEL="VERBOSE",
+               NUMIDIUM_VSG_CAPTURE_FRAMES=",".join(map(str, range(60, 501, 30))))
+    env.pop("NUMIDIUM_VSG_CAPTURE_WORLD_ONLY", None)
+    log = profile / "client.log"
+    with log.open("w", encoding="utf-8") as out:
+        subprocess.run([binary, "--replace=config", "--config", profile], cwd=profile, env=env,
+                       stdout=out, stderr=subprocess.STDOUT, timeout=35, check=True)
+    text = log.read_text(encoding="utf-8", errors="replace")
+    frames = re.findall(r"VSG captured UI frame (\d+)", text)
+    if " E] " in text or "TITLE_OVERLAY_OK" not in text or not frames:
+        raise SystemExit(f"Title overlay or menu focus failed in {log}")
+    check_panels(profile, frames[-1], 1, True)
+    print("Title and exit dialog overlay passed", flush=True)
+
+
 def run(binary, data, profile, oblivion):
     profile.mkdir()
     command = [binary, "--replace=config", "--config", profile]
@@ -131,15 +200,7 @@ def run(binary, data, profile, oblivion):
     # Probe both accent rails to verify panel visibility independently of world art.
     for frame, left, right in ((120, 0, False), (220, 1, False), (280, 2, False),
                                (440, 3, True), (500, 0, True), (640, 0, False)):
-        width, _, pixel = read_frame(profile / f"userdata/screenshots/vsg-ui-{frame}.bmp")
-
-        def matches(x, y, color):
-            return all(abs(value - expected) < 5 for value, expected in zip(pixel(x, y), color))
-
-        active = sum(matches(9, y, (103, 229, 190)) for y in (20, 145, 350))
-        resources = matches(width - 307, 48, (131, 200, 255))
-        if active != left or resources != right:
-            raise SystemExit(f"Unexpected panels in {profile} frame {frame}: {active}, {resources}")
+        check_panels(profile, frame, left, right)
     times = [float(x) for values in re.findall(r"DIAGNOSTIC_INTERVALS ([\d.,]+)", text) for x in values.split(",")]
     if len(times) != 360:
         raise SystemExit(f"Incomplete frame timings in {log}")
@@ -157,5 +218,6 @@ if __name__ == "__main__":
     scratch.mkdir(exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="vsg-diagnostics-", dir=scratch))
     print(folder, flush=True)
+    run_title(args.numidium.resolve(), args.oblivion.resolve(), folder / "Title")
     run(args.numidium.resolve(), args.data.resolve(), folder / "Morrowind", False)
     run(args.numidium.resolve(), args.oblivion.resolve(), folder / "Oblivion", True)

@@ -32427,7 +32427,7 @@
           "name": "NativeCloseBlocked",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 36
+            "line": 40
           },
           "description": "Application CLIENT only. A native window refused a request to close.",
           "type": {
@@ -32443,7 +32443,7 @@
           "name": "Notification",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 38
+            "line": 42
           },
           "description": "World CLIENT only. A localized, non-interactive engine message for the game's UI.",
           "type": {
@@ -32711,10 +32711,20 @@
           "returns": []
         },
         {
+          "name": "UsePassiveOverlayLayer",
+          "source": {
+            "file": "src/classes/services/UIService.d.luau",
+            "line": 26
+          },
+          "description": "Application CLIENT only. Call once before mounting anything on this script's UI.Root.\nDraw above menus and dialogs, below the pointer. Widgets cannot receive focus or capture\ninput. ReservedKeyDown remains available for toggling the overlay.",
+          "parameters": [],
+          "returns": []
+        },
+        {
           "name": "CaptureInput",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 25
+            "line": 29
           },
           "description": "Suspend gameplay input and restrict interaction to this widget and its children.\nCaptures can nest. Release a capture or hide, detach or destroy its root to restore the previous one.",
           "parameters": [
@@ -32747,7 +32757,7 @@
           "name": "GetPointerPosition",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 27
+            "line": 31
           },
           "description": "Current pointer position in UI coordinates.",
           "parameters": [],
@@ -32766,7 +32776,7 @@
           "name": "IsPointOverUI",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 29
+            "line": 33
           },
           "description": "Hit-test UI coordinates against interactive widgets, independent of pointer capture.",
           "parameters": [
@@ -32796,7 +32806,7 @@
           "name": "GetFocusedWidget",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 31
+            "line": 35
           },
           "description": "The keyboard or controller focus in this screen, if any.",
           "parameters": [],
@@ -32814,7 +32824,7 @@
           "name": "IsInputCaptured",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 33
+            "line": 37
           },
           "description": "True while a Luau capture exists, including while temporarily covered by native UI.",
           "parameters": [],
@@ -32829,7 +32839,7 @@
           "name": "IsNativeUIActive",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 34
+            "line": 38
           },
           "parameters": [],
           "returns": [
@@ -32843,7 +32853,7 @@
           "name": "IsPaused",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 40
+            "line": 44
           },
           "description": "The current simulation pause state in a running local game.",
           "parameters": [],

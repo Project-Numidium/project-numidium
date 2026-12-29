@@ -53,12 +53,12 @@ namespace LuaV2
             return false;
         }
 
-        void updatePicking(WidgetNode& node, const WidgetNode* modal)
+        void updatePicking(WidgetNode& node, const WidgetNode* modal, bool interactive = true)
         {
             // Keep the ancestor path enabled for layout and picking, but restrict focus to the modal subtree.
             const bool inside = !modal || isAncestor(*modal, node);
             const bool ancestor = !inside && isAncestor(node, *modal);
-            const bool enabled = node.mEnabled && (inside || ancestor);
+            const bool enabled = interactive && node.mEnabled && (inside || ancestor);
             if (enabled != node.mWidget->getEnabled())
                 node.mWidget->setEnabled(enabled);
             const bool picksInput = (inside && node.picksInput()) || (ancestor && !node.mParent);
@@ -183,7 +183,7 @@ namespace LuaV2
             releaseWidget(*node);
     }
 
-    void MyGuiRenderer::apply(Nodes nodes, const char* layer, bool visible)
+    void MyGuiRenderer::apply(Nodes nodes, UiLayer layer, bool visible)
     {
         WidgetNode& root = *nodes.front();
         if (!visible || (root.mChildren.empty() && !root.picksInput()))
@@ -202,12 +202,16 @@ namespace LuaV2
         const auto size = root.mViewport;
         if (!mView)
         {
-            mView = MyGUI::Gui::getInstance().createWidget<MyGUI::Widget>(
-                "", MyGUI::IntCoord(0, 0, size.width, size.height), MyGUI::Align::Default, layer);
+            static constexpr std::array layers{ "LuaV2UI", "LoadingScreen", "LuaV2Overlay" };
+            mView = MyGUI::Gui::getInstance().createWidget<MyGUI::Widget>("",
+                MyGUI::IntCoord(0, 0, size.width, size.height), MyGUI::Align::Default,
+                layers[static_cast<size_t>(layer)]);
             root.mWidget = mView;
             registerWidget(root);
         }
-        updatePicking(root, mModalRoot);
+        // Layer picking excludes pointer hits. Disable the root as well so
+        // descendants cannot acquire keyboard or controller focus.
+        updatePicking(root, mModalRoot, layer != UiLayer::PassiveOverlay);
         mView->setSize(size);
         mView->setVisible(true);
         updateWidgets(root);
