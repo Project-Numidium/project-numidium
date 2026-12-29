@@ -322,7 +322,9 @@ namespace Resource
 
     bool SceneManager::checkLoaded(VFS::Path::NormalizedView name, double timeStamp)
     {
-        return mCache->checkInObjectCache(name, timeStamp);
+        // A cached null native template still needs the compatibility resource.
+        return (mSceneModels.getRefFromObjectCache(name) && mSceneModels.checkInObjectCache(name, timeStamp))
+            || mCache->checkInObjectCache(name, timeStamp);
     }
 
     void SceneManager::setUpNormalsRTForStateSet(osg::StateSet* stateset, bool enabled)
@@ -625,7 +627,16 @@ namespace Resource
         // Cache unsupported templates as well. Each actor may request the same weighted parts.
         if (auto cached = mSceneModels.getRefFromObjectCacheOrNone(path))
             return *cached;
-        auto model = buildSceneModel(readModel(path, *mVFS, *mNifFileManager, *mSptFileManager), path, *mImageManager);
+        std::shared_ptr<const SceneModel> model;
+        try
+        {
+            model = buildSceneModel(readModel(path, *mVFS, *mNifFileManager, *mSptFileManager), path, *mImageManager);
+        }
+        catch (const std::exception& error)
+        {
+            // The compatibility loader can still supply an error marker for a missing asset.
+            Log(Debug::Warning) << "Cannot build native scene " << path << ": " << error.what();
+        }
         mSceneModels.addEntryToObjectCache(path.value(), model);
         return model;
     }

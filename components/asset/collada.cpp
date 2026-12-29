@@ -10,6 +10,7 @@
 #include <assimp/scene.h>
 #include <pugixml.hpp>
 
+#include <sstream>
 #include <stdexcept>
 
 namespace Asset
@@ -61,6 +62,23 @@ namespace Asset
             pugi::xml_document document;
             if (!document.load_buffer(bytes.data(), bytes.size()))
                 throw std::runtime_error("Invalid Collada XML");
+            // Assimp multiplies each inverse bind by this optional matrix even when it was omitted.
+            // Supply the Collada identity default before import, preserving explicitly authored matrices.
+            bool changed = false;
+            for (auto library : document.document_element().children("library_controllers"))
+                for (auto controller : library.children("controller"))
+                    if (auto skin = controller.child("skin"); skin && !skin.child("bind_shape_matrix"))
+                    {
+                        skin.prepend_child("bind_shape_matrix").text().set("1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1");
+                        changed = true;
+                    }
+            if (changed)
+            {
+                std::ostringstream xml;
+                document.save(xml, "", pugi::format_raw);
+                const auto updated = xml.str();
+                bytes.assign(updated.begin(), updated.end());
+            }
             auto scenes = document.document_element().child("library_visual_scenes");
             for (auto scene : scenes.children("visual_scene"))
                 descriptions(scene, result, 0);

@@ -1,6 +1,7 @@
 #include "actorbindings.hpp"
 
 #include "controller.hpp"
+#include "positionattitudetransform.hpp"
 #include "riggeometry.hpp"
 #include "riggeometryosgaextension.hpp"
 #include "util.hpp"
@@ -66,19 +67,49 @@ namespace SceneUtil
         }
     }
 
-    ActorBindings::ActorBindings(std::shared_ptr<Resource::SceneModel> model)
+    ActorBindings::ActorBindings(std::shared_ptr<Resource::SceneModel> model, osg::Group* root)
         : mModel(std::move(model))
     {
-        // Native factories emit a parent-first tree. A record id of zero is synthetic.
-        const auto& nodes = mModel->mScene.mNodes;
+        Index owner;
+        if (root)
+            owner = append(*root, {});
+        addBranch(mModel, owner, root, true);
+    }
+
+    float ActorBindings::trackTime(Index id, bool autoplay, double time, float clipTime) const
+    {
+        const auto& branch = mBranches.at(mNative.at(id.mSlot).first);
+        if (autoplay && !branch.mForceClock)
+            return static_cast<float>(time);
+        return branch.mClock ? branch.mClock->getValue(time) : clipTime;
+    }
+
+    void ActorBindings::addBranch(std::shared_ptr<Resource::SceneModel> model, Index owner, osg::Group* host, bool base)
+    {
+        const auto key = base ? Render::NoParent : owner.mSlot;
+        auto [it, inserted] = mBranches.try_emplace(key);
+        if (!inserted)
+            throw std::invalid_argument("Part already has a model");
+        auto& branch = it->second;
+        branch.mHost = host;
+        branch.mModel = std::move(model);
+        const auto& nodes = branch.mModel->mScene.mNodes;
+        const auto& names = branch.mModel->mNames;
         std::vector<Index> parents(nodes.size());
-        mOrder.reserve(nodes.size());
+        branch.mNodes.reserve(nodes.size());
         for (size_t i = 0; i < nodes.size(); ++i)
         {
             const auto& node = nodes[i];
-            const auto id = mScene.add(parents[i], node.mLocal.value_or(glm::dmat4(1.)), node.mAbsolute);
+            const auto id
+                = mScene.add(parents[i] ? parents[i] : owner, node.mLocal.value_or(glm::dmat4(1.)), node.mAbsolute);
+            branch.mNodes.push_back(id);
             mOrder.push_back(id);
-            if (node.mId)
+            if (id.mSlot >= mSources.size())
+                mSources.resize(id.mSlot + 1);
+            mNative.emplace(id.mSlot, std::pair{ key, i });
+            if (!names.at(i).empty())
+                mGroups[names[i]].push_back(id);
+            if (base && node.mId)
                 mScene.bindRecord(static_cast<unsigned>(node.mId - 1), id);
             for (const auto& edge : node.mChildren)
             {
@@ -87,7 +118,145 @@ namespace SceneUtil
                 parents[edge.mIndex] = id;
             }
         }
+
+        for (size_t i = 0; i < nodes.size(); ++i)
+        {
+            if (!nodes[i].mMesh || !nodes[i].mMesh->mSkin)
+                continue;
+            const auto& skin = *nodes[i].mMesh->mSkin;
+            auto& binding = branch.mSkins.emplace_back();
+            binding.mShape = i;
+            // The skin already includes skeleton-space motion. Cancel the authored root once.
+            binding.mCancel = parents[i];
+            for (auto id = branch.mNodes[i]; id && id != owner; id = mScene.parent(id))
+            {
+                const auto& name = names[mNative.at(id.mSlot).second];
+                if (!skin.mRootBone.empty() && Misc::StringUtils::ciEqual(name, skin.mRootBone))
+                    binding.mCancel = id;
+            }
+            for (const auto& bone : skin.mBones)
+            {
+                Index joint;
+                if (const auto group = mGroups.find(bone.mName); group != mGroups.end())
+                    for (const auto id : group->second)
+                    {
+                        // Never bind a skin to a similarly named bone in an equipment file.
+                        if (auto entry = mNative.find(id.mSlot); entry != mNative.end())
+                        {
+                            if (entry->second.first != Render::NoParent)
+                                continue;
+                        }
+                        else if (!dynamic_cast<osg::MatrixTransform*>(node(id)))
+                            continue;
+                        joint = id;
+                        break;
+                    }
+                binding.mBones.push_back(joint);
+            }
+        }
         ++mRevision;
+    }
+
+    void ActorBindings::bindPart(Index handle, std::shared_ptr<Resource::SceneModel> model)
+    {
+        auto* target = dynamic_cast<PositionAttitudeTransform*>(node(handle));
+        if (!target || !mMounts.contains(handle.mSlot))
+            throw std::invalid_argument("Missing native part placement");
+        addBranch(model, handle, target, false);
+        target->setStaticModel(std::move(model), true);
+    }
+
+    void ActorBindings::setPartClock(Index handle, std::shared_ptr<ControllerSource> clock, bool force)
+    {
+        if (!mScene.contains(handle))
+            return;
+        if (auto it = mBranches.find(handle.mSlot); it != mBranches.end())
+        {
+            it->second.mClock = std::move(clock);
+            it->second.mForceClock = force;
+        }
+    }
+
+    const TextKeyMap* ActorBindings::textKeys(Index handle) const
+    {
+        if (auto it = mBranches.find(handle.mSlot); it != mBranches.end() && mScene.contains(handle))
+            return &it->second.mModel->mTextKeys;
+        return nullptr;
+    }
+
+    glm::dmat4 ActorBindings::branchMatrix(Index id, size_t owner) const
+    {
+        glm::dmat4 result(1.);
+        for (; id && id.mSlot != owner; id = mScene.parent(id))
+            result = mScene.local(id) * result;
+        return result;
+    }
+
+    osg::Group* ActorBindings::socket(Index id) const
+    {
+        if (!mScene.contains(id))
+            return nullptr;
+        if (auto* source = node(id))
+            return source->asGroup();
+        const auto [owner, slot] = mNative.at(id.mSlot);
+        const auto& branch = mBranches.at(owner);
+        if (!branch.mHost)
+            return nullptr;
+        // Only legacy effects and mounts need a handle. Never mirror the joint hierarchy.
+        const auto matrix = branchMatrix(id, owner);
+        osg::ref_ptr<osg::MatrixTransform> anchor = new osg::MatrixTransform(osg::Matrixd(&matrix[0][0]));
+        anchor->setName(branch.mModel->mNames[slot]);
+        anchor->setNodeMask(branch.mModel->mScene.mNodes[slot].mMask);
+        branch.mHost->addChild(anchor);
+        mSources[id.mSlot] = anchor;
+        mIndices.emplace(anchor.get(), id);
+        branch.mSockets.push_back(slot);
+        return anchor;
+    }
+
+    void ActorBindings::finishPose(double time, float clipTime)
+    {
+        for (auto& [owner, branch] : mBranches)
+        {
+            auto& model = *branch.mModel;
+            const float local = branch.mClock ? branch.mClock->getValue(time) : clipTime;
+            for (auto& morph : model.mMorphs)
+                morph.sample(model.mScene.mNodes[morph.mIndex],
+                    morph.mAutoPlay && !branch.mForceClock ? static_cast<float>(time) : local);
+
+            for (const auto& binding : branch.mSkins)
+            {
+                auto& shape = model.mScene.mNodes[binding.mShape];
+                const auto& skin = *shape.mMesh->mSkin;
+                auto& palette = shape.mDeformation->mPose;
+                glm::mat4 matrix;
+                skin.palette(palette, [&](size_t i) -> const glm::mat4* {
+                    if (!mScene.contains(binding.mBones[i]))
+                        return nullptr;
+                    matrix = glm::mat4(mScene.transform(binding.mBones[i]));
+                    return &matrix;
+                });
+                const auto cancel = branchMatrix(binding.mCancel, owner);
+                auto transform = mScene.local(branch.mNodes[binding.mShape]) * glm::dmat4(skin.mTransform);
+                if (cancel != glm::dmat4(1.) && glm::determinant(cancel) != 0.)
+                    transform *= glm::inverse(cancel);
+                shape.mLocal = transform;
+            }
+            for (const auto slot : branch.mSockets)
+            {
+                const auto id = branch.mNodes[slot];
+                auto* socket = static_cast<osg::MatrixTransform*>(node(id));
+                const auto matrix = branchMatrix(id, owner);
+                socket->setMatrix(osg::Matrixd(&matrix[0][0]));
+                model.mScene.mNodes[slot].mMask = socket->getNodeMask();
+            }
+            if (owner != Render::NoParent
+                && (model.requiresRig() || !model.mTracks.empty() || !branch.mSockets.empty()))
+            {
+                model.updateBounds();
+                branch.mHost->dirtyBound();
+            }
+        }
     }
 
     ActorBindings::ActorBindings(osg::Node& root)
@@ -156,15 +325,33 @@ namespace SceneUtil
         for (auto id : removed)
         {
             auto& source = mSources[id.mSlot];
-            if (auto it = mGroups.find(source->getName()); it != mGroups.end())
+            auto native = mNative.find(id.mSlot);
+            const auto& name = native == mNative.end()
+                ? source->getName()
+                : mBranches.at(native->second.first).mModel->mNames[native->second.second];
+            if (auto it = mGroups.find(name); it != mGroups.end())
             {
                 std::erase(it->second, id);
                 if (it->second.empty())
                     mGroups.erase(it);
             }
-            if (index(*source) == id)
+            if (native != mNative.end())
+            {
+                if (source)
+                    mBranches.at(native->second.first).mHost->removeChild(source);
+                mNative.erase(native);
+            }
+            if (source && index(*source) == id)
                 mIndices.erase(source.get());
             source = nullptr;
+        }
+        for (auto id : removed)
+        {
+            if (auto branch = mBranches.find(id.mSlot); branch != mBranches.end())
+            {
+                static_cast<PositionAttitudeTransform*>(branch->second.mHost.get())->setStaticModel(nullptr);
+                mBranches.erase(branch);
+            }
         }
         std::erase_if(mOrder, [&](Index id) { return !mScene.contains(id); });
         ++mRevision;
@@ -172,14 +359,15 @@ namespace SceneUtil
 
     void ActorBindings::visitControllers(Index root, ControllerVisitor& visitor) const
     {
-        if (mModel || !mScene.contains(root))
+        if (!mScene.contains(root))
             return;
         std::vector<Index> pending{ root };
         while (!pending.empty())
         {
             const auto id = pending.back();
             pending.pop_back();
-            visitor.visitControllers(*node(id));
+            if (auto* source = node(id))
+                visitor.visitControllers(*source);
             const auto children = mScene.children(id);
             pending.insert(pending.end(), children.rbegin(), children.rend());
         }
@@ -193,7 +381,7 @@ namespace SceneUtil
 
     osg::Node* ActorBindings::node(Index id) const
     {
-        return !mModel && mScene.contains(id) ? mSources[id.mSlot].get() : nullptr;
+        return mScene.contains(id) ? mSources[id.mSlot].get() : nullptr;
     }
 
     bool ActorBindings::owns(Index root, Index descendant) const
@@ -211,8 +399,9 @@ namespace SceneUtil
         const auto it = mGroups.find(name);
         if (it != mGroups.end())
             for (auto id : it->second)
-                if ((!root || owns(root, id)) && node(id)->getNodeMask())
-                    return node(id)->asGroup();
+                if (!root || owns(root, id))
+                    if (auto* group = socket(id); group && group->getNodeMask())
+                        return group;
         return nullptr;
     }
 
@@ -221,10 +410,13 @@ namespace SceneUtil
         JointBindings result;
         if (mModel)
         {
-            for (const auto id : mOrder)
+            const auto& indices = mBranches.at(Render::NoParent).mNodes;
+            for (size_t i = 0; i < indices.size(); ++i)
             {
+                const auto id = indices[i];
                 const auto parent = mScene.parent(id);
-                result.mRig.add({ mModel->mNames.at(id.mSlot), parent.mSlot, glm::mat4(mScene.local(id)) });
+                const auto joint = native(parent) ? mNative.at(parent.mSlot).second : Render::NoParent;
+                result.mRig.add({ mModel->mNames.at(i), joint, glm::mat4(mScene.local(id)) });
                 result.mIndices.push_back(id);
             }
             return result;
@@ -235,6 +427,8 @@ namespace SceneUtil
         {
             const auto parent = mScene.parent(id);
             auto* source = node(id);
+            if (native(id))
+                continue;
             hidden[id.mSlot] = !source->getNodeMask() || (parent && hidden[parent.mSlot]);
             if (hidden[id.mSlot])
                 continue;
@@ -255,9 +449,10 @@ namespace SceneUtil
     void ActorBindings::publish(Index id, const glm::dmat4& matrix)
     {
         mScene.setLocal(id, matrix);
-        if (mModel)
+        if (const auto it = mNative.find(id.mSlot); it != mNative.end())
         {
-            mModel->mScene.mNodes[id.mSlot].mLocal = matrix;
+            const auto [owner, slot] = it->second;
+            mBranches.at(owner).mModel->mScene.mNodes[slot].mLocal = matrix;
             return;
         }
         auto* target = node(id)->asTransform()->asMatrixTransform();

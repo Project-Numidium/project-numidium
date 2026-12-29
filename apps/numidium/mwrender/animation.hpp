@@ -84,6 +84,7 @@ namespace MWRender
 
         osg::ref_ptr<osg::Node> getNode() const;
         Render::SceneIndex index() const { return mIndex; }
+        void setFallback(std::unique_ptr<PartHolder> part) { mFallback = std::move(part); }
 
         const VFS::Path::Normalized& getModel() const { return mModel; }
 
@@ -91,6 +92,7 @@ namespace MWRender
         std::shared_ptr<SceneUtil::ActorBindings> mScene;
         Render::SceneIndex mIndex;
         VFS::Path::Normalized mModel;
+        std::unique_ptr<PartHolder> mFallback;
 
         void operator=(const PartHolder&);
         PartHolder(const PartHolder&);
@@ -193,9 +195,12 @@ namespace MWRender
         friend class WeaponAnimation;
         mutable std::shared_ptr<SceneUtil::ActorBindings> mBindings;
         std::shared_ptr<Resource::SceneModel> mNativeModel;
+        osg::ref_ptr<osg::Group> mNativePlacement;
         const std::shared_ptr<SceneUtil::ActorBindings>& bindings() const;
         PartHolderPtr mount(osg::Group& parent, osg::Node& part, VFS::Path::NormalizedView model);
-        PartHolderPtr mountRigid(osg::Group& parent, VFS::Path::NormalizedView model, bool bodyPart);
+        PartHolderPtr mountMesh(osg::Group& parent, VFS::Path::NormalizedView model);
+        PartHolderPtr mountNative(osg::Group& parent, VFS::Path::NormalizedView model,
+            std::optional<std::string_view> filter = {}, bool light = false);
         glm::dmat4 nodeWorld(Render::SceneIndex index) const;
 
         osg::ref_ptr<osg::Group> mObjectRoot;

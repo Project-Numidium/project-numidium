@@ -51,14 +51,15 @@ namespace MWRender
         void updateHolsteredShield(bool showCarriedLeft);
         void updateQuiver();
         VFS::Path::Normalized getShieldMesh(const MWWorld::ConstPtr& shield, bool female) const;
+        std::string sheathedShieldMesh(const MWWorld::ConstPtr& shield, bool female) const;
         virtual std::string getSheathedShieldMesh(const MWWorld::ConstPtr& shield) const;
         std::string_view getHolsteredWeaponBoneName(const MWWorld::ConstPtr& weapon);
 
         PartHolderPtr attachMesh(
             VFS::Path::NormalizedView model, std::string_view bonename, const osg::Vec4f* glowColor = nullptr);
 
-        PartHolderPtr attach(VFS::Path::NormalizedView model, std::string_view bonename, std::string_view bonefilter,
-            bool isLight, bool enchanted);
+        PartHolderPtr attach(
+            VFS::Path::NormalizedView model, std::string_view bonename, std::string_view bonefilter, bool isLight);
 
         PartHolderPtr mScabbard;
         PartHolderPtr mHolsteredShield;

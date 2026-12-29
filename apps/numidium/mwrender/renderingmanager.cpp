@@ -107,6 +107,12 @@ namespace MWRender
             {
                 for (const VFS::Path::Normalized& v : mModels)
                     mResourceSystem->getSceneManager()->getTemplate(v);
+                for (const auto& path : mActorModels)
+                {
+                    auto* manager = mResourceSystem->getSceneManager();
+                    if (!manager->getSceneModel(path))
+                        manager->getTemplate(path);
+                }
                 for (const VFS::Path::Normalized& v : mTextures)
                     mResourceSystem->getImageManager()->getImage(v);
                 for (const VFS::Path::Normalized& v : mKeyframes)
@@ -118,7 +124,7 @@ namespace MWRender
             }
         }
 
-        std::vector<VFS::Path::Normalized> mModels;
+        std::vector<VFS::Path::Normalized> mModels, mActorModels;
         std::vector<VFS::Path::Normalized> mTextures;
         std::vector<VFS::Path::Normalized> mKeyframes;
 
@@ -403,10 +409,10 @@ namespace MWRender
         mSky->listAssetsToPreload(workItem->mModels, workItem->mTextures);
         mWater->listAssetsToPreload(workItem->mTextures);
 
-        workItem->mModels.push_back(Settings::models().mXbaseanim);
-        workItem->mModels.push_back(Settings::models().mXbaseanim1st);
-        workItem->mModels.push_back(Settings::models().mXbaseanimfemale);
-        workItem->mModels.push_back(Settings::models().mXargonianswimkna);
+        workItem->mActorModels.push_back(Settings::models().mXbaseanim);
+        workItem->mActorModels.push_back(Settings::models().mXbaseanim1st);
+        workItem->mActorModels.push_back(Settings::models().mXbaseanimfemale);
+        workItem->mActorModels.push_back(Settings::models().mXargonianswimkna);
 
         workItem->mKeyframes.push_back(Settings::models().mXbaseanimkf);
         workItem->mKeyframes.push_back(Settings::models().mXbaseanim1stkf);

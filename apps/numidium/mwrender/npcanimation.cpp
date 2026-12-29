@@ -428,20 +428,7 @@ namespace MWRender
 
     std::string NpcAnimation::getSheathedShieldMesh(const MWWorld::ConstPtr& shield) const
     {
-        std::string mesh = getShieldMesh(shield, !mNpc->isMale());
-
-        if (mesh.empty())
-            return std::string();
-
-        const VFS::Path::Normalized holsteredName(addSuffixBeforeExtension(mesh, "_sh"));
-        if (mResourceSystem->getVFS()->exists(holsteredName))
-        {
-            const auto shieldTemplate = mResourceSystem->getSceneManager()->getTemplate(holsteredName);
-            if (!SceneUtil::findGroup(*shieldTemplate, "Bip01 Sheath"))
-                return std::string();
-        }
-
-        return mesh;
+        return sheathedShieldMesh(shield, !mNpc->isMale());
     }
 
     void NpcAnimation::updateParts(unsigned hiddenSlots)
@@ -575,7 +562,7 @@ namespace MWRender
     PartHolderPtr NpcAnimation::insertBoundedPart(VFS::Path::NormalizedView model, std::string_view bonename,
         std::string_view bonefilter, bool enchantedGlow, osg::Vec4f* glowColor, bool isLight)
     {
-        auto attached = attach(model, bonename, bonefilter, isLight, enchantedGlow);
+        auto attached = attach(model, bonename, bonefilter, isLight);
         if (enchantedGlow)
             mGlowUpdater = SceneUtil::addEnchantedGlow(attached->getNode(), mResourceSystem, *glowColor);
 
@@ -710,7 +697,10 @@ namespace MWRender
         {
             src = mHeadAnimationTime;
 
-            if (const SceneUtil::TextKeyMap* keys = SceneUtil::findUserData<SceneUtil::TextKeyMap>(*node))
+            const auto* keys = bindings()->textKeys(mObjectParts[type]->index());
+            if (!keys)
+                keys = SceneUtil::findUserData<SceneUtil::TextKeyMap>(*node);
+            if (keys)
             {
                 for (const auto& key : *keys)
                 {
@@ -724,6 +714,7 @@ namespace MWRender
                         mHeadAnimationTime->setBlinkStop(key.first);
                 }
             }
+            bindings()->setPartClock(mObjectParts[type]->index(), src, true);
             SceneUtil::ForceControllerSourcesVisitor assignVisitor(std::move(src));
             bindings()->visitControllers(mObjectParts[type]->index(), assignVisitor);
         }
@@ -733,6 +724,7 @@ namespace MWRender
                 src = mWeaponAnimationTime;
             else
                 src = mAnimationTimePtr[0];
+            bindings()->setPartClock(mObjectParts[type]->index(), src);
             SceneUtil::AssignControllerSourcesVisitor assignVisitor(std::move(src));
             bindings()->visitControllers(mObjectParts[type]->index(), assignVisitor);
         }

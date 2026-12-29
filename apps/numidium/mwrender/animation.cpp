@@ -946,7 +946,7 @@ namespace MWRender
     osg::Group* Animation::jointGroup(std::string_view name) const
     {
         const auto id = jointIndex(name);
-        return id && !mNativeModel ? mBindings->node(id)->asGroup() : nullptr;
+        return id ? mBindings->socket(id) : nullptr;
     }
 
     AnimationPose& Animation::pose()
@@ -963,7 +963,8 @@ namespace MWRender
         if (mObjectRoot && !mPose && !mBindings && !mObjectRoot->getUpdateCallback()
             && !mObjectRoot->getNumChildrenRequiringUpdateTraversal())
             return;
-        const bool animate = !mNativeModel || mPose || !mNativeModel->mTracks.empty();
+        const bool animate
+            = !mNativeModel || mObjectRoot || mPose || !mNativeModel->mTracks.empty() || mNativeModel->requiresRig();
         if (animate)
             pose().update(time, Misc::Convert::toGlm(mAccumulate), mAnimationTimePtr[0]->getValue(time));
         if (mNativeModel)
@@ -972,10 +973,15 @@ namespace MWRender
                 && mNativeModel->hasSwitch(Constants::NightDayLabel)
                 && mNativeModel->select(
                     Constants::NightDayLabel, MWBase::Environment::get().getWorld()->getNightDayMode());
-            if (animate || switched)
+            if (mSkeleton)
+                mSkeleton->updateBoneMatrices(frame);
+            if (mNativeModel->mHasGeometry && (animate || switched))
             {
                 mNativeModel->updateBounds();
-                mInsert->dirtyBound();
+                if (mNativePlacement)
+                    mNativePlacement->dirtyBound();
+                else
+                    mInsert->dirtyBound();
             }
         }
     }
@@ -1301,12 +1307,8 @@ namespace MWRender
         SceneUtil::injectBones(*baseNode, *source, "CustomBone");
     }
 
-    void injectCustomBones(
-        osg::ref_ptr<osg::Node>& node, const std::string& model, Resource::ResourceSystem* resourceSystem)
+    static std::string boneDirectory(const std::string& model)
     {
-        if (model.empty())
-            return;
-
         std::string animationPath = model;
         if (animationPath.find("meshes") == 0)
         {
@@ -1314,6 +1316,31 @@ namespace MWRender
         }
         animationPath.replace(animationPath.size() - 4, 4, "/");
 
+        return animationPath;
+    }
+
+    static bool appendCustomBones(
+        Resource::SceneModel& skeleton, const std::string& model, Resource::ResourceSystem* resources)
+    {
+        if (model.empty())
+            return true;
+        for (const auto& name : resources->getVFS()->getRecursiveDirectoryIterator(boneDirectory(model)))
+        {
+            if (Misc::getFileExtension(name) != "nif")
+                continue;
+            const auto source = resources->getSceneManager()->getSceneModel(name);
+            if (!source || !skeleton.appendBones(*source))
+                return false;
+        }
+        return true;
+    }
+
+    void injectCustomBones(
+        osg::ref_ptr<osg::Node>& node, const std::string& model, Resource::ResourceSystem* resourceSystem)
+    {
+        if (model.empty())
+            return;
+        const std::string animationPath = boneDirectory(model);
         for (const VFS::Path::Normalized& name : resourceSystem->getVFS()->getRecursiveDirectoryIterator(animationPath))
         {
             if (Misc::getFileExtension(name) == "nif")
@@ -1377,6 +1404,8 @@ namespace MWRender
         }
         mObjectRoot = nullptr;
         mSkeleton = nullptr;
+        mNativePlacement = nullptr;
+        mNativeModel.reset();
 
         mJointIndices.clear();
         mRig.reset();
@@ -1424,7 +1453,48 @@ namespace MWRender
             }
         }
 
-        if (!forceskeleton)
+        if ((baseonly || isCreature) && !model.empty())
+        {
+            try
+            {
+                const auto source = mResourceSystem->getSceneManager()->getSceneModel(VFS::Path::Normalized(model));
+                if (source && source->mSwitches.empty())
+                {
+                    auto instance = source->instantiate({}, baseonly);
+                    if (!inject
+                        || (appendCustomBones(*instance, defaultSkeleton, mResourceSystem)
+                            && appendCustomBones(*instance, model, mResourceSystem)))
+                        mNativeModel = std::move(instance);
+                }
+            }
+            catch (const std::exception& error)
+            {
+                Log(Debug::Warning) << "Cannot build native skeleton " << model << ": " << error.what();
+            }
+        }
+        if (mNativeModel)
+        {
+            // Keep one visibility and effects boundary. Bones live only in the indexed model.
+            osg::ref_ptr<SceneUtil::Skeleton> host = new SceneUtil::Skeleton;
+            mSkeleton = host;
+            mObjectRoot = host;
+            mBindings = std::make_shared<SceneUtil::ActorBindings>(mNativeModel, host);
+            host->setBindings(mBindings);
+            if (mNativeModel->mHasGeometry)
+            {
+                if (isCreature)
+                    for (size_t i = 0; i < mNativeModel->mNames.size(); ++i)
+                        if (Misc::StringUtils::ciStartsWith(mNativeModel->mNames[i], "tri bip"))
+                            mNativeModel->mScene.mNodes[i].mMask = 0;
+                osg::ref_ptr<SceneUtil::PositionAttitudeTransform> placement = new SceneUtil::PositionAttitudeTransform;
+                placement->setStaticModel(mNativeModel, true);
+                host->addChild(placement);
+                mNativePlacement = placement;
+            }
+            mInsert->addChild(host);
+            Log(Debug::Verbose) << "Native skeleton " << model << " nodes " << mNativeModel->mNames.size();
+        }
+        else if (!forceskeleton)
         {
             osg::ref_ptr<osg::Node> created
                 = getModelInstance(mResourceSystem, model, baseonly, inject, defaultSkeleton);
@@ -1463,7 +1533,7 @@ namespace MWRender
         if (previousStateset)
             mObjectRoot->setStateSet(previousStateset);
 
-        if (isCreature)
+        if (isCreature && !mNativeModel)
         {
             SceneUtil::removeDrawables(*mObjectRoot, "tri bip");
         }
@@ -1832,22 +1902,15 @@ namespace MWRender
         return Misc::Convert::toGlmDouble(placement) * bindings()->scene().transform(index);
     }
 
-    PartHolderPtr Animation::mountRigid(osg::Group& parent, VFS::Path::NormalizedView model, bool bodyPart)
+    PartHolderPtr Animation::mountNative(
+        osg::Group& parent, VFS::Path::NormalizedView model, std::optional<std::string_view> filter, bool light)
     {
         // Keep one handle for slot picking and the parent rig. Geometry stays in the shared model.
-        std::shared_ptr<const Resource::SceneModel> source;
-        try
-        {
-            source = mResourceSystem->getSceneManager()->getSceneModel(model);
-        }
-        catch (const std::exception& error)
-        {
-            Log(Debug::Warning) << "Cannot build native attachment " << model << ": " << error.what();
+        const auto source = mResourceSystem->getSceneManager()->getSceneModel(model);
+        if (!source || !source->mHasGeometry || !source->mSwitches.empty() || source->mBillboard)
             return {};
-        }
-        if (!source || !source->mTracks.empty() || !source->mSwitches.empty() || source->mBillboard)
-            return {};
-
+        const bool bodyPart = filter && !source->mSkinned;
+        bool dynamic = source->mSkinned || !source->mMorphs.empty() || !source->mTracks.empty();
         glm::vec3 offset(0.f);
         bool hasOffset = false;
         for (size_t i = 0; i < source->mNames.size(); ++i)
@@ -1856,7 +1919,7 @@ namespace MWRender
             // These slots are themselves mount points or independently hidden subtrees.
             if (Misc::StringUtils::ciEqual(name, "ArrowBone") || Misc::StringUtils::ciEqual(name, "Bip01 Weapon")
                 || Misc::StringUtils::ciEqual(name, "Bip01 Sheath"))
-                return {};
+                dynamic = true;
             if (bodyPart && !hasOffset && Misc::StringUtils::ciEqual(name, "BoneOffset"))
             {
                 offset = glm::vec3(source->mScene.mNodes[i].mLocal.value_or(glm::dmat4(1.))[3]);
@@ -1865,18 +1928,39 @@ namespace MWRender
         }
         const bool mirrored = bodyPart && parent.getName().find("Left") != std::string::npos;
         // A projectile's launch origin is the part handle. Preserve authored root translations.
-        if (!hasOffset && !mirrored && source->mScene.mRoots.size() == 1)
+        if (!dynamic && !hasOffset && !mirrored && !light && source->mScene.mRoots.size() == 1)
         {
             const auto& root = source->mScene.mNodes[source->mScene.mRoots.front()];
             if (root.mLocal && glm::dvec3((*root.mLocal)[3]) != glm::dvec3(0.))
                 return {};
         }
         osg::ref_ptr<SceneUtil::PositionAttitudeTransform> handle = new SceneUtil::PositionAttitudeTransform;
-        handle->setStaticModel(std::move(source), true);
+        if (light && bodyPart)
+            handle->setAttitude(osg::Quat(osg::DegreesToRadians(-90.f), osg::Vec3f(1, 0, 0)));
         if (mirrored)
             handle->setScale({ -1, 1, 1 });
         handle->setPosition(Misc::Convert::toOsg(offset));
-        return mount(parent, *handle, model);
+        if (!dynamic)
+        {
+            handle->setStaticModel(source, true);
+            return mount(parent, *handle, model);
+        }
+        auto instance = source->instantiate(source->mSkinned ? filter : std::nullopt);
+        if (!instance)
+            return {};
+        auto part = mount(source->mSkinned ? *mObjectRoot : parent, *handle, model);
+        bindings()->bindPart(part->index(), std::move(instance));
+        Log(Debug::Verbose) << "Native attachment " << model << " skin " << source->mSkinned << " morphs "
+                            << source->mMorphs.size();
+        return part;
+    }
+
+    PartHolderPtr Animation::mountMesh(osg::Group& parent, VFS::Path::NormalizedView model)
+    {
+        if (auto part = mountNative(parent, model))
+            return part;
+        auto instance = mResourceSystem->getSceneManager()->getInstance(model);
+        return mount(parent, *instance, model);
     }
 
     PartHolderPtr Animation::mount(osg::Group& parent, osg::Node& part, VFS::Path::NormalizedView model)
@@ -1968,19 +2052,12 @@ namespace MWRender
         if (nativeScene && !model.empty() && ptr.getType() != ESM::Light::sRecordId
             && ptr.getType() != ESM4::Light::sRecordId && ptr.getClass().getEnchantment(ptr).empty())
         {
-            std::shared_ptr<const Resource::SceneModel> source;
-            try
-            {
-                source = mResourceSystem->getSceneManager()->getSceneModel(VFS::Path::Normalized(model));
-            }
-            catch (const std::exception& error)
-            {
-                Log(Debug::Warning) << "Cannot build native instance " << model << ": " << error.what();
-            }
-            if (source)
+            const auto source = mResourceSystem->getSceneManager()->getSceneModel(VFS::Path::Normalized(model));
+            if (source && source->mHasGeometry)
             {
                 auto* placement = static_cast<SceneUtil::PositionAttitudeTransform*>(mInsert.get());
-                if (animated || !source->mTracks.empty() || !source->mSwitches.empty() || source->mBillboard)
+                if (animated || source->requiresRig() || !source->mTracks.empty() || !source->mSwitches.empty()
+                    || source->mBillboard)
                 {
                     mNativeModel = source->instantiate();
                     if (mNativeModel->mBillboard)

@@ -2,12 +2,14 @@
 
 #include "imagemanager.hpp"
 
+#include <components/misc/convert.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/algorithm.hpp>
 #include <components/nif/extra.hpp>
 #include <components/nif/node.hpp>
 #include <components/nif/property.hpp>
 #include <components/nif/renderdata.hpp>
+#include <components/render/rig.hpp>
 #include <components/vfs/manager.hpp>
 
 #include <assimp/scene.h>
@@ -82,9 +84,12 @@ namespace Resource
             if (!scene.mRootNode)
                 return false;
             for (unsigned i = 0; i < scene.mNumMeshes; ++i)
-                if (scene.mMeshes[i]->HasBones() || scene.mMeshes[i]->mPrimitiveTypes != aiPrimitiveType_TRIANGLE)
+                if (scene.mMeshes[i]->mPrimitiveTypes != aiPrimitiveType_TRIANGLE)
                     return false;
 
+            model.mCollada = true;
+            for (unsigned i = 0; i < scene.mNumMeshes; ++i)
+                model.mSkinned |= scene.mMeshes[i]->HasBones();
             const auto clips = readClips(asset);
             auto& nodes = model.mScene.mNodes;
             model.mScene.mRoots.push_back(0);
@@ -94,7 +99,7 @@ namespace Resource
                 auto& transform = nodes.emplace_back();
                 const std::string name = input.mName.C_Str();
                 const auto& joint = model.mNames.emplace_back(
-                    scene.HasAnimations() ? Misc::StringUtils::underscoresToSpaces(name) : name);
+                    (scene.HasAnimations() || model.mSkinned) ? Misc::StringUtils::underscoresToSpaces(name) : name);
                 if (Misc::StringUtils::ciEqual(name, "Collision"))
                     transform.mMask = 0;
                 glm::dmat4 local;
@@ -105,7 +110,9 @@ namespace Resource
                 if (std::ranges::any_of(*clips, [&](const auto& clip) { return clip.mChannels.contains(joint); }))
                     model.mTracks.push_back({ id, AnimationTrack(clips, joint), true });
                 if (const auto it = asset.mDescriptions.find(name);
-                    it != asset.mDescriptions.end() && !it->second.empty())
+                    it != asset.mDescriptions.end() && std::ranges::any_of(it->second, [&](const auto& text) {
+                        return !model.mSkinned || (text != "bodypart" && !text.starts_with("bodypart "));
+                    }))
                     return false;
                 for (unsigned i = 0; i < input.mNumMeshes; ++i)
                 {
@@ -143,6 +150,26 @@ namespace Resource
                             if (face.mNumIndices != 3)
                                 return false;
                             mesh->mIndices.insert(mesh->mIndices.end(), face.mIndices, face.mIndices + 3);
+                        }
+                        if (source.HasBones())
+                        {
+                            auto& skin = mesh->mSkin.emplace();
+                            std::vector<Render::Skin::Weights> weights(source.mNumVertices);
+                            for (unsigned b = 0; b < source.mNumBones; ++b)
+                            {
+                                const auto& bone = *source.mBones[b];
+                                auto& target = skin.mBones.emplace_back();
+                                target.mName = Misc::StringUtils::underscoresToSpaces(bone.mName.C_Str());
+                                for (int col = 0; col < 4; ++col)
+                                    for (int row = 0; row < 4; ++row)
+                                        target.mInvBindMatrix[col][row] = bone.mOffsetMatrix[row][col];
+                                for (unsigned w = 0; w < bone.mNumWeights; ++w)
+                                {
+                                    const auto& weight = bone.mWeights[w];
+                                    weights.at(weight.mVertexId).emplace_back(b, weight.mWeight);
+                                }
+                            }
+                            skin.setInfluences(weights);
                         }
                         finishMesh(*mesh);
                         meshes[index] = std::move(mesh);
@@ -201,14 +228,19 @@ namespace Resource
                 switch (object->mRecordType)
                 {
                     case Nif::RC_NiNode:
+                    case Nif::RC_NiCamera: // A named transform in a first-person rig.
                     case Nif::RC_NiBSAnimationNode:
                     case Nif::RC_RootCollisionNode:
                     case Nif::RC_NiSwitchNode:
                         break;
                     case Nif::RC_NiTriShape:
                     case Nif::RC_NiTriStrips:
-                        if (!static_cast<const Nif::NiGeometry*>(object)->mSkin.empty())
-                            return false;
+                        if (const auto& skin = static_cast<const Nif::NiGeometry*>(object)->mSkin; !skin.empty())
+                        {
+                            if (skin->mRecordType != Nif::RC_NiSkinInstance)
+                                return false;
+                            model.mSkinned = true;
+                        }
                         break;
                     default:
                         return false;
@@ -217,10 +249,13 @@ namespace Resource
                 {
                     if (extra.empty())
                         continue;
+                    if (extra->mRecordType == Nif::RC_NiTextKeyExtraData)
+                        Nif::extractTextKeys(
+                            static_cast<const Nif::NiTextKeyExtraData*>(extra.getPtr()), model.mTextKeys);
                     if (extra->mRecordType == Nif::RC_NiStringExtraData)
                     {
                         const auto& value = static_cast<const Nif::NiStringExtraData*>(extra.getPtr())->mData;
-                        if (value == "MRK" || value == "BONE" || value.starts_with("numidium:data"))
+                        if (value == "MRK" || value.starts_with("numidium:data"))
                             return false;
                     }
                     if (extra->mRecordType == Nif::RC_BSXFlags
@@ -230,6 +265,9 @@ namespace Resource
                 if (!object->mController.empty())
                 {
                     const auto& ctrl = object->mController;
+                    if (ctrl->mNext.empty() && ctrl->mRecordType == Nif::RC_NiGeomMorpherController
+                        && dynamic_cast<const Nif::NiGeometry*>(object))
+                        continue;
                     if (!ctrl->mNext.empty() || ctrl->mRecordType != Nif::RC_NiKeyframeController)
                         return false;
                     const auto& key = static_cast<const Nif::NiKeyframeController&>(ctrl.get());
@@ -251,6 +289,13 @@ namespace Resource
                 auto& node = nodes[i];
                 const auto& object = static_cast<const Nif::NiAVObject&>(*file.mRecords[node.mId - 1]);
                 model.mNames.push_back(object.mName);
+                for (const auto& extra : object.getExtraList())
+                    if (!extra.empty() && extra->mRecordType == Nif::RC_NiStringExtraData
+                        && static_cast<const Nif::NiStringExtraData*>(extra.getPtr())->mData == "BONE")
+                    {
+                        model.mCustomBones.push_back(i);
+                        break;
+                    }
                 if (object.mRecordType == Nif::RC_NiSwitchNode)
                     model.mSwitches.push_back(i);
                 if (Misc::StringUtils::ciEqual(object.mName, "Bounding Box")
@@ -260,7 +305,8 @@ namespace Resource
                     node.mMask = 0;
                 if (object.mRecordType == Nif::RC_NiBSAnimationNode)
                     autoplay[i] = (object.mFlags & Nif::NiNode::AnimFlag_AutoPlay) != 0;
-                if (!object.mController.empty() && object.mController->isActive())
+                if (!object.mController.empty() && object.mController->isActive()
+                    && object.mController->mRecordType == Nif::RC_NiKeyframeController)
                 {
                     const auto* key = static_cast<const Nif::NiKeyframeController*>(object.mController.getPtr());
                     model.mTracks.push_back({ i, AnimationTrack(key), autoplay[i] });
@@ -350,12 +396,110 @@ namespace Resource
                         colors.mSpecular = {};
                     node.mSurface->mColors = colors;
                     auto mesh = Render::makeActorMesh(Nif::describeMesh(*geometry), uv[i]);
+                    if (!geometry->mSkin.empty())
+                        mesh->mSkin = Nif::describeSkin(*geometry->mSkin.getPtr(), mesh->mPositions.size());
+                    if (!object.mController.empty() && object.mController->isActive()
+                        && object.mController->mRecordType == Nif::RC_NiGeomMorpherController)
+                    {
+                        const auto* ctrl
+                            = static_cast<const Nif::NiGeomMorpherController*>(object.mController.getPtr());
+                        if (ctrl->mData.empty() || ctrl->mData->mMorphs.empty() || mesh->mSkin)
+                            return false;
+                        SceneModel::Morph track{ i, Nif::ControllerTime(ctrl), autoplay[i], {}, ctrl->mWeights, {} };
+                        for (const auto& morph : ctrl->mData->mMorphs)
+                        {
+                            if (morph.mVertices.size() != mesh->mPositions.size())
+                                return false;
+                            auto& points = mesh->mMorphs.emplace_back();
+                            points.reserve(morph.mVertices.size());
+                            for (const auto& point : morph.mVertices)
+                                points.push_back(Misc::Convert::toGlm(point));
+                            if (ctrl->mInterpolators.empty())
+                                track.mKeys.emplace_back(morph.mKeyFrames);
+                        }
+                        for (const auto& interpolator : ctrl->mInterpolators)
+                        {
+                            if (interpolator.empty())
+                                track.mKeys.emplace_back();
+                            else if (interpolator->mRecordType == Nif::RC_NiFloatInterpolator)
+                                track.mKeys.emplace_back(
+                                    static_cast<const Nif::NiFloatInterpolator*>(interpolator.getPtr()));
+                            else
+                                return false;
+                        }
+                        track.mWeights.resize(track.mKeys.size());
+                        model.mMorphs.push_back(std::move(track));
+                    }
                     finishMesh(*mesh);
                     node.mMesh = std::move(mesh);
                 }
             }
             return true;
         }
+    }
+
+    void SceneModel::Morph::sample(Render::SceneNode& node, float time)
+    {
+        const float input = mClock.calculate(time);
+        bool changed = node.mDeformation->mPositions.empty();
+        for (size_t i = 1; i < mKeys.size(); ++i)
+        {
+            const float weight
+                = mKeys[i].empty() ? 0.f : mKeys[i].interpKey(input) * (i < mFactors.size() ? mFactors[i] : 1.f);
+            changed |= weight != mWeights[i];
+            mWeights[i] = weight;
+        }
+        if (changed)
+            node.mDeformation->morph(*node.mMesh, mWeights);
+    }
+
+    bool SceneModel::hasNode(std::string_view name) const
+    {
+        return std::ranges::any_of(mNames, [&](const auto& value) { return Misc::StringUtils::ciEqual(value, name); });
+    }
+
+    bool SceneModel::appendBones(const SceneModel& source)
+    {
+        // Bring in only marked branches. Record IDs belong to the source file, not the actor.
+        if (source.mCustomBones.empty())
+            return true;
+        const auto& nodes = source.mScene.mNodes;
+        std::vector<size_t> remap(nodes.size(), Render::NoParent);
+        std::vector<bool> marked(nodes.size());
+        for (const auto i : source.mCustomBones)
+            marked.at(i) = true;
+        for (size_t i = 0; i < nodes.size(); ++i)
+        {
+            for (const auto edge : nodes[i].mChildren)
+            {
+                const auto child = edge.mIndex;
+                size_t parent = remap[i];
+                if (parent == Render::NoParent)
+                {
+                    if (!marked[child])
+                        continue;
+                    auto found = std::ranges::find_if(
+                        mNames, [&](const auto& name) { return Misc::StringUtils::ciEqual(name, source.mNames[i]); });
+                    if (found == mNames.end())
+                        continue;
+                    parent = found - mNames.begin();
+                }
+                const auto& original = nodes[child];
+                if (original.mMesh || std::ranges::find(source.mSwitches, child) != source.mSwitches.end())
+                    return false;
+                remap[child] = mScene.mNodes.size();
+                mScene.mNodes[parent].mChildren.push_back({ remap[child], edge.mEnabled });
+                auto& target = mScene.mNodes.emplace_back();
+                target.mLocal = original.mLocal;
+                target.mAbsolute = original.mAbsolute;
+                target.mMask = original.mMask;
+                mNames.push_back(source.mNames[child]);
+            }
+        }
+        for (const auto& track : source.mTracks)
+            if (remap[track.mIndex] != Render::NoParent)
+                mTracks.emplace_back(track).mIndex = remap[track.mIndex];
+        return true;
     }
 
     bool SceneModel::hasSwitch(std::string_view name) const
@@ -388,15 +532,26 @@ namespace Resource
             const auto& mesh = mScene.mNodes[index].mMesh;
             if (!mesh || mesh->mBounds.mRadius < 0.)
                 return;
-            if (!mDynamicBounds)
+            const auto& streams = mScene.mNodes[index].mDeformation;
+            const auto include = [&](const glm::vec3& point) {
+                const glm::dvec3 p(world * glm::dvec4(point, 1.));
+                mMin = valid ? glm::min(mMin, p) : p;
+                mMax = valid ? glm::max(mMax, p) : p;
+                valid = true;
+            };
+            if (streams && mesh->mSkin && !mesh->mSkin->mInfluences.empty())
             {
-                for (const auto& point : mesh->mPositions)
-                {
-                    const glm::dvec3 p(world * glm::dvec4(point, 1.));
-                    mMin = valid ? glm::min(mMin, p) : p;
-                    mMax = valid ? glm::max(mMax, p) : p;
-                    valid = true;
-                }
+                mesh->mSkin->deform(streams->mPose, [&](size_t vertex, const glm::mat4& pose) {
+                    include(glm::vec3(pose * glm::vec4(mesh->mPositions.at(vertex), 1.f)));
+                });
+                return;
+            }
+            if (!mDynamicBounds || streams)
+            {
+                const auto& positions
+                    = streams && !streams->mPositions.empty() ? streams->mPositions : mesh->mPositions;
+                for (const auto& point : positions)
+                    include(point);
                 return;
             }
             const glm::dvec3 center(world * glm::dvec4(mesh->mBounds.mCenter, 1.));
@@ -412,31 +567,100 @@ namespace Resource
             mMin = mMax = {};
     }
 
-    std::shared_ptr<SceneModel> SceneModel::instantiate() const
+    std::shared_ptr<SceneModel> SceneModel::instantiate(std::optional<std::string_view> filter, bool skeletonOnly) const
     {
+        const auto& nodes = mScene.mNodes;
+        auto roots = mScene.mRoots;
+        std::vector<bool> keep(nodes.size(), !filter);
+        if (filter)
+        {
+            std::vector<Render::Part> parts(nodes.size());
+            for (size_t i = 0; i < nodes.size(); ++i)
+            {
+                const auto& node = nodes[i];
+                parts[i].mName = mNames[i];
+                parts[i].mSkinned = node.mMask && node.mMesh && node.mMesh->mSkin.has_value();
+                for (auto edge : node.mChildren)
+                    parts[edge.mIndex].mParent = i;
+            }
+            for (auto root : roots)
+                parts[root].mParent = Render::NoParent;
+            if (mCollada)
+            {
+                // Collada supplies a separate source skeleton. Keep only the weighted shapes.
+                roots.clear();
+                for (size_t i = 0; i < parts.size(); ++i)
+                    if (parts[i].mSkinned)
+                        roots.push_back(i);
+            }
+            else
+                roots = Render::selectParts(parts, *filter, "tri ");
+            if (roots.empty())
+                return {};
+            for (auto root : roots)
+                keep[root] = true;
+            for (size_t i = 0; i < nodes.size(); ++i)
+                if (keep[i])
+                    for (auto edge : nodes[i].mChildren)
+                        keep[edge.mIndex] = true;
+        }
         auto instance = std::make_shared<SceneModel>();
         instance->mDynamicBounds = true;
-        instance->mNames = mNames;
-        instance->mTracks = mTracks;
-        instance->mSwitches = mSwitches;
+        instance->mTextKeys = mTextKeys;
+        instance->mCollada = mCollada;
         instance->mBillboard = mBillboard;
         instance->mMin = mMin;
         instance->mMax = mMax;
-        instance->mScene.mRoots = mScene.mRoots;
         instance->mScene.mMask = mScene.mMask;
-        instance->mScene.mNodes.reserve(mScene.mNodes.size());
-        for (const auto& source : mScene.mNodes)
+        std::vector<size_t> remap(nodes.size(), Render::NoParent);
+        size_t count = 0;
+        for (size_t i = 0; i < nodes.size(); ++i)
+            if (keep[i])
+                remap[i] = count++;
+        for (auto root : roots)
+            instance->mScene.mRoots.push_back(remap[root]);
+        instance->mNames.reserve(count);
+        instance->mScene.mNodes.reserve(count);
+        for (size_t i = 0; i < nodes.size(); ++i)
         {
+            if (!keep[i])
+                continue;
+            const auto& source = nodes[i];
+            instance->mNames.push_back(mNames[i]);
             auto& node = instance->mScene.mNodes.emplace_back();
             node.mId = source.mId;
             node.mMask = source.mMask;
-            node.mChildren = source.mChildren;
+            for (auto edge : source.mChildren)
+                node.mChildren.push_back({ remap[edge.mIndex], edge.mEnabled });
             node.mLocal = source.mLocal;
             node.mAbsolute = source.mAbsolute;
+            if (skeletonOnly)
+                continue;
             node.mMesh = source.mMesh;
             if (source.mSurface)
                 node.mSurface = std::make_unique<Render::Surface>(*source.mSurface);
+            if (node.mMesh)
+            {
+                instance->mHasGeometry = true;
+                if (node.mMesh->mSkin || !node.mMesh->mMorphs.empty())
+                    node.mDeformation = std::make_unique<Render::Deformation>();
+                if (node.mMesh->mSkin)
+                {
+                    instance->mSkinned = true;
+                    node.mDeformation->mPose.resize(node.mMesh->mSkin->mBones.size(), glm::mat4(1.f));
+                }
+            }
         }
+        for (const auto& track : mTracks)
+            if (keep[track.mIndex])
+                instance->mTracks.emplace_back(track).mIndex = remap[track.mIndex];
+        if (!skeletonOnly)
+            for (const auto& track : mMorphs)
+                if (keep[track.mIndex])
+                    instance->mMorphs.emplace_back(track).mIndex = remap[track.mIndex];
+        for (auto index : mSwitches)
+            if (keep[index])
+                instance->mSwitches.push_back(remap[index]);
         return instance;
     }
 
@@ -456,9 +680,10 @@ namespace Resource
         }
         else
             billboard(*result, path, images);
-        if (std::ranges::none_of(
-                result->mScene.mNodes, [](const auto& node) { return node.mMesh && !node.mMesh->mIndices.empty(); }))
+        if (result->mScene.mNodes.empty())
             return {};
+        result->mHasGeometry = std::ranges::any_of(
+            result->mScene.mNodes, [](const auto& node) { return node.mMesh && !node.mMesh->mIndices.empty(); });
         result->updateBounds();
         return result;
     }

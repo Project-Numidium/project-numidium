@@ -422,6 +422,8 @@ namespace SceneUtil
                             return;
                         Render::SceneNode node;
                         node.mMesh = part.back()->mMesh;
+                        if (part.back()->mDeformation)
+                            node.mDeformation = std::make_unique<Render::Deformation>(*part.back()->mDeformation);
                         node.mLocal = world * local;
                         append(path, std::move(node));
                     });
@@ -658,6 +660,12 @@ namespace SceneUtil
                 {
                     auto& target = mScene.mNodes[range.mFirst + i];
                     target.mLocal = model.mNodes[i].mLocal;
+                    if (const auto& streams = model.mNodes[i].mDeformation)
+                    {
+                        if (!target.mDeformation)
+                            target.mDeformation = std::make_unique<Render::Deformation>();
+                        *target.mDeformation = *streams;
+                    }
                     target.mMask = model.mNodes[i].mMask;
                     const auto& children = model.mNodes[i].mChildren;
                     for (size_t j = 0; j < children.size(); ++j)

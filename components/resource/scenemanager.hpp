@@ -70,7 +70,7 @@ namespace Resource
             Resource::SptFileManager* sptFileManager, double expiryDelay);
         ~SceneManager();
 
-        // Null means the template requires a legacy producer (particles, skinning or custom state).
+        // Null requests a compatibility producer or missing-model marker.
         std::shared_ptr<const SceneModel> getSceneModel(VFS::Path::NormalizedView path);
 
         Shader::ShaderManager& getShaderManager();

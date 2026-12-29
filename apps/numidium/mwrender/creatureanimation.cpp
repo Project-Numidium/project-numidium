@@ -141,7 +141,7 @@ namespace MWRender
         try
         {
             const bool enchanted = !item.getClass().getEnchantment(item).empty();
-            scene = attach(itemModel, bonename, bonename, item.getType() == ESM::Light::sRecordId, enchanted);
+            scene = attach(itemModel, bonename, bonename, item.getType() == ESM::Light::sRecordId);
             auto attached = scene->getNode();
 
             if (enchanted)
@@ -170,6 +170,7 @@ namespace MWRender
             else
                 source = mAnimationTimePtr[0];
 
+            bindings()->setPartClock(scene->index(), source);
             SceneUtil::AssignControllerSourcesVisitor assignVisitor(std::move(source));
             bindings()->visitControllers(scene->index(), assignVisitor);
 

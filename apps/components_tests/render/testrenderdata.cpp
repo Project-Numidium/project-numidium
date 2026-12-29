@@ -19,6 +19,7 @@
 #include <components/resource/scenemodel.hpp>
 #include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/colladascene.hpp>
+#include <components/sceneutil/controller.hpp>
 #include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/frameextractor.hpp>
 #include <components/sceneutil/lightcommon.hpp>
@@ -436,8 +437,21 @@ namespace
             R"(<instance_controller url="#skin"><skeleton>#root</skeleton></instance_controller>)");
         std::istringstream weighted(skin);
         auto weightedAsset = Asset::readCollada(path.value(), weighted);
-        check(!Resource::buildSceneModel(weightedAsset, path, images), "Collada skin was flattened into a rigid model");
-        check(!Resource::buildSceneModel(weightedAsset, path, images), "Weighted attachment flattened to rigid mesh");
+        const auto weightedModel = Resource::buildSceneModel(weightedAsset, path, images);
+        check(weightedModel && weightedModel->mSkinned, "Missing native Collada skin");
+        const auto mounted = weightedModel->instantiate("Arm");
+        check(mounted && mounted->mSkinned && !mounted->hasNode("Bip01"), "Collada part kept its source rig");
+        const auto skinInstance = weightedModel->instantiate();
+        const auto mesh = std::ranges::find_if(
+            skinInstance->mScene.mNodes, [](const auto& node) { return node.mMesh && node.mMesh->mSkin.has_value(); });
+        check(mesh != skinInstance->mScene.mNodes.end() && mesh->mDeformation
+                && mesh->mMesh->mSkin->mBones.front().mName == "Bip01"
+                && mesh->mMesh->mSkin->mInfluences.front().second.size() == 3,
+            "Native Collada skin weights");
+        SceneUtil::ActorBindings actor(skinInstance);
+        actor.finishPose(0., 0.f);
+        check(mesh->mDeformation->mPose.size() == 1 && mesh->mDeformation->mPose.front()[0].x == 1.f,
+            "Native Collada skin palette");
         auto part = SceneUtil::instantiateCollada(weightedAsset, path, images);
         SceneUtil::FindByClassVisitor rigs("RigGeometryHolder");
         part->accept(rigs);
@@ -450,6 +464,112 @@ namespace
         SceneUtil::FindByNameVisitor root("Bip01");
         part->accept(root);
         check(!root.mFoundNode, "Collada body part retained its source skeleton");
+    }
+
+    void checkNativeParts()
+    {
+        using Model = Resource::SceneModel;
+        auto skeleton = std::make_shared<Model>();
+        skeleton->mNames = { "Root", "Hand" };
+        skeleton->mScene.mNodes.resize(2);
+        skeleton->mScene.mRoots = { 0 };
+        skeleton->mScene.mNodes[0].mChildren.push_back({ 1 });
+        skeleton->mScene.mNodes[1].mId = 42;
+        Model extension;
+        extension.mNames = { "hand", "Holster", "ArrowBone" };
+        extension.mScene.mNodes.resize(3);
+        extension.mScene.mNodes[0].mChildren.push_back({ 1 });
+        extension.mScene.mNodes[1].mChildren.push_back({ 2 });
+        extension.mScene.mNodes[1].mId = 51;
+        extension.mCustomBones = { 1 };
+        check(skeleton->appendBones(extension) && skeleton->hasNode("ArrowBone") && skeleton->mNames.size() == 4,
+            "Custom bone subtree was not imported");
+        osg::ref_ptr<osg::Group> host = new osg::Group;
+        SceneUtil::ActorBindings bindings(skeleton, host);
+        check(host->getNumChildren() == 0, "Native skeleton created a duplicate bone tree");
+        const auto hand = bindings.scene().record(41);
+        glm::dmat4 translation(1.);
+        translation[3].x = 5.;
+        bindings.publish(hand, translation);
+        const auto socketIndex = bindings.index(*bindings.group("ArrowBone"));
+        check(bindings.owns(hand, socketIndex) && !bindings.scene().record(50)
+                && bindings.scene().transform(socketIndex)[3].x == 5.,
+            "Custom bones did not inherit the parent or leaked a record ID");
+        auto mesh = std::make_shared<Render::Mesh>();
+        mesh->mPositions = { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } };
+        mesh->mIndices = { 0, 1, 2 };
+        mesh->mBounds = { {}, 1. };
+        auto& skin = mesh->mSkin.emplace();
+        skin.mBones.emplace_back().mName = "hand";
+        skin.setInfluences(std::vector<Render::Skin::Weights>(3, { { 0, 1.f } }));
+        Model asset;
+        asset.mNames = { "Hand", "Tri Left", "Tri Right" };
+        asset.mScene.mRoots = { 0 };
+        asset.mScene.mNodes.resize(3);
+        asset.mScene.mNodes[0].mChildren = { { 1 }, { 2 } };
+        asset.mScene.mNodes[1].mMesh = mesh;
+        asset.mScene.mNodes[2].mMesh = mesh;
+        auto left = asset.instantiate("left");
+        check(left && left->mScene.mNodes.size() == 1 && !asset.instantiate("unrelated"), "Native part selection");
+        osg::ref_ptr<SceneUtil::PositionAttitudeTransform> part = new SceneUtil::PositionAttitudeTransform;
+        const auto slot = bindings.mount(*host, *part);
+        bindings.bindPart(slot, left);
+        bindings.finishPose(0., 0.f);
+        const auto& node = left->mScene.mNodes.front();
+        check(node.mDeformation->mPose.front()[3].x == 5.f && left->mMin.x == 5., "Skin did not bind to parent rig");
+        SceneUtil::SceneBinding frame;
+        frame.setRoot(*host);
+        glm::dvec3 from(5.25, .25, 1.), to(5.25, .25, -1.);
+        check(Render::pick(frame.update(2), from, to) && !SceneUtil::querySegment(*host, from, to, ~0u, 2).empty(),
+            "Native skin picking ignored deformation");
+        auto* socket = bindings.group("Tri Left", slot);
+        check(socket && bindings.owns(slot, bindings.index(*socket)), "Missing attachment socket");
+        osg::ref_ptr<osg::Group> nested = new osg::Group;
+        const auto arrow = bindings.mount(*socket, *nested);
+        translation[3].x = 10.;
+        bindings.publish(hand, translation);
+        bindings.finishPose(1., 0.f);
+        check(!Render::pick(frame.update(3), from, to) && node.mDeformation->mPose.front()[3].x == 10.f,
+            "Stale native skin pose");
+        bindings.unmount(slot);
+        check(!bindings.scene().contains(arrow) && !bindings.group("Tri Left") && host->getNumChildren() == 1
+                && !part->getNumChildren() && !part->staticModel(),
+            "Native socket survived removal");
+
+        Model face;
+        face.mNames = { "Mouth" };
+        face.mScene.mNodes.resize(1);
+        face.mScene.mRoots = { 0 };
+        auto head = std::make_shared<Render::Mesh>(*mesh);
+        head->mSkin.reset();
+        head->mMorphs = { head->mPositions, std::vector<glm::vec3>(3, { 0, 0, 2 }) };
+        face.mScene.mNodes.front().mMesh = head;
+        auto keys = std::make_shared<Nif::FloatKeyMap>();
+        keys->mInterpolationType = Nif::InterpolationType_Linear;
+        keys->mKeys = { { 0.f, { 0.f, {}, {} } }, { 1.f, { 1.f, {}, {} } } };
+        Nif::NiGeomMorpherController ctrl{};
+        ctrl.mTimeStart = ctrl.mPhase = 0.f;
+        ctrl.mTimeStop = ctrl.mFrequency = 1.f;
+        face.mMorphs.push_back(
+            { 0, Nif::ControllerTime(&ctrl), true, { {}, Nif::FloatInterpolator(keys) }, {}, { 0, 0 } });
+        face.mTextKeys.emplace(0.f, "talk: start");
+        const auto replacement = bindings.mount(*host, *part);
+        auto instance = face.instantiate();
+        bindings.bindPart(replacement, instance);
+        check(!bindings.textKeys(slot) && bindings.textKeys(replacement)->hasGroupStart("talk"), "Stale face keys");
+        bindings.finishPose(.5, 0.f);
+        check(instance->mScene.mNodes.front().mDeformation->mPositions[0].z == 1.f
+                && !face.mScene.mNodes.front().mDeformation,
+            "Morph did not preserve instance isolation");
+        struct FaceClock final : SceneUtil::ControllerSource
+        {
+            float getValue(double) override { return .25f; }
+        };
+        bindings.setPartClock(replacement, std::make_shared<FaceClock>(), true);
+        bindings.finishPose(.75, .75f);
+        check(instance->mScene.mNodes.front().mDeformation->mPositions[0].z == .5f,
+            "Head clock did not override autoplay");
+        bindings.unmount(replacement);
     }
 
     void checkSceneBinding()
@@ -791,7 +911,7 @@ namespace
         vfs.buildIndex();
         Resource::ImageManager images(&vfs, 0);
         Resource::KeyframeManager keyframes(&vfs, 0, nullptr);
-        size_t native = 0, animated = 0, clips = 0, tracks = 0, trees = 0;
+        size_t native = 0, animated = 0, clips = 0, tracks = 0, trees = 0, skins = 0, faces = 0, skeletons = 0;
         std::size_t files = 0;
         std::size_t meshes = 0;
         std::size_t primitives = 0;
@@ -864,7 +984,18 @@ namespace
             Nif::Reader(file, nullptr).parse(vfs.get(path));
             if (auto model = Resource::buildSceneModel(Nif::NIFFilePtr(data), path, images))
             {
-                ++native;
+                native += model->mHasGeometry;
+                skeletons += !model->mHasGeometry;
+                if (model->mSkinned || !model->mMorphs.empty())
+                {
+                    auto copy = model->instantiate();
+                    SceneUtil::ActorBindings actor(copy);
+                    actor.finishPose(.5, .25f);
+                    copy->updateBounds();
+                    check(std::isfinite(glm::length(copy->mMax - copy->mMin)), "Non-finite native actor bounds");
+                    skins += model->mSkinned;
+                    faces += !model->mMorphs.empty();
+                }
                 if (!model->mTracks.empty())
                 {
                     ++animated;
@@ -911,10 +1042,11 @@ namespace
                 primitives += mesh.mPrimitives.size();
             }
         }
-        std::cout << trees << " billboards, " << clips << " keyframe files with " << tracks << " sampled tracks, "
-                  << native << " native models, " << animated << " with transform tracks, " << files << " files, "
-                  << meshes << " meshes, " << primitives << " primitive sets, " << materials << " materials, "
-                  << textures << " texture bindings\n";
+        std::cout << skins << " skinned, " << faces << " morphed, " << skeletons << " transform-only, " << trees
+                  << " billboards, " << clips << " keyframe files with " << tracks << " sampled tracks, " << native
+                  << " native models, " << animated << " with transform tracks, " << files << " files, " << meshes
+                  << " meshes, " << primitives << " primitive sets, " << materials << " materials, " << textures
+                  << " texture bindings\n";
         check(meshes > 0, "No supported meshes found");
     }
 }
@@ -926,6 +1058,7 @@ int main(int argc, char** argv)
         checkVectorSettings();
         checkImages();
         checkCollada();
+        checkNativeParts();
         checkSceneBinding();
         checkActorScene();
         checkRig();

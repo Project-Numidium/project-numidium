@@ -93,19 +93,10 @@ namespace MWRender
                 return;
             VFS::Path::Normalized model(ammo->getClass().getCorrectedModel(*ammo));
 
-            if (ammo->getClass().getEnchantment(*ammo).empty())
-            {
-                if (auto part = mOwner.mountRigid(*parent, model, false))
-                {
-                    mAmmunition = std::move(part);
-                    return;
-                }
-            }
-            osg::ref_ptr<osg::Node> arrow = getResourceSystem()->getSceneManager()->getInstance(model);
-
-            mAmmunition = mOwner.mount(*parent, *arrow, model);
+            mAmmunition = mOwner.mountMesh(*parent, model);
             if (!ammo->getClass().getEnchantment(*ammo).empty())
-                SceneUtil::addEnchantedGlow(arrow, getResourceSystem(), ammo->getClass().getEnchantmentColor(*ammo));
+                SceneUtil::addEnchantedGlow(
+                    mAmmunition->getNode(), getResourceSystem(), ammo->getClass().getEnchantmentColor(*ammo));
         }
     }
 

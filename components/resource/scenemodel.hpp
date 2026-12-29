@@ -19,13 +19,33 @@ namespace Resource
             AnimationTrack mTrack;
             bool mAutoPlay;
         };
+        struct Morph
+        {
+            size_t mIndex;
+            Nif::ControllerTime mClock;
+            bool mAutoPlay;
+            std::vector<Nif::FloatInterpolator> mKeys;
+            std::vector<float> mFactors;
+            std::vector<float> mWeights;
+            void sample(Render::SceneNode& node, float time);
+        };
         std::vector<Channel> mTracks;
+        std::vector<Morph> mMorphs;
+        SceneUtil::TextKeyMap mTextKeys;
+        bool mSkinned = false;
+        bool mHasGeometry = false;
+        bool mCollada = false;
+        bool requiresRig() const { return mSkinned || !mMorphs.empty() || !mHasGeometry; }
         std::vector<size_t> mSwitches;
+        std::vector<size_t> mCustomBones;
+        bool appendBones(const SceneModel& source);
+        bool hasNode(std::string_view name) const;
         bool hasSwitch(std::string_view name) const;
         bool select(std::string_view name, unsigned child);
         bool mBillboard = false;
         bool mDynamicBounds = false;
-        std::shared_ptr<SceneModel> instantiate() const;
+        std::shared_ptr<SceneModel> instantiate(
+            std::optional<std::string_view> filter = {}, bool skeletonOnly = false) const;
         void updateBounds();
     };
 

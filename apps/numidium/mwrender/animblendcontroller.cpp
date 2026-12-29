@@ -307,17 +307,16 @@ namespace MWRender
 
         void adoptTracks()
         {
-            if (const auto* model = mBindings.model())
-            {
-                for (const auto& track : model->mTracks)
-                    channel(mBindings.order()[track.mIndex]).mNative = &track;
-                mRevision = mBindings.revision();
-                return;
-            }
             const auto& scene = mBindings.scene();
             std::erase_if(mChannels, [&](const auto& pair) { return !scene.contains(pair.second.mIndex); });
+            mBindings.forEachModel([&](const Resource::SceneModel& model, std::span<const Index> indices) {
+                for (const auto& track : model.mTracks)
+                    channel(indices[track.mIndex]).mNative = &track;
+            });
             for (const auto id : mBindings.order())
             {
+                if (mBindings.native(id))
+                    continue;
                 auto* node = mBindings.node(id);
                 const bool bone = dynamic_cast<osgAnimation::Bone*>(node) != nullptr;
                 // Adopt the controller once, after game code has assigned its clock. Leave
@@ -367,7 +366,7 @@ namespace MWRender
             bool transformed = item.mNative || item.mActive || item.mBone || !item.mRotations.empty();
             if (item.mNative)
             {
-                const float input = item.mNative->mAutoPlay ? static_cast<float>(time) : clipTime;
+                const float input = mBindings.trackTime(item.mIndex, item.mNative->mAutoPlay, time, clipTime);
                 pose.apply(item.mNative->mTrack.sample(input, pose.mScale));
             }
             const auto sampleAuthored = [&](const auto& track) {
@@ -491,5 +490,6 @@ namespace MWRender
             mImpl->rebuild();
         for (auto* item : mImpl->mOrder)
             mImpl->update(*item, time, accumulate, clipTime);
+        mImpl->mBindings.finishPose(time, clipTime);
     }
 }

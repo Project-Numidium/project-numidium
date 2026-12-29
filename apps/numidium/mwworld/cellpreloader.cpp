@@ -140,7 +140,7 @@ namespace MWWorld
                     auto model = mesh.extension() == nif && mStatic[i] ? mNifs->getStaticModel(mesh) : nullptr;
                     if (model)
                         mPreloadedOwnedObjects.insert(std::move(model));
-                    else if (auto scene = mStatic[i] ? mSceneManager->getSceneModel(mesh) : nullptr)
+                    else if (auto scene = mSceneManager->getSceneModel(mesh))
                         mPreloadedOwnedObjects.insert(std::move(scene));
                     else
                         mPreloadedObjects.insert(mSceneManager->getTemplate(mesh));

@@ -14,6 +14,8 @@ namespace SceneUtil
 {
     struct JointBindings;
     class ControllerVisitor;
+    class ControllerSource;
+    class TextKeyMap;
 
     // The compatibility endpoints mirror the indexed scene for legacy effects and picking.
     class ActorBindings
@@ -21,7 +23,20 @@ namespace SceneUtil
     public:
         using Index = Render::SceneIndex;
         explicit ActorBindings(osg::Node& root);
-        explicit ActorBindings(std::shared_ptr<Resource::SceneModel> model);
+        explicit ActorBindings(std::shared_ptr<Resource::SceneModel> model, osg::Group* root = nullptr);
+        void bindPart(Index handle, std::shared_ptr<Resource::SceneModel> model);
+        void setPartClock(Index handle, std::shared_ptr<ControllerSource> clock, bool force = false);
+        const TextKeyMap* textKeys(Index handle) const;
+        void finishPose(double time, float clipTime);
+        bool native(Index id) const { return mNative.contains(id.mSlot); }
+        template <class F>
+        void forEachModel(F&& visit) const
+        {
+            for (const auto& [key, branch] : mBranches)
+                visit(*branch.mModel, std::span<const Index>(branch.mNodes));
+        }
+        float trackTime(Index id, bool autoplay, double time, float clipTime) const;
+        osg::Group* socket(Index id) const;
         Resource::SceneModel* model() const { return mModel.get(); }
         Index mount(osg::Group& parent, osg::Node& part);
         void unmount(Index part);
@@ -40,8 +55,29 @@ namespace SceneUtil
         Index append(osg::Node& root, Index owner);
         std::shared_ptr<Resource::SceneModel> mModel;
         Render::ActorScene mScene;
-        std::vector<osg::ref_ptr<osg::Node>> mSources;
-        std::unordered_map<const osg::Node*, Index> mIndices;
+        struct Skin
+        {
+            size_t mShape;
+            Index mCancel;
+            std::vector<Index> mBones;
+        };
+        struct Branch
+        {
+            std::shared_ptr<Resource::SceneModel> mModel;
+            std::vector<Index> mNodes;
+            std::vector<Skin> mSkins;
+            std::shared_ptr<ControllerSource> mClock;
+            bool mForceClock = false;
+            osg::ref_ptr<osg::Group> mHost;
+            mutable std::vector<size_t> mSockets;
+        };
+        void addBranch(std::shared_ptr<Resource::SceneModel> model, Index owner, osg::Group* host, bool base);
+        glm::dmat4 branchMatrix(Index id, size_t owner) const;
+        std::unordered_map<size_t, Branch> mBranches;
+        // Actor slots can be recycled. A branch keeps its own file-local index order.
+        std::unordered_map<size_t, std::pair<size_t, size_t>> mNative;
+        mutable std::vector<osg::ref_ptr<osg::Node>> mSources;
+        mutable std::unordered_map<const osg::Node*, Index> mIndices;
         std::vector<Index> mOrder;
         std::unordered_map<size_t, Index> mMounts;
         std::unordered_map<std::string, std::vector<Index>, Misc::StringUtils::CiHash, Misc::StringUtils::CiEqual>
