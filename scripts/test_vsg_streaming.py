@@ -1,4 +1,4 @@
-"""Measure continuous exterior travel from a copy of a Morrowind single-player snapshot."""
+"""Measure exterior travel or perspective switching from a copy of a Morrowind single-player snapshot."""
 
 import argparse
 import json
@@ -20,6 +20,8 @@ Numidium.Services.RunService.EngineReady:Connect(function()
     local saves = services.SaveService
     local performance = services.PerformanceService
     local capture = CAPTURE
+    local perspective = PERSPECTIVE
+    local switches = 0
     local frame = 0
     local elapsed = 0
     local entered = false
@@ -53,8 +55,20 @@ Numidium.Services.RunService.EngineReady:Connect(function()
                 performance:SetMonitoring(true, true, false)
             end
             local camera = services.CameraService.CurrentCamera
-            camera.Yaw = 1.57
-            camera.Pitch = 0.12
+            elapsed += dt
+            if perspective then
+                if elapsed < 3 then return end
+                if switches < 60 and elapsed >= 3 + (switches + 1) * 0.15 then
+                    local modes = Numidium.Enum.CameraMode
+                    local mode = if camera.Mode == modes.FirstPerson then modes.ThirdPerson else modes.FirstPerson
+                    camera.PrimaryMode = mode
+                    camera:SetMode(mode, true)
+                    switches += 1
+                end
+            else
+                camera.Yaw = 1.57
+                camera.Pitch = 0.12
+            end
             if capture then
                 if frame >= 330 then
                     camera.Yaw = 0
@@ -67,7 +81,6 @@ Numidium.Services.RunService.EngineReady:Connect(function()
                     camera.Pitch = -0.6
                 end
             end
-            elapsed += dt
             local pos = camera.Position
             local cell = tostring(math.floor(pos.X / 8192)) .. ',' .. tostring(math.floor(pos.Y / 8192))
             if previous ~= cell then
@@ -133,12 +146,13 @@ fallback=Movies_Company_Logo,missing.bik
     (profile / "numidium.cfg").write_text(config, encoding="utf8")
     scripts = profile / "resources/vfs/scripts/numidium-v2"
     startup = CLIENT.replace("DURATION", str(args.seconds)).replace("CAPTURE", str(args.capture_views).lower())
+    startup = startup.replace("PERSPECTIVE", str(args.check_perspective).lower())
     startup = startup.replace("SNAPSHOT", json.dumps(args.snapshot, ensure_ascii=False))
     (scripts / "startup.v2.lua").write_text(startup, encoding="utf8")
     if args.classic:
         with (scripts / "world_ui.v2.lua").open("a", encoding="utf8") as world_ui:
             world_ui.write("\nNumidium.Services.LightingService:SetProfile(nil)\n")
-    if not args.capture_views:
+    if not args.capture_views and not args.check_perspective:
         controls = scripts / "morrowind/player_controls.lua"
         text = controls.read_text(encoding="utf8")
         for old, new in (("Forward = forward,", "Forward = 1,"), ("Run = run,", "Run = true,")):
@@ -146,7 +160,8 @@ fallback=Movies_Company_Logo,missing.bik
                 raise SystemExit(f"Unrecognized movement module at {old}")
             text = text.replace(old, new)
         controls.write_text(text, encoding="utf8")
-    env = dict(os.environ, NUMIDIUM_DEBUG_LEVEL="VERBOSE" if args.check_water_crossing else "INFO",
+    verbose = args.check_water_crossing or args.check_perspective
+    env = dict(os.environ, NUMIDIUM_DEBUG_LEVEL="VERBOSE" if verbose else "INFO",
                NUMIDIUM_STREAM_PROFILE="1",
                TEMP=str(profile), TMP=str(profile))
     frames = (90, 160, 230, 300, 370)
@@ -175,7 +190,9 @@ fallback=Movies_Company_Logo,missing.bik
                 raise SystemExit(f"Empty world image at frame {frame}")
             shutil.copyfile(image, output / f"view-{frame}.bmp")
         return
-    if len(cells) < 2 or "STREAM_DONE" not in text or " E] " in text:
+    if not cells or "STREAM_DONE" not in text or " E] " in text:
+        raise SystemExit(f"Could not verify the run. See {log}")
+    if not args.check_perspective and len(cells) < 2:
         raise SystemExit(f"Could not verify a crossing. See {log}")
     samples = [line.split("STREAM_SAMPLE\t")[1].split() for line in text.splitlines() if "STREAM_SAMPLE\t" in line]
     print("Camera cells and frames", cells)
@@ -206,9 +223,20 @@ fallback=Movies_Company_Logo,missing.bik
         times = re.findall(rf"Streaming {re.escape(stage)} ms=([\d.e+-]+)", travel)
         if times:
             print(stage, "peak logged ms after warm-up", round(max(map(float, times)), 2))
+    if (args.check_water_crossing or args.check_perspective) and "Streaming renderer.rebuild " not in warmup:
+        raise SystemExit(f"Missing frame graph profiling in {log}")
+    if args.check_perspective:
+        views = re.findall(r"VSG player perspective: (first|third)", travel)
+        if len(views) != 60 or any(a == b for a, b in zip(views, views[1:])):
+            raise SystemExit(f"Expected 60 alternating player views, got {views} in {log}")
+        # Allow lazy creation on first use. Repeated toggles must reuse both rigs.
+        rigs = re.findall(r"Native skeleton (.*?\.1st\.nif) ", travel, re.IGNORECASE)
+        if len(rigs) > 1 or "Streaming renderer.rebuild " in travel:
+            raise SystemExit(f"Perspective changes rebuilt skeletons or the frame graph in {log}")
+        if travel.count("VSG terrain:") > 1:
+            raise SystemExit(f"Stationary perspective changes repeatedly replaced terrain in {log}")
+        print("Player perspective changes", len(views), "new first-person rigs", len(rigs))
     if args.check_water_crossing:
-        if "Streaming renderer.rebuild " not in warmup:
-            raise SystemExit(f"Missing frame graph profiling in {log}")
         states = re.findall(r"VSG atmosphere: .* underwater=([01])", warmup)
         if not states or not re.search(rf"VSG atmosphere: .* underwater={1 - int(states[-1])}", travel):
             raise SystemExit(f"No water crossing after warm-up in {log}")
@@ -238,11 +266,15 @@ if __name__ == "__main__":
     parser.add_argument("--classic", action="store_true", help="Reset the lighting profile in the copied client")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--capture-views", action="store_true", help="Capture stationary views instead of timing travel")
+    modes.add_argument("--check-perspective", action="store_true",
+                       help="Switch perspective 60 times after warm-up and check renderer and skeleton reuse")
     modes.add_argument("--check-reuse", action="store_true", help="Require repeated paged scenery updates")
     modes.add_argument("--check-water-crossing", action="store_true",
                        help="Require a route crossing the water surface without rebuilding the frame graph")
     options = parser.parse_args()
-    if options.min_activations < 0 or (options.capture_views and options.min_activations):
+    if options.check_perspective and options.seconds < 13:
+        parser.error("--check-perspective requires at least 13 seconds")
+    if options.min_activations < 0 or ((options.capture_views or options.check_perspective) and options.min_activations):
         parser.error("--min-activations requires a nonnegative count and a travel run")
     root = Path(__file__).resolve().parents[1] / "ai-tests"
     root.mkdir(exist_ok=True)

@@ -184,3 +184,29 @@ Use `scripts/test_vsg_streaming.py` with `--seconds 22 --min-activations 5 --che
 Across the four updated runs the median transition frame was 13.06 ms. The single interval above 33.33 ms was between unloading and the first incoming load. The transition spanned more frames and took about 21–69 ms longer overall. The benchmark excludes a run that never activated the outer cells and earlier runs under heavy competing load. Different system loads and one normal baseline limit the comparison.
 
 The separate water crossing test `jzq7923j` peaked at 26.87 ms and passed the frame graph check. Night travel with effects passed ten moves in `vsg-exterior-sig9zd5g`. All 31 preset tests passed, including the new actor motion notification and replication checks.
+
+## Rapid perspective switching
+
+Switching from the world camera to the hands view used to change the VSG frame graph. On the FPSTest snapshot each change rebuilt that graph in a median 22.31 ms, already longer than an entire frame at 60 Hz. Rebuilding the player skeleton and regrouping the rest of the actors added more work.
+
+1. Keep the first-person view registered for the lifetime of the actor renderer. Its projection follows the first-person FOV and the active camera.
+2. Retain world depth on the scene target and reserve window depth for the hands. The final composite leaves depth untouched. This requires an offscreen target even with all effects disabled.
+3. Keep player branches separate from NPC grouping and compilation. Record only the active player view. Geometry for the other view is retained only while the player root still matches.
+4. Keep one inactive player rig, including its clip library and attachments. Rebind playback on the active rig using the existing Luau controller. Refresh changed equipment, lights and ammunition on reactivation. A full character rebuild discards the saved rig.
+5. Select terrain pages around the player while the camera is attached. Static cameras use the eye. Visibility still uses the eye for every view.
+6. Run `scripts/test_vsg_streaming.py` with the usual private world arguments and `--snapshot FPSTest --check-perspective --seconds 13`. Repeat with `--classic`. The check observes 60 actual renderer transitions after warm-up and rejects repeated first-person rig creation, repeated terrain replacement or any full frame graph rebuild. Frame timings are reported separately so the check does not depend on hardware speed.
+
+### FPSTest measurements
+
+Isolated copies of the Balmora save, RTX 3080, 1920×1080, three seconds of warm-up followed by ten seconds with 60 switches at 150 ms intervals. The original world and settings were left untouched. These are stationary measurements with profiling enabled.
+
+| Run | Mean FPS | Median ms | p95 ms | p99 ms | Peak ms | Frames over 33.33 ms | Graph rebuilds | Skeleton builds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before | 92.92 | 9.42 | 35.41 | 39.46 | 54.37 | 59 | 60 | 60 |
+| Renderer changes alone | 133.54 | 7.45 | 10.68 | 12.91 | 16.13 | 0 | 0 | 60 |
+| Both rigs retained | 127.63 | 7.10 | 11.77 | 15.52 | 25.33 | 0 | 0 | 0 |
+| Final verification | 138.85 | 6.05 | 10.19 | 12.05 | 17.84 | 0 | 0 | 0 |
+
+The renderer change removed the large stalls on its own. Retaining the rigs also reduced the two-branch player compiles from 60 to one on first use. The timing spread between runs is too large to assign the difference in mean FPS to the rig cache. No terrain rebuild occurred in either the baseline or final 1080p measurement. In separate 1920×1009 default and classic tests, the initial 119 terrain chunks stayed in place.
+
+Visual checks covered drawn and sheathed equipment, melee and spell actions, shallow water and underwater swimming. The Morrowind equipment, guild effects and Oblivion prison scene checks passed. All 31 preset tests passed on rerun after a temporary world rename failed on Windows.
