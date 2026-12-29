@@ -126,8 +126,39 @@ Classic logs are `9p4wh2i0` and `oyhbpiok`. Enhanced logs are `_0251_ef` and `li
 
 The shared presenter keeps the client profile across cell changes and resets it when leaving the world. This covers the replica scene used by the Imperial Prison, where the full local-world RenderService is unavailable. The diagnostics test verifies the HDR flag in both games. See `ai-tests/vsg-diagnostics-h9ex5hc_` for the two live scenes. The UI remained visible through the title dialog. The preset passed all 31 tests and all 12 spec tests passed with Luau definitions checked. The direct, batched, bound and frustum comparisons passed. Night travel with water and shadows completed 14 moves. The scaled Seyda Neen test in `ai-tests/render-baseline-25d7zhdo` confirmed temporal history, sky blending, post processing, water and shadows together at 960 by 540 with a 1280 by 720 output. The last sampled interval with screenshot readback reached 197.65 ms. Repeating with `--no-frame-capture` in `ai-tests/render-baseline-u_l_uh9x` measured an 8.32 ms median and 13.41 ms peak. Autosave travel runs did not capture screenshots.
 
-## Subsequent batch
+## Phase 13 — Atmospheric lighting
 
-- **13–14.** Evaluate atmospheric lighting and finish performance, compatibility and visual checks.
+The Luau v2 lighting profile accepts optional `SunScattering` and `SkyLight` strengths from 0 to 1. Both default to zero. The Morrowind startup module selects 0.65 and 0.48. Oblivion selects 0.75 and 0.55. These are starting values for art review. The Imperial Prison test checks the profile and indoor rendering. It cannot establish outdoor lighting quality in Oblivion.
 
-Keep game-specific art direction outside the shared Vulkan implementation. Evaluate changes to lighting against a classic reference before changing the defaults.
+The shared Vulkan renderer uses the visible sun direction, disc opacity and altitude to light haze and thin clouds. It applies the same directional falloff to distant fog and reflected views. A sky-colored ambient contribution varies with the surface normal. These are analytic approximations with no extra lighting pass. Skyless scenes, underwater views and classic profiles disable both additions. The weather, sun path and per-game defaults stay with the game scripts.
+
+Compare the five Pelagiad Autosave views in `ai-tests/atmosphere-autosave.html` using the divider. The left side is phase 12 (`streaming-5vpbab6m`) and the right side is phase 14 (`streaming-qxdk4w1p`). Screen-space averages, sampling every fourth pixel in both axes on a 0–255 scale, changed from 137.3 to 148.8 facing the sun, 65.6 to 67.8 facing the hillside and 35.8 to 36.6 looking down the shore. The new halo extends beyond the disc. The character silhouette and water reflections remain visible. The classic images (`srvsdcb5` and `s9j2fue8`) differed by at most 0.2 in mean brightness across the five views. Water, actors and lantern flicker vary between runs.
+
+## Phase 14 — Streaming and compatibility
+
+The phase 12 trace showed a cold terrain update spending 16.3 ms on the frame thread for 11 new chunks with 261 layers. Terrain preparation now uses a soft 1 ms budget between chunks. The frame thread reads live blend maps, and a worker receives copied filenames to load missing textures. The old stitched terrain stays visible until the replacement is ready. The initial load, world changes and large camera jumps remain synchronous. Terrain, scenery and sky signal compilation separately.
+
+Going underwater formerly rebuilt the frame graph to turn off the reflection pass. The renderer now keeps those targets, skips the mirror draw, disables sky blending and invalidates temporal history at the surface. Cloud or moon changes leave the water texture intact.
+
+### Pelagiad travel
+
+Two 16-second runs per build used `scripts/test_vsg_streaming.py --check-reuse` with disposable copies of the same Autosave and settings. All four runs crossed from (0, -7) through (0, -6) to (1, -6). The client used an RTX 3080 at 1920 by 1009 with HDR, a 512 reflection target and three 1024 shadow cascades. No captures ran during timing. Pooling present intervals after 60 warm-up updates gave these times in milliseconds.
+
+| Build | Samples | Median | p95 | p99 | Peak | Over 33.33 ms | GPU median | Exterior update peak |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Phase 12, c0865a52c0 | 3,077 | 9.35 | 14.56 | 18.96 | 43.61 | 4 | 2.60 | 21.11 |
+| Phases 13–14 | 3,424 | 8.61 | 13.13 | 16.67 | 21.94 | 0 | 2.63 | 2.27 |
+
+Baseline logs have suffixes `tkoinw64` and `pm950d5v`. Updated logs are `pvv4lgi6` and `lqyu8bu9`. The worker spent 14.17 and 14.89 ms loading terrain textures. Each updated run reused all eligible scenery page buffers. The main improvement is removing that work from the crossing frame. Simulation cost and run order affect the median. These short tests do not establish a sustained FPS gain elsewhere.
+
+### Longer route
+
+The optional `--seconds 19 --check-water-crossing` run requires an observed change in submersion after warm-up with no further frame graph rebuild. Both `3m4wp0pn` and `_3c73azu` passed. They had 43.43 and 40.93 ms peaks. A 19-second repeat with normal logging (`m8b_rpd4`, `--seconds 19 --check-reuse`) confirmed two intervals over 33.33 ms, 35.86 and 39.53 ms. Median was 9.33 ms, p99 was 21.25 ms and GPU median was 2.60 ms.
+
+The remaining spikes coincide with activating five outer cells after entering the water. Individual client loads reached 13.71 ms at Arvel Plantation and 11.33 ms at Dren Plantation, with object insertion taking 11.80 and 8.60 ms respectively. There were also several simulation ticks and incremental branch compiles close together. Timing fields can lag a present, so these measurements cannot simply be added. The longer route still exceeds 33 ms. Investigate object registration, physics and navigation within client insertion before splitting that work across ticks. Partial cell activation could affect gameplay.
+
+### Compatibility checks
+
+The preset passed 31 tests, the Luau definitions checked successfully and all 12 spec tests passed. The diagnostics run in `vsg-diagnostics-kangnab8` exercised Morrowind and the Imperial Prison, including profiles without the new fields, rejected negative, above-range and NaN values, and restored each game's profile. The title and exit dialog overlay also passed. Night travel with effects passed 14 moves in `vsg-exterior-ouos7tk2`. The direct, batched, bound-material and frustum-only comparisons passed in `vsg-paging-dxezs057`.
+
+The Seyda Neen scaled rendering test (`render-baseline-kx4jj_so`) ran HDR, three shadow cascades, water, temporal reconstruction, sky blending and post-processing together at 960 by 540. Screenshot readback coincided with a 200 ms interval. The `--no-frame-capture` repeat (`render-baseline-ftx10p22`) measured a 10.07 ms median and 15.63 ms peak.

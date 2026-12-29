@@ -127,7 +127,8 @@ fallback=Movies_Company_Logo,missing.bik
                 raise SystemExit(f"Unrecognized movement module at {old}")
             text = text.replace(old, new)
         controls.write_text(text, encoding="utf8")
-    env = dict(os.environ, NUMIDIUM_DEBUG_LEVEL="INFO", NUMIDIUM_STREAM_PROFILE="1",
+    env = dict(os.environ, NUMIDIUM_DEBUG_LEVEL="VERBOSE" if args.check_water_crossing else "INFO",
+               NUMIDIUM_STREAM_PROFILE="1",
                TEMP=str(profile), TMP=str(profile))
     frames = (90, 160, 230, 300, 370)
     if args.capture_views:
@@ -170,6 +171,20 @@ fallback=Movies_Company_Logo,missing.bik
         values = [float(row[i]) for row in samples if row[i] != "nil"]
         if values:
             print(name, "median ms", round(statistics.median(values), 2))
+    warmup, _, travel = text.partition("STREAM_SAMPLE\t")
+    travel = travel.partition("STREAM_DONE")[0]
+    for stage in ("renderer.exterior", "worker.terrainTextures", "renderer.rebuild"):
+        times = re.findall(rf"Streaming {re.escape(stage)} ms=([\d.e+-]+)", travel)
+        if times:
+            print(stage, "peak logged ms after warm-up", round(max(map(float, times)), 2))
+    if args.check_water_crossing:
+        if "Streaming renderer.rebuild " not in warmup:
+            raise SystemExit(f"Missing frame graph profiling in {log}")
+        states = re.findall(r"VSG atmosphere: .* underwater=([01])", warmup)
+        if not states or not re.search(rf"VSG atmosphere: .* underwater={1 - int(states[-1])}", travel):
+            raise SystemExit(f"No water crossing after warm-up in {log}")
+        if "Streaming renderer.rebuild " in travel:
+            raise SystemExit(f"Frame graph rebuilt during travel in {log}")
     for name in ("geometry reuse", "page buffer reuse", "page input bytes"):
         counts = re.findall(rf"VSG {name}: (\d+) of (\d+)", text)
         # Each alternating scenery branch needs an initial allocation.
@@ -193,6 +208,8 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--capture-views", action="store_true", help="Capture stationary views instead of timing travel")
     modes.add_argument("--check-reuse", action="store_true", help="Require repeated paged scenery updates")
+    modes.add_argument("--check-water-crossing", action="store_true",
+                       help="Require a route crossing the water surface without rebuilding the frame graph")
     options = parser.parse_args()
     root = Path(__file__).resolve().parents[1] / "ai-tests"
     root.mkdir(exist_ok=True)
