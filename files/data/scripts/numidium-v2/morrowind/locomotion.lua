@@ -2,6 +2,8 @@
 local Locomotion = {}
 Locomotion.Character = table.freeze({
     -- Fallback when no skeleton is available. Live actors use their model bounds.
+    -- Look ahead far enough to prepare the next row even at walking speed.
+    ExteriorLookAhead = 8,
     Height = 133,
     Radius = 29.28,
     StepUp = 34,

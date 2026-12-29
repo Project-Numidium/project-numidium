@@ -29,6 +29,7 @@ namespace LuaV2
 
 namespace Network
 {
+    class RegionStream;
     class WorldSession : public PlayerRoster
     {
     public:
@@ -102,7 +103,9 @@ namespace Network
         };
         double mMotionTime = 0;
         std::map<std::string, MovingBody> mMovingBodies;
+        std::shared_ptr<RegionStream> mStream;
         void updateRegions();
+        void predictRegions(const ActorState& actor, const std::string& center, double x, double y, double size);
         bool loadRegion(const std::string& id);
         const EsmLoader::CellContent* loadGeometry(const std::string& id);
         std::set<std::string> neighbors(const std::string& id, int radius) const;

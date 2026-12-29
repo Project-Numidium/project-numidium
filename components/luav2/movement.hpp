@@ -34,12 +34,14 @@ namespace LuaV2
             std::string_view actorId = {}) const;
         std::optional<MovementDelta> simulate(const Movement& movement, double seconds, Physics::Point position,
             Physics::Point inertia, std::string_view actorId = {}, Physics::RecoveryState recovery = {}) const;
+        float exteriorLookAhead() const { return mExteriorLookAhead; }
         bool allows(std::string_view character, const Movement& movement) const;
 
     private:
         static int request(lua_State* lua);
         std::optional<Movement> mPending;
         static int registerValidator(lua_State* lua);
+        float mExteriorLookAhead = 0;
         World* mWorld = nullptr;
         LuaUtil::Binding::RegistryRef mSimulate;
         std::vector<LuaUtil::Binding::RegistryRef> mValidators;

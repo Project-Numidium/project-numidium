@@ -1,4 +1,5 @@
 #include "sessionscripts.hpp"
+#include <components/misc/streamingprofile.hpp>
 #include <components/luav2/sessionrules.hpp>
 
 #include "worldsession.hpp"
@@ -180,6 +181,7 @@ namespace Network
 
     void SessionScripts::step(double seconds)
     {
+        Misc::StreamingProfile profile("server.scripts");
         if (mObjects && mObjects->mSimulate)
         {
             if (mObjects->mUpdateRegions)

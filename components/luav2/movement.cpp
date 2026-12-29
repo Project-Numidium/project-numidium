@@ -97,6 +97,7 @@ namespace LuaV2
             call(lua, 0, 1);
             call(lua, 2, 2);
         }
+        mExteriorLookAhead = 0;
         Physics::CharacterSettings settings;
         if (!lua_isnil(lua, -2))
         {
@@ -108,6 +109,7 @@ namespace LuaV2
                     throw std::invalid_argument("Invalid character settings");
                 return value;
             };
+            mExteriorLookAhead = read("ExteriorLookAhead", true);
             settings.mRadius = read("Radius");
             settings.mHeight = read("Height");
             settings.mStepUp = read("StepUp");

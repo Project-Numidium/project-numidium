@@ -435,7 +435,7 @@ add_component_dir (esm4
 )
 
 add_component_dir (misc
-    barrier boundingsphere budgetmeasurement color compression constants convert coordinateconverter display endianness float16 frameratelimiter framestats framehistory performance
+    barrier boundingsphere budgetmeasurement color compression constants convert coordinateconverter display endianness float16 frameratelimiter framestats framehistory performance streamingprofile
     guarded math mathutil vector bounds rotation messageformatparser notnullptr objectpool progressreporter resourcehelpers
     rng strongtypedef thread timeconvert timer tuplehelpers tuplemeta utf8stream weakcache windows
     )

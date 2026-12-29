@@ -1,4 +1,5 @@
 #include "server.hpp"
+#include <components/misc/streamingprofile.hpp>
 #include <components/misc/performance.hpp>
 
 #include "endpoint.hpp"
@@ -581,6 +582,7 @@ namespace Network
 
         void tick(double seconds, bool paused)
         {
+            Misc::StreamingProfile profile("server.tick");
             ActivationReplies replies;
             if (mWorld)
             {
@@ -826,6 +828,7 @@ namespace Network
 
         void publishChanges()
         {
+            Misc::StreamingProfile profile("server.publish");
             // Travel from a script or a paused interaction can occur after the region update.
             auto& graph = *mWorld->graph();
             if (std::ranges::any_of(mWorld->changedPositions(), [&](const auto& character) {

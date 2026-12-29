@@ -1,4 +1,6 @@
 #include "worldsession.hpp"
+#include "regionstream.hpp"
+#include <components/misc/streamingprofile.hpp>
 #include <components/luav2/bundle.hpp>
 #include <components/luav2/sessionrules.hpp>
 #include <components/misc/performance.hpp>
@@ -96,6 +98,7 @@ namespace Network
         mObjects->put({ .mId = "simulation", .mName = "Simulation" });
         const std::string cellName = mWorldContent ? mWorldContent->mCellName : "Interior";
         mCell = "cell:" + cellName;
+        mStream.reset();
         mScenes.clear();
         mPreviousFeet.clear();
         mItemBounds.clear();
@@ -414,6 +417,7 @@ namespace Network
 
     bool WorldSession::loadCellObjects(const std::string& id)
     {
+        Misc::StreamingProfile profile("server.objects", id);
         if (auto snapshot = mDormant.extract(id))
         {
             for (const auto& old : snapshot.mapped())
@@ -445,6 +449,7 @@ namespace Network
 
     void WorldSession::suspendCell(const std::string& id)
     {
+        Misc::StreamingProfile profile("server.suspend");
         // Preserve the cell handle itself, including weather and Cell.Physics.
         auto& snapshot = mDormant[id];
         for (const auto& [key, node] : mObjects->objects())
@@ -508,6 +513,7 @@ namespace Network
 
     const EsmLoader::CellContent* WorldSession::loadGeometry(const std::string& id)
     {
+        Misc::StreamingProfile profile("server.geometry", id);
         const auto* cell = readRegion(id);
         if (cell && cell->mGeometry.empty() && mLoaded.contains(id) && mWorldContent->mLoadCollision)
             mWorldContent->mLoadCollision(*mLoaded.at(id));
@@ -516,54 +522,43 @@ namespace Network
 
     bool WorldSession::loadRegion(const std::string& id)
     {
+        Misc::StreamingProfile profile("server.physics", id);
         if (mScenes.contains(id))
             return true;
         if (!mHasPhysics)
             return false;
         try
         {
-            const auto* cell = loadGeometry(id);
-            if (!cell || cell->mGeometry.empty() || !loadCellObjects(id))
+            auto prepared = mStream ? mStream->take(id) : PreparedRegion{};
+            if (!prepared.mScene)
+            {
+                prepared = prepareRegion(id, neighbors(id, 1), [this](const auto& key) { return loadGeometry(key); },
+                    mWorldContent->mLoadInteractionMesh, mObjects->mDynamics);
+            }
+            else
+                Log(Debug::Verbose) << "Adopting prepared physics region " << id;
+            if (!prepared.mScene || !loadCellObjects(id))
                 return false;
 
-            // Character sweeps can straddle a seam before the player's center crosses it.
-            Physics::Geometry geometry;
-            std::vector<std::shared_ptr<const ESM::Pathgrid>> grids;
-            unsigned terrain = 0xfff00000;
-            for (const auto& neighbor : neighbors(id, 1))
+            auto& scene = prepared.mScene;
+            const auto& geometry = prepared.mGeometry;
+            for (const auto& door : prepared.mDoors)
             {
-                const auto* region = loadGeometry(neighbor);
-                if (!region)
+                const auto node = mObjects->find(std::to_string(door.mId));
+                if (node && node->mState.mMotion)
+                {
+                    scene->setTransform(door.mId, Physics::interpolate(
+                        door.mClosed, door.mOpen, node->mState.mMotion->sample(mMotionTime)));
                     continue;
-                if (neighbor != id && region->mPathgrid)
-                    grids.push_back(region->mPathgrid);
-                // A neighboring cell can contribute collision before its objects become active.
-                std::set<std::uint32_t> openDoors;
-                if (const auto dormant = mDormant.find(neighbor); dormant != mDormant.end())
-                {
-                    for (const auto& object : dormant->second)
-                        if (object->mState.mOpen)
-                            openDoors.insert(object->mState.mNetworkId);
                 }
-                for (const auto& body : region->mGeometry)
-                {
-                    geometry.push_back(body);
-                    if (const auto pose = region->mOpenDoors.find(body.mId); pose != region->mOpenDoors.end())
-                    {
-                        const auto door = mObjects->find(std::to_string(body.mId));
-                        if (door && door->mState.mMotion)
-                            geometry.back().mTransform = Physics::interpolate(
-                                body.mTransform, pose->second, door->mState.mMotion->sample(mMotionTime));
-                        else if (door ? door->mState.mOpen : openDoors.contains(body.mId))
-                            geometry.back().mTransform = pose->second;
-                    }
-                    if (body.mId == 0)
-                        geometry.back().mId = terrain++;
-                }
+                bool open = node && node->mState.mOpen;
+                if (const auto it = mDormant.find(door.mCell); !node && it != mDormant.end())
+                    open = std::ranges::any_of(it->second, [&](const auto& old) {
+                        return old->mState.mNetworkId == door.mId && old->mState.mOpen;
+                    });
+                if (open)
+                    scene->setTransform(door.mId, door.mOpen);
             }
-
-            auto scene = std::make_shared<Physics::Scene>(geometry, cell->mPathgrid, std::move(grids),
-                mWorldContent->mLoadInteractionMesh, mObjects->mDynamics, true);
             for (const auto& body : geometry)
                 if (body.mTrack)
                 {
@@ -598,8 +593,53 @@ namespace Network
         }
     }
 
+    void WorldSession::predictRegions(
+        const ActorState& actor, const std::string& center, double x, double y, double size)
+    {
+        const int column = static_cast<int>(std::floor(actor.mX / size));
+        const int row = static_cast<int>(std::floor(actor.mY / size));
+        const int dx = (x >= (column + 1) * size) - (x < column * size);
+        const int dy = (y >= (row + 1) * size) - (y < row * size);
+        if (!mStream && (dx || dy))
+            mStream = std::make_shared<RegionStream>(mWorldContent);
+        if (!mStream || !mStream->changed(actor.mId, center, dx, dy))
+            return;
+
+        std::vector<RegionStream::Request> requests;
+        const auto add = [&](int i, int j) {
+            auto region = "cell:" + ESM::RefId::esm3ExteriorCell(column + i, row + j).serializeText();
+            if (!mScenes.contains(region))
+                requests.push_back({ region, neighbors(region, 1) });
+        };
+        // Prioritize the crossing, then the incoming replication strip. NPCs there can
+        // require collision on their first tick even when the player is still far away.
+        add(dx, dy);
+        const int edge = mExteriorRadius + 1;
+        for (int i = 0; i <= mExteriorRadius; ++i)
+        {
+            if (dx)
+            {
+                add(dx * edge, i);
+                if (i)
+                    add(dx * edge, -i);
+            }
+            if (dy)
+            {
+                add(i, dy * edge);
+                if (i)
+                    add(-i, dy * edge);
+            }
+        }
+        if (dx && dy)
+            add(dx * edge, dy * edge);
+        mStream->request(std::move(requests));
+    }
+
     void WorldSession::updateRegions()
     {
+        Misc::StreamingProfile profile("server.regions");
+        if (mStream)
+            mStream->prune([&](ActorId actor) { return mPlayers.contains(actor); });
         auto centers = mPinned;
         for (const auto& [id, player] : mPlayers)
         {
@@ -621,7 +661,10 @@ namespace Network
         }
 
         if (mObjects->mPlaceActors)
+        {
+            Misc::StreamingProfile placement("server.actors");
             mObjects->mPlaceActors();
+        }
 
         // Followers transfer during the next simulation step, after active cells are updated.
         if (mWorldContent && mWorldContent->mIndex)
@@ -1464,6 +1507,14 @@ namespace Network
                 + ESM::RefId::esm3ExteriorCell(
                     static_cast<int>(std::floor(actor.mX / size)), static_cast<int>(std::floor(actor.mY / size)))
                       .serializeText();
+            // Predict from authoritative displacement. Only static query scenes can be
+            // prepared ahead of scripts that decide which bodies should be simulated.
+            if (rules.exteriorLookAhead() > 0 && mHasPhysics && !mObjects->mDynamics && mWorldContent->mIndex
+                && mWorldContent->mLoadCollision && seconds > 0 && key == saved.mCell)
+            {
+                const double lead = rules.exteriorLookAhead() / seconds;
+                predictRegions(actor, key, actor.mX + delta->mX * lead, actor.mY + delta->mY * lead, size);
+            }
             if (key != saved.mCell)
             {
                 if (loadRegion(key))

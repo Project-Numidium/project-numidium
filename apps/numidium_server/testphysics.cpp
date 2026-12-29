@@ -14,6 +14,7 @@
 #include <components/network/inventorysave.hpp>
 #include <components/network/prediction.hpp>
 #include <components/network/presentationclock.hpp>
+#include <components/network/regionstream.hpp>
 #include <components/network/sessionscripts.hpp>
 #include <components/network/worldprotocol.hpp>
 #include <components/physics/characterworld.hpp>
@@ -846,6 +847,40 @@ namespace
 
 namespace
 {
+    void verifyRegionStream()
+    {
+        auto content = std::make_shared<EsmLoader::WorldContent>();
+        content->mCellName = ESM::RefId::esm3ExteriorCell(-1, 0).serializeText();
+        content->mGeometry = { box(1, { -128, 0, -4 }, { 128, 64, 4 }) };
+        const auto key = ESM::RefId::esm3ExteriorCell(0, 0);
+        auto& neighbor = content->mAdditionalCells[key];
+        neighbor.mCellName = key.serializeText();
+        neighbor.mGeometry = { box(2, { 128, 0, -4 }, { 128, 64, 4 }) };
+        const auto west = "cell:" + content->mCellName;
+        const auto east = "cell:" + neighbor.mCellName;
+        RegionStream stream(content);
+        require(stream.changed(1, west, 1, 0) && !stream.changed(1, west, 1, 0)
+                && stream.changed(2, west, 1, 0) && stream.changed(1, east, -1, 0),
+            "Repeated, multiplayer or reversed predictions were lost");
+        stream.prune([](ActorId id) { return id == 1; });
+        require(stream.changed(2, west, 1, 0), "A previous connection suppressed a prediction");
+
+        stream.request({ { east, { west, east } } });
+        const auto timeout = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (std::chrono::steady_clock::now() < timeout)
+        {
+            auto ready = stream.take(east);
+            if (ready.mScene)
+            {
+                require(ready.mGeometry.size() == 2 && !stream.take(east).mScene,
+                    "Prepared region lost seam geometry or allowed two owners");
+                return;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        throw std::runtime_error("No prepared region arrived");
+    }
+
     void verifyExteriorCrossing()
     {
         auto content = std::make_shared<EsmLoader::WorldContent>();
@@ -1630,6 +1665,7 @@ void verifyPhysics()
     verifySceneCollision();
     verifyInteractionMeshCache();
     verifyLooseItemReach();
+    verifyRegionStream();
     verifyExteriorCrossing();
     verifyPassageClearance();
     verifyNavigation();

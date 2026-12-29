@@ -34,6 +34,8 @@ add_library(numidium-network STATIC
     server.hpp
     session.cpp
     session.hpp
+    regionstream.cpp
+    regionstream.hpp
     worldsession.cpp
     worldsession.hpp
     worldstore.cpp
