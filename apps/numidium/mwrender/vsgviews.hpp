@@ -35,6 +35,9 @@ namespace MWRender
 
     constexpr unsigned maxCascades = 8;
     constexpr unsigned scenePassCount = static_cast<unsigned>(ScenePass::Shadow) + maxCascades;
+    // A replay of the main view's sorted bin uses the same pipelines and camera.
+    constexpr vsg::Mask foregroundMask = 1u << scenePassCount;
+    constexpr int transparentBin = 10;
     constexpr vsg::Mask shadowViews = ((1u << maxCascades) - 1) * sceneMask(ScenePass::Shadow);
 
     constexpr uint32_t scenePassIndex(vsg::Mask mask)

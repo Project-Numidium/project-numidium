@@ -282,6 +282,8 @@ namespace MWRender
                 data[4].w = mesh.mColors.size() == count ? static_cast<float>(mode) : 0.f;
                 if (props.blended())
                     data[4].w += blendFactor(props.mAlpha->destinationBlendMode()) == VK_BLEND_FACTOR_ONE ? 8.f : 4.f;
+                if (props.blended() && props.mAlpha->noSorter())
+                    data[4].w += 16.f; // This material bypasses the sorted transparency bin.
                 if (!normal)
                     normal = mTextures.texture(nullptr, false);
                 // Key the exact shader payload, including alpha tests, glow and vertex color mode.
@@ -324,7 +326,7 @@ namespace MWRender
                     return { state, meshDraw.get(), trianglesCount };
                 }
                 if (props.blended() && !props.mAlpha->noSorter())
-                    return { vsg::DepthSorted::create(10, sphere, state), nullptr, trianglesCount };
+                    return { vsg::DepthSorted::create(transparentBin, sphere, state), nullptr, trianglesCount };
                 return { vsg::CullNode::create(sphere, state), nullptr, trianglesCount };
             }
 

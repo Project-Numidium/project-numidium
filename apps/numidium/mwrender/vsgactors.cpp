@@ -460,10 +460,11 @@ namespace MWRender
             const auto& c = geom.mBounds.mCenter;
             const vsg::dsphere sphere(c.x, c.y, c.z, geom.mBounds.mRadius);
             if (mPaging && geom.mBounds.mRadius >= 0)
-                part.mRoot->addChild(blend ? vsg::ref_ptr<vsg::Node>(vsg::DepthSorted::create(10, sphere, state))
-                                           : vsg::ref_ptr<vsg::Node>(vsg::CullNode::create(sphere, state)));
+                part.mRoot->addChild(blend
+                        ? vsg::ref_ptr<vsg::Node>(vsg::DepthSorted::create(transparentBin, sphere, state))
+                        : vsg::ref_ptr<vsg::Node>(vsg::CullNode::create(sphere, state)));
             else if (blend && !stars)
-                part.mRoot->addChild(vsg::DepthSorted::create(10, vsg::dsphere(0., 0., 0., 100.), state));
+                part.mRoot->addChild(vsg::DepthSorted::create(transparentBin, vsg::dsphere(0., 0., 0., 100.), state));
             else
                 part.mRoot->addChild(state);
         }
@@ -492,7 +493,8 @@ namespace MWRender
                 state->addChild(part.mSprites);
                 part.mRoot = vsg::MatrixTransform::create();
                 auto passes = vsg::Switch::create();
-                passes->addChild(colorViews, vsg::DepthSorted::create(10, vsg::dsphere(0., 0., 0., 100.), state));
+                passes->addChild(
+                    colorViews, vsg::DepthSorted::create(transparentBin, vsg::dsphere(0., 0., 0., 100.), state));
                 part.mRoot->addChild(passes);
                 mChanged = true;
             }

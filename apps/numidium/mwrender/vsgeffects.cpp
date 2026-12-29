@@ -69,8 +69,8 @@ namespace MWRender
             return data;
         }
 
-        vsg::ref_ptr<vsg::Group> litView(
-            vsg::ref_ptr<vsg::Node> root, vsg::ref_ptr<vsg::vec4Array> data, Image shadows = {}, Image sky = {})
+        vsg::ref_ptr<vsg::BindDescriptorSet> environmentBinding(
+            vsg::ref_ptr<vsg::vec4Array> data, Image shadows, Image sky)
         {
             // Vulkan requires valid descriptors even when an effect is disabled.
             const auto fallback = [](VkImageViewType type) {
@@ -81,11 +81,29 @@ namespace MWRender
             };
             auto layout = vsg::PipelineLayout::create(vsg::DescriptorSetLayouts{ environmentLayout() },
                 vsg::PushConstantRanges{ { VK_SHADER_STAGE_VERTEX_BIT, 0, 128 } });
-            auto group = vsg::StateGroup::create();
-            group->add(vsg::BindDescriptorSet::create(VK_PIPELINE_BIND_POINT_GRAPHICS, layout.get(), 0,
+            return vsg::BindDescriptorSet::create(VK_PIPELINE_BIND_POINT_GRAPHICS, layout.get(), 0,
                 vsg::Descriptors{ vsg::DescriptorBuffer::create(data, 0),
                     vsg::DescriptorImage::create(shadows ? shadows : fallback(VK_IMAGE_VIEW_TYPE_2D_ARRAY), 1),
-                    vsg::DescriptorImage::create(sky ? sky : fallback(VK_IMAGE_VIEW_TYPE_2D), 2) }));
+                    vsg::DescriptorImage::create(sky ? sky : fallback(VK_IMAGE_VIEW_TYPE_2D), 2) });
+        }
+
+        vsg::ref_ptr<vsg::Group> litView(vsg::ref_ptr<vsg::Node> root, vsg::ref_ptr<vsg::vec4Array> data,
+            Image shadows = {}, Image sky = {}, vsg::ref_ptr<vsg::BindDescriptorSet> foreground = {})
+        {
+            auto group = vsg::StateGroup::create();
+            auto binding = environmentBinding(data, shadows, sky);
+            if (foreground)
+            {
+                // A VSG bin saves inherited state, including set zero. Select the
+                // camera-side environment when the saved draws are replayed.
+                auto select = vsg::StateSwitch::create();
+                select->slot = binding->slot;
+                select->add(sceneMask(ScenePass::Main), binding);
+                select->add(foregroundMask, foreground);
+                group->add(select);
+            }
+            else
+                group->add(binding);
             group->addChild(root);
             return group;
         }
@@ -280,7 +298,14 @@ namespace MWRender
             }
         };
 
-        vsg::ref_ptr<vsg::StateGroup> composite(const vsg::Descriptors& descriptors)
+        enum class CompositeStage
+        {
+            Combined,
+            Water,
+            Post
+        };
+
+        vsg::ref_ptr<vsg::StateGroup> composite(const vsg::Descriptors& descriptors, CompositeStage stage)
         {
             vsg::DescriptorSetLayoutBindings bindings;
             for (const auto& d : descriptors)
@@ -293,6 +318,7 @@ namespace MWRender
                                                      std::begin(composite_vert), std::end(composite_vert))),
                 vsg::ShaderStage::create(VK_SHADER_STAGE_FRAGMENT_BIT, "main",
                     vsg::ShaderModule::SPIRV(std::begin(composite_frag), std::end(composite_frag))) };
+            stages.back()->specializationConstants[0] = vsg::intValue::create(static_cast<int>(stage));
             auto raster = vsg::RasterizationState::create();
             raster->cullMode = VK_CULL_MODE_NONE;
             auto depth = vsg::DepthStencilState::create();
@@ -507,6 +533,9 @@ namespace MWRender
                 mCascades.push_back(secondary(config.mShadow));
             mViewData = viewData();
             mMirrorData = viewData();
+            mForegroundData = config.mWater ? viewData() : nullptr;
+            if (mForegroundData)
+                mForegroundData->properties.dataVariance = vsg::DYNAMIC_DATA;
             mViewData->properties.dataVariance = mMirrorData->properties.dataVariance = vsg::DYNAMIC_DATA;
             mData = vsg::vec4Array::create(19u);
             mData->properties.dataVariance = vsg::DYNAMIC_DATA;
@@ -524,7 +553,8 @@ namespace MWRender
         view[1] = vsg::vec4(vsg::dvec4(inverse[0].z, inverse[1].z, inverse[2].z, look.eye.z - height));
         view[2] = vsg::vec4(1.f / config.mWidth, 1.f / config.mHeight, float(config.mWater), 0);
         view[3] = vsg::vec4{};
-        view[8 + 4 * maxCascades] = vsg::vec4(float(Settings::shaders().mClampLighting.get()), 0, 0, 0);
+        constexpr unsigned lighting = 8 + 4 * maxCascades;
+        view[lighting] = vsg::vec4(float(Settings::shaders().mClampLighting.get()), config.mWater ? -1.f : 0.f, 0, 0);
         if (config.mShadow)
         {
             fitCascades(mCascades, view, inverse, projection, (inverse * vsg::dvec4(vsg::dvec3(lights[2].xyz), 0.)).xyz,
@@ -540,12 +570,20 @@ namespace MWRender
             mirrorCamera(*mReflection, look, height, projection);
             auto& mirror = *mMirrorData;
             std::copy(view.begin(), view.end(), mirror.begin());
+            mirror[lighting].y = 0;
             mirror[0].w = -1;
             mirror[2].w = 1;
             const auto transform = look.transform() * vsg::inverse(mReflection->viewMatrix->transform());
             for (unsigned i = 0; i < 4; ++i)
                 mirror[4 + i] = vsg::vec4(transform[i]);
             mirror.dirty();
+        }
+        if (mForegroundData)
+        {
+            // Reflections and shadow maps keep their unsplit view of the scene.
+            std::copy(view.begin(), view.end(), mForegroundData->begin());
+            (*mForegroundData)[lighting].y = 1;
+            mForegroundData->dirty();
         }
         if (mReflection && config.mDetail >= 2)
             mAuxiliary.mReflection
@@ -669,18 +707,48 @@ namespace MWRender
             graphs.mReflection.addChild(reflection.mGraph);
             mirrorColor = reflection.mColor;
         }
-        world.mGraph->addChild(sceneView(camera, litView(scene, mViewData, shadows, sky)));
+        auto foregroundBinding = config.mWater ? environmentBinding(mForegroundData, shadows, sky) : nullptr;
+        auto mainView = sceneView(camera, litView(scene, mViewData, shadows, sky, foregroundBinding));
+        world.mGraph->addChild(mainView);
         graphs.mMain.addChild(world.mGraph);
         auto environment = config.mWater ? exterior->water() : vsg::vec4Array::create(39u, vsg::vec4{});
         auto surface = config.mWater ? exterior->surfaceMap() : world.mColor;
-        auto pass = composite({ vsg::DescriptorBuffer::create(mData, 0), vsg::DescriptorBuffer::create(lights, 1),
-            vsg::DescriptorBuffer::create(environment, 2), vsg::DescriptorImage::create(world.mColor, 3),
-            vsg::DescriptorImage::create(world.mDepth, 4), vsg::DescriptorImage::create(mirrorColor, 5),
-            vsg::DescriptorImage::create(surface, 8), vsg::DescriptorImage::create(lastColor, 9),
-            vsg::DescriptorImage::create(lastDepth, 10) });
+        const auto makePass = [&](const Target& source, CompositeStage stage) {
+            return composite(
+                { vsg::DescriptorBuffer::create(mData, 0), vsg::DescriptorBuffer::create(lights, 1),
+                    vsg::DescriptorBuffer::create(environment, 2), vsg::DescriptorImage::create(source.mColor, 3),
+                    vsg::DescriptorImage::create(source.mDepth, 4), vsg::DescriptorImage::create(mirrorColor, 5),
+                    vsg::DescriptorImage::create(surface, 8), vsg::DescriptorImage::create(lastColor, 9),
+                    vsg::DescriptorImage::create(lastDepth, 10) },
+                stage);
+        };
         auto screen = vsg::Camera::create(camera->projectionMatrix, camera->viewMatrix,
             vsg::ViewportState::create(0, 0, config.mOutputWidth, config.mOutputHeight));
-        output.addChild(sceneView(screen, litView(pass, mViewData, shadows, sky)));
+        if (config.mWater)
+        {
+            // VSG collects the visible transparent draws and their transforms once. Replay
+            // the same bin in the same command graph, after the water surface writes depth.
+            // The second target has the same render pass and viewport as the first, so the
+            // bin can reuse its compiled view pipelines even with render scaling enabled.
+            auto sorted = vsg::Bin::create(transparentBin, vsg::Bin::DESCENDING);
+            mainView->bins.push_back(sorted);
+            Target water(window, config.mWidth, config.mHeight);
+            water.mGraph->addChild(
+                sceneView(camera, litView(makePass(world, CompositeStage::Water), mViewData, shadows, sky)));
+
+            auto foreground = vsg::StateGroup::create();
+            foreground->add(foregroundBinding);
+            foreground->addChild(sorted);
+            auto replay = sceneView(camera, foreground);
+            replay->share(*mainView);
+            replay->mask = foregroundMask;
+            water.mGraph->addChild(replay);
+            graphs.mMain.addChild(water.mGraph);
+            output.addChild(sceneView(screen, litView(makePass(water, CompositeStage::Post), mViewData, shadows, sky)));
+        }
+        else
+            output.addChild(
+                sceneView(screen, litView(makePass(world, CompositeStage::Combined), mViewData, shadows, sky)));
         Log(Debug::Verbose) << "VSG effects: water=" << config.mWater << " reflection=" << config.mReflection
                             << " shadow=" << config.mShadow << " post=" << config.mPost
                             << " cascades=" << config.mCascades << " sky=" << config.mSkyWidth << "x"

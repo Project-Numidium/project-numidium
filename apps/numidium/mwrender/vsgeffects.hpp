@@ -38,7 +38,7 @@ namespace MWRender
 
         vsg::ref_ptr<vsg::Camera> mReflection;
         std::vector<vsg::ref_ptr<vsg::Camera>> mCascades;
-        vsg::ref_ptr<vsg::vec4Array> mViewData, mMirrorData;
+        vsg::ref_ptr<vsg::vec4Array> mViewData, mMirrorData, mForegroundData;
         vsg::ref_ptr<vsg::vec4Array> mData;
         AuxiliaryViews mAuxiliary;
         const vsg::ImageInfo* mBoundSurface = nullptr;

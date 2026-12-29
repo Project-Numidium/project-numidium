@@ -1,5 +1,8 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
+// Matches CompositeStage. Water views blend foreground draws between the
+// surface pass and final post processing, before scaling to the output size.
+layout(constant_id=0) const int stage = 0;
 layout(location=0) in vec2 uv;
 layout(location=0) out vec4 outColor;
 layout(set=1,binding=0) uniform Frame
@@ -215,6 +218,12 @@ void main()
     vec3 camera = fx.inverseView[3].xyz;
     vec3 ray = mat3(fx.inverseView)*vec3((2*uv-1+fx.offset.xy)/fx.projection.xy,-1);
     float depth = texture(worldDepth,uv).r;
+    if (stage == 2)
+    {
+        gl_FragDepth = depth;
+        outColor = vec4(post(texture(worldColor,uv).rgb,depth),1);
+        return;
+    }
     vec3 rgb = reconstruct(depth);
     if (fx.enabled.x>0 && abs(ray.z)>1e-6)
     {
@@ -227,5 +236,5 @@ void main()
         }
     }
     gl_FragDepth = depth;
-    outColor = vec4(post(rgb,depth),1);
+    outColor = vec4(stage == 1 ? rgb : post(rgb,depth),1);
 }

@@ -8,7 +8,7 @@ layout(set=0,binding=0) uniform ViewEnvironment
     vec4 shadows; // count, limit (zero is unlimited), fade start, normal offset
     mat4 toMain;
     mat4 lightClip[8];
-    vec4 lighting;
+    vec4 lighting; // clamp, transparent water pass (-1 behind, +1 in front), unused, unused
 } atmosphere;
 layout(set=0,binding=1) uniform sampler2DArray shadowDepth;
 layout(set=0,binding=2) uniform sampler2D skyColor;
@@ -74,6 +74,16 @@ vec3 fogged(vec3 color, vec3 eye, bool additive)
 {
     Fog fog = computeFog(eye,false,gl_FragCoord.xy*atmosphere.viewport.xy);
     return encode(color*fog.scale + (additive ? vec3(0) : fog.offset));
+}
+
+// Only sorted transparent draws are split. Keep the far side in the refraction
+// source, and blend the near side against the finished surface and its depth.
+bool skipTransparent(vec3 eye)
+{
+    if (atmosphere.lighting.y == 0) return false;
+    float height = dot(atmosphere.waterPlane,vec4(eye,1));
+    bool nearSide = (height >= 0) == (atmosphere.waterPlane.w >= 0);
+    return nearSide != (atmosphere.lighting.y > 0);
 }
 
 // Bilinear percentage-closer filtering. Compare before interpolation, including

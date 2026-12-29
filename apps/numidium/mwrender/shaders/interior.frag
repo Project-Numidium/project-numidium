@@ -116,7 +116,9 @@ void main()
     }
     n = mat3(atmosphere.toMain)*n;
     vec3 position = (atmosphere.toMain*vec4(eyePosition,1)).xyz;
-    int vertexMode = int(material.flags.w) & 3;
+    int flags = int(material.flags.w);
+    if ((flags & 12) != 0 && (flags & 16) == 0 && skipTransparent(eyePosition)) discard;
+    int vertexMode = flags & 3;
     float alpha = base.a * material.diffuse.a * (vertexMode == 2 ? tint.a : 1.0);
     if (!acceptAlpha(int(material.flags.x), alpha, material.flags.y)) discard;
     vec3 view = mat3(atmosphere.toMain)*normalize(-eyePosition);
@@ -152,7 +154,7 @@ void main()
     if (material.specular.a < 0.0) glow *= material.specular.rgb;
     vec3 rgb = base.rgb * clampLighting(surface + emission) + glow;
     rgb += spec * material.specular.rgb * bump.a;
-    rgb = fogged(rgb,eyePosition,material.flags.w >= 8);
+    rgb = fogged(rgb,eyePosition,(flags & 8) != 0);
     outColor = vec4(rgb,alpha);
 #endif
 #endif
