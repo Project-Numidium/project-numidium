@@ -964,18 +964,7 @@ namespace LuaV2
                     state.mGrounded, grounded, launched });
             const Point feet{ motion.mPosition.x(), motion.mPosition.y(), motion.mPosition.z() };
             const Point inertia{ motion.mInertia.x(), motion.mInertia.y(), motion.mInertia.z() };
-            if (feet == pos && inertia == state.mInertia && recovery == state.mRecovery
-                && grounded == state.mGrounded
-                && yaw == state.mRotation.mZ)
-                return;
-
-            auto next = state;
-            next.mPosition = feet;
-            next.mRotation.mZ = yaw;
-            next.mInertia = inertia;
-            next.mRecovery = recovery;
-            next.mGrounded = grounded;
-            world.put(std::move(next));
+            world.updateActorMotion(object, feet, yaw, inertia, recovery, grounded);
         }
 
         int requestPause(lua_State* lua)
@@ -1065,9 +1054,8 @@ namespace LuaV2
             const float turn = Navigation::turnDelta(angle, speed, dt, true);
             if (turn != 0)
             {
-                auto next = state;
-                next.mRotation.mZ = static_cast<float>(Misc::normalizeAngle(yaw + turn));
-                world.put(std::move(next));
+                world.updateActorMotion(actor, state.mPosition, static_cast<float>(Misc::normalizeAngle(yaw + turn)),
+                    state.mInertia, state.mRecovery, state.mGrounded);
             }
             lua_pushnumber(lua, std::abs(angle - turn));
             return 1;

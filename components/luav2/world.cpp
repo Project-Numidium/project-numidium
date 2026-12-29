@@ -323,6 +323,33 @@ namespace LuaV2
         return settings;
     }
 
+    void World::updateActorMotion(const ObjectPtr& actor, Point position, float yaw, Point inertia,
+        const Physics::RecoveryState& recovery, bool grounded)
+    {
+        // Physics changes only motion. Preserve put's event order and replication
+        // without copying and diffing inventory, stats and attributes on every step.
+        auto& state = actor->mState;
+        const bool moved = state.mPosition != position;
+        const bool turned = state.mRotation.mZ != yaw;
+        if (!moved && !turned && state.mInertia == inertia && state.mRecovery == recovery
+            && state.mGrounded == grounded)
+            return;
+        if (moved)
+            notify(Event::Type::Property, actor, "Position");
+        if (turned)
+            notify(Event::Type::Property, actor, "Rotation");
+        if (moved || turned)
+            notify(Event::Type::Property, actor, "Transform");
+        if (state.mGrounded != grounded)
+            notify(Event::Type::Property, actor, "IsGrounded");
+        state.mPosition = position;
+        state.mRotation.mZ = yaw;
+        state.mInertia = inertia;
+        state.mRecovery = recovery;
+        state.mGrounded = grounded;
+        changed(actor);
+    }
+
     ObjectPtr World::put(ObjectState state)
     {
         if (state.mId.empty())

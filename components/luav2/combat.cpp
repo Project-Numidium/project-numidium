@@ -411,6 +411,7 @@ namespace LuaV2
         int load(lua_State* lua)
         {
             auto node = checkObject(lua, 1, bindings(lua));
+            const bool filtered = lua_istable(lua, 2);
             lua_newtable(lua);
             if (lua_type(lua, 2) == LUA_TSTRING)
             {
@@ -419,9 +420,23 @@ namespace LuaV2
                     fields(lua, group->second);
                 return 1;
             }
+            // A trusted simulation module can request just the groups it ticks.
+            // Keep the snapshot independent of writes made while stepping them.
+            const auto matches = [&](const std::string& name) {
+                const int count = lua_objlen(lua, 2);
+                for (int i = 1; i <= count; ++i)
+                {
+                    lua_rawgeti(lua, 2, i);
+                    const bool match = name.starts_with(checkString(lua, -1));
+                    lua_pop(lua, 1);
+                    if (match)
+                        return true;
+                }
+                return false;
+            };
             for (const auto& [name, values] : node->mMechanics)
             {
-                if (name.starts_with("Stolen/"))
+                if (name.starts_with("Stolen/") || (filtered && !matches(name)))
                     continue;
                 lua_newtable(lua);
                 fields(lua, values);

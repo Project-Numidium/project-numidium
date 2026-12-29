@@ -1113,8 +1113,10 @@ function Combat:UpdatePending(actor, key, effect, delta)
     end
 end
 
+local timedGroups = table.freeze({ 'Cooldown', 'Pending', 'Effect' })
+
 function Combat:UpdateObject(object, delta)
-    for key, effect in Native.Load(object) do
+    for key, effect in Native.Load(object, timedGroups) do
         if key == 'Cooldown' then
             effect.Remaining -= delta
             Native.Save(object, key, if effect.Remaining > 0.00001 then effect else nil, false)

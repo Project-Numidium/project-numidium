@@ -51,6 +51,46 @@ namespace
             throw std::runtime_error(message);
     }
 
+    void verifyActorMotionUpdates()
+    {
+        LuaV2::World world;
+        const auto actor = world.put({ .mId = "walker", .mKind = LuaV2::Kind::NPC, .mParent = "cell:yard",
+            .mRotation = { 0.2f, 0.3f, 0 }, .mAttributes = { { "Label", std::string("Walker") } } });
+        world.sendChanges([](const auto&, bool) {});
+        const auto inbox = world.observe();
+        auto expected = actor->mState;
+        const auto check = [&](std::initializer_list<std::string_view> keys, bool dirty) {
+            world.updateActorMotion(actor, expected.mPosition, expected.mRotation.mZ, expected.mInertia,
+                expected.mRecovery, expected.mGrounded);
+            require(actor->mState == expected, "Motion update changed unrelated actor state");
+            require(inbox->mEvents.size() == keys.size(), "Unexpected motion event count");
+            std::size_t i = 0;
+            for (auto key : keys)
+            {
+                const auto& event = inbox->mEvents[i++];
+                require(event.mType == LuaV2::World::Event::Type::Property && event.mObject == actor && event.mKey == key,
+                    "Motion update changed property notification order");
+            }
+            inbox->mEvents.clear();
+            unsigned sent = 0;
+            world.sendChanges([&](const auto& state, bool removed) {
+                require(!removed && state == expected, "Stale motion snapshot");
+                ++sent;
+            });
+            require(sent == unsigned(dirty), "Unexpected motion replication count");
+        };
+        expected.mPosition = { 4, 5, 6 };
+        expected.mRotation.mZ = 1;
+        expected.mGrounded = true;
+        check({ "Position", "Rotation", "Transform", "IsGrounded" }, true);
+        check({}, false);
+        expected.mRotation.mZ = 2;
+        check({ "Rotation", "Transform" }, true);
+        expected.mInertia.mX = 10;
+        expected.mRecovery.mAttempts = 1;
+        check({}, true);
+    }
+
     void verifySceneCollision()
     {
         const VFS::Path::NormalizedView name("meshes/scene.dae");
@@ -1662,6 +1702,7 @@ void verifyPhysics()
     verifyCharacterSupport();
     verifySceneQueries();
     verifyCollisionGeometry();
+    verifyActorMotionUpdates();
     verifySceneCollision();
     verifyInteractionMeshCache();
     verifyLooseItemReach();

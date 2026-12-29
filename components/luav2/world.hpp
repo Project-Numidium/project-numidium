@@ -371,6 +371,8 @@ namespace LuaV2
         ObjectPtr resolve(std::string_view id) const;
         ObjectPtr find(std::string_view id) const;
         ObjectPtr put(ObjectState state);
+        void updateActorMotion(const ObjectPtr& actor, Point position, float yaw, Point inertia,
+            const Physics::RecoveryState& recovery, bool grounded);
         void remove(std::string_view id);
         void setAttribute(const ObjectPtr& object, std::string name, std::optional<Value> value, bool replicate);
         void setOpen(const ObjectPtr& object, bool open);
