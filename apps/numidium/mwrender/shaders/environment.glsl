@@ -88,7 +88,7 @@ bool skipTransparent(vec3 eye)
 
 // Bilinear percentage-closer filtering. Compare before interpolation, including
 // on hardware where a float depth format only supports nearest sampling.
-float visibility(vec3 position, vec3 normal)
+float visibility(vec3 position, vec3 normal, vec3 planeNormal)
 {
     int count = int(atmosphere.shadows.x);
     if (count == 0) return 1;
@@ -109,13 +109,26 @@ float visibility(vec3 position, vec3 normal)
         vec2 pixel = uv*size-.5;
         vec2 f = fract(pixel);
         vec2 st = (floor(pixel)+.5)/size;
+        // Each comparison samples a different point on the receiving triangle.
+        // Project its plane into the orthographic cascade. A single centre depth
+        // makes the four comparisons disagree on steep sun-facing slopes.
+        vec2 slope = vec2(0);
+        if (any(notEqual(planeNormal,vec3(0))))
+        {
+            mat3 axes = transpose(mat3(atmosphere.lightClip[layer]));
+            vec3 plane = (planeNormal * axes) / vec3(dot(axes[0],axes[0]),
+                dot(axes[1],axes[1]),dot(axes[2],axes[2]));
+            if (abs(plane.z) > 1e-5)
+                slope = -2 * plane.xy / (plane.z * size);
+        }
         float value = 0;
         for (int y=0; y<=1; ++y)
             for (int x=0; x<=1; ++x)
             {
                 vec2 w = mix(1-f,f,vec2(x,y));
                 float blocker = textureLod(shadowDepth,vec3(st+vec2(x,y)/size,layer),0).r;
-                value += w.x*w.y*step(blocker,p.z);
+                float tapDepth = p.z + dot(slope,vec2(x,y)-f);
+                value += w.x*w.y*step(blocker,tapDepth);
             }
         float weight = layer == count-1 ? 1 : smoothstep(0,.05,min(margin.x,margin.y));
         light += remaining*weight*value;
@@ -125,4 +138,9 @@ float visibility(vec3 position, vec3 normal)
     light += remaining;
     if (limit <= 0) return light;
     return mix(light,1,clamp((distanceToEye-atmosphere.shadows.z)/max(.0001,limit-atmosphere.shadows.z),0,1));
+}
+
+float visibility(vec3 position, vec3 normal)
+{
+    return visibility(position,normal,vec3(0));
 }

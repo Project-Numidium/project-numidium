@@ -26,6 +26,11 @@ void main()
     vec4 base = texture(diffuseMap, tex);
     vec2 coord = (local - .5 + tile.blend.xy) * tile.blend.z + .5;
     float weight = texture(blendMap, coord).r;
+#ifndef LOCAL_MAP
+    vec3 position = (atmosphere.toMain*vec4(eye,1)).xyz;
+    vec3 plane = cross(dFdx(position),dFdy(position));
+    plane /= max(length(plane),1e-12);
+#endif
     if (any(lessThan(local,vec2(0))) || any(greaterThanEqual(local,vec2(1)))) discard;
     if (tile.blend.w > 0 && weight == 0) discard;
     vec3 normal = normalize(n);
@@ -33,9 +38,8 @@ void main()
     outColor = vec4(base.rgb*tint*(.3 + .7*max(dot(normal,normalize(vec3(-.3,-.3,.7))),0)), tile.blend.w>0 ? weight : 1);
 #else
     normal = mat3(atmosphere.toMain)*normal;
-    vec3 position = (atmosphere.toMain*vec4(eye,1)).xyz;
     float cosine = max(dot(normal,scene.directionCount.xyz),0);
-    vec3 light = scene.ambient.rgb + scene.sun.rgb * (cosine > 0 ? cosine*visibility(position,normal) : 0);
+    vec3 light = scene.ambient.rgb + scene.sun.rgb * (cosine > 0 ? cosine*visibility(position,normal,plane) : 0);
     int remaining = int(scene.sun.w);
     for (int i=0; i<int(scene.directionCount.w); ++i)
     {
