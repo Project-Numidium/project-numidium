@@ -292,6 +292,8 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/signal.lua
     scripts/numidium-v2/loading.v2.lua
     scripts/numidium-v2/morrowind/ui/loading_screen.lua
+    scripts/numidium-v2/diagnostics.v2.lua
+    scripts/numidium-v2/ui/diagnostics.lua
     scripts/numidium-v2/startup.v2.lua
     scripts/numidium-v2/ui/components/button.lua
     scripts/numidium-v2/ui/components/text.lua

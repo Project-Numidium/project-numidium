@@ -3,5 +3,6 @@ CLIENT: scripts/numidium-v2/loading.v2.lua
 CLIENT: scripts/numidium-v2/startup.v2.lua
 CLIENT: scripts/numidium-v2/controls.v2.lua
 CLIENT: scripts/numidium-v2/pause.v2.lua
+CLIENT: scripts/numidium-v2/diagnostics.v2.lua
 
 @CLIENT_MODULES@

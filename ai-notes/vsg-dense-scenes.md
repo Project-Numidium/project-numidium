@@ -37,6 +37,18 @@ Shadow work and total GPU time fell in both runs. Reflection time rose in Balmor
 
 Four Seyda Neen angles passed against direct, bound and frustum-only rendering. The initial tilt skipped ten reflection frames. Check the river view at frame 175 when changing viewport handling. The camera must carry the cropped viewport because VSG pushes it when recording the view.
 
+## Phase 6.5 — client diagnostics
+
+The shared application script owns the shortcuts, layout, colors, display modes and graphs. F3 cycles through FPS, timings with a graph, detailed timings and geometry, then off. F4 toggles the resource panel independently. These are reserved key presses. Repeats and captured rebinding events do not toggle the panels. Neither panel takes pointer or keyboard focus.
+
+The client publishes frozen snapshots through `PerformanceService` from `EngineReady`. The overlay refreshes five times per second. Both panels start closed. Closing the last panel disconnects the update callback. The existing log profiling switches remain independent.
+
+- FPS uses total elapsed time across up to 120 consecutive present completions. The 1% low is the reciprocal of the mean interval in the slowest 1% of this window, rounded up to a whole number of samples. Each graph bar retains the larger of two intervals, with a 40 ms display ceiling. Peak reports the unclipped value.
+- CPU and GPU rows sample recent work and can refer to different frames. Motion and rigid-body timings are parts of local simulation. The client pre-render measurement includes Luau callbacks and UI layout. Dashes mean no sample is available. GPU timestamps and visibility counters are read after a frame slot's existing fence. The display does not issue a GPU wait.
+- Main indirect counts include nonempty visible model and opaque or cutout page runs. Visibility counts mesh placements. A single entity can contribute several placements. Triangle counts are before rasterization. Direct actors, transparent color lists, terrain and auxiliary passes are outside these counts. Groups and runs describe the loaded batches, including transparent page runs.
+- F4 reports process resident memory where available, current cache entries, cumulative cache hit percentages, work queues and the active terrain and page selection. Resident memory is not GPU memory.
+- Run `scripts/test_vsg_diagnostics.py --numidium <client> --data <Morrowind Data Files> --oblivion <Oblivion Data>` to compare the closed, compact, graph, detailed and resources-only captures and measure pre-overlay, visible and post-overlay intervals. Run the SDL input test separately for key classification and repeat suppression.
+
 ## Subsequent batches
 
 - **7–9.** Consolidate terrain material passes, update GPU page allocations incrementally, then implement clustered forward lighting.
