@@ -98,7 +98,7 @@ file(GLOB UNITTEST_SRC_FILES
     vfs/testfilesystemarchive.cpp
     vfs/testpathutil.cpp
 
-    sceneutil/osgacontroller.cpp
+    resource/animation.cpp
     sceneutil/userdata.cpp
 
     bsa/testbsafile.cpp

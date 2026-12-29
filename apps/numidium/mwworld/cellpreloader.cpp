@@ -5,6 +5,7 @@
 #include <limits>
 #include <span>
 
+#include "../mwphysics/physicssystem.hpp"
 #include <components/debug/debuglog.hpp>
 #include <components/esm3/loadcell.hpp>
 #include <components/loadinglistener/reporter.hpp>
@@ -14,11 +15,11 @@
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/algorithm.hpp>
 #include <components/misc/strings/lower.hpp>
-#include "../mwphysics/physicssystem.hpp"
 #include <components/resource/keyframemanager.hpp>
 #include <components/resource/niffilemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
+#include <components/resource/scenemodel.hpp>
 #include <components/terrain/view.hpp>
 #include <components/terrain/world.hpp>
 #include <components/vfs/manager.hpp>
@@ -55,7 +56,7 @@ namespace MWWorld
         bool operator()(const MWWorld::ConstPtr& ptr)
         {
             ptr.getClass().getModelsToPreload(ptr, mOut);
-            mStatic.resize(mOut.size(), ptr.getType() == ESM::REC_STAT || ptr.getType() == ESM::REC_STAT4);
+            mStatic.resize(mOut.size(), !ptr.getClass().isActor() && ptr.getClass().getEnchantment(ptr).empty());
 
             return true;
         }
@@ -139,6 +140,8 @@ namespace MWWorld
                     auto model = mesh.extension() == nif && mStatic[i] ? mNifs->getStaticModel(mesh) : nullptr;
                     if (model)
                         mPreloadedOwnedObjects.insert(std::move(model));
+                    else if (auto scene = mStatic[i] ? mSceneManager->getSceneModel(mesh) : nullptr)
+                        mPreloadedOwnedObjects.insert(std::move(scene));
                     else
                         mPreloadedObjects.insert(mSceneManager->getTemplate(mesh));
                     mPreloadedOwnedObjects.insert(mPhysics->preloadCollision(mesh, mPreloadInstances));

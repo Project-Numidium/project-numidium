@@ -310,15 +310,6 @@ namespace NifOsg
         // This is used to queue look-at controllers whose target nodes may not have been created yet.
         mutable std::vector<std::pair<unsigned int, osg::ref_ptr<LookAtController>>> mLookAtQueue;
 
-        void loadKf(Nif::FileView nif, SceneUtil::KeyframeHolder& target) const
-        {
-            Nif::readKeyframes(nif, target.mTextKeys, [&](const std::string& name, const Nif::NiKeyframeController* key) {
-                osg::ref_ptr<SceneUtil::KeyframeController> callback = new NifOsg::KeyframeController(key);
-                setupController(key, callback, 0);
-                return target.mKeyframeControllers.emplace(name, callback).second;
-            });
-        }
-
         struct HandleNodeArgs
         {
             unsigned int mNifVersion;
@@ -2678,11 +2669,4 @@ namespace NifOsg
         impl.mImageManager = imageManager;
         return impl.load(file);
     }
-
-    void Loader::loadKf(Nif::FileView kf, SceneUtil::KeyframeHolder& target)
-    {
-        LoaderImpl impl(kf.getFilename(), kf.getVersion(), kf.getUserVersion(), kf.getBethVersion());
-        impl.loadKf(kf, target);
-    }
-
 }

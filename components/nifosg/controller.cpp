@@ -24,7 +24,7 @@ namespace NifOsg
 
     KeyframeController::KeyframeController(const KeyframeController& copy, const osg::CopyOp& copyop)
         : osg::Object(copy, copyop)
-        , SceneUtil::KeyframeController(copy)
+        , SceneUtil::Controller(copy)
         , SceneUtil::NodeCallback<KeyframeController, NifOsg::MatrixTransform*>(copy, copyop)
         , mTrack(copy.mTrack)
     {
@@ -40,14 +40,9 @@ namespace NifOsg
     {
     }
 
-    osg::Vec3f KeyframeController::getTranslation(float time) const
-    {
-        return mTrack.getTranslation(time);
-    }
-
     void KeyframeController::operator()(NifOsg::MatrixTransform* node, osg::NodeVisitor* nv)
     {
-        auto [translation, rotation, scale] = hasInput() ? sample(getInputValue(nv)) : KfTransform{};
+        auto [translation, rotation, scale] = hasInput() ? sample(getInputValue(nv)) : Render::KeyTransform{};
 
         if (rotation)
         {
@@ -68,7 +63,7 @@ namespace NifOsg
         traverse(node, nv);
     }
 
-    KeyframeController::KfTransform KeyframeController::sample(float time) const
+    Render::KeyTransform KeyframeController::sample(float time) const
     {
         return mTrack.sample(time);
     }

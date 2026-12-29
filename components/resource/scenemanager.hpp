@@ -32,6 +32,7 @@ namespace osg
 
 namespace Resource
 {
+    struct SceneModel;
     class ImageManager;
     class NifFileManager;
     class BgsmFileManager;
@@ -68,6 +69,9 @@ namespace Resource
             Resource::NifFileManager* nifFileManager, Resource::BgsmFileManager* bgsmFileManager,
             Resource::SptFileManager* sptFileManager, double expiryDelay);
         ~SceneManager();
+
+        // Null means the template requires a legacy producer (particles, skinning or custom state).
+        std::shared_ptr<const SceneModel> getSceneModel(VFS::Path::NormalizedView path);
 
         Shader::ShaderManager& getShaderManager();
 
@@ -216,6 +220,7 @@ namespace Resource
 
         osg::ref_ptr<SceneUtil::SharedState> mSharedStateManager;
 
+        GenericObjectCache<std::string, std::shared_ptr<const SceneModel>> mSceneModels;
         Resource::ImageManager* mImageManager;
         Resource::NifFileManager* mNifFileManager;
         Resource::BgsmFileManager* mBgsmFileManager;

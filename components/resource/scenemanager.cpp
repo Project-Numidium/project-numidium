@@ -1,4 +1,5 @@
 #include "scenemanager.hpp"
+#include "scenemodel.hpp"
 
 #include <cstdlib>
 #include <filesystem>
@@ -619,6 +620,16 @@ namespace Resource
         }
     }
 
+    std::shared_ptr<const SceneModel> SceneManager::getSceneModel(VFS::Path::NormalizedView path)
+    {
+        // Cache unsupported templates as well. Each actor may request the same weighted parts.
+        if (auto cached = mSceneModels.getRefFromObjectCacheOrNone(path))
+            return *cached;
+        auto model = buildSceneModel(readModel(path, *mVFS, *mNifFileManager, *mSptFileManager), path, *mImageManager);
+        mSceneModels.addEntryToObjectCache(path.value(), model);
+        return model;
+    }
+
     osg::ref_ptr<osg::Node> SceneManager::getInstance(VFS::Path::NormalizedView path)
     {
         return getInstance(getTemplate(path));
@@ -769,6 +780,7 @@ namespace Resource
     void SceneManager::updateCache(double referenceTime)
     {
         NodeResourceManager<std::string>::updateCache(referenceTime);
+        mSceneModels.update(referenceTime, mExpiryDelay);
 
         {
             std::lock_guard lock(mSharedStateMutex);
@@ -798,6 +810,7 @@ namespace Resource
     void SceneManager::clearCache()
     {
         NodeResourceManager<std::string>::clearCache();
+        mSceneModels.clear();
 
         std::lock_guard<std::mutex> lock(mSharedStateMutex);
         mSharedStateManager->clearCache();

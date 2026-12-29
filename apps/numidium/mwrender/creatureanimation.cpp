@@ -140,10 +140,11 @@ namespace MWRender
 
         try
         {
-            scene = attach(itemModel, bonename, bonename, item.getType() == ESM::Light::sRecordId);
+            const bool enchanted = !item.getClass().getEnchantment(item).empty();
+            scene = attach(itemModel, bonename, bonename, item.getType() == ESM::Light::sRecordId, enchanted);
             auto attached = scene->getNode();
 
-            if (!item.getClass().getEnchantment(item).empty())
+            if (enchanted)
                 mGlowUpdater
                     = SceneUtil::addEnchantedGlow(attached, mResourceSystem, item.getClass().getEnchantmentColor(item));
 

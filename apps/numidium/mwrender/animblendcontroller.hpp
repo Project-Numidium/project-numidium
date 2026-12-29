@@ -5,11 +5,16 @@
 
 #include <memory>
 
+namespace Resource
+{
+    class AnimationTrack;
+}
+
 namespace SceneUtil
 {
     class ActorBindings;
     class AnimBlendRules;
-    class KeyframeController;
+    class ControllerSource;
 }
 
 namespace MWRender
@@ -28,10 +33,11 @@ namespace MWRender
         explicit AnimationPose(SceneUtil::ActorBindings& bindings);
         ~AnimationPose();
         void clearTracks();
-        void bind(Render::SceneIndex index, SceneUtil::KeyframeController& track, const AnimBlendStateData& state,
+        void bind(Render::SceneIndex index, std::shared_ptr<const Resource::AnimationTrack> track,
+            std::shared_ptr<SceneUtil::ControllerSource> clock, const AnimBlendStateData& state,
             const SceneUtil::AnimBlendRules* rules, bool accumulate);
         std::shared_ptr<RotateController> rotate(Render::SceneIndex index, bool requireTrack);
-        void update(double time, const glm::vec3& accumulate);
+        void update(double time, const glm::vec3& accumulate, float clipTime = 0.f);
 
     private:
         struct Impl;

@@ -73,6 +73,11 @@ namespace MWRender
         auto* parent = jointGroup(bonename);
         if (!parent)
             return {};
+        if (!glowColor)
+        {
+            if (auto part = mountRigid(*parent, model, false))
+                return part;
+        }
         auto instance = mResourceSystem->getSceneManager()->getInstance(model);
 
         if (glowColor != nullptr)
@@ -81,14 +86,18 @@ namespace MWRender
         return mount(*parent, *instance, model);
     }
 
-    PartHolderPtr ActorAnimation::attach(
-        VFS::Path::NormalizedView model, std::string_view bonename, std::string_view bonefilter, bool isLight)
+    PartHolderPtr ActorAnimation::attach(VFS::Path::NormalizedView model, std::string_view bonename,
+        std::string_view bonefilter, bool isLight, bool enchanted)
     {
-        osg::ref_ptr<const osg::Node> templateNode = mResourceSystem->getSceneManager()->getTemplate(model);
-
         auto* parent = jointGroup(bonename);
         if (!parent)
             throw std::runtime_error("Can't find attachment node " + std::string{ bonename });
+        if (!isLight && !enchanted)
+        {
+            if (auto part = mountRigid(*parent, model, true))
+                return part;
+        }
+        osg::ref_ptr<const osg::Node> templateNode = mResourceSystem->getSceneManager()->getTemplate(model);
         const osg::Quat rotation(osg::DegreesToRadians(-90.f), osg::Vec3f(1, 0, 0));
         const auto part = SceneUtil::preparePart(std::move(templateNode), mObjectRoot, bonefilter, parent,
             mResourceSystem->getSceneManager(), isLight ? &rotation : nullptr);
@@ -453,6 +462,14 @@ namespace MWRender
             auto* arrowNode = bindings()->node(slots[i])->asGroup();
             if (!arrowNode)
                 continue;
+            if (ammo->getClass().getEnchantment(*ammo).empty())
+            {
+                if (auto part = mountRigid(*arrowNode, model, false))
+                {
+                    mQuiver.push_back(std::move(part));
+                    continue;
+                }
+            }
             osg::ref_ptr<osg::Node> arrow = mResourceSystem->getSceneManager()->getInstance(model);
             mQuiver.push_back(mount(*arrowNode, *arrow, model));
             if (!ammo->getClass().getEnchantment(*ammo).empty())

@@ -95,8 +95,9 @@ namespace MWRender
             mWorldScene->insert(ptr, mesh, animated, allowLight);
         if (ptr.getRefData().getBaseNode()->staticModel())
             animationMesh.clear();
-        mObjects.emplace(
-            ptr.mRef, std::make_unique<ObjectAnimation>(ptr, animationMesh, mResourceSystem, animated, allowLight));
+        mObjects.emplace(ptr.mRef,
+            std::make_unique<ObjectAnimation>(
+                ptr, animationMesh, mResourceSystem, animated, allowLight, mWorldScene != nullptr));
     }
 
     void Objects::insertCreature(const MWWorld::Ptr& ptr, const std::string& mesh, bool weaponsShields)

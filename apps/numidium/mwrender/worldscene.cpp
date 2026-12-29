@@ -1,6 +1,7 @@
 #include "worldscene.hpp"
 
 #include "../mwworld/cellstore.hpp"
+#include "../mwworld/class.hpp"
 
 #include <components/debug/debuglog.hpp>
 #include <components/esm3/loadligh.hpp>
@@ -84,7 +85,8 @@ namespace MWRender
             if (!path.starts_with("meshes/"))
                 return;
             // Keep the gameplay transform for placement and identity, without instantiating a second visual model.
-            if (ptr.getType() == ESM::REC_STAT || ptr.getType() == ESM::REC_STAT4)
+            if (ptr.getType() != ESM::Light::sRecordId && ptr.getType() != ESM4::Light::sRecordId
+                && ptr.getClass().getEnchantment(ptr).empty())
             {
                 try
                 {
@@ -157,6 +159,10 @@ namespace MWRender
             {
                 if (!mCells.contains(entry->mCell))
                     continue;
+                // ObjectAnimation may have supplied a live native hierarchy after insertion.
+                // It must not also be compiled into the static draw grid.
+                if (entry->mNode->presentedModel())
+                    entry->mActor = true;
                 if (entry->mActor)
                     continue;
                 if (entry->mLight)

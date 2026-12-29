@@ -35,12 +35,12 @@ namespace ESM
 namespace Resource
 {
     class ResourceSystem;
+    struct SceneModel;
 }
 
 namespace SceneUtil
 {
     struct KeyframeHolder;
-    class KeyframeController;
     class LightSource;
     class LightListCallback;
     class Skeleton;
@@ -192,8 +192,10 @@ namespace MWRender
         osg::ref_ptr<osg::Group> mInsert;
         friend class WeaponAnimation;
         mutable std::shared_ptr<SceneUtil::ActorBindings> mBindings;
+        std::shared_ptr<Resource::SceneModel> mNativeModel;
         const std::shared_ptr<SceneUtil::ActorBindings>& bindings() const;
         PartHolderPtr mount(osg::Group& parent, osg::Node& part, VFS::Path::NormalizedView model);
+        PartHolderPtr mountRigid(osg::Group& parent, VFS::Path::NormalizedView model, bool bodyPart);
         glm::dmat4 nodeWorld(Render::SceneIndex index) const;
 
         osg::ref_ptr<osg::Group> mObjectRoot;
@@ -203,7 +205,7 @@ namespace MWRender
         size_t mAccumRoot = Render::NoParent;
 
         // The controller animating that node.
-        osg::ref_ptr<SceneUtil::KeyframeController> mAccumCtrl;
+        std::shared_ptr<const Resource::AnimationTrack> mAccumCtrl;
 
         std::unique_ptr<AnimationPose> mPose;
         AnimationPose& pose();
@@ -443,7 +445,7 @@ namespace MWRender
         /// @note The matching is case-insensitive.
         const osg::Node* getNode(std::string_view name) const;
 
-        bool hasNode(std::string_view name) const { return getNode(name) != nullptr; }
+        bool hasNode(std::string_view name) const { return bool(jointIndex(name)); }
 
         /// Return the world transform of the node with the specified name, or nothing if not existing.
         std::optional<osg::Matrixf> getNodeWorldTransform(std::string_view name) const;
@@ -504,7 +506,7 @@ namespace MWRender
     {
     public:
         ObjectAnimation(const MWWorld::Ptr& ptr, const std::string& model, Resource::ResourceSystem* resourceSystem,
-            bool animated, bool allowLight);
+            bool animated, bool allowLight, bool nativeScene);
 
         bool canBeHarvested() const override;
         void harvest(const MWWorld::Ptr& ptr) override;

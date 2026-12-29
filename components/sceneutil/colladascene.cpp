@@ -11,6 +11,7 @@
 #include <components/misc/strings/algorithm.hpp>
 #include <components/misc/strings/conversion.hpp>
 #include <components/resource/imagemanager.hpp>
+#include <components/resource/scenemodel.hpp>
 #include <components/vfs/manager.hpp>
 
 #include <assimp/scene.h>
@@ -19,12 +20,9 @@
 #include <osg/BlendFunc>
 #include <osg/Geometry>
 #include <osg/Texture2D>
-#include <osgAnimation/BasicAnimationManager>
 #include <osgAnimation/Bone>
 #include <osgAnimation/RigGeometry>
 #include <osgAnimation/Skeleton>
-#include <osgAnimation/StackedMatrixElement>
-#include <osgAnimation/UpdateBone>
 
 #include <algorithm>
 #include <map>
@@ -50,88 +48,6 @@ namespace SceneUtil
                 for (unsigned col = 0; col < 4; ++col)
                     result(col, row) = value[row][col];
             return result;
-        }
-
-        template <class Key, class Value>
-        Value sample(const Key* keys, unsigned count, double time, Value fallback)
-        {
-            if (!count)
-                return fallback;
-            const auto* next
-                = std::upper_bound(keys, keys + count, time, [](double t, const Key& key) { return t < key.mTime; });
-            if (next == keys)
-                return keys->mValue;
-            const auto& previous = next[-1];
-            if (next == keys + count)
-                return previous.mValue;
-            const float t = static_cast<float>((time - previous.mTime) / (next->mTime - previous.mTime));
-            if constexpr (std::is_same_v<Value, aiQuaternion>)
-            {
-                aiQuaternion result;
-                aiQuaternion::Interpolate(result, previous.mValue, next->mValue, t);
-                return result.Normalize();
-            }
-            else
-                return previous.mValue * (1 - t) + next->mValue * t;
-        }
-
-        osg::ref_ptr<osgAnimation::Animation> animation(const aiAnimation& input, const aiNode& root)
-        {
-            osg::ref_ptr<osgAnimation::Animation> result = new osgAnimation::Animation;
-            result->setName(input.mName.length ? input.mName.C_Str() : "idle");
-            const double rate = input.mTicksPerSecond > 0 ? input.mTicksPerSecond : 1;
-            for (unsigned i = 0; i < input.mNumChannels; ++i)
-            {
-                const auto& source = *input.mChannels[i];
-                auto* node = root.FindNode(source.mNodeName);
-                if (!node)
-                    continue;
-                aiVector3D scale, position;
-                aiQuaternion rotation;
-                node->mTransformation.Decompose(scale, rotation, position);
-                std::set<double> times;
-                for (unsigned j = 0; j < source.mNumPositionKeys; ++j)
-                    times.insert(source.mPositionKeys[j].mTime);
-                for (unsigned j = 0; j < source.mNumRotationKeys; ++j)
-                    times.insert(source.mRotationKeys[j].mTime);
-                for (unsigned j = 0; j < source.mNumScalingKeys; ++j)
-                    times.insert(source.mScalingKeys[j].mTime);
-                if (times.empty())
-                    continue;
-                osg::ref_ptr<osgAnimation::MatrixLinearChannel> channel = new osgAnimation::MatrixLinearChannel;
-                channel->setName("transform");
-                channel->setTargetName(boneName(source.mNodeName));
-                auto* keys = channel->getOrCreateSampler()->getOrCreateKeyframeContainer();
-                for (double time : times)
-                {
-                    const aiMatrix4x4 local(sample(source.mScalingKeys, source.mNumScalingKeys, time, scale),
-                        sample(source.mRotationKeys, source.mNumRotationKeys, time, rotation),
-                        sample(source.mPositionKeys, source.mNumPositionKeys, time, position));
-                    keys->push_back(osgAnimation::MatrixKeyframe(time / rate, matrix(local)));
-                }
-                result->addChannel(channel);
-            }
-            return result;
-        }
-
-        VFS::Path::Normalized texturePath(
-            const aiString& source, VFS::Path::NormalizedView model, const VFS::Manager& vfs)
-        {
-            VFS::Path::Normalized path(source.C_Str());
-            if (vfs.exists(path))
-                return path;
-            auto folder = model.parent();
-            std::string_view relative = path.value();
-            while (relative.starts_with("../") || relative.starts_with("./"))
-            {
-                if (relative.starts_with("../"))
-                    folder = folder.parent();
-                relative.remove_prefix(relative.find('/') + 1);
-            }
-            const auto local = VFS::Path::join(folder, VFS::Path::Normalized(relative));
-            if (vfs.exists(local))
-                return local;
-            return Misc::ResourceHelpers::correctTexturePath(path, vfs);
         }
 
         void material(osg::StateSet& state, const aiMaterial& source, VFS::Path::NormalizedView path,
@@ -175,7 +91,7 @@ namespace SceneUtil
                 aiTextureMapMode wrap[3]{};
                 if (source.GetTexture(type, 0, &file, nullptr, nullptr, nullptr, nullptr, wrap) != AI_SUCCESS)
                     continue;
-                auto pixels = images.getImage(texturePath(file, path, *images.getVFS()));
+                auto pixels = images.getImage(Resource::colladaTexture(file.C_Str(), path, *images.getVFS()));
                 osg::ref_ptr<osg::Texture2D> texture = new osg::Texture2D(textureImage(std::move(pixels)));
                 texture->setName(name);
                 for (unsigned axis = 0; axis < 2; ++axis)
@@ -300,10 +216,6 @@ namespace SceneUtil
                 osg::ref_ptr<osgAnimation::Bone> bone = new osgAnimation::Bone;
                 if (auto it = binds.find(name); it != binds.end())
                     bone->setInvBindMatrixInSkeletonSpace(matrix(it->second));
-                osg::ref_ptr<osgAnimation::UpdateBone> update = new osgAnimation::UpdateBone(boneName(node.mName));
-                update->getStackedTransforms().push_back(
-                    new osgAnimation::StackedMatrixElement("transform", matrix(node.mTransformation)));
-                bone->setUpdateCallback(update);
                 target = bone;
             }
             else
@@ -358,13 +270,6 @@ namespace SceneUtil
         state.addUniform(new osg::Uniform("useFalloff", false));
         state.addUniform(new osg::Uniform("distortionStrength", 0.f));
         result->setUserValue(Misc::OsgUserValues::sFileHash, asset.mHash);
-        if (scene.HasAnimations())
-        {
-            osg::ref_ptr<osgAnimation::BasicAnimationManager> manager = new osgAnimation::BasicAnimationManager;
-            for (unsigned i = 0; i < scene.mNumAnimations; ++i)
-                manager->registerAnimation(animation(*scene.mAnimations[i], *scene.mRootNode));
-            result->setUpdateCallback(manager);
-        }
         return result;
     }
 }

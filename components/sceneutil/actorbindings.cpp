@@ -6,6 +6,7 @@
 #include "util.hpp"
 
 #include <components/misc/convert.hpp>
+#include <components/resource/scenemodel.hpp>
 
 #include <osgAnimation/Bone>
 
@@ -63,6 +64,30 @@ namespace SceneUtil
                 transform->computeLocalToWorldMatrix(local, nullptr);
             return Misc::Convert::toGlmDouble(local);
         }
+    }
+
+    ActorBindings::ActorBindings(std::shared_ptr<Resource::SceneModel> model)
+        : mModel(std::move(model))
+    {
+        // Native factories emit a parent-first tree. A record id of zero is synthetic.
+        const auto& nodes = mModel->mScene.mNodes;
+        std::vector<Index> parents(nodes.size());
+        mOrder.reserve(nodes.size());
+        for (size_t i = 0; i < nodes.size(); ++i)
+        {
+            const auto& node = nodes[i];
+            const auto id = mScene.add(parents[i], node.mLocal.value_or(glm::dmat4(1.)), node.mAbsolute);
+            mOrder.push_back(id);
+            if (node.mId)
+                mScene.bindRecord(static_cast<unsigned>(node.mId - 1), id);
+            for (const auto& edge : node.mChildren)
+            {
+                if (edge.mIndex <= i || parents.at(edge.mIndex))
+                    throw std::invalid_argument("Invalid native model parent");
+                parents[edge.mIndex] = id;
+            }
+        }
+        ++mRevision;
     }
 
     ActorBindings::ActorBindings(osg::Node& root)
@@ -147,7 +172,7 @@ namespace SceneUtil
 
     void ActorBindings::visitControllers(Index root, ControllerVisitor& visitor) const
     {
-        if (!mScene.contains(root))
+        if (mModel || !mScene.contains(root))
             return;
         std::vector<Index> pending{ root };
         while (!pending.empty())
@@ -168,7 +193,7 @@ namespace SceneUtil
 
     osg::Node* ActorBindings::node(Index id) const
     {
-        return mScene.contains(id) ? mSources[id.mSlot].get() : nullptr;
+        return !mModel && mScene.contains(id) ? mSources[id.mSlot].get() : nullptr;
     }
 
     bool ActorBindings::owns(Index root, Index descendant) const
@@ -194,6 +219,16 @@ namespace SceneUtil
     JointBindings ActorBindings::joints(bool bonesOnly) const
     {
         JointBindings result;
+        if (mModel)
+        {
+            for (const auto id : mOrder)
+            {
+                const auto parent = mScene.parent(id);
+                result.mRig.add({ mModel->mNames.at(id.mSlot), parent.mSlot, glm::mat4(mScene.local(id)) });
+                result.mIndices.push_back(id);
+            }
+            return result;
+        }
         std::vector<size_t> parents(mSources.size(), Render::NoParent);
         std::vector<bool> hidden(mSources.size());
         for (const auto id : mOrder)
@@ -220,6 +255,11 @@ namespace SceneUtil
     void ActorBindings::publish(Index id, const glm::dmat4& matrix)
     {
         mScene.setLocal(id, matrix);
+        if (mModel)
+        {
+            mModel->mScene.mNodes[id.mSlot].mLocal = matrix;
+            return;
+        }
         auto* target = node(id)->asTransform()->asMatrixTransform();
         target->setMatrix(osg::Matrixd(&matrix[0][0]));
     }

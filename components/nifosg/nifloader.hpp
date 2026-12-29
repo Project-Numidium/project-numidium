@@ -5,11 +5,6 @@
 
 #include <osg/ref_ptr>
 
-namespace SceneUtil
-{
-    struct KeyframeHolder;
-}
-
 namespace osg
 {
     class Node;
@@ -33,9 +28,6 @@ namespace NifOsg
         /// if so.
         static osg::ref_ptr<osg::Node> load(
             Nif::FileView file, Resource::ImageManager* imageManager, Resource::BgsmFileManager* materialManager);
-
-        /// Load keyframe controllers from the given kf file.
-        static void loadKf(Nif::FileView kf, SceneUtil::KeyframeHolder& target);
 
         /// Set whether or not nodes marked as "MRK" should be shown.
         /// These should be hidden ingame, but visible in the editor.

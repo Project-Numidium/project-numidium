@@ -5,6 +5,11 @@
 
 #include <osg/MatrixTransform>
 
+namespace Resource
+{
+    struct SceneModel;
+}
+
 namespace SceneUtil
 {
     struct JointBindings;
@@ -16,6 +21,8 @@ namespace SceneUtil
     public:
         using Index = Render::SceneIndex;
         explicit ActorBindings(osg::Node& root);
+        explicit ActorBindings(std::shared_ptr<Resource::SceneModel> model);
+        Resource::SceneModel* model() const { return mModel.get(); }
         Index mount(osg::Group& parent, osg::Node& part);
         void unmount(Index part);
         void visitControllers(Index root, ControllerVisitor& visitor) const;
@@ -31,6 +38,7 @@ namespace SceneUtil
 
     private:
         Index append(osg::Node& root, Index owner);
+        std::shared_ptr<Resource::SceneModel> mModel;
         Render::ActorScene mScene;
         std::vector<osg::ref_ptr<osg::Node>> mSources;
         std::unordered_map<const osg::Node*, Index> mIndices;

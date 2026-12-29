@@ -575,7 +575,7 @@ namespace MWRender
     PartHolderPtr NpcAnimation::insertBoundedPart(VFS::Path::NormalizedView model, std::string_view bonename,
         std::string_view bonefilter, bool enchantedGlow, osg::Vec4f* glowColor, bool isLight)
     {
-        auto attached = attach(model, bonename, bonefilter, isLight);
+        auto attached = attach(model, bonename, bonefilter, isLight, enchantedGlow);
         if (enchantedGlow)
             mGlowUpdater = SceneUtil::addEnchantedGlow(attached->getNode(), mResourceSystem, *glowColor);
 

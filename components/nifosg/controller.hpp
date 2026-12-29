@@ -11,7 +11,7 @@
 #include <components/nif/controller.hpp>
 #include <components/nif/data.hpp>
 #include <components/nif/nifkey.hpp>
-#include <components/sceneutil/keyframe.hpp>
+#include <components/sceneutil/controller.hpp>
 #include <components/sceneutil/material.hpp>
 #include <components/sceneutil/nodecallback.hpp>
 #include <components/sceneutil/statesetupdater.hpp>
@@ -77,15 +77,7 @@ namespace NifOsg
         std::vector<float> mWeights;
     };
 
-#ifdef _MSC_VER
-#pragma warning(push)
-    /*
-     * Warning C4250: 'NifOsg::KeyframeController': inherits 'osg::Callback::osg::Callback::asCallback' via dominance,
-     * there is no way to solved this if an object must inherit from both osg::Object and osg::Callback
-     */
-#pragma warning(disable : 4250)
-#endif
-    class KeyframeController : public SceneUtil::KeyframeController,
+    class KeyframeController : public SceneUtil::Controller,
                                public SceneUtil::NodeCallback<KeyframeController, NifOsg::MatrixTransform*>
     {
     public:
@@ -96,17 +88,13 @@ namespace NifOsg
 
         META_Object(NifOsg, KeyframeController)
 
-        osg::Vec3f getTranslation(float time) const override;
-        KfTransform sample(float time) const;
+        Render::KeyTransform sample(float time) const;
 
         void operator()(NifOsg::MatrixTransform*, osg::NodeVisitor*);
 
     private:
         Nif::TransformTrack mTrack;
     };
-#ifdef _MSC_VER
-#pragma warning(pop)
-#endif
 
     class UVController : public SceneUtil::StateSetUpdater, public SceneUtil::Controller
     {

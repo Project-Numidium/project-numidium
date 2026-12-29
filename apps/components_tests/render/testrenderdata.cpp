@@ -15,6 +15,8 @@
 #include <components/render/image.hpp>
 #include <components/resource/errormarker.hpp>
 #include <components/resource/imagemanager.hpp>
+#include <components/resource/keyframemanager.hpp>
+#include <components/resource/scenemodel.hpp>
 #include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/colladascene.hpp>
 #include <components/sceneutil/depth.hpp>
@@ -330,7 +332,79 @@ namespace
         VFS::Manager vfs;
         Resource::ImageManager images(&vfs, 0);
         const VFS::Path::NormalizedView path("meshes/triangle.dae");
-        auto node = SceneUtil::instantiateCollada(Asset::readCollada(path.value(), xml), path, images);
+        auto asset = Asset::readCollada(path.value(), xml);
+        check(!Resource::buildSceneModel(asset, path, images), "Collada custom metadata was silently discarded");
+        auto metadata = asset.mDescriptions;
+        asset.mDescriptions.clear();
+        const auto model = Resource::buildSceneModel(asset, path, images);
+        check(model && model->mNames.size() == model->mScene.mNodes.size(), "Native Collada template");
+        auto first = model->instantiate();
+        auto second = model->instantiate();
+        check(first->mScene.mNodes.back().mMesh
+                && first->mScene.mNodes.back().mMesh == second->mScene.mNodes.back().mMesh,
+            "Native instances should share geometry");
+        osg::ref_ptr<SceneUtil::PositionAttitudeTransform> placement = new SceneUtil::PositionAttitudeTransform;
+        placement->setStaticModel(first, true);
+        placement->setPosition({ 5, 0, 0 });
+        SceneUtil::SceneBinding source;
+        source.setRoot(*placement);
+        const auto& initial = source.update(1);
+        check(!placement->getNumChildren() && initial.mNodes.size() == first->mScene.mNodes.size() + 1,
+            "Presentation materialized a second scene tree");
+        const auto id = initial.mNodes.back().mId;
+        const glm::dvec3 eye(7.2, 3.2, 6), end(7.2, 3.2, 2);
+        check(Render::pick(initial, eye, end).has_value()
+                && !SceneUtil::querySegment(*placement, eye, end, ~0u, 1).empty(),
+            "Native placement pick");
+        SceneUtil::ActorBindings native(first);
+        const auto joint = native.order().front();
+        auto matrix = native.scene().local(joint);
+        matrix[3].x += 10;
+        native.publish(joint, matrix);
+        first->updateBounds();
+        placement->dirtyBound();
+        const auto& moved = source.update(2);
+        check(moved.mNodes.back().mId == id && !Render::pick(moved, eye, end)
+                && SceneUtil::querySegment(*placement, eye, end, ~0u, 2).empty(),
+            "Stale pose or unstable native identity");
+        placement->setStaticModel(second, true);
+        const auto& replaced = source.update(3);
+        check(replaced.mNodes.back().mId != id && Render::pick(replaced, eye, end)
+                && source.source(replaced.mNodes.size() - 1) == placement.get(),
+            "Native instance replacement");
+        placement->setStaticModel(nullptr);
+        check(source.update(4).mNodes.size() == 1, "Native instance removal");
+        auto& control = second->mScene.mNodes.front();
+        second->mSwitches.push_back(0);
+        const auto& name = second->mNames.front();
+        check(second->hasSwitch(name) && !second->hasSwitch("missing"), "Native switch lookup");
+        control.mChildren.push_back({ control.mChildren.front().mIndex, false });
+        check(second->select(name, 1) && !control.mChildren.front().mEnabled && control.mChildren.back().mEnabled
+                && !second->select(name, 1) && second->select(name, 99) && control.mChildren.front().mEnabled
+                && first->mScene.mNodes.front().mChildren.size() == 1,
+            "Native switch selection, fallback and instance isolation");
+        // Read the animated asset through Assimp and retain only the native tracks after import.
+        std::string motion = xml.str();
+        motion.replace(motion.find("<translate>"), 11, R"(<translate sid="location">)");
+        motion.insert(motion.find("<library_visual_scenes>"), R"(
+          <library_animations><animation id="movement">
+          <source id="times"><float_array id="seconds" count="2">0 1</float_array>
+          <technique_common><accessor source="#seconds" count="2" stride="1">
+          <param name="TIME" type="float"/></accessor></technique_common></source>
+          <source id="positionsX"><float_array id="units" count="2">2 6</float_array>
+          <technique_common><accessor source="#units" count="2" stride="1">
+          <param name="X" type="float"/></accessor></technique_common></source>
+          <sampler id="linear"><input semantic="INPUT" source="#times"/>
+          <input semantic="OUTPUT" source="#positionsX"/></sampler>
+          <channel source="#linear" target="shape/location.X"/>
+          </animation></library_animations>)");
+        std::istringstream animated(motion);
+        const auto clips = Resource::readClips(Asset::readCollada(path.value(), animated));
+        check(!clips->empty() && clips->front().mChannels.contains("Triangle"), "Missing Collada channel");
+        const Resource::AnimationTrack channel(clips, "Triangle");
+        check(glm::length(channel.translation(.5f) - glm::vec3(4, 3, 4)) < .001f, "Collada timing or bind translation");
+        asset.mDescriptions = std::move(metadata);
+        auto node = SceneUtil::instantiateCollada(asset, path, images);
         SceneUtil::FindByNameVisitor find("Triangle");
         node->accept(find);
         check(find.mFoundNode && find.mFoundNode->getNumDescriptions() == 1, "Collada node metadata");
@@ -361,7 +435,10 @@ namespace
         skin.replace(skin.find(instance), instance.size(),
             R"(<instance_controller url="#skin"><skeleton>#root</skeleton></instance_controller>)");
         std::istringstream weighted(skin);
-        auto part = SceneUtil::instantiateCollada(Asset::readCollada(path.value(), weighted), path, images);
+        auto weightedAsset = Asset::readCollada(path.value(), weighted);
+        check(!Resource::buildSceneModel(weightedAsset, path, images), "Collada skin was flattened into a rigid model");
+        check(!Resource::buildSceneModel(weightedAsset, path, images), "Weighted attachment flattened to rigid mesh");
+        auto part = SceneUtil::instantiateCollada(weightedAsset, path, images);
         SceneUtil::FindByClassVisitor rigs("RigGeometryHolder");
         part->accept(rigs);
         check(rigs.mFoundNodes.size() == 1, "Collada skinned attachment");
@@ -705,11 +782,16 @@ namespace
     }
 
     // Optional, read-only smoke test for an installed mesh archive. No graphics context or asset extraction.
-    void checkArchive(const char* archive, std::string_view prefix)
+    void checkArchive(const char* archive, std::string_view prefix, const char* textureArchive)
     {
         VFS::Manager vfs;
+        if (textureArchive)
+            vfs.addArchive(VFS::makeBsaArchive(textureArchive, nullptr));
         vfs.addArchive(VFS::makeBsaArchive(archive, nullptr));
         vfs.buildIndex();
+        Resource::ImageManager images(&vfs, 0);
+        Resource::KeyframeManager keyframes(&vfs, 0, nullptr);
+        size_t native = 0, animated = 0, clips = 0, tracks = 0, trees = 0;
         std::size_t files = 0;
         std::size_t meshes = 0;
         std::size_t primitives = 0;
@@ -717,10 +799,82 @@ namespace
         std::size_t materials = 0;
         for (const auto& path : vfs.getRecursiveDirectoryIterator(prefix))
         {
+            if (path.value().ends_with(".spt"))
+            {
+                auto model = Resource::buildSceneModel(Spt::parse(vfs.get(path), path.value()), path, images);
+                check(model && model->mBillboard && model->mScene.mNodes.size() == 1, "Missing native tree card");
+                const auto& card = model->mScene.mNodes.front();
+                check(card.mMesh && card.mMesh->mAxes.size() == 4 && card.mMesh->mIndices.size() == 6 && card.mSurface
+                        && card.mSurface->mTest == 6 && card.mSurface->mBase,
+                    "Invalid native tree geometry or surface");
+                ++trees;
+                continue;
+            }
+            if (path.value().ends_with(".kf"))
+            {
+                // Sequence files and stream helpers have different animation layouts.
+                auto file = std::make_shared<Nif::NIFFile>(path);
+                Nif::Reader(*file, nullptr).parse(vfs.get(path));
+                if (std::ranges::any_of(file->mRoots, [](const Nif::Record* root) {
+                        return root && root->mRecordType == Nif::RC_NiControllerSequence;
+                    }))
+                {
+                    Nif::ActorClip clip;
+                    clip.load(std::move(file));
+                    if (!clip.mTracks.empty())
+                        ++clips;
+                    for (const auto& entry : clip.mTracks)
+                    {
+                        for (float fraction : { 0.f, .75f, .25f })
+                        {
+                            auto pose = clip.sample(entry.second, clip.mDuration * fraction, glm::mat4(1.f));
+                            for (int i = 0; i < 4; ++i)
+                                check(std::isfinite(glm::length(pose[i])), "Invalid sequence transform");
+                        }
+                        ++tracks;
+                    }
+                    continue;
+                }
+                const auto keys = keyframes.get(path);
+                if (!keys->mTracks.empty())
+                    ++clips;
+                for (const auto& entry : keys->mTracks)
+                {
+                    auto cursor = entry.second;
+                    for (const float time : { 0.f, 1.f, 0.5f })
+                    {
+                        glm::dvec3 scale(1.);
+                        const auto sample = cursor.sample(time, scale);
+                        check(!sample.mTranslation || std::isfinite(glm::length(*sample.mTranslation)),
+                            "Invalid clip translation");
+                        check(!sample.mRotation || std::isfinite(glm::length(*sample.mRotation)),
+                            "Invalid clip rotation");
+                        check(!sample.mScale || std::isfinite(*sample.mScale), "Invalid clip scale");
+                    }
+                    ++tracks;
+                }
+                if (clips % 32 == 0)
+                    keyframes.clearCache();
+                continue;
+            }
             if (!path.value().ends_with(".nif"))
                 continue;
-            Nif::NIFFile file(path);
+            auto data = std::make_shared<Nif::NIFFile>(path);
+            auto& file = *data;
             Nif::Reader(file, nullptr).parse(vfs.get(path));
+            if (auto model = Resource::buildSceneModel(Nif::NIFFilePtr(data), path, images))
+            {
+                ++native;
+                if (!model->mTracks.empty())
+                {
+                    ++animated;
+                    SceneUtil::ActorBindings instance(model->instantiate());
+                    for (const auto& track : model->mTracks)
+                        check(instance.scene().contains(instance.order()[track.mIndex]), "Invalid native track index");
+                }
+            }
+            if (files % 256 == 0)
+                images.clearCache();
             ++files;
             for (const auto& record : file.mRecords)
             {
@@ -757,8 +911,10 @@ namespace
                 primitives += mesh.mPrimitives.size();
             }
         }
-        std::cout << files << " files, " << meshes << " meshes, " << primitives << " primitive sets, " << materials
-                  << " materials, " << textures << " texture bindings\n";
+        std::cout << trees << " billboards, " << clips << " keyframe files with " << tracks << " sampled tracks, "
+                  << native << " native models, " << animated << " with transform tracks, " << files << " files, "
+                  << meshes << " meshes, " << primitives << " primitive sets, " << materials << " materials, "
+                  << textures << " texture bindings\n";
         check(meshes > 0, "No supported meshes found");
     }
 }
@@ -782,8 +938,8 @@ int main(int argc, char** argv)
         checkLightsAndCamera();
         if (argc == 2)
             checkMarkers(argv[1]);
-        if (argc == 3)
-            checkArchive(argv[1], argv[2]);
+        if (argc == 3 || argc == 4)
+            checkArchive(argv[1], argv[2], argc == 4 ? argv[3] : nullptr);
         return 0;
     }
     catch (const std::exception& error)

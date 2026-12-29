@@ -16,10 +16,10 @@
 
 #include <components/debug/debuglog.hpp>
 
-
 #include <components/resource/animblendrulesmanager.hpp>
 #include <components/resource/keyframemanager.hpp>
 #include <components/resource/scenemanager.hpp>
+#include <components/resource/scenemodel.hpp>
 
 #include <components/esm3/loadcont.hpp>
 #include <components/esm3/loadcrea.hpp>
@@ -169,7 +169,7 @@ namespace
         return false;
     }
 
-    float calcAnimVelocity(const SceneUtil::TextKeyMap& keys, SceneUtil::KeyframeController* nonaccumctrl,
+    float calcAnimVelocity(const SceneUtil::TextKeyMap& keys, const Resource::AnimationTrack& track,
         const osg::Vec3f& accum, std::string_view groupname)
     {
         float starttime = std::numeric_limits<float>::max();
@@ -207,8 +207,8 @@ namespace
 
         if (stoptime > starttime)
         {
-            osg::Vec3f startpos = osg::componentMultiply(nonaccumctrl->getTranslation(starttime), accum);
-            osg::Vec3f endpos = osg::componentMultiply(nonaccumctrl->getTranslation(stoptime), accum);
+            osg::Vec3f startpos = osg::componentMultiply(Misc::Convert::toOsg(track.translation(starttime)), accum);
+            osg::Vec3f endpos = osg::componentMultiply(Misc::Convert::toOsg(track.translation(stoptime)), accum);
 
             return (startpos - endpos).length() / (stoptime - starttime);
         }
@@ -384,7 +384,7 @@ namespace MWRender
     {
         std::shared_ptr<const SceneUtil::KeyframeHolder> mKeyframes;
 
-        typedef std::map<std::string, osg::ref_ptr<SceneUtil::KeyframeController>> ControllerMap;
+        typedef std::map<std::string, std::shared_ptr<const Resource::AnimationTrack>> ControllerMap;
 
         ControllerMap mControllerMap[sNumBlendMasks];
 
@@ -552,16 +552,15 @@ namespace MWRender
 
         std::shared_ptr<const SceneUtil::KeyframeHolder> keyframes = mResourceSystem->getKeyframeManager()->get(kfname);
 
-        if (keyframes == nullptr || keyframes->mTextKeys.empty() || keyframes->mKeyframeControllers.empty())
+        if (keyframes == nullptr || keyframes->mTextKeys.empty() || keyframes->mTracks.empty())
             return nullptr;
 
         std::shared_ptr<AnimSource> animsrc = std::make_shared<AnimSource>();
 
         animsrc->mKeyframes = std::move(keyframes);
 
-        const auto& controllerMap = animsrc->mKeyframes->mKeyframeControllers;
-        for (SceneUtil::KeyframeHolder::KeyframeControllerMap::const_iterator it = controllerMap.begin();
-             it != controllerMap.end(); ++it)
+        const auto& controllerMap = animsrc->mKeyframes->mTracks;
+        for (auto it = controllerMap.begin(); it != controllerMap.end(); ++it)
         {
             std::string bonename = Misc::StringUtils::lowerCase(it->first);
             if (!jointIndex(bonename))
@@ -571,14 +570,10 @@ namespace MWRender
                 continue;
             }
 
-            const size_t blendMask = detectBlendMask(mRig->find(bonename), it->second->getName());
+            const size_t blendMask = detectBlendMask(mRig->find(bonename), it->first);
 
-            // clone the controller, because each Animation needs its own ControllerSource
-            osg::ref_ptr<SceneUtil::KeyframeController> cloned
-                = osg::clone(it->second.get(), osg::CopyOp::SHALLOW_COPY);
-            cloned->setSource(mAnimationTimePtr[blendMask]);
-
-            animsrc->mControllerMap[blendMask].insert(std::make_pair(bonename, cloned));
+            animsrc->mControllerMap[blendMask].emplace(
+                bonename, std::make_shared<Resource::AnimationTrack>(it->second));
         }
 
         mAnimSources.push_back(animsrc);
@@ -587,8 +582,11 @@ namespace MWRender
         for (const std::string& group : mAnimSources.back()->getTextKeys().getGroups())
             mSupportedAnimations.insert(group);
 
-        SceneUtil::AssignControllerSourcesVisitor assignVisitor(mAnimationTimePtr[0]);
-        bindings()->visitControllers(bindings()->index(*mObjectRoot), assignVisitor);
+        if (mObjectRoot)
+        {
+            SceneUtil::AssignControllerSourcesVisitor assignVisitor(mAnimationTimePtr[0]);
+            bindings()->visitControllers(bindings()->index(*mObjectRoot), assignVisitor);
+        }
 
         // Determine the movement accumulation bone if necessary
         if (mAccumRoot == Render::NoParent)
@@ -599,8 +597,7 @@ namespace MWRender
             {
                 if (!jointIndex(name))
                     continue;
-                for (SceneUtil::KeyframeHolder::KeyframeControllerMap::const_iterator it = controllerMap.begin();
-                     it != controllerMap.end(); ++it)
+                for (auto it = controllerMap.begin(); it != controllerMap.end(); ++it)
                 {
                     if (Misc::StringUtils::ciEqual(it->first, name))
                     {
@@ -767,7 +764,7 @@ namespace MWRender
         float speedmult, std::string_view start, std::string_view stop, float startpoint, uint32_t loops,
         bool loopfallback)
     {
-        if (!mObjectRoot || mAnimSources.empty())
+        if ((!mObjectRoot && !mNativeModel) || mAnimSources.empty())
             return;
 
         if (groupname.empty())
@@ -932,7 +929,7 @@ namespace MWRender
 
     Render::SceneIndex Animation::jointIndex(std::string_view name) const
     {
-        if (!mObjectRoot)
+        if (!mObjectRoot && !mNativeModel)
             return {};
         if (!mRig)
         {
@@ -949,7 +946,7 @@ namespace MWRender
     osg::Group* Animation::jointGroup(std::string_view name) const
     {
         const auto id = jointIndex(name);
-        return id ? mBindings->node(id)->asGroup() : nullptr;
+        return id && !mNativeModel ? mBindings->node(id)->asGroup() : nullptr;
     }
 
     AnimationPose& Animation::pose()
@@ -961,12 +958,26 @@ namespace MWRender
 
     void Animation::updatePose(double time, unsigned frame)
     {
-        if (!mObjectRoot || (mSkeleton && !mSkeleton->shouldUpdate(frame)))
+        if ((!mObjectRoot && !mNativeModel) || (mSkeleton && !mSkeleton->shouldUpdate(frame)))
             return;
-        if (!mPose && !mBindings && !mObjectRoot->getUpdateCallback()
+        if (mObjectRoot && !mPose && !mBindings && !mObjectRoot->getUpdateCallback()
             && !mObjectRoot->getNumChildrenRequiringUpdateTraversal())
             return;
-        pose().update(time, Misc::Convert::toGlm(mAccumulate));
+        const bool animate = !mNativeModel || mPose || !mNativeModel->mTracks.empty();
+        if (animate)
+            pose().update(time, Misc::Convert::toGlm(mAccumulate), mAnimationTimePtr[0]->getValue(time));
+        if (mNativeModel)
+        {
+            const bool switched = Settings::game().mDayNightSwitches
+                && mNativeModel->hasSwitch(Constants::NightDayLabel)
+                && mNativeModel->select(
+                    Constants::NightDayLabel, MWBase::Environment::get().getWorld()->getNightDayMode());
+            if (animate || switched)
+            {
+                mNativeModel->updateBounds();
+                mInsert->dirtyBound();
+            }
+        }
     }
 
     void Animation::resetActiveGroups()
@@ -1013,7 +1024,7 @@ namespace MWRender
                         mAccumCtrl = it->second;
                     const auto* rules
                         = Settings::game().mSmoothAnimTransitions ? animsrc->mAnimBlendRules.get() : nullptr;
-                    pose().bind(id, *it->second, stateData, rules, root);
+                    pose().bind(id, it->second, mAnimationTimePtr[blendMask], stateData, rules, root);
                 }
             }
         }
@@ -1119,7 +1130,7 @@ namespace MWRender
         {
             if (Misc::StringUtils::ciEqual(it->first, (*mRig)[mAccumRoot].mName))
             {
-                velocity = calcAnimVelocity(keys, it->second, mAccumulate, groupname);
+                velocity = calcAnimVelocity(keys, *it->second, mAccumulate, groupname);
                 break;
             }
         }
@@ -1140,7 +1151,7 @@ namespace MWRender
                 {
                     if (Misc::StringUtils::ciEqual(it->first, (*mRig)[mAccumRoot].mName))
                     {
-                        velocity = calcAnimVelocity(keys2, it->second, mAccumulate, groupname);
+                        velocity = calcAnimVelocity(keys2, *it->second, mAccumulate, groupname);
                         break;
                     }
                 }
@@ -1155,8 +1166,8 @@ namespace MWRender
     void Animation::updatePosition(float oldtime, float newtime, osg::Vec3f& position)
     {
         // Get the difference from the last update, and move the position
-        osg::Vec3f off = osg::componentMultiply(mAccumCtrl->getTranslation(newtime), mAccumulate);
-        position += off - osg::componentMultiply(mAccumCtrl->getTranslation(oldtime), mAccumulate);
+        osg::Vec3f off = osg::componentMultiply(Misc::Convert::toOsg(mAccumCtrl->translation(newtime)), mAccumulate);
+        position += off - osg::componentMultiply(Misc::Convert::toOsg(mAccumCtrl->translation(oldtime)), mAccumulate);
     }
 
     osg::Vec3f Animation::runAnimation(float duration)
@@ -1507,7 +1518,7 @@ namespace MWRender
     void Animation::addEffect(std::string_view model, std::string_view effectId, bool loop, std::string_view bonename,
         std::string_view texture, bool useAmbientLight, bool autoTransform, const std::optional<osg::Matrix>& transform)
     {
-        if (!mObjectRoot.get())
+        if (!mObjectRoot && (!mInsert || !bonename.empty()))
             return;
 
         // Early out if we already have this effect
@@ -1793,7 +1804,7 @@ namespace MWRender
 
     std::optional<osg::Matrixf> Animation::getNodeTransformRelativeToBase(int nifRecordIndex)
     {
-        if (!mObjectRoot || nifRecordIndex < 0)
+        if ((!mObjectRoot && !mNativeModel) || nifRecordIndex < 0)
             return std::nullopt;
         const auto id = bindings()->scene().record(static_cast<unsigned>(nifRecordIndex));
         if (!id)
@@ -1819,6 +1830,53 @@ namespace MWRender
         if (const auto* transform = mInsert->asTransform())
             transform->computeLocalToWorldMatrix(placement, nullptr);
         return Misc::Convert::toGlmDouble(placement) * bindings()->scene().transform(index);
+    }
+
+    PartHolderPtr Animation::mountRigid(osg::Group& parent, VFS::Path::NormalizedView model, bool bodyPart)
+    {
+        // Keep one handle for slot picking and the parent rig. Geometry stays in the shared model.
+        std::shared_ptr<const Resource::SceneModel> source;
+        try
+        {
+            source = mResourceSystem->getSceneManager()->getSceneModel(model);
+        }
+        catch (const std::exception& error)
+        {
+            Log(Debug::Warning) << "Cannot build native attachment " << model << ": " << error.what();
+            return {};
+        }
+        if (!source || !source->mTracks.empty() || !source->mSwitches.empty() || source->mBillboard)
+            return {};
+
+        glm::vec3 offset(0.f);
+        bool hasOffset = false;
+        for (size_t i = 0; i < source->mNames.size(); ++i)
+        {
+            const auto& name = source->mNames[i];
+            // These slots are themselves mount points or independently hidden subtrees.
+            if (Misc::StringUtils::ciEqual(name, "ArrowBone") || Misc::StringUtils::ciEqual(name, "Bip01 Weapon")
+                || Misc::StringUtils::ciEqual(name, "Bip01 Sheath"))
+                return {};
+            if (bodyPart && !hasOffset && Misc::StringUtils::ciEqual(name, "BoneOffset"))
+            {
+                offset = glm::vec3(source->mScene.mNodes[i].mLocal.value_or(glm::dmat4(1.))[3]);
+                hasOffset = true;
+            }
+        }
+        const bool mirrored = bodyPart && parent.getName().find("Left") != std::string::npos;
+        // A projectile's launch origin is the part handle. Preserve authored root translations.
+        if (!hasOffset && !mirrored && source->mScene.mRoots.size() == 1)
+        {
+            const auto& root = source->mScene.mNodes[source->mScene.mRoots.front()];
+            if (root.mLocal && glm::dvec3((*root.mLocal)[3]) != glm::dvec3(0.))
+                return {};
+        }
+        osg::ref_ptr<SceneUtil::PositionAttitudeTransform> handle = new SceneUtil::PositionAttitudeTransform;
+        handle->setStaticModel(std::move(source), true);
+        if (mirrored)
+            handle->setScale({ -1, 1, 1 });
+        handle->setPosition(Misc::Convert::toOsg(offset));
+        return mount(parent, *handle, model);
     }
 
     PartHolderPtr Animation::mount(osg::Group& parent, osg::Node& part, VFS::Path::NormalizedView model)
@@ -1904,9 +1962,42 @@ namespace MWRender
     // --------------------------------------------------------------------------------
 
     ObjectAnimation::ObjectAnimation(const MWWorld::Ptr& ptr, const std::string& model,
-        Resource::ResourceSystem* resourceSystem, bool animated, bool allowLight)
+        Resource::ResourceSystem* resourceSystem, bool animated, bool allowLight, bool nativeScene)
         : Animation(ptr, osg::ref_ptr<osg::Group>(ptr.getRefData().getBaseNode()), resourceSystem)
     {
+        if (nativeScene && !model.empty() && ptr.getType() != ESM::Light::sRecordId
+            && ptr.getType() != ESM4::Light::sRecordId && ptr.getClass().getEnchantment(ptr).empty())
+        {
+            std::shared_ptr<const Resource::SceneModel> source;
+            try
+            {
+                source = mResourceSystem->getSceneManager()->getSceneModel(VFS::Path::Normalized(model));
+            }
+            catch (const std::exception& error)
+            {
+                Log(Debug::Warning) << "Cannot build native instance " << model << ": " << error.what();
+            }
+            if (source)
+            {
+                auto* placement = static_cast<SceneUtil::PositionAttitudeTransform*>(mInsert.get());
+                if (animated || !source->mTracks.empty() || !source->mSwitches.empty() || source->mBillboard)
+                {
+                    mNativeModel = source->instantiate();
+                    if (mNativeModel->mBillboard)
+                        mNativeModel->mScene.mNodes.front().mMask = Mask_Billboard;
+                    placement->setStaticModel(mNativeModel, true);
+                    mBindings = std::make_shared<SceneUtil::ActorBindings>(mNativeModel);
+                    if (animated)
+                        addAnimSource(model, model);
+                    if (Settings::game().mGraphicHerbalism && ptr.getRefData().getCustomData() != nullptr
+                        && ObjectAnimation::canBeHarvested())
+                        harvest(ptr);
+                }
+                else
+                    placement->setStaticModel(source, true);
+                return;
+            }
+        }
         if (!model.empty())
         {
             setObjectRoot(model, false, false, false);
@@ -1929,7 +2020,8 @@ namespace MWRender
             visitor.remove();
         }
 
-        if (Settings::game().mDayNightSwitches && SceneUtil::hasUserDescription(mObjectRoot, Constants::NightDayLabel))
+        if (mObjectRoot && Settings::game().mDayNightSwitches
+            && SceneUtil::hasUserDescription(mObjectRoot, Constants::NightDayLabel))
         {
             AddSwitchCallbacksVisitor visitor;
             mObjectRoot->accept(visitor);
@@ -1947,6 +2039,15 @@ namespace MWRender
         const MWWorld::ContainerStore& store = ptr.getClass().getContainerStore(ptr);
         if (!store.hasVisibleItems())
         {
+            if (mNativeModel)
+            {
+                if (mNativeModel->select(Constants::HerbalismLabel, 1))
+                {
+                    mNativeModel->updateBounds();
+                    mInsert->dirtyBound();
+                }
+                return;
+            }
             HarvestVisitor visitor;
             mObjectRoot->accept(visitor);
         }
@@ -1961,7 +2062,9 @@ namespace MWRender
         if (!(ref->mBase->mFlags & ESM::Container::Organic))
             return false;
 
-        return SceneUtil::hasUserDescription(mObjectRoot, Constants::HerbalismLabel);
+        if (mNativeModel)
+            return mNativeModel->hasSwitch(Constants::HerbalismLabel);
+        return mObjectRoot && SceneUtil::hasUserDescription(mObjectRoot, Constants::HerbalismLabel);
     }
 
     // ------------------------------

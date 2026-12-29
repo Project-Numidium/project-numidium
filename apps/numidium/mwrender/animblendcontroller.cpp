@@ -5,13 +5,12 @@
 #include <components/debug/debuglog.hpp>
 #include <components/misc/convert.hpp>
 #include <components/nifosg/controller.hpp>
+#include <components/resource/scenemodel.hpp>
 #include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/animblendrules.hpp>
 #include <components/sceneutil/morphgeometry.hpp>
-#include <components/sceneutil/osgacontroller.hpp>
 
 #include <osgAnimation/Bone>
-#include <osgAnimation/UpdateBone>
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -147,15 +146,18 @@ namespace MWRender
         struct Transition
         {
             AnimBlendStateData mState;
-            osg::ref_ptr<SceneUtil::KeyframeController> mTrack;
+            std::shared_ptr<const Resource::AnimationTrack> mTrack;
+            std::shared_ptr<SceneUtil::ControllerSource> mClock;
             EasingFn mEasing = Easings::sineOut;
             float mDuration = 0;
             std::optional<double> mStart;
 
-            void bind(SceneUtil::KeyframeController& track, const AnimBlendStateData& state,
+            void bind(std::shared_ptr<const Resource::AnimationTrack> track,
+                std::shared_ptr<SceneUtil::ControllerSource> clock, const AnimBlendStateData& state,
                 const SceneUtil::AnimBlendRules* rules)
             {
-                if (mTrack == &track && mState.mGroupname == state.mGroupname && mState.mStartKey == state.mStartKey)
+                mClock = std::move(clock);
+                if (mTrack == track && mState.mGroupname == state.mGroupname && mState.mStartKey == state.mStartKey)
                     return;
                 mDuration = 0;
                 mStart.reset();
@@ -174,7 +176,7 @@ namespace MWRender
                             Log(Debug::Warning) << "Unknown animation easing " << rule->mEasing;
                     }
                 }
-                mTrack = &track;
+                mTrack = std::move(track);
                 mState = state;
             }
 
@@ -252,9 +254,9 @@ namespace MWRender
             bool mActive = false;
             bool mAccumulate = false;
             bool mBone = false;
+            const Resource::SceneModel::Channel* mNative = nullptr;
             std::vector<std::shared_ptr<RotateController>> mRotations;
             std::vector<AuthoredTrack> mAuthored;
-            Channel* mDriver = nullptr;
 
             Channel(Index index, const glm::dmat4& matrix)
                 : mIndex(index)
@@ -305,6 +307,13 @@ namespace MWRender
 
         void adoptTracks()
         {
+            if (const auto* model = mBindings.model())
+            {
+                for (const auto& track : model->mTracks)
+                    channel(mBindings.order()[track.mIndex]).mNative = &track;
+                mRevision = mBindings.revision();
+                return;
+            }
             const auto& scene = mBindings.scene();
             std::erase_if(mChannels, [&](const auto& pair) { return !scene.contains(pair.second.mIndex); });
             for (const auto id : mBindings.order())
@@ -321,8 +330,6 @@ namespace MWRender
                         channel(id).mAuthored.push_back(std::move(*track));
                         node->removeUpdateCallback(cb);
                     }
-                    else if (bone && dynamic_cast<osgAnimation::UpdateBone*>(cb.get()))
-                        node->removeUpdateCallback(cb);
                     cb = next;
                 }
                 if (bone)
@@ -336,42 +343,33 @@ namespace MWRender
             mOrder.clear();
             if (mRevision != mBindings.revision())
                 adoptTracks();
-            const auto& scene = mBindings.scene();
             for (const auto id : mBindings.order())
             {
                 const auto found = mChannels.find(id.mSlot);
                 if (found == mChannels.end())
                     continue;
                 auto& item = found->second;
-                item.mDriver = item.mActive ? &item : nullptr;
-                if (item.mBone && !item.mDriver)
-                {
-                    for (auto parent = scene.parent(id); parent; parent = scene.parent(parent))
-                    {
-                        const auto it = mChannels.find(parent.mSlot);
-                        if (it != mChannels.end() && it->second.mDriver)
-                        {
-                            item.mDriver = it->second.mDriver;
-                            break;
-                        }
-                    }
-                }
-                if (!item.mDriver || !item.mDriver->mBlend.mStart)
+                if (!item.mActive || !item.mBlend.mStart)
                     item.mFrom = item.mLocal;
-                if (item.mBone || item.mActive || !item.mAuthored.empty() || !item.mRotations.empty())
+                if (item.mNative || item.mBone || item.mActive || !item.mAuthored.empty() || !item.mRotations.empty())
                     mOrder.push_back(&item);
             }
             mDirty = false;
         }
 
-        void update(Channel& item, double time, const glm::vec3& accumulate)
+        void update(Channel& item, double time, const glm::vec3& accumulate, float clipTime)
         {
             auto* node = mBindings.node(item.mIndex);
             const auto& scene = mBindings.scene();
             const auto parent = scene.parent(item.mIndex);
             auto& pose = item.mLocal;
             double roll = 0.;
-            bool transformed = item.mDriver || item.mBone || !item.mRotations.empty();
+            bool transformed = item.mNative || item.mActive || item.mBone || !item.mRotations.empty();
+            if (item.mNative)
+            {
+                const float input = item.mNative->mAutoPlay ? static_cast<float>(time) : clipTime;
+                pose.apply(item.mNative->mTrack.sample(input, pose.mScale));
+            }
             const auto sampleAuthored = [&](const auto& track) {
                 using T = std::decay_t<decltype(track)>;
                 if constexpr (std::is_same_v<T, LookAt>)
@@ -413,26 +411,10 @@ namespace MWRender
                 std::visit(sampleAuthored, track);
             if (!transformed)
                 return;
-            if (item.mDriver)
+            if (item.mActive)
             {
-                auto& transition = item.mDriver->mBlend;
-                const float input = transition.mTrack->inputAt(time);
-                Render::KeyTransform key;
-                if (auto* nif = dynamic_cast<NifOsg::KeyframeController*>(transition.mTrack.get()))
-                {
-                    if (item.mActive)
-                        key = nif->sample(input);
-                }
-                else if (auto* dae = dynamic_cast<SceneUtil::OsgAnimationController*>(transition.mTrack.get()))
-                {
-                    if (const auto matrix = dae->sample(input, node->getName()))
-                    {
-                        const LocalPose sample(Misc::Convert::toGlm(*matrix));
-                        key.mTranslation = sample.mTranslation;
-                        key.mRotation = sample.mRotation;
-                        pose.mScale = sample.mScale;
-                    }
-                }
+                auto& transition = item.mBlend;
+                auto key = transition.mTrack->sample(transition.mClock->getValue(time), pose.mScale);
                 const float factor = transition.factor(time);
                 if (factor != 1.f)
                     key = Render::blendKey(key, item.mFrom.mTranslation, item.mFrom.mRotation, factor);
@@ -481,11 +463,12 @@ namespace MWRender
         mImpl->mDirty = true;
     }
 
-    void AnimationPose::bind(Index id, SceneUtil::KeyframeController& track, const AnimBlendStateData& state,
+    void AnimationPose::bind(Index id, std::shared_ptr<const Resource::AnimationTrack> track,
+        std::shared_ptr<SceneUtil::ControllerSource> clock, const AnimBlendStateData& state,
         const SceneUtil::AnimBlendRules* rules, bool accumulate)
     {
         auto& item = mImpl->channel(id);
-        item.mBlend.bind(track, state, rules);
+        item.mBlend.bind(std::move(track), std::move(clock), state, rules);
         item.mActive = true;
         item.mAccumulate = accumulate;
         mImpl->mDirty = true;
@@ -502,11 +485,11 @@ namespace MWRender
         return item.mRotations.emplace_back(std::make_shared<RotateController>());
     }
 
-    void AnimationPose::update(double time, const glm::vec3& accumulate)
+    void AnimationPose::update(double time, const glm::vec3& accumulate, float clipTime)
     {
         if (mImpl->mDirty || mImpl->mRevision != mImpl->mBindings.revision())
             mImpl->rebuild();
         for (auto* item : mImpl->mOrder)
-            mImpl->update(*item, time, accumulate);
+            mImpl->update(*item, time, accumulate, clipTime);
     }
 }

@@ -170,6 +170,9 @@ namespace SceneUtil
         {
             osg::ref_ptr<osg::Node> mSource;
             osg::Group* mGroup = nullptr;
+            PositionAttitudeTransform* mPlacement = nullptr;
+            std::shared_ptr<const Render::StaticModel> mModel;
+            std::uint64_t mFirstId = 0;
             osg::Transform* mTransform = nullptr;
             osg::Switch* mSwitch = nullptr;
             osg::Sequence* mSequence = nullptr;
@@ -186,6 +189,7 @@ namespace SceneUtil
             Binding(osg::Node& source, Render::SceneNode& node)
                 : mSource(&source)
                 , mGroup(source.asGroup())
+                , mPlacement(dynamic_cast<PositionAttitudeTransform*>(&source))
                 , mTransform(source.asTransform())
                 , mSwitch(dynamic_cast<osg::Switch*>(&source))
                 , mSequence(dynamic_cast<osg::Sequence*>(&source))
@@ -528,6 +532,12 @@ namespace SceneUtil
         Render::Hierarchy mScene;
         std::vector<osg::ref_ptr<osg::Node>> mRoots;
         std::vector<Binding> mBindings;
+        struct NativeRange
+        {
+            size_t mParent;
+            size_t mFirst;
+        };
+        std::vector<NativeRange> mNative;
         std::unordered_map<const osg::Node*, size_t> mIndex;
         std::uint64_t mNextId = 1;
         bool mDirty = false;
@@ -544,9 +554,13 @@ namespace SceneUtil
                 if (!group)
                     continue;
                 const auto& children = mScene.mNodes[i].mChildren;
-                if (group->getNumChildren() != children.size())
+                const auto& binding = mBindings[i];
+                if (binding.mPlacement && binding.mPlacement->presentedModel() != binding.mModel)
                     return true;
-                for (unsigned j = 0; j < children.size(); ++j)
+                const size_t roots = binding.mModel ? binding.mModel->mScene.mRoots.size() : 0;
+                if (group->getNumChildren() + roots != children.size())
+                    return true;
+                for (unsigned j = 0; j < group->getNumChildren(); ++j)
                     if (mBindings[children[j].mIndex].mSource.get() != group->getChild(j))
                         return true;
             }
@@ -587,6 +601,41 @@ namespace SceneUtil
                         const auto child = add(*group->getChild(j));
                         next.mScene.mNodes[i].mChildren.push_back({ child });
                     }
+            // Append native trees after the compatibility prefix. Only the placement is
+            // a simulation object. Meshes and textures remain shared across instances.
+            for (size_t i = 0; i < next.mBindings.size(); ++i)
+            {
+                auto& binding = next.mBindings[i];
+                if (!binding.mPlacement)
+                    continue;
+                auto model = binding.mPlacement->presentedModel();
+                if (model != binding.mModel)
+                {
+                    binding.mModel = model;
+                    binding.mFirstId = mNextId;
+                    if (model)
+                        mNextId += model->mScene.mNodes.size();
+                }
+                if (!model)
+                    continue;
+                auto& nodes = next.mScene.mNodes;
+                const auto first = nodes.size();
+                next.mNative.push_back({ i, first });
+                for (const auto root : model->mScene.mRoots)
+                    nodes[i].mChildren.push_back({ first + root });
+                for (const auto& source : model->mScene.mNodes)
+                {
+                    auto& target = nodes.emplace_back();
+                    target.mId = binding.mFirstId + nodes.size() - first - 1;
+                    target.mAbsolute = source.mAbsolute;
+                    target.mMesh = source.mMesh;
+                    if (source.mSurface)
+                        target.mSurface = std::make_unique<Render::Surface>(*source.mSurface);
+                    for (const auto& edge : source.mChildren)
+                        target.mChildren.push_back({ first + edge.mIndex, edge.mEnabled });
+                }
+            }
+            mNative = std::move(next.mNative);
             mScene = std::move(next.mScene);
             mBindings = std::move(next.mBindings);
             mIndex = std::move(next.mIndex);
@@ -602,11 +651,26 @@ namespace SceneUtil
                 mBindings[i].refresh(mScene.mNodes[i], frame, mScene.mMask);
             for (auto index : mScene.mRoots)
                 mScene.mNodes[index].mBounds = bounds(*mBindings[index].mSource);
+            for (const auto& range : mNative)
+            {
+                const auto& model = mBindings[range.mParent].mModel->mScene;
+                for (size_t i = 0; i < model.mNodes.size(); ++i)
+                {
+                    auto& target = mScene.mNodes[range.mFirst + i];
+                    target.mLocal = model.mNodes[i].mLocal;
+                    target.mMask = model.mNodes[i].mMask;
+                    const auto& children = model.mNodes[i].mChildren;
+                    for (size_t j = 0; j < children.size(); ++j)
+                        target.mChildren[j].mEnabled = children[j].mEnabled;
+                }
+            }
             if (!mSimulated)
                 return;
             mClock.setFrameStamp(simulation);
             mClock.setTraversalNumber(frame);
             mScene.traverse([&](size_t index, Render::ScenePath path, const glm::dmat4&) {
+                if (index >= mBindings.size())
+                    return;
                 auto& binding = mBindings[index];
                 if (binding.mSkeleton)
                     binding.mSkeleton->markVisible(frame);
@@ -674,7 +738,15 @@ namespace SceneUtil
 
     osg::Node* SceneBinding::source(std::size_t index) const
     {
-        return mImpl->mBindings.at(index).mSource.get();
+        if (index < mImpl->mBindings.size())
+            return mImpl->mBindings[index].mSource.get();
+        for (const auto& range : mImpl->mNative)
+        {
+            const auto& owner = mImpl->mBindings[range.mParent];
+            if (index >= range.mFirst && index - range.mFirst < owner.mModel->mScene.mNodes.size())
+                return owner.mSource.get();
+        }
+        return nullptr;
     }
 
     std::uint64_t SceneBinding::id(const osg::Node* node) const

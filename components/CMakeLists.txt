@@ -262,7 +262,7 @@ add_component_dir (vfs
     )
 
 add_component_dir (resource
-    scenemanager keyframemanager imagemanager animblendrulesmanager collisionshape collisionshapemanager colladacollision model niffilemanager objectcache resourcesystem
+    scenemanager keyframemanager imagemanager animblendrulesmanager collisionshape collisionshapemanager colladacollision model scenemodel niffilemanager objectcache resourcesystem
     resourcemanager animation errormarker cachestats bgsmfilemanager sptfilemanager
     )
 
@@ -278,8 +278,8 @@ string(REGEX REPLACE "(..)" "0x\\1," error_marker_bytes "${error_marker_hex}")
 configure_file(resource/markerbytes.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/resource/markerbytes.hpp" @ONLY)
 
 add_component_dir (asset collada)
-# Keep importer headers private to the Collada reader and its two consumers.
-set_source_files_properties(asset/collada.cpp resource/colladacollision.cpp sceneutil/colladascene.cpp
+# Keep importer headers private to the Collada reader and its consumers.
+set_source_files_properties(asset/collada.cpp resource/animation.cpp resource/colladacollision.cpp resource/scenemodel.cpp sceneutil/colladascene.cpp
     PROPERTIES INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:assimp,INTERFACE_INCLUDE_DIRECTORIES>")
 if(NOT TARGET pugixml::pugixml)
     FetchContent_GetProperties(numidium_assimp SOURCE_DIR assimp_source)
@@ -293,7 +293,7 @@ add_component_dir (sceneutil
     renderdata
     clone attach visitor util statesetupdater stateupdater controller skeleton riggeometry morphgeometry lightcontroller
     lightmanager lightutil positionattitudetransform workqueue pathgridutil waterutil optimizer
-    detourdebugdraw navmesh agentpath animblendrules recastmesh osgacontroller
+    detourdebugdraw navmesh agentpath animblendrules recastmesh
     screencapture depth color riggeometryosgaextension extradata unrefqueue lightcommon
     cullsafeboundsvisitor keyframe nodecallback templateref textkeymap userdata glextensions fog texmat material
     billboardgeometry viewportprojection

@@ -23,10 +23,11 @@
 
 #include <components/debug/debuglog.hpp>
 
-
 #include <components/resource/imagemanager.hpp>
 #include <components/resource/keyframemanager.hpp>
+#include <components/resource/niffilemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
+#include <components/resource/scenemodel.hpp>
 
 #include <components/shader/removedalphafunc.hpp>
 #include <components/shader/shadermanager.hpp>
@@ -1303,6 +1304,26 @@ namespace MWRender
         return mFieldOfViewOverridden ? mFieldOfViewOverridden : mFieldOfView;
     }
 
+    namespace
+    {
+        std::shared_ptr<const Render::StaticModel> modelForBounds(
+            Resource::ResourceSystem& resources, VFS::Path::NormalizedView path)
+        {
+            try
+            {
+                if (path.extension() == VFS::Path::ExtensionView("nif"))
+                    if (auto cached = resources.getNifFileManager()->getStaticModel(path))
+                        return cached;
+                return resources.getSceneManager()->getSceneModel(path);
+            }
+            catch (const std::exception&)
+            {
+                // The legacy template loader supplies the configured missing-model marker.
+                return {};
+            }
+        }
+    }
+
     osg::Vec3f RenderingManager::getHalfExtents(const MWWorld::ConstPtr& object) const
     {
         osg::Vec3f halfExtents(0, 0, 0);
@@ -1310,6 +1331,8 @@ namespace MWRender
         if (modelName.empty())
             return halfExtents;
 
+        if (auto model = modelForBounds(*mResourceSystem, modelName))
+            return Misc::Convert::toOsg(glm::vec3((model->mMax - model->mMin) * 0.5));
         osg::ref_ptr<const osg::Node> node = mResourceSystem->getSceneManager()->getTemplate(modelName);
         const auto bounds = SceneUtil::sceneBounds(*node, ~(Mask_ParticleSystem | Mask_Effect));
 
@@ -1338,6 +1361,29 @@ namespace MWRender
 
             if (model.empty())
                 return {};
+
+            if (!ptr.getClass().isActor())
+            {
+                if (auto data = modelForBounds(*mResourceSystem, model))
+                {
+                    const auto& position = ptr.getCellRef().getPosition();
+                    const auto& angles = position.rot;
+                    const auto rotation = glm::angleAxis(-double(angles[2]), glm::dvec3(0, 0, 1))
+                        * glm::angleAxis(-double(angles[1]), glm::dvec3(0, 1, 0))
+                        * glm::angleAxis(-double(angles[0]), glm::dvec3(1, 0, 0));
+                    const auto center = glm::dvec3(Misc::Convert::toGlm(position.asVec3()));
+                    osg::BoundingBox result;
+                    for (unsigned i = 0; i < 8; ++i)
+                    {
+                        glm::dvec3 p;
+                        for (unsigned axis = 0; axis < 3; ++axis)
+                            p[axis] = (i & (1u << axis) ? data->mMax : data->mMin)[axis];
+                        result.expandBy(Misc::Convert::toOsg(
+                            glm::vec3(center + rotation * (p * double(ptr.getCellRef().getScale())))));
+                    }
+                    return result;
+                }
+            }
 
             rootNode = new SceneUtil::PositionAttitudeTransform;
             // Hack even used by osg internally, osg's NodeVisitor won't accept const qualified nodes
