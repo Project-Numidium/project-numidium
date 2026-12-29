@@ -66,6 +66,9 @@ def run(binary, data, profile, direct=False, occlusion=True, bound=False, requir
     if (direct and batches) or (not direct and not any(int(n) > int(g) for n, _, g in batches)):
         raise SystemExit(f"Unexpected page grouping in {log}. "
                          "The comparison requires multiDrawIndirect and drawIndirectFirstInstance")
+    terrain = re.findall(r"(\d+) new terrain layers in (\d+) passes", text)
+    if not any(int(layers) > int(passes) > 0 for layers, passes in terrain):
+        raise SystemExit(f"Missing terrain layer batching in {log}")
     indexed = re.findall(r"VSG indexed materials: (\d+) in (\d+) tables", text)
     compact = "VSG compact indirect groups:" in text
     if (direct or bound) and (indexed or compact):

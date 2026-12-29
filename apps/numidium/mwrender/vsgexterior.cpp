@@ -96,18 +96,24 @@ namespace MWRender
             }
         };
 
-        Image blendMap(const Terrain::BlendMap* source)
+        constexpr unsigned layersPerPass = 4;
+
+        Image blendMap(std::span<const Terrain::LandLayer> layers)
         {
-            auto pixels = vsg::ubyteArray2D::create(source ? source->mWidth : 1, source ? source->mHeight : 1);
-            pixels->properties.format = VK_FORMAT_R8_UNORM;
-            if (source)
+            const unsigned width = layers.empty() ? 1 : layers.front().mBlend.mWidth;
+            const unsigned height = layers.empty() ? 1 : layers.front().mBlend.mHeight;
+            auto pixels = vsg::ubvec4Array2D::create(width, height, vsg::ubvec4{});
+            pixels->properties.format = VK_FORMAT_R8G8B8A8_UNORM;
+            if (layers.empty())
+                pixels->begin()->r = 255;
+            for (size_t channel = 0; channel < layers.size(); ++channel)
             {
-                if (source->mPixels.size() != pixels->dataSize())
+                const auto& mask = layers[channel].mBlend;
+                if (mask.mWidth != width || mask.mHeight != height || mask.mPixels.size() != pixels->size())
                     throw std::runtime_error("Invalid blend map dimensions");
-                std::memcpy(pixels->dataPointer(), source->mPixels.data(), pixels->dataSize());
+                for (size_t i = 0; i < mask.mPixels.size(); ++i)
+                    (*pixels)[i][channel] = mask.mPixels[i];
             }
-            else
-                *pixels->begin() = 255;
             auto sampler = vsg::Sampler::create();
             sampler->addressModeU = sampler->addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
             return vsg::ImageInfo::create(sampler, pixels);
@@ -150,7 +156,7 @@ namespace MWRender
             if (land)
             {
                 auto& attachment = blend->attachments.front();
-                attachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+                attachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
                 attachment.dstColorBlendFactor = additive ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ZERO;
             }
             auto depth = vsg::DepthStencilState::create();
@@ -193,7 +199,7 @@ namespace MWRender
         vsg::ref_ptr<vsg::DescriptorBuffer> mLights;
         vsg::ref_ptr<vsg::PipelineLayout> mLayout, mSkyLayout;
         Pipeline mBase, mAdd, mSurface;
-        Image mWhite = blendMap(nullptr);
+        Image mWhite = blendMap({});
         std::string mCurrent, mNext;
         std::array<std::string_view, 2> mPhases{};
         bool mDrawWater = false, mDrawSky = false, mUnderwater = false;
@@ -211,11 +217,13 @@ namespace MWRender
                 bindings.push_back(
                     { i, i < 2 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
                         VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr });
+            bindings[2].descriptorCount = layersPerPass;
             mLayout = vsg::PipelineLayout::create(
                 vsg::DescriptorSetLayouts{ environmentLayout(), vsg::DescriptorSetLayout::create(bindings) },
                 vsg::PushConstantRanges{ { VK_SHADER_STAGE_VERTEX_BIT, 0, 128 } });
             mBase = pipeline(mLayout, terrain_vert, terrain_frag, true, false);
             mAdd = pipeline(mLayout, terrain_vert, terrain_frag, true, true);
+            bindings[2].descriptorCount = 1;
             for (uint32_t i = 4; i < 8; ++i)
                 bindings.push_back(
                     { i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr });
@@ -229,10 +237,11 @@ namespace MWRender
             mRoot->addChild(mObjects);
         }
 
-        vsg::ref_ptr<vsg::StateGroup> pass(Pipeline program, vsg::ref_ptr<vsg::vec4Array> params, Image map, Image mask)
+        vsg::ref_ptr<vsg::StateGroup> pass(
+            Pipeline program, vsg::ref_ptr<vsg::vec4Array> params, const vsg::ImageInfoList& maps, Image mask)
         {
             vsg::Descriptors bindings{ mLights, vsg::DescriptorBuffer::create(params, 1),
-                vsg::DescriptorImage::create(map, 2), vsg::DescriptorImage::create(mask, 3) };
+                vsg::DescriptorImage::create(maps, 2), vsg::DescriptorImage::create(mask, 3) };
             const bool sky = program == mSurface;
             if (sky)
             {
@@ -257,7 +266,7 @@ namespace MWRender
             return state;
         }
 
-        vsg::ref_ptr<vsg::Node> tile(const Terrain::LandTile& mesh)
+        vsg::ref_ptr<vsg::Node> tile(const Terrain::LandTile& mesh, size_t& layers, size_t& draws)
         {
             const auto count = mesh.mCount;
             auto indices = vsg::uintArray::create(static_cast<unsigned>(mesh.mIndices.size()));
@@ -273,21 +282,36 @@ namespace MWRender
             // Only one draw is needed for depth. The color pass clips each region in the shader.
             auto passes = vsg::Switch::create();
             model->addChild(passes);
-            for (const auto& layer : mesh.mLayers)
+            std::span<const Terrain::LandLayer> remaining(mesh.mLayers);
+            while (!remaining.empty())
             {
+                const auto& layer = remaining.front();
+                size_t size = 1;
+                while (size < layersPerPass && size < remaining.size() && !remaining[size].mBase
+                    && remaining[size].mBlend.mWidth == layer.mBlend.mWidth
+                    && remaining[size].mBlend.mHeight == layer.mBlend.mHeight && !layer.mBlend.mPixels.empty())
+                    ++size;
+                const auto group = remaining.first(size);
+                remaining = remaining.subspan(size);
+                vsg::ImageInfoList maps;
+                for (const auto& item : group)
+                    maps.push_back(mTextures.load(item.mDiffuse));
+                maps.resize(layersPerPass, maps.front());
                 auto params = vsg::vec4Array::create(3u);
                 (*params)[2] = vsg::vec4{ mesh.mGrid.x, mesh.mGrid.y, mesh.mGrid.z,
                     float(mBorders) + 2.f * float(mDebugChunks) };
                 (*params)[0] = vsg::vec4{ float(layer.mX), float(layer.mY), float(mesh.mRegions), mesh.mRepeat };
                 const float nudge = mesh.mCentered ? 0.f : .25f / mesh.mRepeat;
                 (*params)[1] = vsg::vec4{ nudge, -nudge, mesh.mCentered ? 1.f : mesh.mRepeat / (mesh.mRepeat + 1.f),
-                    float(!layer.mBase) };
-                auto state = pass(layer.mBase ? mBase : mAdd, params, mTextures.load(layer.mDiffuse),
-                    layer.mBlend.mPixels.empty() ? mWhite : blendMap(&layer.mBlend));
+                    layer.mBase ? float(size) : -float(size) };
+                auto state = pass(
+                    layer.mBase ? mBase : mAdd, params, maps, layer.mBlend.mPixels.empty() ? mWhite : blendMap(group));
                 state->addChild(draw);
                 passes->addChild(
                     passes->children.empty() ? vsg::MASK_ALL : colorViews | sceneMask(ScenePass::Map), state);
             }
+            layers += mesh.mLayers.size();
+            draws += passes->children.size();
             const auto& center = mesh.mCenter;
             return vsg::CullNode::create(vsg::dsphere(center.x, center.y, center.z, mesh.mRadius), model);
         }
@@ -340,7 +364,7 @@ namespace MWRender
                 if (sky)
                 {
                     auto base = clouds ? mTextures.load(mCurrent) : mTextures.texture(nullptr, false);
-                    auto state = pass(mSurface, mSkyData, base, mNext.empty() ? base : mTextures.load(mNext));
+                    auto state = pass(mSurface, mSkyData, { base }, mNext.empty() ? base : mTextures.load(mNext));
                     state->addChild(SkyMesh().draw(frame, clouds));
                     mClouds->addChild(state);
                 }
@@ -441,7 +465,7 @@ namespace MWRender
                 mImmediate = true;
             decltype(mTiles) next;
             mLand->children.clear();
-            size_t reused = 0;
+            size_t reused = 0, layers = 0, draws = 0;
             const auto pages = mView.tiles();
             for (size_t index = 0; index < pages.size(); ++index)
             {
@@ -455,7 +479,7 @@ namespace MWRender
                     ++reused;
                 }
                 else
-                    node = tile(mView.tile(*mWorld, index));
+                    node = tile(mView.tile(*mWorld, index), layers, draws);
                 if (mMask & Mask_Terrain)
                     mLand->addChild(node);
             }
@@ -481,7 +505,8 @@ namespace MWRender
             }
             mTextures.prune();
             Log(Debug::Verbose) << "VSG terrain: " << mLand->children.size() << " chunks, " << reused << " reused, "
-                                << pages.size() << " object pages, " << mTextures.size() << " textures";
+                                << pages.size() << " object pages, " << mTextures.size() << " textures, " << layers
+                                << " new terrain layers in " << draws << " passes";
             return true;
         }
     };

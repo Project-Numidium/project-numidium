@@ -11,31 +11,43 @@ layout(set=1,binding=0) uniform Lighting
     vec4 lights[256];
 } scene;
 layout(set=1,binding=1) uniform Tile { vec4 uv; vec4 blend; vec4 grid; } tile;
-layout(set=1,binding=2) uniform sampler2D diffuseMap;
+layout(set=1,binding=2) uniform sampler2D diffuseMap[4];
 layout(set=1,binding=3) uniform sampler2D blendMap;
 
 #ifndef LOCAL_MAP
 #include "environment.glsl"
 #endif
 
+vec3 layerColor(vec3 value)
+{
+#ifdef LOCAL_MAP
+    return value;
+#else
+    return encode(value);
+#endif
+}
+
 void main()
 {
     // Larger LOD meshes share their stitched index buffer across the cell-sized material regions.
     vec2 local = st * tile.uv.z - tile.uv.xy;
     vec2 tex = local * tile.uv.w;
-    vec4 base = texture(diffuseMap, tex);
+    vec2 dx = dFdx(tex), dy = dFdy(tex);
     vec2 coord = (local - .5 + tile.blend.xy) * tile.blend.z + .5;
-    float weight = texture(blendMap, coord).r;
+    vec4 weights = texture(blendMap, coord);
+    float count = abs(tile.blend.w);
 #ifndef LOCAL_MAP
     vec3 position = (atmosphere.toMain*vec4(eye,1)).xyz;
     vec3 plane = cross(dFdx(position),dFdy(position));
     plane /= max(length(plane),1e-12);
 #endif
     if (any(lessThan(local,vec2(0))) || any(greaterThanEqual(local,vec2(1)))) discard;
-    if (tile.blend.w > 0 && weight == 0) discard;
+    if (tile.blend.w < 0 && !any(greaterThan(weights,vec4(0)))) discard;
     vec3 normal = normalize(n);
 #ifdef LOCAL_MAP
-    outColor = vec4(base.rgb*tint*(.3 + .7*max(dot(normal,normalize(vec3(-.3,-.3,.7))),0)), tile.blend.w>0 ? weight : 1);
+    if (tile.blend.w > 0) weights.r = 1;
+    vec3 scale = tint*(.3 + .7*max(dot(normal,normalize(vec3(-.3,-.3,.7))),0));
+    vec3 offset = vec3(0);
 #else
     normal = mat3(atmosphere.toMain)*normal;
     float cosine = max(dot(normal,scene.directionCount.xyz),0);
@@ -52,7 +64,17 @@ void main()
         light += scene.lights[2*i+1].rgb * (fade*fade/max(.001,3*d)) * max(dot(normal,normalize(delta)),0);
         if (--remaining == 0) break;
     }
-    vec3 color = base.rgb*clampLighting(tint*light);
+    Fog fog = computeFog(eye,false,gl_FragCoord.xy*atmosphere.viewport.xy);
+    vec3 scale = clampLighting(tint*light)*fog.scale;
+    vec3 offset = fog.offset;
+#endif
+    // Constant sampler indices also work without descriptor indexing. Apply
+    // the output transfer function to each layer before weighting it.
+    vec3 color = layerColor(textureGrad(diffuseMap[0],tex,dx,dy).rgb*scale+offset)*weights.r;
+    if (count > 1) color += layerColor(textureGrad(diffuseMap[1],tex,dx,dy).rgb*scale+offset)*weights.g;
+    if (count > 2) color += layerColor(textureGrad(diffuseMap[2],tex,dx,dy).rgb*scale+offset)*weights.b;
+    if (count > 3) color += layerColor(textureGrad(diffuseMap[3],tex,dx,dy).rgb*scale+offset)*weights.a;
+#ifndef LOCAL_MAP
     if (tile.grid.w > 0)
     {
         vec2 cell = tile.grid.xy+st*tile.grid.z;
@@ -64,6 +86,6 @@ void main()
         if (mod(tile.grid.w,2) > 0 && min(cellEdge.x,cellEdge.y) < 1)
             color = vec3(1,1,0);
     }
-    outColor = vec4(fogged(color,eye,false),weight);
 #endif
+    outColor = vec4(color,1);
 }
