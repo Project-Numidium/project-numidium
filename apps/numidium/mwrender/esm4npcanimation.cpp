@@ -22,44 +22,6 @@
 
 namespace MWRender
 {
-    std::unordered_set<VFS::Path::Normalized, VFS::Path::Hash, std::equal_to<>> getESM4ActorModels(
-        const MWWorld::ESMStore& store)
-    {
-        std::unordered_set<VFS::Path::Normalized, VFS::Path::Hash, std::equal_to<>> modelPaths{};
-        const auto getMeshPath
-            = [](const auto& path) { return Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(path)); };
-
-        const auto addModel = [&](const ESM::Path& model) {
-            if (!model.empty())
-                modelPaths.insert(getMeshPath(model.getNormalized()));
-        };
-        const auto addParts = [&](const std::vector<ESM4::Race::BodyPart>& parts) {
-            for (const ESM4::Race::BodyPart& part : parts)
-                if (!part.mMesh.empty())
-                    modelPaths.insert(getMeshPath(part.mMesh));
-        };
-
-        for (const ESM4::Npc& npc : store.get<ESM4::Npc>())
-            addModel(npc.mModel);
-        for (const ESM4::Creature& creature : store.get<ESM4::Creature>())
-            addModel(creature.mModel);
-        for (const ESM4::Race& race : store.get<ESM4::Race>())
-        {
-            addModel(race.mModelMale);
-            addModel(race.mModelFemale);
-            addParts(race.mHeadParts);
-            addParts(race.mHeadPartsFemale);
-            addParts(race.mBodyPartsMale);
-            addParts(race.mBodyPartsFemale);
-        }
-        for (const ESM4::Hair& hair : store.get<ESM4::Hair>())
-            addModel(hair.mModel);
-        for (const ESM4::HeadPart& headPart : store.get<ESM4::HeadPart>())
-            addModel(headPart.mModel);
-
-        return modelPaths;
-    }
-
     ESM4NpcAnimation::ESM4NpcAnimation(const MWWorld::Ptr& ptr, std::shared_ptr<SceneUtil::Placement> parentNode,
         Resource::ResourceSystem* resourceSystem)
         : Animation(ptr, std::move(parentNode), resourceSystem)

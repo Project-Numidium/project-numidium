@@ -5,8 +5,6 @@
 #include <components/detournavigator/guardednavmeshcacheitem.hpp>
 #include <components/detournavigator/navmeshcacheitem.hpp>
 #include <components/detournavigator/settings.hpp>
-#include <components/resource/resourcesystem.hpp>
-#include <components/resource/scenemanager.hpp>
 #include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/detourdebugdraw.hpp>
 #include <components/sceneutil/navmesh.hpp>
@@ -18,8 +16,6 @@
 #include <osg/StateSet>
 
 #include <DetourNavMesh.h>
-
-#include "../mwbase/environment.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -165,7 +161,6 @@ namespace MWRender
                 }
                 group->setNodeMask(Mask_Debug);
                 group->setStateSet(mGroupStateSet);
-                MWBase::Environment::get().getResourceSystem()->getSceneManager()->recreateShaders(group, "debug");
                 updatedTiles.emplace_back(position, Tile{ version, std::move(group) });
             }
 

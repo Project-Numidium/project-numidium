@@ -16,8 +16,8 @@
 #include <components/esm3/loadbody.hpp>
 #include <components/esm3/mappings.hpp>
 #include <components/misc/resourcehelpers.hpp>
+#include <components/resource/editorscenemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
-#include <components/resource/scenemanager.hpp>
 #include <components/sceneutil/attach.hpp>
 #include <components/sceneutil/skeleton.hpp>
 
@@ -82,7 +82,7 @@ namespace CSVRender
 
     void Actor::loadSkeleton(const std::string& model)
     {
-        auto sceneMgr = mData.getResourceSystem()->getSceneManager();
+        auto sceneMgr = mData.getResourceSystem()->getEditorSceneManager();
 
         osg::ref_ptr<osg::Node> temp = sceneMgr->getInstance(VFS::Path::toNormalized(model));
         mSkeleton = dynamic_cast<SceneUtil::Skeleton*>(temp.get());
@@ -108,7 +108,7 @@ namespace CSVRender
 
     void Actor::attachBodyPart(ESM::PartReferenceType type, const std::string& mesh)
     {
-        auto sceneMgr = mData.getResourceSystem()->getSceneManager();
+        auto sceneMgr = mData.getResourceSystem()->getEditorSceneManager();
 
         // Attach to skeleton
         std::string boneName = ESM::getBoneName(type);

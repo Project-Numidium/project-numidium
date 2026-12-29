@@ -34,6 +34,7 @@ vec3 highlights(vec3 eye, vec3 normal)
 {
     vec3 specular = vec3(0);
     vec3 reflection = reflect(normalize(eye),normal);
+    int remaining = int(scene.sun.w);
     for (int i=0; i<int(scene.directionCount.w); ++i)
     {
         vec4 light = scene.lights[2*i];
@@ -44,6 +45,7 @@ vec3 highlights(vec3 eye, vec3 normal)
         float fade = 1-edge*edge;
         specular += max(scene.lights[2*i+1].rgb,vec3(0)) * (fade*fade/max(.001,3*d))
             * pow(max(0,dot(reflection,normalize(delta))),256);
+        if (--remaining == 0) break;
     }
     return 1.5*specular;
 }

@@ -8,7 +8,7 @@
 
 namespace Resource
 {
-    class SceneManager;
+    class EditorSceneManager;
 }
 
 namespace Terrain
@@ -24,7 +24,7 @@ namespace Terrain
     public:
         typedef std::map<std::pair<int, int>, osg::ref_ptr<osg::Node>> CellGrid;
 
-        CellBorder(Terrain::World* world, osg::Group* root, int borderMask, Resource::SceneManager* sceneManager);
+        CellBorder(Terrain::World* world, osg::Group* root, int borderMask, Resource::EditorSceneManager* sceneManager);
 
         void createCellBorderGeometry(int x, int y);
         void destroyCellBorderGeometry(int x, int y);
@@ -35,12 +35,12 @@ namespace Terrain
         void destroyCellBorderGeometry();
 
         static osg::ref_ptr<osg::Group> createBorderGeometry(float x, float y, float size, Storage* terrain,
-            Resource::SceneManager* sceneManager, int mask, ESM::RefId worldspace, float offset = 10.0,
+            Resource::EditorSceneManager* sceneManager, int mask, ESM::RefId worldspace, float offset = 10.0,
             osg::Vec4f color = { 1, 1, 0, 0 });
 
     protected:
         Terrain::World* mWorld;
-        Resource::SceneManager* mSceneManager;
+        Resource::EditorSceneManager* mSceneManager;
         osg::Group* mRoot;
 
         CellGrid mCellBorderNodes;

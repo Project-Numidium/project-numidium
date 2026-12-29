@@ -126,6 +126,7 @@ void main()
     vec3 spec = vec3(0);
     if (material.specular.a > 0 && cosine > 0)
         spec = sunlight*pow(max(dot(n,normalize(scene.directionCount.xyz+view)),0),material.specular.a);
+    int remaining = int(scene.sun.w);
     for (int i=0; i<int(scene.directionCount.w); ++i)
     {
         vec4 pos = scene.lights[i].positionRadius;
@@ -141,6 +142,7 @@ void main()
         lighting += power * max(dot(n,l),0.0);
         if (material.specular.a > 0.0 && dot(n,l) > 0.0)
             spec += max(power,vec3(0)) * pow(max(dot(n,normalize(l+view)),0.0),material.specular.a);
+        if (--remaining == 0) break;
     }
     vec3 surface = material.ambient.rgb * scene.ambient.rgb + material.diffuse.rgb * lighting;
     vec3 emission = material.emissive.rgb * material.emissive.a;

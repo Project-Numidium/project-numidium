@@ -5,11 +5,11 @@
 #include "renderinginterface.hpp"
 #include "rendermode.hpp"
 
+#include <components/render/scene.hpp>
 #include <components/settings/settings.hpp>
 #include <components/vfs/pathutil.hpp>
 
 #include <osg/ref_ptr>
-
 
 #include <deque>
 #include <map>
@@ -56,9 +56,7 @@ namespace Fallback
 namespace SceneUtil
 {
     class WorkQueue;
-    class LightManager;
     class UnrefQueue;
-    class Light;
 }
 
 namespace DetourNavigator
@@ -115,7 +113,6 @@ namespace MWRender
             SceneUtil::UnrefQueue& unrefQueue);
         ~RenderingManager();
 
-
         MWRender::Objects& getObjects() override;
 
         Resource::ResourceSystem* getResourceSystem();
@@ -136,8 +133,6 @@ namespace MWRender
         void preloadCommonAssets(const MWWorld::WeatherStore&);
 
         double getReferenceTime() const;
-
-        SceneUtil::LightManager* getLightRoot();
 
         void setNightEyeFactor(float factor);
 
@@ -284,7 +279,6 @@ namespace MWRender
 
         void updateProjectionMatrix();
 
-
         void setNavMeshMode(Settings::NavMeshRenderMode value);
 
         void setProjectionOffset(const osg::Vec2f& offset)
@@ -315,18 +309,18 @@ namespace MWRender
 
         void updateRecastMesh();
 
-        const bool mSkyBlending;
-
         std::unique_ptr<Terrain::PageView> mQueryPages;
 
         SceneUtil::FrameLoop* mViewer;
         osg::ref_ptr<osg::Group> mRootNode;
-        osg::ref_ptr<SceneUtil::LightManager> mSceneRoot;
         Resource::ResourceSystem* mResourceSystem;
 
         std::shared_ptr<SceneUtil::WorkQueue> mWorkQueue;
 
-        std::shared_ptr<SceneUtil::Light> mSunLight;
+        osg::Vec4f mSunDirection{ 0, 0, 1, 0 };
+        osg::Vec4f mSunDiffuse{ 0, 0, 0, 1 };
+        Render::Color mSunSpecular{};
+        Render::Color mSceneAmbient{};
 
         DetourNavigator::Navigator& mNavigator;
         std::unique_ptr<NavMesh> mNavMesh;

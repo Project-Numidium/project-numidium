@@ -3,7 +3,7 @@
 
 #include <osg/Depth>
 
-#include "util.hpp"
+#include <osg/Camera>
 
 #ifndef GL_DEPTH32F_STENCIL8_NV
 #define GL_DEPTH32F_STENCIL8_NV 0x8DAC

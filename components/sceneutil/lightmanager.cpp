@@ -7,7 +7,8 @@
 
 #include <components/debug/debuglog.hpp>
 #include <components/misc/constants.hpp>
-#include <components/resource/scenemanager.hpp>
+#include <components/resource/editorscenemanager.hpp>
+#include <components/resource/resourcesystem.hpp>
 #include <components/sceneutil/glextensions.hpp>
 #include <components/sceneutil/util.hpp>
 #include <components/shader/shadermanager.hpp>
@@ -173,7 +174,7 @@ namespace SceneUtil
                 if (!node->getResourceSystem())
                     throw std::runtime_error("Resource system must be defined");
 
-                auto& shaderManager = node->getResourceSystem()->getSceneManager()->getShaderManager();
+                auto& shaderManager = node->getResourceSystem()->getEditorSceneManager()->getShaderManager();
 
                 clusterNode = new osg::DispatchCompute;
                 clusterNode->setCullingActive(false);

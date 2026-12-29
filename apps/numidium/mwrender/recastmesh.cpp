@@ -4,16 +4,12 @@
 
 #include <components/detournavigator/recastmesh.hpp>
 #include <components/detournavigator/settings.hpp>
-#include <components/resource/resourcesystem.hpp>
-#include <components/resource/scenemanager.hpp>
 #include <components/sceneutil/detourdebugdraw.hpp>
 #include <components/sceneutil/recastmesh.hpp>
 
 #include <osg/PositionAttitudeTransform>
 
 #include "vismask.hpp"
-
-#include "../mwbase/environment.hpp"
 
 namespace MWRender
 {
@@ -63,8 +59,6 @@ namespace MWRender
                 group->setNodeMask(Mask_Debug);
                 group->setStateSet(mGroupStateSet);
 
-                MWBase::Environment::get().getResourceSystem()->getSceneManager()->recreateShaders(group, "debug");
-
                 mRootNode->removeChild(it->second.mValue);
                 mRootNode->addChild(group);
 
@@ -91,8 +85,6 @@ namespace MWRender
                 = SceneUtil::createRecastMeshGroup(*mesh, settings.mRecast, mDebugDrawStateSet);
             group->setNodeMask(Mask_Debug);
             group->setStateSet(mGroupStateSet);
-
-            MWBase::Environment::get().getResourceSystem()->getSceneManager()->recreateShaders(group, "debug");
 
             mGroups.insert_or_assign(it, position, Group{ mesh->getVersion(), group });
             mRootNode->addChild(group);

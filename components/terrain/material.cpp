@@ -6,7 +6,7 @@
 #include <osg/Fog>
 #include <osg/Texture2D>
 
-#include <components/resource/scenemanager.hpp>
+#include <components/resource/editorscenemanager.hpp>
 #include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/texmat.hpp>
 #include <components/sceneutil/util.hpp>
@@ -179,7 +179,7 @@ namespace
 
 namespace Terrain
 {
-    std::vector<osg::ref_ptr<osg::StateSet>> createPasses(Resource::SceneManager* sceneManager,
+    std::vector<osg::ref_ptr<osg::StateSet>> createPasses(Resource::EditorSceneManager* sceneManager,
         const std::vector<TextureLayer>& layers, const std::vector<osg::ref_ptr<osg::Texture2D>>& blendmaps,
         int blendmapScale, float layerTileSize, bool isComposite, bool esm4terrain)
     {

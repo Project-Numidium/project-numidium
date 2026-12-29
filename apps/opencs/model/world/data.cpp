@@ -39,8 +39,8 @@
 #include <components/esm3/loadstat.hpp>
 #include <components/files/collections.hpp>
 #include <components/misc/strings/lower.hpp>
+#include <components/resource/editorscenemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
-#include <components/resource/scenemanager.hpp>
 #include <components/shader/shadermanager.hpp>
 #include <components/vfs/manager.hpp>
 #include <components/vfs/registerarchives.hpp>
@@ -151,6 +151,7 @@ CSMWorld::Data::Data(ToUTF8::FromType encoding, const Files::PathContainer& data
     constexpr double expiryDelay = 0;
     mResourceSystem
         = std::make_unique<Resource::ResourceSystem>(mVFS.get(), expiryDelay, &mEncoder.getStatelessEncoder());
+    mResourceSystem->initializeEditorScenes();
 
     auto defines = Shader::getDefaultDefines();
 
@@ -163,9 +164,9 @@ CSMWorld::Data::Data(ToUTF8::FromType encoding, const Files::PathContainer& data
 
     for (const auto& define : lightDefines)
         defines[define.first] = define.second;
-    mResourceSystem->getSceneManager()->getShaderManager().setGlobalDefines(defines);
+    mResourceSystem->getEditorSceneManager()->getShaderManager().setGlobalDefines(defines);
 
-    mResourceSystem->getSceneManager()->setShaderPath(resDir / "shaders");
+    mResourceSystem->getEditorSceneManager()->setShaderPath(resDir / "shaders");
 
     int index = 0;
 

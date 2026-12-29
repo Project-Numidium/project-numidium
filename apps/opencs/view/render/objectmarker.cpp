@@ -6,8 +6,8 @@
 #include <osg/PositionAttitudeTransform>
 #include <osgUtil/CullVisitor>
 
+#include <components/resource/editorscenemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
-#include <components/resource/scenemanager.hpp>
 #include <components/sceneutil/material.hpp>
 #include <components/sceneutil/skeleton.hpp>
 #include <components/sceneutil/visitor.hpp>
@@ -97,8 +97,8 @@ namespace CSVRender
 
         auto markerData = file.readAll();
 
-        mResourceSystem->getSceneManager()->loadSelectionMarker(mBaseNode, markerData.data(), markerData.size());
-        mResourceSystem->getSceneManager()->recreateShaders(mBaseNode);
+        mResourceSystem->getEditorSceneManager()->loadSelectionMarker(mBaseNode, markerData.data(), markerData.size());
+        mResourceSystem->getEditorSceneManager()->recreateShaders(mBaseNode);
 
         osg::ref_ptr<osg::StateSet> baseNodeState = mBaseNode->getOrCreateStateSet();
         baseNodeState->setMode(GL_DEPTH_TEST, osg::StateAttribute::OFF | osg::StateAttribute::OVERRIDE);

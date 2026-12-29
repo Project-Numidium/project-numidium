@@ -13,11 +13,6 @@
 #include <osg/Vec4f>
 #include <osg/ref_ptr>
 
-namespace osg
-{
-    class StateSet;
-}
-
 namespace Fx
 {
     class Technique;
@@ -47,8 +42,6 @@ namespace Fx
         std::string getTarget() const { return mTarget; }
 
         const std::array<std::string, 3>& getRenderTargets() const { return mRenderTargets; }
-
-        void prepareStateSet(osg::StateSet* stateSet, const std::string& name) const;
 
         std::string getName() const { return mName; }
 

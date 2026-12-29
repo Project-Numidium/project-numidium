@@ -52,7 +52,6 @@
 
 #include "../mwrender/animation.hpp"
 #include "../mwrender/renderingmanager.hpp"
-#include "../mwrender/util.hpp"
 #include "../mwrender/vismask.hpp"
 
 #include "../mwsound/sound.hpp"

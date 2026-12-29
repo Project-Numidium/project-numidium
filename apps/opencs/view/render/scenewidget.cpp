@@ -42,8 +42,8 @@
 
 #include <components/debug/debuglog.hpp>
 #include <components/misc/constants.hpp>
+#include <components/resource/editorscenemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
-#include <components/resource/scenemanager.hpp>
 #include <components/sceneutil/glextensions.hpp>
 #include <components/sceneutil/lightmanager.hpp>
 #include <components/sceneutil/material.hpp>
@@ -164,7 +164,8 @@ namespace CSVRender
         mSharedUniformStateUpdater = new SceneUtil::SharedUniformStateUpdater(1.0);
         mRootNode->addUpdateCallback(mSharedUniformStateUpdater);
 
-        mPerViewUniformStateUpdater = new SceneUtil::PerViewUniformStateUpdater(resourceSystem->getSceneManager());
+        mPerViewUniformStateUpdater
+            = new SceneUtil::PerViewUniformStateUpdater(resourceSystem->getEditorSceneManager());
         mRootNode->addCullCallback(mPerViewUniformStateUpdater);
 
         mRootNode->getOrCreateStateSet()->setAttribute(Shader::RemovedAlphaFunc::getInstance(GL_ALWAYS));
@@ -274,7 +275,7 @@ namespace CSVRender
 
         setLighting(LightingMode::Day);
 
-        mResourceSystem->getSceneManager()->setParticleSystemMask(Mask_ParticleSystem);
+        mResourceSystem->getEditorSceneManager()->setParticleSystemMask(Mask_ParticleSystem);
 
         // Recieve mouse move event even if mouse button is not pressed
         setMouseTracking(true);

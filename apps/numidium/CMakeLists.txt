@@ -19,7 +19,7 @@ source_group(apps/numidium FILES main.cpp androidmain.cpp ${NUMIDIUM_SOURCES} ${
 
 add_numidium_dir (mwrender
     actors objects renderingmanager worldscene interiorscene interioractors animation rotatecontroller sky skyutil npcanimation esm4npcanimation vismask
-    creatureanimation effectmanager util renderinginterface pathgrid rendermode weaponanimation screenshotmanager
+    creatureanimation effectmanager renderinginterface pathgrid rendermode weaponanimation screenshotmanager
     atlas maprenderer globalmap characterpreview camera localmap water terrainstorage ripplesimulation
     renderbin actoranimation landmanager navmesh actorspaths recastmesh fogmanager objectpaging groundcover
     postprocessor
@@ -245,11 +245,6 @@ if(BUILD_NUMIDIUM)
         target_link_options(numidium PRIVATE /DELAYLOAD:vulkan-1.dll)
         target_link_libraries(numidium delayimp)
     endif()
-    # Workaround necessary to ensure osgAnimation::MatrixLinearSampler dynamic casts work under Clang
-    # NOTE: it's unclear whether the broken behavior is spec-compliant
-    if (CMAKE_CXX_COMPILER_ID STREQUAL Clang)
-        set_target_properties(numidium PROPERTIES ENABLE_EXPORTS ON)
-    endif()
 endif()
 
 # Sound stuff - here so CMake doesn't stupidly recompile EVERYTHING
@@ -259,12 +254,6 @@ include_directories(
 )
 
 target_link_libraries(numidium-lib
-    # CMake's built-in OSG finder does not use pkgconfig, so we have to
-    # manually ensure the order is correct for inter-library dependencies.
-    # This only makes a difference with `-DNUMIDIUM_USE_SYSTEM_OSG=ON -DOSG_STATIC=ON`.
-    # https://gitlab.kitware.com/cmake/cmake/-/issues/21701
-    ${OSGPARTICLE_LIBRARIES}
-    ${OSGUTIL_LIBRARIES}
     ${OSG_LIBRARIES}
     Boost::program_options
     OpenAL::OpenAL

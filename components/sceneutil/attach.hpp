@@ -13,7 +13,7 @@ namespace osg
 }
 namespace Resource
 {
-    class SceneManager;
+    class EditorSceneManager;
 }
 
 namespace SceneUtil
@@ -27,7 +27,7 @@ namespace SceneUtil
 
     // Resolve the attachment point and clone the selected part without changing the actor.
     PreparedPart preparePart(osg::ref_ptr<const osg::Node> toAttach, osg::Group* master, std::string_view filter,
-        osg::Group* attachNode, Resource::SceneManager* sceneManager, const osg::Quat* attitude = nullptr);
+        osg::Group* attachNode, Resource::EditorSceneManager* sceneManager, const osg::Quat* attitude = nullptr);
 }
 
 #endif

@@ -1,6 +1,6 @@
 #include <components/files/configurationmanager.hpp>
+#include <components/resource/editorscenemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
-#include <components/resource/scenemanager.hpp>
 #include <components/sceneutil/lightmanager.hpp>
 #include <components/shader/shadermanager.hpp>
 #include <components/toutf8/toutf8.hpp>
@@ -20,7 +20,8 @@ namespace
         const VFS::Manager vfsManager;
         const ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);
         Resource::ResourceSystem resourceSystem(&vfsManager, 1.0, &encoder.getStatelessEncoder());
-        Resource::SceneManager* sceneManager = resourceSystem.getSceneManager();
+        resourceSystem.initializeEditorScenes();
+        Resource::EditorSceneManager* sceneManager = resourceSystem.getEditorSceneManager();
         const Files::ConfigurationManager configurationManager;
         sceneManager->setShaderPath(configurationManager.getLocalPath() / "resources/shaders");
 

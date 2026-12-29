@@ -23,7 +23,6 @@
 #include "../mwmechanics/weapontype.hpp"
 
 #include "npcanimation.hpp"
-#include "util.hpp"
 #include "vismask.hpp"
 
 namespace MWRender

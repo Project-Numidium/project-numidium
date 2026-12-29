@@ -14,10 +14,13 @@
 #include <components/nifosg/nifloader.hpp>
 #include <components/render/hierarchy.hpp>
 #include <components/render/image.hpp>
+#include <components/render/lighting.hpp>
 #include <components/resource/errormarker.hpp>
 #include <components/resource/imagemanager.hpp>
 #include <components/resource/keyframemanager.hpp>
+#include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenecontrollers.hpp>
+#include <components/resource/scenemanager.hpp>
 #include <components/resource/scenemodel.hpp>
 #include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/colladascene.hpp>
@@ -37,6 +40,7 @@
 #include <components/settings/sanitizerimpl.hpp>
 #include <components/settings/settings.hpp>
 #include <components/terrain/pagesource.hpp>
+#include <components/toutf8/toutf8.hpp>
 #include <components/vfs/bsaarchive.hpp>
 #include <components/vfs/manager.hpp>
 #include <components/vfs/recursivedirectoryiterator.hpp>
@@ -1024,6 +1028,59 @@ namespace
             "Controller-only base texture");
     }
 
+    void checkSceneFactory()
+    {
+        VFS::Manager vfs;
+        ToUTF8::StatelessUtf8Encoder encoder(ToUTF8::WINDOWS_1252);
+        Resource::ResourceSystem resources(&vfs, 1., &encoder);
+        auto& scenes = *resources.getSceneManager();
+        constexpr VFS::Path::NormalizedView missing("meshes/missing-test.nif");
+        check(!scenes.checkLoaded(missing, 0.), "Unrequested scene was cached");
+        auto source = scenes.getSceneModel(missing);
+        auto first = scenes.getInstance(missing);
+        auto second = scenes.getInstance(missing);
+        check(source && !source->mScene.mNodes.empty() && source == scenes.getSceneModel(missing)
+                && scenes.checkLoaded(missing, 1.),
+            "Missing mesh must cache a reusable error marker");
+        first->mScene.mNodes.front().mMask = 0;
+        check(first != second && second->mScene.mNodes.front().mMask != 0 && source->mScene.mNodes.front().mMask != 0,
+            "Scene instances shared mutable state");
+        resources.clearCache();
+        check(!resources.getEditorSceneManager() && !scenes.checkLoaded(missing, 2.) && !second->mScene.mNodes.empty(),
+            "Client cache must be independent of the editor and live instances");
+    }
+
+    void checkPointLights()
+    {
+        Render::VisibleLights lights;
+        lights.begin({ 1, 100, .5f }, 1, -1, 0, 0, 200);
+        for (int i = 0; i < 150; ++i)
+            lights.add({ 500, 0, -10 }, 1, { 1, 1, 1 });
+        lights.add({ 0, 0, 10 }, 1, { 1, 1, 1 });
+        lights.add({ 0, 0, -100 }, 2, { 1, 1, 1 });
+        lights.add({ 0, 0, -75 }, 10, { -1, 1, 0 });
+        const auto visible = lights.select(128, 16);
+        check(visible.size() == 1 && visible.front().mColor == glm::vec3(-.5f, .5f, 0),
+            "Frustum culling and signed distance fade must precede the light limit");
+        lights.add({ 0, 0, -1 }, 4, { 0, 0, 1 });
+        check(lights.select(128, 1).front().mColor.b == 1, "Nearby effect light starved by earlier lights");
+        check(lights.select(1, 16).size() == 1, "Forward light capacity exceeded");
+        lights.begin({ 2, 0, 1 }, 1, 1, 0, 0, 500);
+        lights.add({ 0, 0, -250 }, 10, { 1, 1, 1 });
+        lights.add({ 0, 0, -550 }, 10, { 1, 1, 1 });
+        const auto scaled = lights.select(2, 16);
+        check(scaled.size() == 1 && scaled[0].mRadius == 20 && scaled[0].mColor.x == .5f,
+            "Light cutoff must preserve near-source brightness and respect the far plane");
+
+        Render::Light source{};
+        check(Render::LightAnimation(source, 0).sample(1.) == 1, "Steady light lost intensity");
+        source.mPulse = true;
+        Render::LightAnimation animation(source, 42);
+        const float initial = animation.sample(1.);
+        const float dim = animation.sample(1.1);
+        check(dim < initial && animation.sample(1.1) == dim, "Paused light advanced its pulse");
+    }
+
     void checkLightsAndCamera()
     {
         ESM::Light oldLight{};
@@ -1225,6 +1282,8 @@ int main(int argc, char** argv)
         checkFrameHistory();
         checkMesh();
         checkSurface();
+        checkSceneFactory();
+        checkPointLights();
         checkLightsAndCamera();
         if (argc == 2)
             checkMarkers(argv[1]);

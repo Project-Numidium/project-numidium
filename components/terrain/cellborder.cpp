@@ -7,7 +7,7 @@
 
 #include <components/esm/util.hpp>
 #include <components/esm3/loadland.hpp>
-#include <components/resource/scenemanager.hpp>
+#include <components/resource/editorscenemanager.hpp>
 #include <components/sceneutil/material.hpp>
 #include <components/terrain/storage.hpp>
 
@@ -15,7 +15,7 @@ namespace Terrain
 {
 
     CellBorder::CellBorder(
-        Terrain::World* world, osg::Group* root, int borderMask, Resource::SceneManager* sceneManager)
+        Terrain::World* world, osg::Group* root, int borderMask, Resource::EditorSceneManager* sceneManager)
         : mWorld(world)
         , mSceneManager(sceneManager)
         , mRoot(root)
@@ -24,7 +24,7 @@ namespace Terrain
     }
 
     osg::ref_ptr<osg::Group> CellBorder::createBorderGeometry(float x, float y, float size, Terrain::Storage* terrain,
-        Resource::SceneManager* sceneManager, int mask, ESM::RefId worldspace, float offset, osg::Vec4f color)
+        Resource::EditorSceneManager* sceneManager, int mask, ESM::RefId worldspace, float offset, osg::Vec4f color)
     {
         const int cellSize = ESM::getCellSize(worldspace);
         const int borderSegments = 40;

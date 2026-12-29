@@ -3,8 +3,6 @@
 #include "vismask.hpp"
 
 #include <components/detournavigator/settings.hpp>
-#include <components/resource/resourcesystem.hpp>
-#include <components/resource/scenemanager.hpp>
 #include <components/sceneutil/agentpath.hpp>
 #include <components/sceneutil/detourdebugdraw.hpp>
 
@@ -14,7 +12,6 @@
 
 #include <components/sceneutil/material.hpp>
 
-#include "../mwbase/environment.hpp"
 #include "../mwbase/world.hpp"
 
 #include <algorithm>
@@ -81,8 +78,6 @@ namespace MWRender
             = SceneUtil::createAgentPathGroup(path, agentBounds, start, end, settings.mRecast, mDebugDrawStateSet);
         newGroup->setNodeMask(Mask_Debug);
         newGroup->setStateSet(mGroupStateSet);
-
-        MWBase::Environment::get().getResourceSystem()->getSceneManager()->recreateShaders(newGroup, "debug");
 
         mRootNode->addChild(newGroup);
         mGroups.insert_or_assign(group, actor.mRef, Group{ actor.mCell, std::move(newGroup) });

@@ -15,7 +15,7 @@ namespace osg
 
 namespace Resource
 {
-    class SceneManager;
+    class EditorSceneManager;
 }
 
 namespace SceneUtil
@@ -25,7 +25,7 @@ namespace SceneUtil
     {
     public:
         PerViewUniformStateUpdater(
-            Resource::SceneManager* sceneManager, int opaqueTextureUnit = -1, int opaqueColorTextureUnit = -1);
+            Resource::EditorSceneManager* sceneManager, int opaqueTextureUnit = -1, int opaqueColorTextureUnit = -1);
 
         void setDefaults(osg::StateSet* stateset) override;
 
@@ -42,7 +42,7 @@ namespace SceneUtil
 
         osg::Matrixf mProjectionMatrix;
 
-        Resource::SceneManager* mSceneManager;
+        Resource::EditorSceneManager* mSceneManager;
         int mOpaqueTextureUnit = -1;
         int mOpaqueColorTextureUnit = -1;
     };

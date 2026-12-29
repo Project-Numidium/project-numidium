@@ -10,10 +10,7 @@
 
 #include <components/vfs/pathutil.hpp>
 
-#include <components/resource/scenemanager.hpp>
-
 #include "objectcache.hpp"
-#include "scenemanager.hpp"
 
 namespace Resource
 {

@@ -42,7 +42,6 @@
 #include <components/sdlutil/sdlvideowrapper.hpp>
 
 #include <components/resource/resourcesystem.hpp>
-#include <components/resource/scenemanager.hpp>
 
 #include <components/compiler/extensions0.hpp>
 
@@ -60,12 +59,8 @@
 
 #include <components/misc/frameratelimiter.hpp>
 
-#include <components/sceneutil/color.hpp>
-#include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/unrefqueue.hpp>
-#include <components/sceneutil/util.hpp>
 
-#include <components/shader/shadermanager.hpp>
 
 #include <components/settings/shadermanager.hpp>
 #include <components/settings/values.hpp>
@@ -662,12 +657,6 @@ void NUMIDIUM::Engine::prepareEngine()
 
     mResourceSystem = std::make_unique<Resource::ResourceSystem>(
         mVFS.get(), Settings::cells().mCacheExpiryDelay, &mEncoder.get()->getStatelessEncoder());
-    mResourceSystem->getSceneManager()->getShaderManager().setMaxTextureUnits(16);
-    mResourceSystem->getSceneManager()->setUnRefImageDataAfterApply(
-        false); // keep to Off for now to allow better state sharing
-    mResourceSystem->getSceneManager()->setFilterSettings(Settings::general().mTextureMagFilter,
-        Settings::general().mTextureMinFilter, Settings::general().mTextureMipmap,
-        static_cast<float>(Settings::general().mAnisotropy));
     mEnvironment.setResourceSystem(*mResourceSystem);
 
     mWorkQueue = std::make_shared<SceneUtil::WorkQueue>(Settings::cells().mPreloadNumThreads);

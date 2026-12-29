@@ -14,11 +14,6 @@
 #include "collisiondebugdraw.hpp"
 #include "vismask.hpp"
 
-#include <components/resource/resourcesystem.hpp>
-#include <components/resource/scenemanager.hpp>
-
-#include "../mwbase/environment.hpp"
-
 namespace MWRender
 {
 
@@ -74,8 +69,6 @@ namespace MWRender
             mLinesGeometry->setStateSet(stateSet);
             mTrisGeometry->setStateSet(stateSet);
 
-            MWBase::Environment::get().getResourceSystem()->getSceneManager()->recreateShaders(mLinesGeometry, "debug");
-            MWBase::Environment::get().getResourceSystem()->getSceneManager()->recreateShaders(mTrisGeometry, "debug");
         }
     }
 

@@ -13,6 +13,7 @@
 #include <components/resource/animblendrulesmanager.hpp>
 #include <components/resource/imagemanager.hpp>
 #include <components/resource/keyframemanager.hpp>
+#include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
 #include <components/resource/scenemodel.hpp>
 
@@ -32,6 +33,7 @@
 #include <components/vfs/recursivedirectoryiterator.hpp>
 
 #include <components/misc/convert.hpp>
+#include <components/render/lighting.hpp>
 #include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/keyframe.hpp>
 #include <components/sceneutil/lightcommon.hpp>
@@ -52,7 +54,6 @@
 
 #include "actorutil.hpp"
 #include "rotatecontroller.hpp"
-#include "util.hpp"
 #include "vismask.hpp"
 
 namespace
@@ -1165,26 +1166,11 @@ namespace MWRender
         const auto& c = light.mColor;
         const auto color = glm::vec4(c[0], c[1], c[2], 1.f) * (light.mNegative ? -1.f : 1.f);
         model->mScene.mNodes[slot].mLight = Render::PointLight{ color, std::max(16.f, light.mRadius) };
-        if (light.mPulse || light.mPulseSlow || light.mFlicker || light.mFlickerSlow)
-        {
-            const float speed = light.mPulseSlow || light.mFlickerSlow ? .05f : .1f;
-            const bool flicker = !light.mPulse && !light.mPulseSlow;
-            model->mUpdates.emplace_back(
-                [slot, color, speed, flicker, phase = .25f, brightness = .675f, last = -1., ticks = 0.f,
-                    seed = uint32_t(slot + 1)](Resource::SceneModel& instance, double time) mutable {
-                    if (last >= 0.)
-                        ticks = static_cast<float>(time - last) * 15.f * .25f + ticks * .75f;
-                    last = time;
-                    brightness += (brightness < phase ? speed : -speed) * ticks;
-                    if (std::abs(brightness - phase) < speed)
-                    {
-                        seed = seed * 1664525u + 1013904223u;
-                        phase = flicker ? .25f + .75f * static_cast<float>(seed >> 8) / 16777216.f
-                                        : (phase <= .5f ? 1.f : .25f);
-                    }
-                    instance.mScene.mNodes[slot].mLight->mColor = color * brightness;
-                });
-        }
+        Render::LightAnimation animation(light, static_cast<std::uint32_t>(slot + 1));
+        if (animation.animated())
+            model->mUpdates.emplace_back([slot, color, animation](Resource::SceneModel& instance, double time) mutable {
+                instance.mScene.mNodes[slot].mLight->mColor = color * animation.sample(time);
+            });
     }
 
     void Animation::updateMountedEffects(double time)

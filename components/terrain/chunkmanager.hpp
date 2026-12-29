@@ -16,7 +16,7 @@ namespace osg
 
 namespace Resource
 {
-    class SceneManager;
+    class EditorSceneManager;
 }
 
 namespace Terrain
@@ -73,7 +73,7 @@ namespace Terrain
     class ChunkManager : public Resource::NodeResourceManager<ChunkKey>
     {
     public:
-        explicit ChunkManager(Storage* storage, Resource::SceneManager* sceneMgr, TextureManager* textureManager,
+        explicit ChunkManager(Storage* storage, Resource::EditorSceneManager* sceneMgr, TextureManager* textureManager,
             ESM::RefId worldspace, double expiryDelay);
 
         osg::ref_ptr<osg::Node> getChunk(float size, const osg::Vec2f& center, unsigned char lod, unsigned int lodFlags,
@@ -96,7 +96,7 @@ namespace Terrain
         std::vector<osg::ref_ptr<osg::StateSet>> createPasses(float chunkSize, const osg::Vec2f& chunkCenter);
 
         Terrain::Storage* mStorage;
-        Resource::SceneManager* mSceneManager;
+        Resource::EditorSceneManager* mSceneManager;
         TextureManager* mTextureManager;
         BufferCache mBufferCache;
 

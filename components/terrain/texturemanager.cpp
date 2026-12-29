@@ -2,15 +2,15 @@
 
 #include <osg/Texture2D>
 
-#include <components/sceneutil/textureimage.hpp>
+#include <components/resource/editorscenemanager.hpp>
 #include <components/resource/imagemanager.hpp>
 #include <components/resource/objectcache.hpp>
-#include <components/resource/scenemanager.hpp>
+#include <components/sceneutil/textureimage.hpp>
 
 namespace Terrain
 {
 
-    TextureManager::TextureManager(Resource::SceneManager* sceneMgr, double expiryDelay)
+    TextureManager::TextureManager(Resource::EditorSceneManager* sceneMgr, double expiryDelay)
         : SceneResourceManager<std::string, osg::Texture2D>(sceneMgr->getVFS(), expiryDelay)
         , mSceneManager(sceneMgr)
     {
@@ -18,11 +18,11 @@ namespace Terrain
 
     struct UpdateTextureFilteringFunctor
     {
-        UpdateTextureFilteringFunctor(Resource::SceneManager* sceneMgr)
+        UpdateTextureFilteringFunctor(Resource::EditorSceneManager* sceneMgr)
             : mSceneManager(sceneMgr)
         {
         }
-        Resource::SceneManager* mSceneManager;
+        Resource::EditorSceneManager* mSceneManager;
 
         void operator()(std::string, osg::Object* obj)
         {

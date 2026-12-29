@@ -11,7 +11,6 @@
 #include <components/sceneutil/placement.hpp>
 
 #include "animation.hpp"
-#include "util.hpp"
 #include "vismask.hpp"
 
 #include <algorithm>
@@ -37,7 +36,7 @@ namespace MWRender
         , mSpin(spin)
         , mRoot(std::make_shared<SceneUtil::Placement>())
     {
-        auto instance = resources.getSceneManager()->getSceneModel(path)->instantiate();
+        auto instance = resources.getSceneManager()->getInstance(path);
         Render::TexturePtr image;
         if (!texture.empty())
             image = resources.getImageManager()->getImage(
@@ -54,7 +53,7 @@ namespace MWRender
     {
         if (const auto parent = mBindings->find(name))
         {
-            auto child = mResources.getSceneManager()->getSceneModel(path)->instantiate();
+            auto child = mResources.getSceneManager()->getInstance(path);
             mBindings->mount(parent, std::move(child), glm::dmat4(1.));
             sample(mTime, static_cast<float>(mTime));
         }

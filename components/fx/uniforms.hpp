@@ -1,121 +1,15 @@
-#ifndef NUMIDIUM_COMPONENTS_FX_STATEUPDATER_H
-#define NUMIDIUM_COMPONENTS_FX_STATEUPDATER_H
+#ifndef NUMIDIUM_COMPONENTS_FX_UNIFORMS_HPP
+#define NUMIDIUM_COMPONENTS_FX_UNIFORMS_HPP
 
-#include <osg/BufferTemplate>
-
-#include <components/sceneutil/lightmanager.hpp>
-#include <components/sceneutil/statesetupdater.hpp>
 #include <components/std140/ubo.hpp>
 
 namespace Fx
 {
-    class StateUpdater : public SceneUtil::StateSetUpdater
+    // Preserve the uniform declarations accepted by existing postprocessing techniques.
+    namespace Uniforms
     {
-    public:
-        StateUpdater(bool useUBO);
+        inline constexpr int sPointLightSlots = 40 * 3;
 
-        void setProjectionMatrix(const osg::Matrixf& matrix)
-        {
-            mData.get<ProjectionMatrix>() = matrix;
-            mData.get<InvProjectionMatrix>() = osg::Matrixf::inverse(matrix);
-        }
-
-        void setViewMatrix(const osg::Matrixf& matrix)
-        {
-            mData.get<ViewMatrix>() = matrix;
-            mData.get<InvViewMatrix>() = osg::Matrixf::inverse(matrix);
-        }
-
-        void setPrevViewMatrix(const osg::Matrixf& matrix) { mData.get<PrevViewMatrix>() = matrix; }
-
-        void setEyePos(const osg::Vec3f& pos) { mData.get<EyePos>() = osg::Vec4f(pos, 0.f); }
-
-        void setEyeVec(const osg::Vec3f& vec) { mData.get<EyeVec>() = osg::Vec4f(vec, 0.f); }
-
-        void setFogColor(const osg::Vec4f& color) { mData.get<FogColor>() = color; }
-
-        void setAmbientColor(const osg::Vec4f& color) { mData.get<AmbientColor>() = color; }
-
-        void setSkyColor(const osg::Vec4f& color) { mData.get<SkyColor>() = color; }
-
-        void setSunColor(const osg::Vec4f& color) { mData.get<SunColor>() = color; }
-
-        void setSunPos(const osg::Vec4f& pos, bool night)
-        {
-            mData.get<SunPos>() = pos;
-            mData.get<SunPos>().normalize();
-
-            if (night)
-                mData.get<SunPos>().z() *= -1.f;
-        }
-
-        void setSunVec(const osg::Vec4f& vec)
-        {
-            mData.get<SunVec>() = vec;
-            mData.get<SunVec>().normalize();
-        }
-
-        void setResolution(const osg::Vec2f& size)
-        {
-            mData.get<Resolution>() = size;
-            mData.get<RcpResolution>() = { 1.f / size.x(), 1.f / size.y() };
-        }
-
-        void setSunVis(float vis) { mData.get<SunVis>() = vis; }
-
-        void setFogRange(float near, float far)
-        {
-            mData.get<FogNear>() = near;
-            mData.get<FogFar>() = far;
-        }
-
-        void setNearFar(float near, float far)
-        {
-            mData.get<Near>() = near;
-            mData.get<Far>() = far;
-        }
-
-        void setIsUnderwater(bool underwater) { mData.get<IsUnderwater>() = underwater; }
-
-        void setIsInterior(bool interior) { mData.get<IsInterior>() = interior; }
-
-        void setFov(float fov) { mData.get<Fov>() = fov; }
-
-        void setGameHour(float hour) { mData.get<GameHour>() = hour; }
-
-        void setWeatherId(int id) { mData.get<WeatherID>() = id; }
-
-        void setNextWeatherId(int id) { mData.get<NextWeatherID>() = id; }
-
-        void setWaterHeight(float height) { mData.get<WaterHeight>() = height; }
-
-        void setIsWaterEnabled(bool enabled) { mData.get<IsWaterEnabled>() = enabled; }
-
-        void setSimulationTime(float time) { mData.get<SimulationTime>() = time; }
-
-        void setDeltaSimulationTime(float time) { mData.get<DeltaSimulationTime>() = time; }
-
-        void setFrameNumber(int frame) { mData.get<FrameNumber>() = frame; }
-
-        void setWindSpeed(float speed) { mData.get<WindSpeed>() = speed; }
-
-        void setWeatherTransition(float transition)
-        {
-            mData.get<WeatherTransition>() = transition > 0 ? 1 - transition : 0;
-        }
-
-        void bindPointLights(std::shared_ptr<SceneUtil::PPLightBuffer> buffer)
-        {
-            mPointLightBuffer = std::move(buffer);
-        }
-
-        static const std::string& getStructDefinition() { return sDefinition; }
-
-        void setDefaults(osg::StateSet* stateset) override;
-
-        void apply(osg::StateSet* stateset, osg::NodeVisitor* nv) override;
-
-    private:
         struct ProjectionMatrix : Std140::Mat4
         {
             static constexpr std::string_view sName = "projectionMatrix";
@@ -287,13 +181,12 @@ namespace Fx
             SimulationTime, DeltaSimulationTime, FrameNumber, WindSpeed, WeatherTransition, WeatherID, NextWeatherID,
             IsUnderwater, IsInterior>;
 
-        UniformData mData;
-        bool mUseUBO;
-
-        static std::string sDefinition;
-
-        std::shared_ptr<SceneUtil::PPLightBuffer> mPointLightBuffer;
-    };
+        inline const std::string& definition()
+        {
+            static const auto value = UniformData::getDefinition("_numidium_data");
+            return value;
+        }
+    }
 }
 
 #endif

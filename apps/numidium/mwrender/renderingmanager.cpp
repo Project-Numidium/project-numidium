@@ -7,17 +7,13 @@
 #include <cstdlib>
 #include <sstream>
 
-#include <osg/ClipControl>
 #include <osg/Group>
-#include <osg/Image>
 #include <osg/Matrix>
 
 #include <components/misc/convert.hpp>
 #include <glm/matrix.hpp>
 
 #include <components/myguiplatform/uipresenter.hpp>
-#include <components/nifosg/nifloader.hpp>
-#include <components/sptosg/sptloader.hpp>
 
 #include <components/debug/debuglog.hpp>
 
@@ -25,18 +21,13 @@
 #include <components/resource/keyframemanager.hpp>
 #include <components/resource/niffilemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
+#include <components/resource/scenemanager.hpp>
 #include <components/resource/scenemodel.hpp>
-
-#include <components/shader/shadermanager.hpp>
 
 #include <components/settings/values.hpp>
 
-#include <components/sceneutil/depth.hpp>
-#include <components/sceneutil/lightmanager.hpp>
 #include <components/sceneutil/placement.hpp>
-#include <components/sceneutil/renderdata.hpp>
-#include <components/sceneutil/texmat.hpp>
-#include <components/sceneutil/visitor.hpp>
+#include <components/sceneutil/util.hpp>
 #include <components/sceneutil/workqueue.hpp>
 
 #include <components/misc/constants.hpp>
@@ -81,7 +72,6 @@
 #include "screenshotmanager.hpp"
 #include "sky.hpp"
 #include "terrainstorage.hpp"
-#include "util.hpp"
 #include "vismask.hpp"
 #include "water.hpp"
 
@@ -99,9 +89,7 @@ namespace MWRender
         {
             try
             {
-                for (const VFS::Path::Normalized& v : mModels)
-                    mResourceSystem->getSceneManager()->getTemplate(v);
-                for (const auto& path : mActorModels)
+                for (const auto& path : mModels)
                     mResourceSystem->getSceneManager()->getSceneModel(path);
                 for (const VFS::Path::Normalized& v : mTextures)
                     mResourceSystem->getImageManager()->getImage(v);
@@ -114,7 +102,7 @@ namespace MWRender
             }
         }
 
-        std::vector<VFS::Path::Normalized> mModels, mActorModels;
+        std::vector<VFS::Path::Normalized> mModels;
         std::vector<VFS::Path::Normalized> mTextures;
         std::vector<VFS::Path::Normalized> mKeyframes;
 
@@ -126,8 +114,7 @@ namespace MWRender
         Resource::ResourceSystem* resourceSystem, const std::shared_ptr<SceneUtil::WorkQueue>& workQueue,
         DetourNavigator::Navigator& navigator, const MWWorld::GroundcoverStore& groundcoverStore,
         SceneUtil::UnrefQueue& unrefQueue)
-        : mSkyBlending(Settings::fog().mSkyBlending)
-        , mViewer(viewer)
+        : mViewer(viewer)
         , mRootNode(rootNode)
         , mResourceSystem(resourceSystem)
         , mWorkQueue(workQueue)
@@ -145,65 +132,6 @@ namespace MWRender
         , mFieldOfView(Settings::camera().mFieldOfView)
         , mGroundCoverStore(groundcoverStore)
     {
-        bool reverseZ = SceneUtil::AutoDepth::isReversed();
-
-        resourceSystem->getSceneManager()->setParticleSystemMask(MWRender::Mask_ParticleSystem);
-        resourceSystem->getSceneManager()->setAutoUseNormalMaps(Settings::shaders().mAutoUseObjectNormalMaps);
-        resourceSystem->getSceneManager()->setNormalMapPattern(Settings::shaders().mNormalMapPattern);
-        resourceSystem->getSceneManager()->setNormalHeightMapPattern(Settings::shaders().mNormalHeightMapPattern);
-        resourceSystem->getSceneManager()->setAutoUseSpecularMaps(Settings::shaders().mAutoUseObjectSpecularMaps);
-        resourceSystem->getSceneManager()->setSpecularMapPattern(Settings::shaders().mSpecularMapPattern);
-        resourceSystem->getSceneManager()->setConvertAlphaTestToAlphaToCoverage(shouldAddMSAAIntermediateTarget());
-        resourceSystem->getSceneManager()->setAdjustCoverageForAlphaTest(
-            Settings::shaders().mAdjustCoverageForAlphaTest);
-
-        osg::ref_ptr<SceneUtil::LightManager> sceneRoot = new SceneUtil::LightManager(
-            SceneUtil::LightSettings{
-                .mClusteredLighting = Settings::shaders().mClusteredLighting,
-                .mMaxLights = Settings::shaders().mMaxLights,
-                .mMaximumLightDistance = Settings::shaders().mMaximumLightDistance,
-                .mLightFadeStart = Settings::shaders().mLightFadeStart,
-                .mLightRadiusMultiplier = Settings::shaders().mLightRadiusMultiplier,
-            },
-            resourceSystem);
-
-        resourceSystem->getSceneManager()->setSupportsClusteredLighting(sceneRoot->isClusteredSupported());
-
-        sceneRoot->setLightingMask(Mask_Lighting);
-        mSceneRoot = sceneRoot;
-        sceneRoot->setNodeMask(Mask_Scene);
-        sceneRoot->setName("Scene Root");
-
-        mRootNode->addChild(sceneRoot);
-
-        Shader::ShaderManager::DefineMap globalDefines = Shader::getDefaultDefines();
-        Shader::ShaderManager::DefineMap lightDefines = sceneRoot->getLightDefines();
-
-        globalDefines["forcePPL"] = Settings::shaders().mForcePerPixelLighting ? "1" : "0";
-        globalDefines["clamp"] = Settings::shaders().mClampLighting ? "1" : "0";
-        globalDefines["preLightEnv"] = Settings::shaders().mApplyLightingToEnvironmentMaps ? "1" : "0";
-        globalDefines["classicFalloff"] = Settings::shaders().mClassicFalloff ? "1" : "0";
-        const bool exponentialFog = Settings::fog().mExponentialFog;
-        globalDefines["radialFog"] = (exponentialFog || Settings::fog().mRadialFog) ? "1" : "0";
-        globalDefines["exponentialFog"] = exponentialFog ? "1" : "0";
-        globalDefines["skyBlending"] = mSkyBlending ? "1" : "0";
-        globalDefines["particlePointLighting"] = Settings::shaders().mParticlePointLighting ? "1" : "0";
-
-        for (auto itr = lightDefines.begin(); itr != lightDefines.end(); itr++)
-            globalDefines[itr->first] = itr->second;
-
-        // Refactor this at some point - most shaders don't care about these defines
-        const float groundcoverDistance = Settings::groundcover().mRenderingDistance;
-        globalDefines["groundcoverFadeStart"] = std::to_string(groundcoverDistance * 0.9f);
-        globalDefines["groundcoverFadeEnd"] = std::to_string(groundcoverDistance);
-        globalDefines["groundcoverStompMode"] = std::to_string(Settings::groundcover().mStompMode);
-        globalDefines["groundcoverStompIntensity"] = std::to_string(Settings::groundcover().mStompIntensity);
-
-        globalDefines["reverseZ"] = reverseZ ? "1" : "0";
-
-        // It is unnecessary to stop/start the viewer as no frames are being rendered yet.
-        mResourceSystem->getSceneManager()->getShaderManager().setGlobalDefines(globalDefines);
-
         mNavMesh = std::make_unique<NavMesh>(mRootNode, mWorkQueue, Settings::navigator().mEnableNavMeshRender,
             Settings::navigator().mNavMeshRenderMode);
         mActorsPaths = std::make_unique<ActorsPaths>(mRootNode, Settings::navigator().mEnableAgentsPathsRender);
@@ -230,7 +158,6 @@ namespace MWRender
         mObjectPaging = chunkMgr.mObjectPaging.get();
 
         mPostProcessor = std::make_unique<PostProcessor>(*resourceSystem, mViewer->width(), mViewer->height());
-        resourceSystem->getSceneManager()->setWeatherParticleOcclusion(Settings::shaders().mWeatherParticleOcclusion);
 
         // water goes after terrain for correct waterculling order
         mWater = std::make_unique<Water>(*resourceSystem);
@@ -239,26 +166,12 @@ namespace MWRender
 
         mScreenshotManager = std::make_unique<ScreenshotManager>(viewer);
 
-
-        mSunLight = std::make_shared<SceneUtil::Light>();
-        mSunLight->setDiffuse(osg::Vec4f(0, 0, 0, 1));
-        mSunLight->setAmbient(osg::Vec4f(0, 0, 0, 1));
-        mSunLight->setSpecular(osg::Vec4f(0, 0, 0, 0));
-        mSunLight->setConstantAttenuation(1.f);
-        sceneRoot->setSunlight(mSunLight);
-
         mFog = std::make_unique<FogManager>();
 
         mSky = std::make_unique<SkyManager>(resourceSystem->getSceneManager());
 
         auto mask = ~(Mask_UpdateVisitor | Mask_SimpleWater);
         MWBase::Environment::get().getWindowManager()->setCullMask(mask);
-        NifOsg::Loader::setHiddenNodeMask(Mask_UpdateVisitor);
-        NifOsg::Loader::setIntersectionDisabledNodeMask(Mask_Effect);
-        NifOsg::Loader::setSoftEffectEnabled(Settings::shaders().mSoftParticles);
-        SptOsg::Loader::setBillboardNodeMask(Mask_Billboard);
-
-
         updateProjectionMatrix();
     }
 
@@ -352,10 +265,10 @@ namespace MWRender
         mSky->listAssetsToPreload(workItem->mModels, workItem->mTextures);
         mWater->listAssetsToPreload(workItem->mTextures);
 
-        workItem->mActorModels.push_back(Settings::models().mXbaseanim);
-        workItem->mActorModels.push_back(Settings::models().mXbaseanim1st);
-        workItem->mActorModels.push_back(Settings::models().mXbaseanimfemale);
-        workItem->mActorModels.push_back(Settings::models().mXargonianswimkna);
+        workItem->mModels.push_back(Settings::models().mXbaseanim);
+        workItem->mModels.push_back(Settings::models().mXbaseanim1st);
+        workItem->mModels.push_back(Settings::models().mXbaseanimfemale);
+        workItem->mModels.push_back(Settings::models().mXargonianswimkna);
 
         workItem->mKeyframes.push_back(Settings::models().mXbaseanimkf);
         workItem->mKeyframes.push_back(Settings::models().mXbaseanim1stkf);
@@ -370,11 +283,6 @@ namespace MWRender
     double RenderingManager::getReferenceTime() const
     {
         return mViewer->time().mReference;
-    }
-
-    SceneUtil::LightManager* RenderingManager::getLightRoot()
-    {
-        return mSceneRoot.get();
     }
 
     void RenderingManager::setNightEyeFactor(float factor)
@@ -410,8 +318,8 @@ namespace MWRender
     void RenderingManager::configureAmbient(const MWWorld::Cell& cell)
     {
         bool isInterior = !cell.isExterior() && !cell.isQuasiExterior();
-        bool needsAdjusting = false;
-        needsAdjusting = isInterior && (!Settings::shaders().mClassicFalloff || Settings::shaders().mClusteredLighting);
+        const bool needsAdjusting
+            = isInterior && (!Settings::shaders().mClassicFalloff || Settings::shaders().mClusteredLighting);
 
         osg::Vec4f ambient = SceneUtil::colourFromRGB(cell.getMood().mAmbiantColor);
 
@@ -444,19 +352,18 @@ namespace MWRender
         // This is total nonsense but it's what Morrowind uses
         static const osg::Vec4f interiorSunPos
             = osg::Vec4f(-1.f, osg::DegreesToRadians(45.f), osg::DegreesToRadians(45.f), 0.f);
-        mSunLight->setPosition(interiorSunPos);
+        mSunDirection = interiorSunPos;
     }
 
     void RenderingManager::setSunColour(const osg::Vec4f& diffuse, const osg::Vec4f& specular, float sunVis)
     {
-        // need to wrap this in a StateUpdater?
-        mSunLight->setDiffuse(diffuse);
-        mSunLight->setSpecular(osg::Vec4f(specular.x(), specular.y(), specular.z(), specular.w() * sunVis));
+        mSunDiffuse = diffuse;
+        mSunSpecular = { specular.x(), specular.y(), specular.z(), specular.w() * sunVis };
     }
 
     const osg::Vec4f& RenderingManager::getSunLightPosition() const
     {
-        return mSunLight->getPosition();
+        return mSunDirection;
     }
 
     void RenderingManager::setSunDirection(const osg::Vec3f& direction)
@@ -468,8 +375,7 @@ namespace MWRender
 
         // The sun is not always synchronized with the sunlight because reasons
         const osg::Vec3f sunlightPos = Settings::shaders().mMatchSunlightToSun ? position : -direction;
-        // need to wrap this in a StateUpdater?
-        mSunLight->setPosition(osg::Vec4f(sunlightPos, 0.f));
+        mSunDirection = osg::Vec4f(sunlightPos, 0.f);
 
         mSky->setSunDirection(position);
     }
@@ -479,7 +385,6 @@ namespace MWRender
         mPathgrid->addCell(store);
         if (auto* scene = mObjects->worldScene())
             scene->addCell(store);
-
 
         if (store->getCell()->isExterior())
         {
@@ -590,8 +495,6 @@ namespace MWRender
     {
         reportStats();
 
-
-
         mWater->update(dt, paused);
         if (!paused)
             mEffectManager->update(dt);
@@ -634,12 +537,11 @@ namespace MWRender
             exterior.mTime = mViewer->time().mSimulation;
             mWater->describeSurface(exterior);
             exterior.mUnderwater = isUnderwater;
-            exterior.mSunSpecular = color(mSunLight->getSpecular());
+            exterior.mSunSpecular = mSunSpecular;
             mSky->describeSky(exterior, mViewer->getCullMask());
-            scene->update(mCamera->getRenderView(), perspective, color(mAmbientColor), color(mSunLight->getDiffuse()),
-                mSunLight->getPosition(), color(isUnderwater ? fogUnderwaterColor : fogColor),
-                isUnderwater ? fogUnderwaterStart : fogStart, isUnderwater ? fogUnderwaterEnd : fogEnd, mPlayerNode,
-                std::move(exterior), mViewer->getCullMask());
+            scene->update(mCamera->getRenderView(), perspective, mSceneAmbient, color(mSunDiffuse), mSunDirection,
+                color(isUnderwater ? fogUnderwaterColor : fogColor), isUnderwater ? fogUnderwaterStart : fogStart,
+                isUnderwater ? fogUnderwaterEnd : fogEnd, mPlayerNode, std::move(exterior), mViewer->getCullMask());
         }
         {
             if (auto* presenter = dynamic_cast<InteriorPresenter*>(mViewer->presenter()))
@@ -978,10 +880,6 @@ namespace MWRender
     void RenderingManager::updateTextureFiltering()
     {
 
-        mResourceSystem->getSceneManager()->setFilterSettings(Settings::general().mTextureMagFilter,
-            Settings::general().mTextureMinFilter, Settings::general().mTextureMipmap,
-            static_cast<float>(Settings::general().mAnisotropy));
-
         mTerrain->updateTextureFiltering();
 
     }
@@ -993,8 +891,7 @@ namespace MWRender
         if (mNightEyeFactor > 0.f)
             color += osg::Vec4f(0.7f, 0.7f, 0.7f, 0.0f) * mNightEyeFactor;
 
-        mSunLight->setAmbient(color);
-
+        mSceneAmbient = { color.r(), color.g(), color.b(), color.a() };
     }
 
     float RenderingManager::terrainViewDistance() const
@@ -1108,53 +1005,12 @@ namespace MWRender
             {
                 updateTextureFiltering();
             }
-            else if (it->first == "Shaders" && it->second == "minimum interior brightness")
+            else if (it->first == "Shaders"
+                && (it->second == "minimum interior brightness" || it->second == "classic falloff"
+                    || it->second == "clustered lighting"))
             {
                 if (MWMechanics::getPlayer().isInCell())
                     configureAmbient(*MWMechanics::getPlayer().getCell()->getCell());
-            }
-            else if (it->first == "Shaders"
-                && (it->second == "force per pixel lighting" || it->second == "classic falloff"
-                    || it->second == "clamp lighting"))
-            {
-
-                auto defines = mResourceSystem->getSceneManager()->getShaderManager().getGlobalDefines();
-                defines["forcePPL"] = Settings::shaders().mForcePerPixelLighting ? "1" : "0";
-                defines["classicFalloff"] = Settings::shaders().mClassicFalloff ? "1" : "0";
-                defines["clamp"] = Settings::shaders().mClampLighting ? "1" : "0";
-                mResourceSystem->getSceneManager()->getShaderManager().setGlobalDefines(defines);
-
-                if (MWMechanics::getPlayer().isInCell() && it->second == "classic falloff")
-                    configureAmbient(*MWMechanics::getPlayer().getCell()->getCell());
-
-            }
-            else if (it->first == "Shaders"
-                && (it->second == "light radius multiplier" || it->second == "maximum light distance"
-                    || it->second == "light fade start" || it->second == "max lights"
-                    || it->second == "clustered lighting" || it->second == "particle point lighting"))
-            {
-                if (MWMechanics::getPlayer().isInCell())
-                    configureAmbient(*MWMechanics::getPlayer().getCell()->getCell());
-
-
-                if (it->second == "max lights" || it->second == "clustered lighting"
-                    || it->second == "particle point lighting")
-                {
-
-                    mSceneRoot->updateMaxLights(Settings::shaders().mMaxLights);
-                    mSceneRoot->enableClustered(Settings::shaders().mClusteredLighting);
-
-                    auto defines = mResourceSystem->getSceneManager()->getShaderManager().getGlobalDefines();
-                    for (const auto& [name, key] : getLightRoot()->getLightDefines())
-                        defines[name] = key;
-                    defines["particlePointLighting"] = Settings::shaders().mParticlePointLighting ? "1" : "0";
-                    mResourceSystem->getSceneManager()->getShaderManager().setGlobalDefines(defines);
-
-
-                }
-
-                mSceneRoot->processChangedSettings(Settings::shaders().mLightRadiusMultiplier,
-                    Settings::shaders().mMaximumLightDistance, Settings::shaders().mLightFadeStart);
             }
             else if (it->first == "Post Processing" && it->second == "enabled")
             {

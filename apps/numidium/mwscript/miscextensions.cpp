@@ -1670,7 +1670,7 @@ namespace MWScript
                     VFS::Path::Normalized model(ref.getPtr().getClass().getCorrectedModel(ref.getPtr()));
                     if (!model.empty())
                     {
-                        sceneManager->getTemplate(model);
+                        sceneManager->getSceneModel(model);
                         ++count;
                     }
                 }

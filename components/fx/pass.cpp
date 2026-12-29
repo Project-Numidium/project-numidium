@@ -4,20 +4,13 @@
 #include <string>
 #include <unordered_set>
 
-#include <osg/BindImageTexture>
-#include <osg/FrameBufferObject>
-#include <osg/Program>
-#include <osg/Shader>
-#include <osg/State>
-#include <osg/StateSet>
-
-#include <components/resource/scenemanager.hpp>
-#include <components/sceneutil/lightmanager.hpp>
+#include <components/sceneutil/depth.hpp>
 #include <components/settings/values.hpp>
 #include <components/version/version.hpp>
+#include <osg/Shader>
 
-#include "stateupdater.hpp"
 #include "technique.hpp"
+#include "uniforms.hpp"
 
 namespace
 {
@@ -257,11 +250,11 @@ float omw_EstimateFogCoverageFromUV(vec2 uv)
                      << "#endif" << '\n';
 
         const std::vector<std::pair<std::string, std::string>> defines
-            = { { "@pointLightCount", std::to_string(SceneUtil::PPLightBuffer::sMaxPPLightsArraySize) },
+            = { { "@pointLightCount", std::to_string(Uniforms::sPointLightSlots) },
                   { "@apiVersion", std::to_string(Version::getPostprocessingApiRevision()) },
                   { "@version", std::to_string(technique.getGLSLVersion()) }, { "@multiview", "0" },
                   { "@builtinSampler", "sampler2D" }, { "@profile", technique.getGLSLProfile() },
-                  { "@extensions", extBlock.str() }, { "@uboStruct", StateUpdater::getStructDefinition() },
+                  { "@extensions", extBlock.str() }, { "@uboStruct", Uniforms::definition() },
                   { "@ubo", mUBO ? "1" : "0" }, { "@normals", technique.getNormals() ? "1" : "0" },
                   { "@reverseZ", SceneUtil::AutoDepth::isReversed() ? "1" : "0" },
                   { "@radialFog", Settings::fog().mRadialFog ? "1" : "0" },
@@ -293,39 +286,6 @@ float omw_EstimateFogCoverageFromUV(vec2 uv)
         header.append(preamble);
 
         return header;
-    }
-
-    void Pass::prepareStateSet(osg::StateSet* stateSet, const std::string& name) const
-    {
-        osg::ref_ptr<osg::Program> program = new osg::Program;
-        if (mType == Type::Pixel)
-        {
-            program->addShader(new osg::Shader(*mVertex));
-            program->addShader(new osg::Shader(*mFragment));
-        }
-        else if (mType == Type::Compute)
-        {
-            program->addShader(new osg::Shader(*mCompute));
-        }
-
-        if (mUBO)
-            program->addBindUniformBlock("_data", static_cast<int>(Resource::SceneManager::UBOBinding::PostProcessor));
-
-        program->setName(name);
-
-        if (!mLegacyGLSL)
-        {
-            program->addBindFragDataLocation("_numidium_FragColor", 0);
-            program->addBindAttribLocation("_numidium_Vertex", 0);
-        }
-
-        stateSet->setAttribute(program);
-
-        if (mBlendSource && mBlendDest)
-            stateSet->setAttributeAndModes(new osg::BlendFunc(mBlendSource.value(), mBlendDest.value()));
-
-        if (mBlendEq)
-            stateSet->setAttributeAndModes(new osg::BlendEquation(mBlendEq.value()));
     }
 
     void Pass::dirty()

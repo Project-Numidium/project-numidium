@@ -6,13 +6,13 @@
 #include "depth.hpp"
 #include "statesetupdater.hpp"
 
-#include <components/resource/scenemanager.hpp>
+#include <components/resource/editorscenemanager.hpp>
 #include <components/sceneutil/fog.hpp>
 
 namespace SceneUtil
 {
     PerViewUniformStateUpdater::PerViewUniformStateUpdater(
-        Resource::SceneManager* sceneManager, int opaqueTextureUnit, int opaqueColorTextureUnit)
+        Resource::EditorSceneManager* sceneManager, int opaqueTextureUnit, int opaqueColorTextureUnit)
         : mSceneManager(sceneManager)
         , mOpaqueTextureUnit(opaqueTextureUnit)
         , mOpaqueColorTextureUnit(opaqueColorTextureUnit)

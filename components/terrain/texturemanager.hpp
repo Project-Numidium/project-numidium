@@ -8,7 +8,7 @@
 
 namespace Resource
 {
-    class SceneManager;
+    class EditorSceneManager;
 }
 
 namespace Terrain
@@ -17,7 +17,7 @@ namespace Terrain
     class TextureManager : public Resource::SceneResourceManager<std::string, osg::Texture2D>
     {
     public:
-        explicit TextureManager(Resource::SceneManager* sceneMgr, double expiryDelay);
+        explicit TextureManager(Resource::EditorSceneManager* sceneMgr, double expiryDelay);
 
         void updateTextureFiltering();
 
@@ -26,7 +26,7 @@ namespace Terrain
         void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const override;
 
     private:
-        Resource::SceneManager* mSceneManager;
+        Resource::EditorSceneManager* mSceneManager;
     };
 
 }

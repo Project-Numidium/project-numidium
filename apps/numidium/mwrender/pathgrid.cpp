@@ -9,8 +9,6 @@
 #include <components/debug/debuglog.hpp>
 #include <components/esm3/loadpgrd.hpp>
 #include <components/misc/coordinateconverter.hpp>
-#include <components/resource/resourcesystem.hpp>
-#include <components/resource/scenemanager.hpp>
 #include <components/sceneutil/pathgridutil.hpp>
 
 #include "../mwbase/environment.hpp"
@@ -120,8 +118,6 @@ namespace MWRender
         cellPathGrid->setPosition(cellPathGridPos);
 
         osg::ref_ptr<osg::Geometry> geometry = SceneUtil::createPathgridGeometry(*pathgrid);
-
-        MWBase::Environment::get().getResourceSystem()->getSceneManager()->recreateShaders(geometry, "debug");
 
         cellPathGrid->addChild(geometry);
 

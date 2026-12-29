@@ -25,6 +25,7 @@ namespace Resource
 {
 
     class SceneManager;
+    class EditorSceneManager;
     class ImageManager;
     class BgsmFileManager;
     class NifFileManager;
@@ -34,8 +35,6 @@ namespace Resource
     class AnimBlendRulesManager;
 
     /// @brief Wrapper class that constructs and provides access to the most commonly used resource subsystems.
-    /// @par Resource subsystems can be used with multiple OpenGL contexts, just like the OSG equivalents, but
-    ///     are built around the use of a single virtual file system.
     class ResourceSystem
     {
     public:
@@ -44,6 +43,11 @@ namespace Resource
         ~ResourceSystem();
 
         SceneManager* getSceneManager();
+
+        // Only the Construction Set needs node and shader resources. Initialize before starting workers.
+        void initializeEditorScenes();
+        EditorSceneManager* getEditorSceneManager() const { return mEditorScenes.get(); }
+
         ImageManager* getImageManager();
         BgsmFileManager* getBgsmFileManager();
         NifFileManager* getNifFileManager();
@@ -79,13 +83,15 @@ namespace Resource
         void releaseGLObjects(osg::State* state);
 
     private:
-        std::unique_ptr<SceneManager> mSceneManager;
         std::unique_ptr<ImageManager> mImageManager;
         std::unique_ptr<BgsmFileManager> mBgsmFileManager;
         std::unique_ptr<NifFileManager> mNifFileManager;
         std::unique_ptr<SptFileManager> mSptFileManager;
         std::unique_ptr<KeyframeManager> mKeyframeManager;
         std::unique_ptr<AnimBlendRulesManager> mAnimBlendRulesManager;
+
+        std::unique_ptr<SceneManager> mSceneManager;
+        std::shared_ptr<EditorSceneManager> mEditorScenes;
 
         // Store the base classes separately to get convenient access to the common interface
         // Here users can register their own resourcemanager as well

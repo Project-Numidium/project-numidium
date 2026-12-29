@@ -10,6 +10,7 @@
 #include <osg/GLExtensions>
 #include <osg/Geometry>
 #include <osg/Multisample>
+#include <osg/Texture2D>
 #include <osg/Texture>
 #include <osg/ValueObject>
 

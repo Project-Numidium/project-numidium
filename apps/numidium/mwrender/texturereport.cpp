@@ -13,7 +13,6 @@
 #include <components/resource/scenemanager.hpp>
 #include <components/resource/scenemodel.hpp>
 #include <components/sceneutil/placement.hpp>
-#include <components/sceneutil/util.hpp>
 #include <components/vfs/manager.hpp>
 
 #include "../mwbase/environment.hpp"

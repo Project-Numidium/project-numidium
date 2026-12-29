@@ -6,8 +6,6 @@
 #include <components/lua/binding.hpp>
 #include <components/lua/readonly.hpp>
 #include <components/resource/resourcesystem.hpp>
-#include <components/resource/scenemanager.hpp>
-#include <components/shader/shadermanager.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/inputmanager.hpp"
@@ -137,12 +135,6 @@ namespace MWLua
         }>("setNavMeshRenderMode");
         withManager.operator()<+[](lua_State* state) -> int {
             manager(state).addAction([] {
-                world()
-                    .getRenderingManager()
-                    ->getResourceSystem()
-                    ->getSceneManager()
-                    ->getShaderManager()
-                    .triggerShaderReload();
                 world().getPostProcessor()->triggerShaderReload();
             });
             return 0;
@@ -152,12 +144,6 @@ namespace MWLua
                 throw std::runtime_error("Expected a boolean");
             const bool value = lua_toboolean(state, 1);
             manager(state).addAction([value] {
-                world()
-                    .getRenderingManager()
-                    ->getResourceSystem()
-                    ->getSceneManager()
-                    ->getShaderManager()
-                    .setHotReloadEnabled(value);
                 world().getPostProcessor()->mEnableLiveReload = value;
             });
             return 0;

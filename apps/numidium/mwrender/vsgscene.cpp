@@ -15,6 +15,7 @@
 #include <components/misc/strings/algorithm.hpp>
 #include <components/physics/worldqueries.hpp>
 #include <components/render/hierarchy.hpp>
+#include <components/render/lighting.hpp>
 #include <components/resource/niffilemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/settings/values.hpp>
@@ -22,7 +23,7 @@
 #include <components/vfs/manager.hpp>
 #include <components/vfs/registerarchives.hpp>
 #include <cstdlib>
-#include <set>
+#include <unordered_map>
 
 #include <SDL3/SDL.h>
 #include <vsg/app/Window.h>
@@ -159,11 +160,18 @@ namespace MWRender
         float mStarOpacity = 0;
         vsg::ref_ptr<vsg::Group> mTransientRoot = vsg::Group::create();
         std::vector<std::pair<vsg::dvec4, vsg::vec4>> mEffectLights;
-        size_t mRoomLightCount = 0;
+        struct PlacedLight
+        {
+            Render::LightAnimation mAnimation;
+            bool mEnabled = true;
+        };
+        std::unordered_map<std::uint32_t, size_t> mLightIndices;
+        std::vector<PlacedLight> mPlacedLights;
+        Render::VisibleLights mVisibleLights;
+        double mSimulationTime = 0.;
         vsg::ref_ptr<vsg::MatrixTransform> mSkyTransform;
         vsg::ref_ptr<vsg::Group> mRoot = vsg::Group::create();
         vsg::ref_ptr<Projection> mProjection = Projection::create();
-        std::set<std::uint32_t> mHidden;
         bool mDebug = std::getenv("NUMIDIUM_DEBUG_COLLISION") != nullptr;
         std::vector<vsg::vec3> mLines;
         vsg::ref_ptr<Projection> mHandsProjection = Projection::create();
@@ -218,10 +226,13 @@ namespace MWRender
             mRoom = std::move(room);
             std::erase_if(mRoom.mLights,
                 [](const auto& source) { return source.mLight.mOffDefault || source.mLight.mRadius <= 0; });
-            if (mRoom.mLights.size() > maxLights)
+            mLightIndices.clear();
+            mPlacedLights.clear();
+            mPlacedLights.reserve(mRoom.mLights.size());
+            for (const auto& source : mRoom.mLights)
             {
-                Log(Debug::Warning) << "VSG scene limited to " << maxLights << " active point lights";
-                mRoom.mLights.resize(maxLights);
+                mLightIndices.emplace(source.mId, mPlacedLights.size());
+                mPlacedLights.push_back({ Render::LightAnimation(source.mLight, source.mId) });
             }
         }
 
@@ -254,34 +265,55 @@ namespace MWRender
             mLook->center = mLook->eye + vector(view.mForward);
             mLook->up = vector(view.mUp);
 
+            // Standalone interior previews have no gameplay frame or effects pass.
+            if (!mVfs)
+                updateLights();
+        }
+
+        void updateLights()
+        {
             const auto matrix = mLook->transform();
             const double a = vsg::radians(mRoom.mAzimuth), e = vsg::radians(mRoom.mElevation);
             auto& data = *mLights;
             data[2] = vsg::vec4(
                 matrix * vsg::dvec4(std::sin(a) * std::cos(e), std::cos(a) * std::cos(e), std::sin(e), 0.0));
-            data[2].w = 0;
-            // Reject light volumes entirely outside the camera frustum before
-            // running the per-pixel light loop for land and every material.
             const auto projection = mProjection->transform();
-            const double xScale = projection[0][0], yScale = projection[1][1];
-            const double xRadius = std::hypot(xScale, 1.), yRadius = std::hypot(yScale, 1.);
-            size_t i = 5;
-            for (const auto& source : mRoom.mLights)
+            const auto& settings = Settings::shaders();
+            const float multiplier = settings.mClassicFalloff ? 1.f : settings.mLightRadiusMultiplier.get();
+            mVisibleLights.begin({ multiplier, settings.mMaximumLightDistance, settings.mLightFadeStart },
+                projection[0][0], projection[1][1], projection[2][0], projection[2][1], mProjection->farDistance);
+            const auto submit = [&](const vsg::dvec3& position, float radius, const vsg::vec4& power) {
+                const auto eye = matrix * vsg::dvec4(position, 1.);
+                mVisibleLights.add({ eye.x, eye.y, eye.z }, radius, { power.r, power.g, power.b });
+            };
+            for (size_t i = 0; i < mRoom.mLights.size(); ++i)
             {
-                if (mHidden.contains(source.mId))
+                auto& state = mPlacedLights[i];
+                if (!state.mEnabled)
                     continue;
+                const auto& source = mRoom.mLights[i];
                 const auto& pos = source.mPosition.pos;
-                const auto eye = matrix * vsg::dvec4(pos[0], pos[1], pos[2], 1.0);
-                const float radius = std::max(16.f, source.mLight.mRadius);
-                if (eye.z - radius > 0 || -eye.z - radius > mProjection->farDistance
-                    || std::abs(xScale * eye.x + projection[2][0] * eye.z) + eye.z > radius * xRadius
-                    || std::abs(yScale * eye.y + projection[2][1] * eye.z) + eye.z > radius * yRadius)
-                    continue;
-                data[2].w += 1.f;
-                data[i++] = vsg::vec4(vsg::dvec4(eye.x, eye.y, eye.z, radius));
-                data[i++] = color(source.mLight.mColor) * (source.mLight.mNegative ? -1.f : 1.f);
+                const auto& light = source.mLight;
+                const float intensity = state.mAnimation.sample(mSimulationTime) * (light.mNegative ? -1.f : 1.f);
+                submit({ pos[0], pos[1], pos[2] }, std::max(16.f, light.mRadius), color(light.mColor) * intensity);
             }
-            mRoomLightCount = (i - 5) / 2;
+            for (const auto& [pos, power] : mEffectLights)
+                submit(pos.xyz, static_cast<float>(pos.w), power);
+
+            // The uniform contains the whole view. Only lights reaching a fragment consume
+            // that fragment's budget, so unrelated fixtures cannot darken another room.
+            const auto budget = static_cast<std::size_t>(settings.mMaxLights.get());
+            const auto lights = mVisibleLights.select(maxLights, budget);
+            data[1].w = static_cast<float>(budget);
+            data[2].w = static_cast<float>(lights.size());
+            size_t offset = 5;
+            for (const auto& light : lights)
+            {
+                const auto& p = light.mPosition;
+                const auto& c = light.mColor;
+                data[offset++] = vsg::vec4(p.x, p.y, p.z, light.mRadius);
+                data[offset++] = vsg::vec4(c.r, c.g, c.b, 1.f);
+            }
             mLights->dirty();
         }
     };
@@ -311,18 +343,14 @@ namespace MWRender
     void VsgScene::update(std::uint32_t id, bool enabled, const Physics::Transform& pose, float scale)
     {
         mImpl->mModels->update(id, enabled, pose, scale);
-        if (enabled)
-            mImpl->mHidden.erase(id);
-        else
-            mImpl->mHidden.insert(id);
-        for (auto& source : mImpl->mRoom.mLights)
-            if (source.mId == id)
-            {
-                auto& p = source.mPosition.pos;
-                p[0] = pose.mPosition.mX;
-                p[1] = pose.mPosition.mY;
-                p[2] = pose.mPosition.mZ;
-            }
+        if (const auto it = mImpl->mLightIndices.find(id); it != mImpl->mLightIndices.end())
+        {
+            mImpl->mPlacedLights[it->second].mEnabled = enabled;
+            auto& p = mImpl->mRoom.mLights[it->second].mPosition.pos;
+            p[0] = pose.mPosition.mX;
+            p[1] = pose.mPosition.mY;
+            p[2] = pose.mPosition.mZ;
+        }
     }
 
     void VsgScene::updateParts(std::uint32_t id, std::span<const Physics::RigidState> parts)
@@ -367,7 +395,6 @@ namespace MWRender
         // Keep the page cache, actor instances and camera when the active grid moves.
         auto& impl = *mImpl;
         impl.mModels->populate(*resources.getNifFileManager(), cell.mPlacements);
-        impl.mHidden.clear();
         impl.setLighting(lighting);
         impl.mGridChanged = true;
     }
@@ -433,21 +460,8 @@ namespace MWRender
         const double offset = Settings::video().mTemporalAntialiasing ? ((impl.mSample++ & 1) ? 0.5 : -0.5) : 0.;
         const double scale = Settings::video().mRenderScale;
         impl.mProjection->mJitter = { offset / (scale * extent.width), -offset / (scale * extent.height), 0. };
-        auto& lights = *impl.mLights;
-        size_t count = impl.mRoomLightCount;
-        for (const auto& [pos, color] : impl.mEffectLights)
-        {
-            if (count >= maxLights)
-                break;
-            const auto eye = impl.mLook->transform() * vsg::dvec4(pos.xyz, 1.);
-            lights[5 + 2 * count] = vsg::vec4(vsg::dvec4(eye.xyz, pos.w));
-            lights[6 + 2 * count++] = color;
-        }
-        if (count != static_cast<size_t>(lights[2].w) || !impl.mEffectLights.empty())
-        {
-            lights[2].w = static_cast<float>(count);
-            impl.mLights->dirty();
-        }
+        // Both scene sources and the final camera projection are ready for this frame.
+        impl.updateLights();
         const bool changed = impl.mEffects.prepare(extent, *impl.mCamera, *impl.mLights, impl.mExterior.get());
         auto auxiliary = impl.mEffects.auxiliary();
         auxiliary.mMap = drawMap;
@@ -490,21 +504,26 @@ namespace MWRender
 
     bool VsgScene::updateScene(Render::FrameTime time)
     {
+        if (time.mAdvance)
+            mImpl->mSimulationTime = time.mSimulation;
         mImpl->mEffectLights.clear();
-        bool actors = false;
-        if (mImpl->mActors)
-        {
-            const auto& scene = mImpl->mActorSource->sample(time);
-            actors = mImpl->mActors->update(scene);
+        const auto collectLights = [&](const Render::Hierarchy& scene) {
             scene.traverse([&](size_t, Render::ScenePath path, const glm::dmat4& world) {
                 const auto& light = path.back()->mLight;
-                if (!light || light->mRadius <= 0 || !path.back()->mId)
+                if (!light || light->mRadius <= 0)
                     return;
                 const auto& p = world[3];
                 const auto& c = light->mColor;
                 mImpl->mEffectLights.emplace_back(
                     vsg::dvec4(p.x, p.y, p.z, light->mRadius), vsg::vec4(c.r, c.g, c.b, 1));
             });
+        };
+        bool actors = false;
+        if (mImpl->mActors)
+        {
+            const auto& scene = mImpl->mActorSource->sample(time);
+            actors = mImpl->mActors->update(scene);
+            collectLights(scene);
         }
         if (mImpl->mExterior)
             mImpl->mExterior->selectPages(mImpl->mLook->eye, time.mReference);
@@ -524,15 +543,7 @@ namespace MWRender
         if (mImpl->mTransient)
         {
             const auto& scene = mImpl->mEffectSource ? mImpl->mEffectSource->sample(time) : empty;
-            scene.traverse([&](size_t, Render::ScenePath path, const glm::dmat4& world) {
-                const auto& light = path.back()->mLight;
-                if (!light || light->mRadius <= 0)
-                    return;
-                const auto& p = world[3];
-                const auto& c = light->mColor;
-                mImpl->mEffectLights.emplace_back(
-                    vsg::dvec4(p.x, p.y, p.z, light->mRadius), vsg::vec4(c.r, c.g, c.b, 1));
-            });
+            collectLights(scene);
             effects = mImpl->mTransient->update(scene);
         }
         if (effects)

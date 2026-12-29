@@ -22,8 +22,8 @@ namespace Resource
         mBgsmFileManager = std::make_unique<BgsmFileManager>(vfs, expiryDelay);
         mSptFileManager = std::make_unique<SptFileManager>(vfs, expiryDelay);
         mImageManager = std::make_unique<ImageManager>(vfs, expiryDelay);
-        mSceneManager = std::make_unique<SceneManager>(vfs, mImageManager.get(), mNifFileManager.get(),
-            mBgsmFileManager.get(), mSptFileManager.get(), expiryDelay);
+        mSceneManager
+            = std::make_unique<SceneManager>(vfs, *mImageManager, *mNifFileManager, *mSptFileManager, expiryDelay);
         mKeyframeManager = std::make_unique<KeyframeManager>(vfs, expiryDelay, encoder);
         mAnimBlendRulesManager = std::make_unique<AnimBlendRulesManager>(vfs, expiryDelay);
 

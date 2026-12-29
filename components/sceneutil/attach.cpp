@@ -6,7 +6,7 @@
 #include <osg/MatrixTransform>
 
 #include <components/misc/convert.hpp>
-#include <components/resource/scenemanager.hpp>
+#include <components/resource/editorscenemanager.hpp>
 #include <components/sceneutil/skeleton.hpp>
 
 #include "templateref.hpp"
@@ -34,7 +34,7 @@ namespace SceneUtil
     }
 
     PreparedPart preparePart(osg::ref_ptr<const osg::Node> toAttach, osg::Group* master, std::string_view filter,
-        osg::Group* attachNode, Resource::SceneManager* sceneManager, const osg::Quat* attitude)
+        osg::Group* attachNode, Resource::EditorSceneManager* sceneManager, const osg::Quat* attitude)
     {
         if (dynamic_cast<const SceneUtil::Skeleton*>(toAttach.get()))
         {

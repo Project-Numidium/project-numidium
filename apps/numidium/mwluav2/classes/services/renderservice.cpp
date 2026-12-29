@@ -4,7 +4,6 @@
 #include <components/luav2/datatypes/math.hpp>
 #include <components/sceneutil/viewportprojection.hpp>
 #include <components/resource/resourcesystem.hpp>
-#include <components/resource/scenemanager.hpp>
 #include <components/settings/values.hpp>
 
 #include "../../../mwbase/environment.hpp"
@@ -111,8 +110,8 @@ namespace LuaV2
 
         int supportsClusteredLighting(lua_State* state)
         {
-            lua_pushboolean(state,
-                MWBase::Environment::get().getResourceSystem()->getSceneManager()->isClusteredLightingSupported());
+            // VSG currently shades a culled forward light list without a cluster grid.
+            lua_pushboolean(state, false);
             return 1;
         }
 

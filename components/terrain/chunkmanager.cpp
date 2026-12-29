@@ -2,10 +2,9 @@
 
 #include <osg/Texture2D>
 
-
 #include <components/esm/util.hpp>
+#include <components/resource/editorscenemanager.hpp>
 #include <components/resource/objectcache.hpp>
-#include <components/resource/scenemanager.hpp>
 #include <components/sceneutil/lightmanager.hpp>
 #include <components/sceneutil/material.hpp>
 
@@ -17,7 +16,7 @@
 namespace Terrain
 {
 
-    ChunkManager::ChunkManager(Storage* storage, Resource::SceneManager* sceneMgr, TextureManager* textureManager,
+    ChunkManager::ChunkManager(Storage* storage, Resource::EditorSceneManager* sceneMgr, TextureManager* textureManager,
         ESM::RefId worldspace, double expiryDelay)
         : Resource::NodeResourceManager<ChunkKey>(nullptr, expiryDelay)
         , mWorldspace(worldspace)

@@ -37,9 +37,7 @@
 #include <components/files/collections.hpp>
 
 #include <components/resource/resourcesystem.hpp>
-#include <components/resource/scenemanager.hpp>
 
-#include <components/sceneutil/lightmanager.hpp>
 #include <components/sceneutil/placement.hpp>
 #include <components/sceneutil/workqueue.hpp>
 
@@ -75,7 +73,6 @@
 
 #include "../mwrender/animation.hpp"
 #include "../mwrender/camera.hpp"
-#include "../mwrender/esm4npcanimation.hpp"
 #include "../mwrender/npcanimation.hpp"
 #include "../mwrender/postprocessor.hpp"
 #include "../mwrender/renderingmanager.hpp"
@@ -251,8 +248,6 @@ namespace MWWorld
         mStore.setUp();
         mStore.validateRecords(mReaders, listener);
         mStore.movePlayerRecord();
-
-        mResourceSystem->getSceneManager()->setOptimizerBlacklist(MWRender::getESM4ActorModels(mStore));
 
         mSwimHeightScale = mStore.get<ESM::GameSetting>().find("fSwimHeightScale")->mValue.getFloat();
     }

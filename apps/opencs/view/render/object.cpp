@@ -31,8 +31,8 @@
 
 #include <components/debug/debuglog.hpp>
 #include <components/esm/esmbridge.hpp>
+#include <components/resource/editorscenemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
-#include <components/resource/scenemanager.hpp>
 #include <components/sceneutil/lightcommon.hpp>
 #include <components/sceneutil/lightmanager.hpp>
 #include <components/sceneutil/lightutil.hpp>
@@ -131,7 +131,7 @@ void CSVRender::Object::update()
             constexpr VFS::Path::NormalizedView meshes("meshes");
             VFS::Path::Normalized path(meshes);
             path /= model;
-            mResourceSystem->getSceneManager()->getInstance(path, mBaseNode);
+            mResourceSystem->getEditorSceneManager()->getInstance(path, mBaseNode);
         }
         else
         {
@@ -202,7 +202,7 @@ CSVRender::Object::Object(
     mOutline->getStateSet()->setAttributeAndModes(mode);
     mOutline->getStateSet()->setAttributeAndModes(offset);
     mOutline->getStateSet()->setAttributeAndModes(
-        mResourceSystem->getSceneManager()->getShaderManager().getProgram("outline"),
+        mResourceSystem->getEditorSceneManager()->getShaderManager().getProgram("outline"),
         osg::StateAttribute::ON | osg::StateAttribute::OVERRIDE | osg::StateAttribute::PROTECTED);
     mOutline->addChild(mBaseNode);
 

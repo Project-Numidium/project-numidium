@@ -18,13 +18,13 @@
 #include <apps/opencs/model/world/record.hpp>
 #include <apps/opencs/model/world/universalid.hpp>
 
-#include <components/sceneutil/textureimage.hpp>
 #include <components/esm3/loadland.hpp>
 #include <components/fallback/fallback.hpp>
 #include <components/misc/strings/lower.hpp>
+#include <components/resource/editorscenemanager.hpp>
 #include <components/resource/imagemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
-#include <components/resource/scenemanager.hpp>
+#include <components/sceneutil/textureimage.hpp>
 #include <components/sceneutil/waterutil.hpp>
 
 #include "../../model/world/cell.hpp"
@@ -191,7 +191,7 @@ namespace CSVRender
 
         mWaterGeometry->getStateSet()->setTextureAttribute(0, waterTexture, osg::StateAttribute::ON);
 
-        mData.getResourceSystem()->getSceneManager()->recreateShaders(mWaterGeometry);
+        mData.getResourceSystem()->getEditorSceneManager()->recreateShaders(mWaterGeometry);
 
         mWaterGroup->addChild(mWaterGeometry);
     }

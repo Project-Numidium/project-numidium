@@ -8,7 +8,7 @@
 
 namespace SceneUtil
 {
-    // SceneManager serializes access. Dynamic states belong to their controllers.
+    // EditorSceneManager serializes access. Dynamic states belong to their controllers.
     class SharedState final : public osg::NodeVisitor
     {
         struct Compare

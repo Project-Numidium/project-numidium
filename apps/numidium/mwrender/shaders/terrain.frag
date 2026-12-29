@@ -36,6 +36,7 @@ void main()
     vec3 position = (atmosphere.toMain*vec4(eye,1)).xyz;
     float cosine = max(dot(normal,scene.directionCount.xyz),0);
     vec3 light = scene.ambient.rgb + scene.sun.rgb * (cosine > 0 ? cosine*visibility(position,normal) : 0);
+    int remaining = int(scene.sun.w);
     for (int i=0; i<int(scene.directionCount.w); ++i)
     {
         vec4 p = scene.lights[2*i];
@@ -45,6 +46,7 @@ void main()
         float edge = max(0.0, (d-.75)*4);
         float fade = 1-edge*edge;
         light += scene.lights[2*i+1].rgb * (fade*fade/max(.001,3*d)) * max(dot(normal,normalize(delta)),0);
+        if (--remaining == 0) break;
     }
     vec3 color = base.rgb*clampLighting(tint*light);
     if (tile.grid.w > 0)

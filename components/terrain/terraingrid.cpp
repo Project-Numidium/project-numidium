@@ -30,11 +30,11 @@ namespace Terrain
     {
         mResourceSystem = resourceSystem;
         mTerrainRoot->setName("Terrain Root");
-        mCellBorder
-            = std::make_unique<CellBorder>(this, mTerrainRoot.get(), borderMask, mResourceSystem->getSceneManager());
-        mTextureManager = std::make_unique<TextureManager>(mResourceSystem->getSceneManager(), expiryDelay);
+        mCellBorder = std::make_unique<CellBorder>(
+            this, mTerrainRoot.get(), borderMask, mResourceSystem->getEditorSceneManager());
+        mTextureManager = std::make_unique<TextureManager>(mResourceSystem->getEditorSceneManager(), expiryDelay);
         mChunkManager = std::make_unique<ChunkManager>(
-            mStorage, mResourceSystem->getSceneManager(), mTextureManager.get(), mWorldspace, expiryDelay);
+            mStorage, mResourceSystem->getEditorSceneManager(), mTextureManager.get(), mWorldspace, expiryDelay);
         mChunkManager->setNodeMask(nodeMask);
         mResourceSystem->addResourceManager(mChunkManager.get());
         if (mTextureManager)

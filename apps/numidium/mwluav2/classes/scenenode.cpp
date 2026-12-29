@@ -149,7 +149,7 @@ namespace LuaV2
             auto resources = MWBase::Environment::get().getResourceSystem();
             if (!path.value().ends_with(".nif") || !resources->getVFS()->exists(path))
                 throw std::invalid_argument("Expected an existing VFS .nif model");
-            const auto model = resources->getSceneManager()->getSceneModel(path)->instantiate();
+            const auto model = resources->getSceneManager()->getInstance(path);
             return addNode(lua, Kind::Model, std::string(path.value()), model);
         }
 

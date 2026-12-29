@@ -262,7 +262,7 @@ add_component_dir (vfs
     )
 
 add_component_dir (resource
-    scenemanager keyframemanager imagemanager animblendrulesmanager collisionshape collisionshapemanager colladacollision model scenemodel scenecontrollers niffilemanager objectcache resourcesystem
+    scenemanager editorscenemanager keyframemanager imagemanager animblendrulesmanager collisionshape collisionshapemanager colladacollision model scenemodel scenecontrollers niffilemanager objectcache resourcesystem
     resourcemanager animation errormarker cachestats bgsmfilemanager sptfilemanager
     )
 
@@ -335,7 +335,7 @@ add_component_dir(esm attr common defs gameformat esmcommon records util luascri
     exteriorcelllocation
     )
 
-add_component_dir(fx pass technique lexer lexertypes parseconstants widgets stateupdater)
+add_component_dir(fx pass technique lexer lexertypes parseconstants widgets)
 
 add_component_dir(std140 ubo)
 
