@@ -3,8 +3,14 @@
 
 struct lua_State;
 
+namespace Render
+{
+    struct LightingProfile;
+}
+
 namespace LuaV2
 {
+    void registerLightingService(lua_State* lua, Render::LightingProfile& profile);
     void registerRenderService(lua_State* lua);
     void registerSceneModels(lua_State* lua);
 }

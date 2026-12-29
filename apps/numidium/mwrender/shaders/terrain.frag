@@ -14,12 +14,12 @@ layout(set=1,binding=3) uniform sampler2D blendMap;
 #include "environment.glsl"
 #endif
 
-vec3 layerColor(vec3 value)
+vec3 layerColor(vec3 value, vec3 scale, vec3 offset)
 {
 #ifdef LOCAL_MAP
-    return value;
+    return value*scale+offset;
 #else
-    return encode(value);
+    return encode(sceneColor(value)*scale+offset);
 #endif
 }
 
@@ -47,7 +47,7 @@ void main()
 #else
     normal = mat3(atmosphere.toMain)*normal;
     float cosine = max(dot(normal,scene.directionCount.xyz),0);
-    vec3 light = scene.ambient.rgb + scene.sun.rgb * (cosine > 0 ? cosine*visibility(position,normal,plane) : 0);
+    vec3 light = sceneColor(scene.ambient.rgb) + sceneColor(scene.sun.rgb) * (cosine > 0 ? cosine*visibility(position,normal,plane) : 0);
     int remaining = int(scene.sun.w);
     LightList candidates = lightsAt(position);
     for (int i=nextLight(candidates); i<int(scene.directionCount.w); i=nextLight(candidates))
@@ -58,19 +58,19 @@ void main()
         if (d >= 1) continue;
         float edge = max(0.0, (d-.75)*4);
         float fade = 1-edge*edge;
-        light += scene.lights[2*i+1].rgb * (fade*fade/max(.001,3*d)) * max(dot(normal,normalize(delta)),0);
+        light += lightPower(scene.lights[2*i+1].rgb) * (fade*fade/max(.001,3*d)) * max(dot(normal,normalize(delta)),0);
         if (--remaining == 0) break;
     }
     Fog fog = computeFog(eye,false,gl_FragCoord.xy*atmosphere.viewport.xy);
-    vec3 scale = clampLighting(tint*light)*fog.scale;
+    vec3 scale = clampLighting(sceneColor(tint)*light)*fog.scale;
     vec3 offset = fog.offset;
 #endif
-    // Constant sampler indices also work without descriptor indexing. Apply
-    // the output transfer function to each layer before weighting it.
-    vec3 color = layerColor(textureGrad(diffuseMap[0],tex,dx,dy).rgb*scale+offset)*weights.r;
-    if (count > 1) color += layerColor(textureGrad(diffuseMap[1],tex,dx,dy).rgb*scale+offset)*weights.g;
-    if (count > 2) color += layerColor(textureGrad(diffuseMap[2],tex,dx,dy).rgb*scale+offset)*weights.b;
-    if (count > 3) color += layerColor(textureGrad(diffuseMap[3],tex,dx,dy).rgb*scale+offset)*weights.a;
+    // Constant sampler indices also work without descriptor indexing.
+    // Weight in the target space to match the additive overflow passes.
+    vec3 color = layerColor(textureGrad(diffuseMap[0],tex,dx,dy).rgb,scale,offset)*weights.r;
+    if (count > 1) color += layerColor(textureGrad(diffuseMap[1],tex,dx,dy).rgb,scale,offset)*weights.g;
+    if (count > 2) color += layerColor(textureGrad(diffuseMap[2],tex,dx,dy).rgb,scale,offset)*weights.b;
+    if (count > 3) color += layerColor(textureGrad(diffuseMap[3],tex,dx,dy).rgb,scale,offset)*weights.a;
 #ifndef LOCAL_MAP
     if (tile.grid.w > 0)
     {

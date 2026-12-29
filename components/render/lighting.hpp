@@ -16,6 +16,15 @@
 
 namespace Render
 {
+    // A zero exposure selects the original display-referred pipeline.
+    struct LightingProfile
+    {
+        float mExposure = 0;
+        float mAmbientOcclusion = 0;
+        float mContactShadows = 0;
+        float mShadowSoftness = 0;
+    };
+
     // A simulation clock drives both placed and carried lights. Pausing freezes the phase.
     class LightAnimation
     {

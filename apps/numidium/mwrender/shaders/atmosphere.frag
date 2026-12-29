@@ -28,7 +28,7 @@ vec3 drawMoon(vec3 sky, vec3 dir, int offset, sampler2D phase, sampler2D circle)
 
 vec3 encode(vec3 rgb)
 {
-    if (scene.range.z < .5) return rgb;
+    if (scene.fog.w == 0 && scene.range.z < .5) return rgb;
     return mix(rgb/12.92,pow((max(rgb,vec3(0))+.055)/1.055,vec3(2.4)),greaterThan(rgb,vec3(.04045)));
 }
 

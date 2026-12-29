@@ -14,6 +14,6 @@ void main()
 {
     vec4 c = texture(diffuseMap,texCoord)*color;
     if (skipTransparent(eyePosition)) discard;
-    c.rgb = fogged(c.rgb,eyePosition,blend.flags.x > 0);
+    c.rgb = fogged(sceneColor(c.rgb),eyePosition,blend.flags.x > 0);
     outColor = c;
 }

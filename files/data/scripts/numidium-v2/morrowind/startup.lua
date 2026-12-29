@@ -61,6 +61,13 @@ local function WatchNativeMenus()
     end)
 end
 
+Startup.LightingProfile = table.freeze({
+    Exposure = 1.1,
+    AmbientOcclusion = 0.55,
+    ContactShadows = 0.28,
+    ShadowSoftness = 0.7,
+})
+
 function Startup.StartWorldUI()
     local WindowLayouts = require('scripts.numidium-v2.morrowind.ui.window_layouts')
 

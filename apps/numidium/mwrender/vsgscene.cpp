@@ -151,6 +151,7 @@ namespace MWRender
     {
         const VFS::Manager* mVfs = nullptr;
         VsgEffects mEffects;
+        bool mSupportsHdr = false;
         std::unique_ptr<VsgExterior> mExterior;
         std::unique_ptr<VsgModels> mModels;
         std::unique_ptr<VsgActors> mActors, mWeather, mTransient;
@@ -254,6 +255,7 @@ namespace MWRender
             data[0] = color(mRoom.mAmbient);
             data[1] = color(mRoom.mDirectional);
             data[3] = color(mRoom.mFog);
+            data[3].w = 0;
             const bool srgb = format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_R8G8B8A8_SRGB;
             data[4] = vsg::vec4{ mRoom.mFogNear, mRoom.mFogFar == 0 && mRoom.mFogNear == 0 ? 1e6f : mRoom.mFogFar,
                 srgb ? 1.f : 0.f, 0.f };
@@ -348,9 +350,14 @@ namespace MWRender
 
     VsgScene::VsgScene(Resource::ResourceSystem& resources, const EsmLoader::CellContent& cell,
         const EsmLoader::Interior& interior, std::string_view suffix, VkExtent2D extent, VkFormat format, bool indirect,
-        bool paged, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount)
+        bool paged, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount, VkPhysicalDevice device)
         : mImpl(std::make_unique<Impl>())
     {
+        VkFormatProperties properties{};
+        vkGetPhysicalDeviceFormatProperties(device, VsgEffects::hdrFormat, &properties);
+        constexpr auto required = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT
+            | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+        mImpl->mSupportsHdr = (properties.optimalTilingFeatures & required) == required;
         mImpl->mIndirect = indirect;
         mImpl->mPaged = indirect && paged;
         mImpl->mDrawCount = drawCount;
@@ -515,7 +522,8 @@ namespace MWRender
         return group;
     }
 
-    bool VsgScene::prepareEffects(VkExtent2D extent, bool drawMap, unsigned slot, Misc::Performance* stats)
+    bool VsgScene::prepareEffects(VkExtent2D extent, bool drawMap, unsigned slot,
+        const Render::LightingProfile& profile, Misc::Performance* stats)
     {
         auto& impl = *mImpl;
         impl.mProjection->aspectRatio = double(extent.width) / extent.height;
@@ -523,8 +531,12 @@ namespace MWRender
         const double scale = Settings::video().mRenderScale;
         impl.mProjection->mJitter = { offset / (scale * extent.width), -offset / (scale * extent.height), 0. };
         // Both scene sources and the final camera projection are ready for this frame.
+        const auto lighting = impl.mSupportsHdr ? profile : Render::LightingProfile{};
+        // Sky draws also run outside litView, so send the target encoding with the fog.
+        (*impl.mLights)[3].w = float(lighting.mExposure > 0);
         impl.updateLights();
-        const bool changed = impl.mEffects.prepare(extent, *impl.mCamera, *impl.mLights, impl.mExterior.get());
+        const bool changed
+            = impl.mEffects.prepare(extent, *impl.mCamera, *impl.mLights, impl.mExterior.get(), lighting);
         auto auxiliary = impl.mEffects.auxiliary();
         auxiliary.mMap = drawMap;
         auxiliary.mStats = stats;

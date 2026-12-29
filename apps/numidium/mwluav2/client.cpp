@@ -3,6 +3,7 @@
 #include <components/luav2/activation.hpp>
 #include <components/luav2/simulation.hpp>
 #include <components/misc/performance.hpp>
+#include <components/myguiplatform/uipresenter.hpp>
 #include <components/misc/vector.hpp>
 
 #include <MyGUI_RenderManager.h>
@@ -16,6 +17,7 @@
 #include "../mwbase/environment.hpp"
 #include "../mwbase/world.hpp"
 #include "../mwphysics/raycasting.hpp"
+#include "../mwrender/interiorscene.hpp"
 #include "../mwrender/renderingmanager.hpp"
 #include "../mwrender/texturereport.hpp"
 #include "../mwworld/cellstore.hpp"
@@ -165,14 +167,16 @@ namespace LuaV2
     }
 
     Client::Client(const VFS::Manager& vfs, const std::filesystem::path& resources,
-        const std::vector<std::string>& content, Misc::Performance& performance)
-        : mPerformance(performance)
+        const std::vector<std::string>& content, MyGUIPlatform::UiPresenter& presenter)
+        : mPerformance(presenter.mPerformance)
         , mVfs(vfs)
         , mResources(resources)
         , mScripts(readApplicationScripts(resources, content))
         , mRuntime(Role::Client, std::make_shared<Bundle>())
         , mUi(&vfs)
     {
+        if (auto* scene = dynamic_cast<MWRender::InteriorPresenter*>(&presenter))
+            mLightingProfile = &scene->mLightingProfile;
         mCast = [this](const Physics::Query& query) {
             if (mNetwork.usesReplicaScene())
                 return mNetwork.sceneCast(query);
@@ -262,6 +266,8 @@ namespace LuaV2
         }
         const bool entered = mUi.mWorldScope != nullptr;
         mUi.endWorld();
+        if (mLightingProfile)
+            *mLightingProfile = {};
         if (entered)
             mRuntime.withState([&](lua_State* lua) {
                 for (const auto& screen : mUi.mScreens)

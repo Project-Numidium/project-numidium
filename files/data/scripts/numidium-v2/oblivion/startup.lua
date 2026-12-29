@@ -97,6 +97,13 @@ function Startup.StartPauseMenu()
     end
 end
 
+Startup.LightingProfile = table.freeze({
+    Exposure = 1.0,
+    AmbientOcclusion = 0.65,
+    ContactShadows = 0.32,
+    ShadowSoftness = 0.8,
+})
+
 function Startup.StartWorldUI()
     local HUD = require('scripts.numidium-v2.oblivion.ui.hud')
     local hud = HUD.new()

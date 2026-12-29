@@ -8,26 +8,52 @@ layout(set=0,binding=0) uniform ViewEnvironment
     vec4 shadows; // count, limit (zero is unlimited), fade start, normal offset
     mat4 toMain;
     mat4 lightClip[8];
-    vec4 lighting; // clamp, transparent water pass (-1 behind, +1 in front), unused, unused
+    vec4 lighting; // clamp, transparent water pass (-1 behind, +1 in front), exposure (0 for classic), shadow softness
 } atmosphere;
 layout(set=0,binding=1) uniform sampler2DArray shadowDepth;
 layout(set=0,binding=2) uniform sampler2D skyColor;
 
-vec3 clampLighting(vec3 color)
+bool hdr()
 {
-    return atmosphere.lighting.x > 0 ? clamp(color,0,1) : max(color,vec3(0));
+    return atmosphere.lighting.z > 0;
 }
 
-vec3 toDisplay(vec3 c)
+// Authored colours are display-referred. Keep light intensity, attenuation,
+// alpha and all non-colour maps out of the transfer function.
+vec3 sceneColor(vec3 c)
 {
-    if (scene.range.z < .5) return c;
+    if (!hdr()) return c;
+    c = max(c,vec3(0));
+    // Cubic sRGB approximation over [0,1], with linear intensity above white.
+    vec3 x = min(c,vec3(1));
+    return c * max(vec3(1.0/12.92),x * (x*.305306011 + .682171111) + .012522878);
+}
+
+vec3 lightPower(vec3 c)
+{
+    return hdr() ? sign(c)*sceneColor(abs(c)) : c;
+}
+
+vec3 clampLighting(vec3 color)
+{
+    return !hdr() && atmosphere.lighting.x > 0 ? clamp(color,0,1) : max(color,vec3(0));
+}
+
+vec3 linearToDisplay(vec3 c)
+{
     return mix(c*12.92,1.055*pow(max(c,vec3(0)),vec3(1.0/2.4))-.055,greaterThan(c,vec3(.0031308)));
+}
+
+// Reads and writes of intermediate targets stay linear throughout HDR.
+vec3 readTarget(vec3 c)
+{
+    return hdr() || scene.range.z < .5 ? c : linearToDisplay(c);
 }
 
 vec3 encode(vec3 c)
 {
     c = max(c,vec3(0));
-    if (scene.range.z < .5) return c;
+    if (hdr() || scene.range.z < .5) return c;
     return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),greaterThan(c,vec3(.04045)));
 }
 
@@ -58,14 +84,17 @@ Fog computeFog(vec3 eye, bool surface, vec2 screen)
         amount = 1-exp(-2*max(0,distanceToEye-.5*start)/(end-.5*start));
     else if (end != start)
         amount = clamp((distanceToEye-start)/(end-start),0,1);
+    // Authored visibility ramps were tuned for display-space blending.
+    // Keep a small linear component for early haze over darker terrain.
+    if (hdr()) amount *= .2+.8*amount;
     Fog fog = Fog((1-amount)*(1-submerged),
-        scene.fog.rgb*amount + waterColor*length(scene.ambient.rgb)*submerged*(1-amount));
+        sceneColor(scene.fog.rgb)*amount + sceneColor(waterColor*length(scene.ambient.rgb))*submerged*(1-amount));
     float farPlane = atmosphere.fogMode.z, blend = atmosphere.fogMode.w;
     if (blend >= 0 && distanceToEye > blend)
     {
         float fade = clamp((farPlane-distanceToEye)/max(.0001,farPlane-blend),0,1);
         fog.scale *= fade*fade;
-        fog.offset = mix(toDisplay(textureLod(skyColor,screen,0).rgb),fog.offset,fade*fade);
+        fog.offset = mix(readTarget(textureLod(skyColor,screen,0).rgb),fog.offset,fade*fade);
     }
     return fog;
 }
@@ -86,8 +115,23 @@ bool skipTransparent(vec3 eye)
     return nearSide != (atmosphere.lighting.y > 0);
 }
 
-// Bilinear percentage-closer filtering. Compare before interpolation, including
-// on hardware where a float depth format only supports nearest sampling.
+// Blend bilinear weights with a cubic B-spline. Keep a normalized kernel as
+// the sun moves across the texel grid, without sampling float depth linearly.
+vec4 shadowWeights(float f, float softness)
+{
+    float g = 1-f;
+    vec4 cubic = vec4(g*g*g,4-6*f*f+3*f*f*f,4-6*g*g+3*g*g*g,f*f*f)/6;
+    return mix(vec4(0,g,f,0),cubic,softness);
+}
+
+// One depth gather per 2x2 block. Each tap receives its own plane correction.
+float shadowBlock(vec3 coord, vec2 slope, float depth, vec2 wx, vec2 wy)
+{
+    vec4 blockers = textureGather(shadowDepth,coord).wzxy;
+    vec4 receiver = depth+vec4(0,slope.x,slope.y,slope.x+slope.y);
+    return dot(step(blockers,receiver),wx.xyxy*wy.xxyy);
+}
+
 float visibility(vec3 position, vec3 normal, vec3 planeNormal)
 {
     int count = int(atmosphere.shadows.x);
@@ -108,7 +152,7 @@ float visibility(vec3 position, vec3 normal, vec3 planeNormal)
         vec2 size = textureSize(shadowDepth,0).xy;
         vec2 pixel = uv*size-.5;
         vec2 f = fract(pixel);
-        vec2 st = (floor(pixel)+.5)/size;
+        vec2 st = (floor(pixel)+1)/size;
         // Each comparison samples a different point on the receiving triangle.
         // Project its plane into the orthographic cascade. A single centre depth
         // makes the four comparisons disagree on steep sun-facing slopes.
@@ -121,15 +165,20 @@ float visibility(vec3 position, vec3 normal, vec3 planeNormal)
             if (abs(plane.z) > 1e-5)
                 slope = -2 * plane.xy / (plane.z * size);
         }
-        float value = 0;
-        for (int y=0; y<=1; ++y)
-            for (int x=0; x<=1; ++x)
-            {
-                vec2 w = mix(1-f,f,vec2(x,y));
-                float blocker = textureLod(shadowDepth,vec3(st+vec2(x,y)/size,layer),0).r;
-                float tapDepth = p.z + dot(slope,vec2(x,y)-f);
-                value += w.x*w.y*step(blocker,tapDepth);
-            }
+        float value;
+        float softness = atmosphere.lighting.w;
+        float origin = p.z-dot(slope,f);
+        if (softness > 0)
+        {
+            vec4 wx = shadowWeights(f.x,softness), wy = shadowWeights(f.y,softness);
+            vec2 texel = 1/size;
+            value = shadowBlock(vec3(st-texel,layer),slope,origin-slope.x-slope.y,wx.xy,wy.xy)
+                + shadowBlock(vec3(st+texel*vec2(1,-1),layer),slope,origin+slope.x-slope.y,wx.zw,wy.xy)
+                + shadowBlock(vec3(st+texel*vec2(-1,1),layer),slope,origin-slope.x+slope.y,wx.xy,wy.zw)
+                + shadowBlock(vec3(st+texel,layer),slope,origin+slope.x+slope.y,wx.zw,wy.zw);
+        }
+        else
+            value = shadowBlock(vec3(st,layer),slope,origin,vec2(1-f.x,f.x),vec2(1-f.y,f.y));
         float weight = layer == count-1 ? 1 : smoothstep(0,.05,min(margin.x,margin.y));
         light += remaining*weight*value;
         remaining *= 1-weight;

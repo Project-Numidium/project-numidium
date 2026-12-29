@@ -652,7 +652,7 @@ void NUMIDIUM::Engine::prepareEngine()
         [&] {
             // The VM and bundled sources are independent of archive indexing. Scripts
             // first access the VFS in Client::initialize, after MyGUI and input exist.
-            mClient = std::make_unique<LuaV2::Client>(*mVFS, mResDir, mContentFiles, mPresenter->mPerformance);
+            mClient = std::make_unique<LuaV2::Client>(*mVFS, mResDir, mContentFiles, *mPresenter);
         });
 
     mResourceSystem = std::make_unique<Resource::ResourceSystem>(

@@ -52,6 +52,8 @@ export type Services = {
     CursorService: CursorService,
     DisplayService: DisplayService,
     RenderService: RenderService?,
+    --- CLIENT. Available in an admitted world with a scene presenter.
+    LightingService: LightingService?,
     --- Available to application scripts after RunService.ContentLoaded.
     SoundService: SoundService?,
 }

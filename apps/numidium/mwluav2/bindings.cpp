@@ -103,6 +103,8 @@ namespace LuaV2
             pushPhysicsService(lua, client.cast(), scope.worldBindings(), &client.raycast());
             lua_setfield(lua, -2, "PhysicsService");
             scope.copyWorldServices(lua);
+            if (auto* lighting = client.lightingProfile())
+                registerLightingService(lua, *lighting);
             if (!client.network().usesReplicaScene())
             {
                 registerMorrowindCharacterService(lua, screen, scope);

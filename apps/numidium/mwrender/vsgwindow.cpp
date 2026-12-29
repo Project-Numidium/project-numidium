@@ -684,7 +684,7 @@ namespace MWRender
                     mAdapter->traits()->deviceFeatures->get().multiDrawIndirect
                         && limits.maxPerStageDescriptorStorageBuffers >= 6 && limits.maxDescriptorSetStorageBuffers >= 6
                         && limits.maxDrawIndirectCount >= 32 && !std::getenv("NUMIDIUM_VSG_DIRECT_PAGES"),
-                    drawCount);
+                    drawCount, mAdapter->getPhysicalDevice()->vk());
             }
 
             void setEffects(std::shared_ptr<Render::SceneSource> effects) override
@@ -795,8 +795,8 @@ namespace MWRender
                     for (auto& request : mMapRequests)
                         mBatches.push_back({ .mTexture = request.first });
                 const bool previewsChanged = mPreviews.update(*mAdapter, scene.get(), mBatches, frameTime.mFrame);
-                const bool passesChanged
-                    = scene && scene->prepareEffects(mAdapter->extent2D(), mPreviews.needsMap(), slot, stats);
+                const bool passesChanged = scene
+                    && scene->prepareEffects(mAdapter->extent2D(), mPreviews.needsMap(), slot, mLightingProfile, stats);
                 mFrames->mark(VsgFrames::Scene);
                 const bool rebuild
                     = passesChanged || previewsChanged || mDisplayed.get() != (scene ? scene->root().get() : nullptr);

@@ -2,6 +2,7 @@
 #define NUMIDIUM_MWRENDER_VSGEFFECTS_HPP
 
 #include "vsgvisibility.hpp"
+#include <components/render/lighting.hpp>
 #include <memory>
 #include <vector>
 #include <vsg/state/ImageInfo.h>
@@ -27,12 +28,13 @@ namespace MWRender
             bool mCullFront = false;
             int mDetail = 0;
             bool mWater = false, mObjects = false, mActors = false, mPlayer = false, mTerrain = false;
+            bool mHdr = false;
             bool mPost = false;
             bool mTemporal = false;
             unsigned mOutputWidth = 0, mOutputHeight = 0;
             bool offscreen() const
             {
-                return mWater || mPost || mShadow || mTemporal || mOutputWidth != mWidth || mOutputHeight != mHeight;
+                return mHdr || mWater || mPost || mShadow || mTemporal || mOutputWidth != mWidth || mOutputHeight != mHeight;
             }
             bool operator==(const Configuration&) const = default;
         } mConfig;
@@ -51,9 +53,11 @@ namespace MWRender
         vsg::dvec3 mPreviousEye;
 
     public:
+        static constexpr VkFormat hdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
         void report(Misc::Performance& stats) const;
         void invalidateShadows();
-        bool prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::vec4Array& lights, const VsgExterior* exterior);
+        bool prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::vec4Array& lights, const VsgExterior* exterior,
+            const Render::LightingProfile& profile);
         const AuxiliaryViews& auxiliary() const { return mAuxiliary; }
         void attach(const SceneGraphs& graphs, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Camera> camera,
             vsg::ref_ptr<vsg::Group> scene, vsg::ref_ptr<vsg::Group> models, const VsgActors* actors,

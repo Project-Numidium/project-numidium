@@ -182,11 +182,10 @@ namespace MWRender
             vsg::ref_ptr<vsg::RenderGraph> mGraph = vsg::RenderGraph::create();
             Image mColor, mDepth;
 
-            Target(vsg::Window& window, unsigned w, unsigned h, bool temporal = false, Image array = {},
+            Target(vsg::Window& window, unsigned w, unsigned h, VkFormat format, bool temporal = false, Image array = {},
                 unsigned layer = 0, DepthPass mode = DepthPass::Clear)
             {
                 auto* device = window.getDevice().get();
-                const auto format = window.surfaceFormat().format;
                 const auto create = [&](bool depth) {
                     auto image = vsg::Image::create();
                     image->imageType = VK_IMAGE_TYPE_2D;
@@ -673,10 +672,11 @@ namespace MWRender
         return litView(scene, viewData());
     }
 
-    bool VsgEffects::prepare(
-        VkExtent2D extent, vsg::Camera& camera, const vsg::vec4Array& lights, const VsgExterior* exterior)
+    bool VsgEffects::prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::vec4Array& lights,
+        const VsgExterior* exterior, const Render::LightingProfile& profile)
     {
         Configuration config;
+        config.mHdr = profile.mExposure > 0;
         config.mOutputWidth = extent.width;
         config.mOutputHeight = extent.height;
         const double scale = Settings::video().mRenderScale;
@@ -756,7 +756,8 @@ namespace MWRender
         view[2] = vsg::vec4(1.f / config.mWidth, 1.f / config.mHeight, float(config.mWater), 0);
         view[3] = vsg::vec4{};
         constexpr unsigned lighting = 8 + 4 * maxCascades;
-        view[lighting] = vsg::vec4(float(Settings::shaders().mClampLighting.get()), config.mWater ? -1.f : 0.f, 0, 0);
+        view[lighting] = vsg::vec4(float(Settings::shaders().mClampLighting.get()), config.mWater ? -1.f : 0.f,
+            profile.mExposure, profile.mShadowSoftness);
         if (config.mShadow)
         {
             fitCascades(mCascades, view, inverse, projection, (inverse * vsg::dvec4(vsg::dvec3(lights[2].xyz), 0.)).xyz,
@@ -829,7 +830,8 @@ namespace MWRender
         const auto reprojection = reuse ? mPreviousClip * vsg::inverse(clip) : vsg::dmat4{};
         for (unsigned i = 0; i < 4; ++i)
             data[14 + i] = vsg::vec4(reprojection[i]);
-        data[18] = vsg::vec4(float(reuse), float(config.mWidth != extent.width), 0, 0);
+        data[18] = vsg::vec4(float(reuse), float(config.mWidth != extent.width), profile.mAmbientOcclusion,
+            config.mShadow && outside ? profile.mContactShadows : 0.f);
         mPreviousClip = clip;
         mPreviousEye = look.eye;
         postSettings(data);
@@ -843,10 +845,11 @@ namespace MWRender
     {
         const auto& config = mConfig;
         auto& window = *graphs.mMain.window;
+        const VkFormat format = config.mHdr ? hdrFormat : window.surfaceFormat().format;
         Image sky, shadows;
         if (config.mSkyWidth)
         {
-            Target background(window, config.mSkyWidth, config.mSkyHeight);
+            Target background(window, config.mSkyWidth, config.mSkyHeight, format);
             auto skyCamera = vsg::Camera::create(camera->projectionMatrix, camera->viewMatrix,
                 vsg::ViewportState::create(0, 0, config.mSkyWidth, config.mSkyHeight));
             background.mGraph->addChild(sceneView(skyCamera, exterior->sky()));
@@ -860,7 +863,7 @@ namespace MWRender
             output.addChild(view);
             return;
         }
-        Target world(window, config.mWidth, config.mHeight, config.mTemporal);
+        Target world(window, config.mWidth, config.mHeight, format, config.mTemporal);
         Image lastColor = world.mColor, lastDepth = world.mDepth;
         if (config.mTemporal)
         {
@@ -908,7 +911,7 @@ namespace MWRender
             {
                 auto& graph = *graphs.mShadows[layer % graphs.mShadows.size()];
                 auto render = [&](vsg::ref_ptr<vsg::Group> geometry, Image target, DepthPass mode) {
-                    Target caster(window, config.mShadow, config.mShadow, false, target, layer, mode);
+                    Target caster(window, config.mShadow, config.mShadow, format, false, target, layer, mode);
                     auto view = sceneView(mCascades[layer], geometry, ScenePass::Shadow);
                     view->mask <<= layer;
                     view->overridePipelineStates = { blend, raster, depth };
@@ -930,7 +933,7 @@ namespace MWRender
         }
         if (mReflection)
         {
-            Target reflection(window, config.mReflection, config.mReflection);
+            Target reflection(window, config.mReflection, config.mReflection, format);
             auto group = vsg::Group::create();
             group->addChild(exterior->sky());
             group->addChild(exterior->terrain());
@@ -988,7 +991,7 @@ namespace MWRender
             // the same bin in the same command graph, after the water surface writes depth.
             // The second target has the same render pass and viewport as the first, so the
             // bin can reuse its compiled view pipelines even with render scaling enabled.
-            Target water(window, config.mWidth, config.mHeight);
+            Target water(window, config.mWidth, config.mHeight, format);
             water.mGraph->addChild(
                 sceneView(camera, litView(makePass(world, CompositeStage::Water), mViewData, shadows, sky)));
 
@@ -1009,6 +1012,6 @@ namespace MWRender
                             << " shadow=" << config.mShadow << " post=" << config.mPost
                             << " cascades=" << config.mCascades << " sky=" << config.mSkyWidth << "x"
                             << config.mSkyHeight << " world=" << config.mWidth << "x" << config.mHeight
-                            << " temporal=" << config.mTemporal;
+                            << " temporal=" << config.mTemporal << " hdr=" << config.mHdr;
     }
 }

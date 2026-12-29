@@ -11,6 +11,13 @@ function member(type, group, name) {
     return entry;
 }
 
+test('world lighting exposes a complete client profile', () => {
+    assert.ok(member('Services', 'properties', 'LightingService'));
+    assert.ok(member('LightingService', 'methods', 'SetProfile'));
+    for (const field of ['Exposure', 'AmbientOcclusion', 'ContactShadows', 'ShadowSoftness'])
+        assert.ok(member('LightingProfile', 'properties', field));
+});
+
 test('every declaration has a unique name and points to its original fragment', () => {
     assert.equal(spec.schemaVersion, 1);
     assert.equal(types.size, spec.declarations.length);

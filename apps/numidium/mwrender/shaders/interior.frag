@@ -40,6 +40,20 @@ layout(set=1,binding=4) uniform sampler2D glowMap;
 #include "environment.glsl"
 #endif
 
+#if !defined(DEPTH_ONLY) && !defined(LOCAL_MAP)
+// Only authored specular materials get a lobe. Limit its energy at grazing
+// incidence and broaden high exponents as normal-map detail becomes subpixel.
+float highlight(vec3 n, vec3 l, vec3 view, float exponent)
+{
+    vec3 h = l+view;
+    h *= inversesqrt(max(1e-8,dot(h,h)));
+    float lobe = pow(clamp(dot(n,h),0,1),exponent);
+    if (!hdr()) return lobe;
+    float fresnel = pow(1-clamp(dot(view,h),0,1),5);
+    return lobe * max(dot(n,l),0) * (1+2*fresnel) * min(4,(exponent+8)/24);
+}
+#endif
+
 bool acceptAlpha(int mode, float a, float threshold)
 {
     switch (mode) {
@@ -91,6 +105,10 @@ void main()
     if (material.flags.z < 0)
     {
         vec3 rgb = base.rgb * tint.rgb;
+#ifndef LOCAL_MAP
+        if (hdr()) rgb = sceneColor(rgb);
+        else
+#endif
         if (scene.range.z > .5) rgb = pow(max(rgb, vec3(0)), vec3(2.2));
         outColor = vec4(rgb, base.a * tint.a * clamp(-1-material.flags.z,0,1));
         return;
@@ -119,6 +137,12 @@ void main()
             n = normalize((m.x*t - m.y*b)*inversesqrt(scale) + m.z*n);
         }
     }
+    float gloss = material.specular.a;
+    if (hdr() && gloss > 0 && material.flags.z > .5)
+    {
+        vec3 sx = dFdx(n), sy = dFdy(n);
+        gloss /= 1+gloss*min(.25,.125*(dot(sx,sx)+dot(sy,sy)));
+    }
     n = mat3(atmosphere.toMain)*n;
     vec3 position = (atmosphere.toMain*vec4(eyePosition,1)).xyz;
     int flags = int(material.flags.w);
@@ -128,11 +152,13 @@ void main()
     if (!acceptAlpha(int(material.flags.x), alpha, material.flags.y)) discard;
     vec3 view = mat3(atmosphere.toMain)*normalize(-eyePosition);
     float cosine = max(dot(n,scene.directionCount.xyz),0);
-    vec3 sunlight = scene.sun.rgb * (cosine > 0 ? visibility(position,geometric) : 0);
+    vec3 plane = mat3(atmosphere.toMain)*cross(dx,dy);
+    plane = hdr() ? plane*inversesqrt(max(dot(plane,plane),1e-20)) : vec3(0);
+    vec3 sunlight = sceneColor(scene.sun.rgb) * (cosine > 0 ? visibility(position,geometric,plane) : 0);
     vec3 lighting = sunlight * cosine;
     vec3 spec = vec3(0);
     if (material.specular.a > 0 && cosine > 0)
-        spec = sunlight*pow(max(dot(n,normalize(scene.directionCount.xyz+view)),0),material.specular.a);
+        spec = sunlight*highlight(n,scene.directionCount.xyz,view,gloss);
     int remaining = int(scene.sun.w);
     LightList candidates = lightsAt(position);
     for (int i=nextLight(candidates); i<int(scene.directionCount.w); i=nextLight(candidates))
@@ -146,20 +172,20 @@ void main()
         float edge = max(0.0, (radiusFraction - 0.75) * 4.0);
         float fade = 1.0 - edge * edge;
         float attenuation = fade * fade / max(0.001, 3.0 * radiusFraction);
-        vec3 power = scene.lights[2*i+1].rgb * attenuation;
+        vec3 power = lightPower(scene.lights[2*i+1].rgb) * attenuation;
         lighting += power * max(dot(n,l),0.0);
         if (material.specular.a > 0.0 && dot(n,l) > 0.0)
-            spec += max(power,vec3(0)) * pow(max(dot(n,normalize(l+view)),0.0),material.specular.a);
+            spec += max(power,vec3(0)) * highlight(n,l,view,gloss);
         if (--remaining == 0) break;
     }
-    vec3 surface = material.ambient.rgb * scene.ambient.rgb + material.diffuse.rgb * lighting;
+    vec3 surface = sceneColor(material.ambient.rgb * scene.ambient.rgb) + sceneColor(material.diffuse.rgb) * lighting;
     vec3 emission = material.emissive.rgb * material.emissive.a;
     if (vertexMode == 1) emission = tint.rgb;
-    if (vertexMode == 2) surface *= tint.rgb;
+    if (vertexMode == 2) surface *= sceneColor(tint.rgb);
     vec3 glow = texture(glowMap,glowCoord).rgb;
     if (material.specular.a < 0.0) glow *= material.specular.rgb;
-    vec3 rgb = base.rgb * clampLighting(surface + emission) + glow;
-    rgb += spec * material.specular.rgb * bump.a;
+    vec3 rgb = sceneColor(base.rgb) * clampLighting(surface + sceneColor(emission)) + sceneColor(glow);
+    rgb += spec * sceneColor(material.specular.rgb) * bump.a;
     rgb = fogged(rgb,eyePosition,(flags & 8) != 0);
     outColor = vec4(rgb,alpha);
 #endif

@@ -3,6 +3,7 @@
 
 #include <components/physics/types.hpp>
 #include <components/render/debuggeometry.hpp>
+#include <components/render/lighting.hpp>
 #include <components/render/scene.hpp>
 #include <components/render/scenesource.hpp>
 #include <components/render/texture.hpp>
@@ -89,6 +90,8 @@ namespace MWRender
     class InteriorPresenter
     {
     public:
+        // Both local and replicated worlds use the same client presentation policy.
+        Render::LightingProfile mLightingProfile;
         virtual ~InteriorPresenter() = default;
         virtual std::shared_ptr<InteriorLayer> prepareInterior(Resource::ResourceSystem& resources,
             const EsmLoader::CellContent& cell, const EsmLoader::Interior& interior, std::string_view normalSuffix)

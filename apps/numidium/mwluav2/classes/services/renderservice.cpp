@@ -4,6 +4,7 @@
 #include <components/lua/binding.hpp>
 #include <components/luav2/datatypes/math.hpp>
 #include <components/sceneutil/viewportprojection.hpp>
+#include <components/render/lighting.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/settings/values.hpp>
 
@@ -19,11 +20,21 @@ namespace LuaV2
 
     namespace
     {
+        int setLightingProfile(lua_State* lua);
         int presentWeather(lua_State* lua);
         int supportsClusteredLighting(lua_State* state);
         int usesDistantTerrain(lua_State* state);
         int worldPointFromViewport(lua_State* lua);
         int viewportPointFromWorld(lua_State* lua);
+    }
+
+    void registerLightingService(lua_State* lua, Render::LightingProfile& profile)
+    {
+        lua_newtable(lua);
+        lua_pushlightuserdata(lua, &profile);
+        setFunction<setLightingProfile>(lua, "SetProfile", 1);
+        lua_setreadonly(lua, -1, true);
+        lua_setfield(lua, -2, "LightingService");
     }
 
     void registerRenderService(lua_State* lua)
@@ -41,6 +52,29 @@ namespace LuaV2
 
     namespace
     {
+        int setLightingProfile(lua_State* lua)
+        {
+            Render::LightingProfile profile;
+            if (!lua_isnoneornil(lua, 2))
+            {
+                luaL_checktype(lua, 2, LUA_TTABLE);
+                const auto read = [&](const char* name, double minimum = 0, double maximum = 1) {
+                    lua_getfield(lua, 2, name);
+                    const double value = Math::number(lua, -1);
+                    lua_pop(lua, 1);
+                    if (!(value >= minimum && value <= maximum))
+                        throw std::invalid_argument(std::string("Invalid lighting profile field: ") + name);
+                    return static_cast<float>(value);
+                };
+                profile.mExposure = read("Exposure", 0.01, 16);
+                profile.mAmbientOcclusion = read("AmbientOcclusion");
+                profile.mContactShadows = read("ContactShadows");
+                profile.mShadowSoftness = read("ShadowSoftness");
+            }
+            *static_cast<Render::LightingProfile*>(lua_touserdata(lua, lua_upvalueindex(1))) = profile;
+            return 0;
+        }
+
         int presentWeather(lua_State* lua)
         {
             auto& store = MWBase::Environment::get().getWorld()->getAllWeather();

@@ -16,6 +16,16 @@ namespace Misc
     struct Performance;
 }
 
+namespace MyGUIPlatform
+{
+    class UiPresenter;
+}
+
+namespace Render
+{
+    struct LightingProfile;
+}
+
 namespace MWBase
 {
     class World;
@@ -35,9 +45,10 @@ namespace LuaV2
     {
     public:
         Client(const VFS::Manager& vfs, const std::filesystem::path& resources, const std::vector<std::string>& content,
-            Misc::Performance& performance);
+            MyGUIPlatform::UiPresenter& presenter);
         ~Client();
 
+        Render::LightingProfile* lightingProfile() { return mLightingProfile; }
         Misc::Performance& performance() { return mPerformance; }
         Runtime& runtime() { return mRuntime; }
         Physics::Cast& cast() { return mCast; }
@@ -65,6 +76,7 @@ namespace LuaV2
 
     private:
         Misc::Performance& mPerformance;
+        Render::LightingProfile* mLightingProfile = nullptr;
         const VFS::Manager& mVfs;
         std::filesystem::path mResources;
         std::shared_ptr<const Bundle> mScripts;

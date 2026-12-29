@@ -24543,6 +24543,101 @@
       "description": "GetFallbackString is available at application startup. Other methods require RunService.ContentLoaded."
     },
     {
+      "name": "LightingProfile",
+      "kind": "Service",
+      "exported": true,
+      "properties": [
+        {
+          "name": "Exposure",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 3
+          },
+          "description": "Linear multiplier before highlight compression, from 0.01 to 16.",
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "AmbientOcclusion",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 5
+          },
+          "description": "The following strengths range from 0 (off) to 1.",
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "ContactShadows",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 6
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "ShadowSoftness",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 7
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/services/LightingService.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "LightingService",
+      "kind": "Service",
+      "exported": true,
+      "properties": [],
+      "methods": [
+        {
+          "name": "SetProfile",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 12
+          },
+          "description": "CLIENT. Configure world lighting. Pass nil for classic rendering. UI and previews are unaffected.",
+          "parameters": [
+            {
+              "name": "profile",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Reference",
+                  "name": "LightingProfile"
+                }
+              }
+            }
+          ],
+          "returns": []
+        }
+      ],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/services/LightingService.d.luau",
+        "line": 10
+      }
+    },
+    {
       "name": "LoadingService",
       "kind": "Service",
       "exported": true,
@@ -38609,10 +38704,25 @@
           }
         },
         {
-          "name": "SoundService",
+          "name": "LightingService",
           "source": {
             "file": "src/Services.d.luau",
             "line": 56
+          },
+          "description": "CLIENT. Available in an admitted world with a scene presenter.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "LightingService"
+            }
+          }
+        },
+        {
+          "name": "SoundService",
+          "source": {
+            "file": "src/Services.d.luau",
+            "line": 58
           },
           "description": "Available to application scripts after RunService.ContentLoaded.",
           "type": {

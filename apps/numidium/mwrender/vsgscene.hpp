@@ -32,7 +32,7 @@ namespace MWRender
         VsgScene(const VsgOptions& options, VkExtent2D extent, VkFormat format);
         VsgScene(Resource::ResourceSystem& resources, const EsmLoader::CellContent& cell,
             const EsmLoader::Interior& interior, std::string_view normalSuffix, VkExtent2D extent, VkFormat format,
-            bool indirect, bool paged, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount);
+            bool indirect, bool paged, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount, VkPhysicalDevice device);
         ~VsgScene() override;
         void seal(std::shared_future<void> recording) { mRecording = std::move(recording); }
         bool hasModel(std::uint32_t id) const override;
@@ -47,7 +47,8 @@ namespace MWRender
         void setExterior(unsigned mask, const ExteriorFrame& frame, const EsmLoader::Interior& lighting) override;
         bool exterior() const;
         vsg::ref_ptr<vsg::Group> mapRoot() const;
-        bool prepareEffects(VkExtent2D extent, bool drawMap, unsigned slot, Misc::Performance* stats = nullptr);
+        bool prepareEffects(VkExtent2D extent, bool drawMap, unsigned slot, const Render::LightingProfile& profile,
+            Misc::Performance* stats = nullptr);
         void attach(const SceneGraphs& graphs, vsg::RenderGraph& output);
         struct Change
         {
