@@ -9,7 +9,6 @@
 #include <components/resource/scenemanager.hpp>
 #include <components/sceneutil/skeleton.hpp>
 
-#include "actorbindings.hpp"
 #include "templateref.hpp"
 
 namespace SceneUtil

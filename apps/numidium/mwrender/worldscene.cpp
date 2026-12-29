@@ -36,9 +36,8 @@ namespace MWRender
         bool mActor = false;
     };
 
-    WorldScene::WorldScene(InteriorPresenter& presenter, osg::Camera& camera, Resource::ResourceSystem& resources)
+    WorldScene::WorldScene(InteriorPresenter& presenter, Resource::ResourceSystem& resources)
         : mPresenter(presenter)
-        , mCamera(camera)
         , mResources(resources)
         , mActorSource(std::make_shared<SceneUtil::PlacementSource>())
     {
@@ -141,7 +140,8 @@ namespace MWRender
 
     void WorldScene::update(const Render::CameraView& view, const Render::Perspective& projection,
         const Render::Color& ambient, const Render::Color& sun, const osg::Vec4f& direction, const Render::Color& fog,
-        float fogStart, float fogEnd, const std::shared_ptr<SceneUtil::Placement>& player, ExteriorFrame exterior)
+        float fogStart, float fogEnd, const std::shared_ptr<SceneUtil::Placement>& player, ExteriorFrame exterior,
+        unsigned mask)
     {
         const bool rebuild = std::exchange(mDirty, false);
         const auto* current = *mCells.begin();
@@ -206,7 +206,7 @@ namespace MWRender
                 { static_cast<float>(q.x()), static_cast<float>(q.y()), static_cast<float>(q.z()),
                     static_cast<float>(q.w()) } };
             const float scale = node.getScale().x();
-            const bool enabled = (node.getNodeMask() & mCamera.getCullMask()) != 0;
+            const bool enabled = (node.getNodeMask() & mask) != 0;
             if (rebuild || entry->mPose != pose || entry->mScale != scale || entry->mVisible != enabled)
             {
                 entry->mPose = pose;
@@ -215,12 +215,12 @@ namespace MWRender
                 mLayer->update(entry->mId, enabled, pose, scale);
             }
         }
-        mActorSource->setRoots(actors, mCamera.getCullMask());
+        mActorSource->setRoots(actors, mask);
         mLayer->setActors(mActorSource);
         // Interior pools and open-roof cells also need the environment passes.
         if (!outside)
             exterior.mTerrain = nullptr;
-        mLayer->setExterior(mCamera.getCullMask(), exterior, room);
+        mLayer->setExterior(mask, exterior, room);
         mLayer->setCamera(view, projection);
     }
 }

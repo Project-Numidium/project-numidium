@@ -257,9 +257,10 @@ namespace MWWorld
         mSwimHeightScale = mStore.get<ESM::GameSetting>().find("fSwimHeightScale")->mValue.getFloat();
     }
 
-    void World::init(Debug::Level maxRecastLogLevel, SceneUtil::FrameLoop* viewer, osg::ref_ptr<osg::Group> rootNode,
+    void World::init(Debug::Level maxRecastLogLevel, SceneUtil::FrameLoop* viewer,
         const std::shared_ptr<SceneUtil::WorkQueue>& workQueue, SceneUtil::UnrefQueue& unrefQueue)
     {
+        osg::ref_ptr<osg::Group> rootNode(new osg::Group);
         mPhysics = std::make_unique<MWPhysics::PhysicsSystem>(mResourceSystem,
             rootNode.get(),
             [this](const MWWorld::Ptr& ptr, int nifRecordIndex) -> std::optional<osg::Matrixf> {

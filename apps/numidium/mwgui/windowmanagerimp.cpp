@@ -1404,17 +1404,12 @@ namespace MWGui
 
     void WindowManager::setCullMask(uint32_t mask)
     {
-        mViewer->getCamera()->setCullMask(mask);
-
-        // We could check whether stereo is enabled here, but these methods are
-        // trivial and have no effect in mono or multiview so just call them regardless.
-        mViewer->getCamera()->setCullMaskLeft(mask);
-        mViewer->getCamera()->setCullMaskRight(mask);
+        mViewer->setCullMask(mask);
     }
 
     uint32_t WindowManager::getCullMask()
     {
-        return mViewer->getCamera()->getCullMask();
+        return mViewer->getCullMask();
     }
 
     void WindowManager::popGuiMode(bool forceExit)

@@ -12,7 +12,7 @@
 namespace MWRender
 {
     struct SceneGraphs;
-    osg::ref_ptr<MyGUIPlatform::UiPresenter> createVsgUi(const std::filesystem::path& screenshots);
+    std::unique_ptr<MyGUIPlatform::UiPresenter> createVsgUi(const std::filesystem::path& screenshots);
 
     class VsgScene;
     class VsgPreviews;

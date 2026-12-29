@@ -1,8 +1,6 @@
 #include "actoranimation.hpp"
 #include <utility>
 
-#include <osg/Group>
-#include <osg/Node>
 #include <osg/Vec4f>
 
 #include <components/esm3/loadbody.hpp>
@@ -14,11 +12,7 @@
 #include <components/resource/scenemodel.hpp>
 
 #include <components/sceneutil/actorbindings.hpp>
-#include <components/sceneutil/attach.hpp>
 #include <components/sceneutil/lightcommon.hpp>
-#include <components/sceneutil/lightmanager.hpp>
-#include <components/sceneutil/lightutil.hpp>
-#include <components/sceneutil/visitor.hpp>
 
 #include <components/misc/resourcehelpers.hpp>
 

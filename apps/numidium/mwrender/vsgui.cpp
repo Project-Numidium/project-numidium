@@ -7,6 +7,7 @@
 
 #include <components/debug/debuglog.hpp>
 #include <components/myguiplatform/myguitexture.hpp>
+#include <components/myguiplatform/uibatch.hpp>
 
 #include <MyGUI_VertexData.h>
 #include <vsg/all.h>

@@ -1,4 +1,6 @@
 #include "camerabindings.hpp"
+#include <components/render/scene.hpp>
+#include <glm/matrix.hpp>
 
 #include "nearbybindings.hpp"
 
@@ -264,42 +266,26 @@ namespace MWLua
         }>(lua, "setViewDistance");
 
         setFunction<+[](lua_State* state) -> int {
-            return pushResult(state, LuaUtil::asTransform(Misc::Convert::toGlm(camera()->getViewMatrix())));
+            return pushResult(state, LuaUtil::asTransform(glm::mat4(camera()->getViewMatrix())));
         }>(lua, "getViewTransform");
 
-        // Both viewport<->world helpers keep their math in osg (row-vector) and only convert
-        // when crossing the Lua boundary.
+        // The original API accepts offscreen coordinates and returns a direction at unit forward depth.
         setFunction<+[](lua_State* state) -> int {
             const auto pos = checkVector<glm::vec2>(state, 1);
-            const double width = Settings::video().mResolutionX;
-            const double height = Settings::video().mResolutionY;
-            double aspect = (height == 0.0) ? 1.0 : width / height;
-            double fovTan = std::tan(osg::DegreesToRadians(renderingManager()->getFieldOfView()) / 2);
-            osg::Matrixf invertedViewMatrix;
-            invertedViewMatrix.invert(camera()->getViewMatrix());
-            float x = static_cast<float>((pos.x * 2 - 1) * aspect * fovTan);
-            float y = static_cast<float>((1 - pos.y * 2) * fovTan);
-            return pushResult(state,
-                Misc::Convert::toGlm(invertedViewMatrix.preMult(osg::Vec3f(x, y, -1)) - camera()->getPosition()));
+            const auto ray
+                = glm::inverse(camera()->getProjectionMatrix()) * glm::dvec4(pos.x * 2 - 1, 1 - pos.y * 2, -1, 1);
+            return pushResult(
+                state, glm::vec3(glm::inverse(camera()->getViewMatrix()) * glm::dvec4(glm::dvec3(ray) / -ray.z, 0)));
         }>(lua, "viewportToWorldVector");
 
         setFunction<+[](lua_State* state) -> int {
-            const auto posIn = checkVector<glm::vec3>(state, 1);
-            const int width = Settings::video().mResolutionX;
-            const int height = Settings::video().mResolutionY;
-
-            const osg::Vec3f pos = Misc::Convert::toOsg(posIn);
-            osg::Matrix windowMatrix
-                = osg::Matrix::translate(1.0, 1.0, 1.0) * osg::Matrix::scale(0.5 * width, 0.5 * height, 0.5);
-            osg::Vec3f vpCoords = pos * (camera()->getViewMatrix() * camera()->getProjectionMatrix() * windowMatrix);
-
-            // Move 0,0 to top left to match viewportToWorldVector
-            vpCoords.y() = height - vpCoords.y();
-
-            // Set the z component to be distance from camera, in world space units
-            vpCoords.z() = (pos - camera()->getPosition()).length();
-
-            return pushResult(state, Misc::Convert::toGlm(vpCoords));
+            const auto pos = checkVector<glm::vec3>(state, 1);
+            const auto view = camera()->getViewMatrix() * glm::dvec4(pos, 1);
+            const auto clip = camera()->getProjectionMatrix() * view;
+            const auto viewport = renderingManager()->getPerspective();
+            return pushResult(state,
+                glm::vec3(glm::dvec3((1 + clip.x / clip.w) * 0.5 * viewport.mWidth,
+                    (1 - clip.y / clip.w) * 0.5 * viewport.mHeight, glm::length(glm::dvec3(view)))));
         }>(lua, "worldToViewportVector");
 
         setFunction<+[](lua_State* state) -> int {

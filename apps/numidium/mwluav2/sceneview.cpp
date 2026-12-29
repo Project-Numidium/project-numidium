@@ -78,9 +78,8 @@ namespace LuaV2
 
         void resize(const SceneUtil::FrameLoop& viewer)
         {
-            const auto& viewport = *viewer.getCamera()->getViewport();
-            mPresentation.mProjection.mWidth = static_cast<int>(viewport.width());
-            mPresentation.mProjection.mHeight = static_cast<int>(viewport.height());
+            mPresentation.mProjection.mWidth = viewer.width();
+            mPresentation.mProjection.mHeight = viewer.height();
         }
 
         void camera()

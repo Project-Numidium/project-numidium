@@ -24,7 +24,7 @@ namespace MWRender
             return {};
         mViewer->update();
         mViewer->present();
-        mViewer->advance(mViewer->getFrameStamp()->getSimulationTime());
+        mViewer->advance();
         if (!*result)
             return {};
         return Render::encodeImage(Render::cropAndScale(**result, w, h), "jpg");

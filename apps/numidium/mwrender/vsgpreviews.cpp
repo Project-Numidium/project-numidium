@@ -8,7 +8,7 @@
 #include "vsgscene.hpp"
 
 #include <components/debug/debuglog.hpp>
-#include <components/misc/convert.hpp>
+#include <components/myguiplatform/uibatch.hpp>
 #include <components/render/hierarchy.hpp>
 #include <vsg/all.h>
 
@@ -95,8 +95,8 @@ namespace MWRender
             mOnce = vsg::Switch::create();
             mOnce->addChild(true, mRender);
             PreviewView view{};
-            view.mProjection = Misc::Convert::toGlm(map.mProjection);
-            view.mView = Misc::Convert::toGlm(map.mView);
+            view.mProjection = map.mProjection;
+            view.mView = map.mView;
             view.mClear = { 0, 0, 0, 1 };
             setCamera(view);
             auto camera

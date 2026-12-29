@@ -10,7 +10,6 @@
 
 namespace osg
 {
-    class Camera;
     class Group;
 }
 
@@ -27,7 +26,6 @@ namespace MWRender
     {
         struct Entry;
         InteriorPresenter& mPresenter;
-        osg::Camera& mCamera;
         Resource::ResourceSystem& mResources;
         std::set<const MWWorld::CellStore*> mCells;
         std::map<const MWWorld::LiveCellRefBase*, std::unique_ptr<Entry>> mEntries;
@@ -37,7 +35,7 @@ namespace MWRender
         bool mDirty = false;
 
     public:
-        WorldScene(InteriorPresenter& presenter, osg::Camera& camera, Resource::ResourceSystem& resources);
+        WorldScene(InteriorPresenter& presenter, Resource::ResourceSystem& resources);
         ~WorldScene();
         void addCell(const MWWorld::CellStore* cell);
         void removeCell(const MWWorld::CellStore* cell);
@@ -49,7 +47,7 @@ namespace MWRender
         /// True when the presenter is supplying the water surface.
         void update(const Render::CameraView& view, const Render::Perspective& projection, const Render::Color& ambient,
             const Render::Color& sun, const osg::Vec4f& direction, const Render::Color& fog, float fogStart,
-            float fogEnd, const std::shared_ptr<SceneUtil::Placement>& player, ExteriorFrame exterior);
+            float fogEnd, const std::shared_ptr<SceneUtil::Placement>& player, ExteriorFrame exterior, unsigned mask);
     };
 }
 

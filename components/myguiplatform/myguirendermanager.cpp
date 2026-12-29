@@ -94,8 +94,7 @@ namespace MyGUIPlatform
             mBatches.clear();
         });
 
-        osg::ref_ptr<osg::Viewport> vp = mViewer->getCamera()->getViewport();
-        setViewSize(static_cast<int>(vp->width()), static_cast<int>(vp->height()));
+        setViewSize(mViewer->width(), mViewer->height());
 
         MYGUI_PLATFORM_LOG(Info, getClassTypeName() << " successfully initialized");
         mIsInitialise = true;

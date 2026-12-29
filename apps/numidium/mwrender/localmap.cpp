@@ -1,6 +1,9 @@
 #include "localmap.hpp"
+
 #include "atlas.hpp"
 #include <format>
+#include <glm/ext/matrix_clip_space.hpp>
+#include <glm/ext/matrix_transform.hpp>
 
 #include <cstdint>
 
@@ -150,11 +153,12 @@ namespace MWRender
                                         : mExteriorSegments[std::make_pair(segmentX, segmentY)];
         // Native views use a texture handle without an OSG camera or framebuffer.
         // The presenter converts conventional clip depth to its own depth range.
-        const auto half = mMapWorldSize / 2;
+        const float half = mMapWorldSize * 0.5f;
         osg::ref_ptr<MapView> view = new MapView;
         view->mSize = mMapResolution;
-        view->mProjection.makeOrtho(-half, half, -half, half, 5, (zmax - zmin) + 10);
-        view->mView.makeLookAt(osg::Vec3d(left, top, zmax + 5), osg::Vec3d(left, top, zmin), upVector);
+        view->mProjection = glm::orthoRH_NO(-half, half, -half, half, 5.f, (zmax - zmin) + 10);
+        view->mView = glm::lookAtRH(glm::dvec3(left, top, zmax + 5), glm::dvec3(left, top, zmin),
+            glm::dvec3(upVector.x(), upVector.y(), upVector.z()));
         segment.mMapTexture = new osg::Texture2D;
         segment.mMapTexture->setTextureSize(mMapResolution, mMapResolution);
         segment.mMapTexture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);

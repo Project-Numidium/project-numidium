@@ -1,26 +1,14 @@
 #ifndef NUMIDIUM_COMPONENTS_SCENEUTIL_CONTROLLER_H
 #define NUMIDIUM_COMPONENTS_SCENEUTIL_CONTROLLER_H
 
+#include "controllersource.hpp"
+
 #include <memory>
 #include <osg/NodeVisitor>
 
 namespace SceneUtil
 {
     class CopyOp;
-
-    class ControllerSource
-    {
-    public:
-        virtual ~ControllerSource() {}
-        virtual float getValue(double simulationTime) = 0;
-    };
-
-    class FrameTimeSource : public ControllerSource
-    {
-    public:
-        FrameTimeSource();
-        float getValue(double simulationTime) override;
-    };
 
     /// @note ControllerFunctions may be shared - you should not hold any state in it. That is why all its methods are
     /// declared const.

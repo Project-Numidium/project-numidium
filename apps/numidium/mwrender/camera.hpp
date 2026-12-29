@@ -4,23 +4,18 @@
 #include <optional>
 #include <string>
 
-#include <osg/Matrix>
+#include <glm/mat4x4.hpp>
+#include <osg/Quat>
+#include <osg/Vec2d>
 #include <osg/Vec3>
 #include <osg/Vec3d>
-#include <osg/ref_ptr>
 
 #include "../mwworld/ptr.hpp"
-
-namespace osg
-{
-    class Camera;
-    class Callback;
-    class Node;
-}
 
 namespace Render
 {
     struct CameraView;
+    struct Perspective;
 }
 
 namespace MWRender
@@ -55,7 +50,7 @@ namespace MWRender
         Controller& controller() { return mController; }
         float getPreferredCameraDistance() const { return mPreferredCameraDistance; }
 
-        Camera(osg::Camera* camera);
+        Camera();
         ~Camera();
 
         /// Attach camera to object
@@ -69,8 +64,9 @@ namespace MWRender
         void instantTransition();
         void showCrosshair(bool v) { mShowCrosshair = v; }
 
-        /// Update the view matrix of \a cam
-        void updateCamera(osg::Camera* cam);
+        /// Refresh the view and projection after animation has published the current pose.
+        void updateCamera(const Render::Perspective& perspective);
+        void updateProjection(const Render::Perspective& perspective);
         Render::CameraView getRenderView() const;
 
         /// Reset to defaults
@@ -131,16 +127,14 @@ namespace MWRender
         int getCollisionType() const { return mCollisionType; }
         void setCollisionType(int collisionType) { mCollisionType = collisionType; }
 
-        const osg::Matrixf& getViewMatrix() const { return mViewMatrix; }
-        const osg::Matrixf& getProjectionMatrix() const { return mProjectionMatrix; }
+        const glm::dmat4& getViewMatrix() const { return mViewMatrix; }
+        const glm::dmat4& getProjectionMatrix() const { return mProjectionMatrix; }
 
     private:
         MWWorld::Ptr mTrackingPtr;
         osg::Vec3d mTrackedPosition;
         float mHeightScale;
         int mCollisionType;
-
-        osg::ref_ptr<osg::Camera> mCamera;
 
         NpcAnimation* mAnimation;
 
@@ -161,8 +155,8 @@ namespace MWRender
         float mExtraPitch = 0, mExtraYaw = 0, mExtraRoll = 0;
         bool mLockPitch = false, mLockYaw = false;
         osg::Vec3d mPosition;
-        osg::Matrixf mViewMatrix;
-        osg::Matrixf mProjectionMatrix;
+        glm::dmat4 mViewMatrix{ 1.0 };
+        glm::dmat4 mProjectionMatrix{ 1.0 };
 
         float mCameraDistance, mPreferredCameraDistance;
 

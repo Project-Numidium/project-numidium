@@ -3,10 +3,8 @@
 
 #include <memory>
 #include <optional>
-#include <osg/ref_ptr>
 
 #include <components/sceneutil/placement.hpp>
-#include <osg/FrameStamp>
 #include <osg/Vec4f>
 
 #include <components/esm3/loadnpc.hpp>
@@ -21,10 +19,6 @@
 namespace osg
 {
     class Texture2D;
-    class Camera;
-    class Group;
-    class Viewport;
-    class StateSet;
 }
 
 namespace MyGUI
@@ -85,7 +79,7 @@ namespace MWRender
         std::unique_ptr<MyGUI::ITexture> makeGuiTexture();
         void redraw();
         void configure(const ViewSettings& settings, double time);
-        void updateIfDirty(osg::FrameStamp* stamp);
+        void updateIfDirty(Render::FrameTime frameTime);
         SceneUtil::Placement& root();
         std::optional<SceneHit> pick(double x, double y);
 
@@ -94,7 +88,7 @@ namespace MWRender
         double mTime = 0.;
         unsigned mFrame = 0;
         bool mDirty = true;
-        osg::ref_ptr<PreviewNode> mPreview;
+        std::shared_ptr<PreviewNode> mPreview;
         int mSizeX;
         int mSizeY;
     };
@@ -138,7 +132,8 @@ namespace MWRender
         int getSlotSelected(int posX, int posY);
 
     protected:
-        osg::ref_ptr<osg::Viewport> mViewport;
+        int mViewportWidth = 0;
+        int mViewportHeight = 0;
 
         void onSetup() override;
     };

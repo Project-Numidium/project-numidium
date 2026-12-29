@@ -1,10 +1,6 @@
 #include "npcanimation.hpp"
 #include <components/sceneutil/placement.hpp>
 
-#include <osg/Depth>
-#include <osg/MatrixTransform>
-
-
 #include <components/debug/debuglog.hpp>
 
 #include <components/misc/rng.hpp>
@@ -17,12 +13,9 @@
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
 #include <components/sceneutil/actorbindings.hpp>
-#include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/keyframe.hpp>
 #include <components/sceneutil/lightcommon.hpp>
 #include <components/sceneutil/textkeymap.hpp>
-#include <components/sceneutil/userdata.hpp>
-#include <components/sceneutil/visitor.hpp>
 #include <components/settings/values.hpp>
 
 #include <components/vfs/manager.hpp>

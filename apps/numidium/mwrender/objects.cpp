@@ -1,12 +1,10 @@
 #include "objects.hpp"
 
-#include <osg/Group>
-
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/algorithm.hpp>
+#include <components/resource/resourcesystem.hpp>
 #include <components/sceneutil/placement.hpp>
 #include <components/sceneutil/unrefqueue.hpp>
-#include <components/sceneutil/userdata.hpp>
 
 #include "../mwworld/class.hpp"
 #include "../mwworld/ptr.hpp"

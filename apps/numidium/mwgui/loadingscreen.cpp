@@ -83,12 +83,6 @@ namespace MWGui
             return mTargetFrameRate;
     }
 
-    class DontComputeBoundCallback : public osg::Node::ComputeBoundingSphereCallback
-    {
-    public:
-        osg::BoundingSphere computeBound(const osg::Node&) const override { return osg::BoundingSphere(); }
-    };
-
     void LoadingScreen::loadingOn()
     {
         // Early-out if already on
@@ -96,12 +90,6 @@ namespace MWGui
             return;
 
         mLoadingOnTime = Misc::FrameClock::now();
-
-        // Assign dummy bounding sphere callback to avoid the bounding sphere of the entire scene being recomputed after
-        // each frame of loading We are already using node masks to avoid the scene from being updated/rendered, but
-        // node masks don't work for computeBound()
-        mViewer->getSceneData()->setComputeBoundingSphereCallback(new DontComputeBoundCallback);
-
 
         mShowWallpaper = MWBase::Environment::get().getStateManager()->getState() == MWBase::StateManager::State_NoGame;
         MWBase::Environment::get().getWindowManager()->pushGuiMode(mShowWallpaper ? GM_LoadingWallpaper : GM_Loading);
@@ -124,9 +112,6 @@ namespace MWGui
         }
         else
             mImportantLabel = false; // label was already shown on loading screen
-
-        mViewer->getSceneData()->setComputeBoundingSphereCallback(nullptr);
-        mViewer->getSceneData()->dirtyBound();
 
         if (mLoadingService)
         {
@@ -205,16 +190,15 @@ namespace MWGui
     std::shared_ptr<MyGUIPlatform::RgbaStream> LoadingScreen::createBackdrop()
     {
         auto stream = std::make_shared<MyGUIPlatform::RgbaStream>();
-        const auto* viewport = mViewer->getCamera()->getViewport();
-        stream->mWidth = static_cast<int>(viewport->width());
-        stream->mHeight = static_cast<int>(viewport->height());
+        stream->mWidth = mViewer->width();
+        stream->mHeight = mViewer->height();
         mGuiTexture = std::make_shared<MyGUIPlatform::OSGTexture>(stream);
         return stream;
     }
 
     void LoadingScreen::requestFrameCopy()
     {
-        if (mCopiedFrame == mViewer->getFrameStamp()->getFrameNumber() - 1)
+        if (mCopiedFrame == mViewer->time().mFrame - 1)
             return;
         auto* scene = dynamic_cast<MWRender::SceneCapture*>(mViewer->presenter());
         if (!scene || !mViewer->presenter()->ownsWorld())
@@ -273,7 +257,7 @@ namespace MWGui
 
     void LoadingScreen::copyNextFrame()
     {
-        mCopiedFrame = mViewer->getFrameStamp()->getFrameNumber();
+        mCopiedFrame = mViewer->time().mFrame;
         auto texture = createBackdrop();
         mViewer->presenter()->capture([texture](const Render::ImagePtr& image) { updateBackdrop(texture, image); });
     }
@@ -291,7 +275,7 @@ namespace MWGui
         updateView(Misc::secondsBetween(mLoadingOnTime, Misc::FrameClock::now()));
 
         Misc::FrameStats* const stats = mViewer->getViewerStats().get();
-        const unsigned frameNumber = mViewer->getFrameStamp()->getFrameNumber();
+        const unsigned frameNumber = mViewer->time().mFrame;
 
         stats->setAttribute(frameNumber, "Loading", 1);
 
@@ -302,7 +286,7 @@ namespace MWGui
         // refer to the advance() and frame() order in Engine::go()
         mViewer->update();
         mViewer->present();
-        mViewer->advance(mViewer->getFrameStamp()->getSimulationTime());
+        mViewer->advance();
 
         mLastRenderTime = Misc::FrameClock::now();
     }

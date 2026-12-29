@@ -1,14 +1,11 @@
 #include "creatureanimation.hpp"
 
-#include <osg/MatrixTransform>
-
 #include <components/debug/debuglog.hpp>
 #include <components/esm3/loadcrea.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/lightcommon.hpp>
 #include <components/sceneutil/placement.hpp>
-#include <components/sceneutil/visitor.hpp>
 #include <components/settings/values.hpp>
 
 #include "../mwmechanics/weapontype.hpp"

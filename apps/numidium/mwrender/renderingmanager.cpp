@@ -27,14 +27,12 @@
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemodel.hpp>
 
-#include <components/shader/removedalphafunc.hpp>
 #include <components/shader/shadermanager.hpp>
 
 #include <components/settings/values.hpp>
 
 #include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/lightmanager.hpp>
-#include <components/sceneutil/material.hpp>
 #include <components/sceneutil/placement.hpp>
 #include <components/sceneutil/renderdata.hpp>
 #include <components/sceneutil/texmat.hpp>
@@ -213,9 +211,8 @@ namespace MWRender
         mPathgrid = std::make_unique<Pathgrid>(mRootNode);
 
         mObjects = std::make_unique<Objects>(mResourceSystem, unrefQueue);
-        auto* camera = mViewer->getCamera();
         if (auto* presenter = dynamic_cast<InteriorPresenter*>(mViewer->presenter()))
-            mObjects->setWorldScene(std::make_unique<WorldScene>(*presenter, *camera, *mResourceSystem));
+            mObjects->setWorldScene(std::make_unique<WorldScene>(*presenter, *mResourceSystem));
 
         mEffectManager = std::make_unique<EffectManager>(mResourceSystem);
 
@@ -232,15 +229,13 @@ namespace MWRender
         mTerrain = chunkMgr.mTerrain.get();
         mObjectPaging = chunkMgr.mObjectPaging.get();
 
-        const auto* viewport = viewer->getCamera()->getViewport();
-        mPostProcessor = std::make_unique<PostProcessor>(
-            *resourceSystem, static_cast<int>(viewport->width()), static_cast<int>(viewport->height()));
+        mPostProcessor = std::make_unique<PostProcessor>(*resourceSystem, mViewer->width(), mViewer->height());
         resourceSystem->getSceneManager()->setWeatherParticleOcclusion(Settings::shaders().mWeatherParticleOcclusion);
 
         // water goes after terrain for correct waterculling order
         mWater = std::make_unique<Water>(*resourceSystem);
 
-        mCamera = std::make_unique<Camera>(mViewer->getCamera());
+        mCamera = std::make_unique<Camera>();
 
         mScreenshotManager = std::make_unique<ScreenshotManager>(viewer);
 
@@ -252,34 +247,9 @@ namespace MWRender
         mSunLight->setConstantAttenuation(1.f);
         sceneRoot->setSunlight(mSunLight);
 
-        sceneRoot->getOrCreateStateSet()->setMode(GL_CULL_FACE, osg::StateAttribute::ON);
-        sceneRoot->getOrCreateStateSet()->setMode(GL_NORMALIZE, osg::StateAttribute::ON);
-        osg::ref_ptr<SceneUtil::Material> defaultMat(new SceneUtil::Material);
-        defaultMat->updateStateSet(sceneRoot->getOrCreateStateSet());
-        sceneRoot->getOrCreateStateSet()->setAttribute(defaultMat);
-        sceneRoot->getOrCreateStateSet()->addUniform(new osg::Uniform("distortionStrength", 0.f));
-        sceneRoot->getOrCreateStateSet()->addUniform(new osg::Uniform("alpha", 1.f));
-        sceneRoot->getOrCreateStateSet()->addUniform(new osg::Uniform("actorFade", 1.f));
-
-        resourceSystem->getSceneManager()->setUpNormalsRTForStateSet(sceneRoot->getOrCreateStateSet(), true);
-
         mFog = std::make_unique<FogManager>();
 
         mSky = std::make_unique<SkyManager>(resourceSystem->getSceneManager());
-
-        osg::Camera::CullingMode cullingMode = osg::Camera::DEFAULT_CULLING | osg::Camera::FAR_PLANE_CULLING;
-
-        if (!Settings::camera().mSmallFeatureCulling)
-            cullingMode &= ~(osg::Camera::SMALL_FEATURE_CULLING);
-        else
-        {
-            mViewer->getCamera()->setSmallFeatureCullingPixelSize(Settings::camera().mSmallFeatureCullingPixelSize);
-            cullingMode |= osg::Camera::SMALL_FEATURE_CULLING;
-        }
-
-        mViewer->getCamera()->setComputeNearFarMode(osg::Camera::DO_NOT_COMPUTE_NEAR_FAR);
-        mViewer->getCamera()->setCullingMode(cullingMode);
-        mViewer->getCamera()->setName(Constants::SceneCamera);
 
         auto mask = ~(Mask_UpdateVisitor | Mask_SimpleWater);
         MWBase::Environment::get().getWindowManager()->setCullMask(mask);
@@ -289,30 +259,7 @@ namespace MWRender
         SptOsg::Loader::setBillboardNodeMask(Mask_Billboard);
 
 
-        // Hopefully, anything genuinely requiring the default alpha func of GL_ALWAYS explicitly sets it
-        mViewer->getSceneData()->getOrCreateStateSet()->setAttribute(Shader::RemovedAlphaFunc::getInstance(GL_ALWAYS));
-        // The transparent renderbin sets alpha testing on because that was faster on old GPUs. It's now slower and
-        // breaks things.
-        mRootNode->getOrCreateStateSet()->setMode(GL_ALPHA_TEST, osg::StateAttribute::OFF);
-
-        if (reverseZ)
-        {
-            osg::ref_ptr<osg::ClipControl> clipcontrol
-                = new osg::ClipControl(osg::ClipControl::LOWER_LEFT, osg::ClipControl::ZERO_TO_ONE);
-            mRootNode->getOrCreateStateSet()->setAttributeAndModes(new SceneUtil::AutoDepth, osg::StateAttribute::ON);
-            mRootNode->getOrCreateStateSet()->setAttributeAndModes(clipcontrol, osg::StateAttribute::ON);
-        }
-
-        SceneUtil::initTexMatForStateSet(*mViewer->getSceneData()->getOrCreateStateSet());
-
-        mRootNode->getOrCreateStateSet()->setMode(
-            GL_LIGHTING, osg::StateAttribute::OFF | osg::StateAttribute::PROTECTED | osg::StateAttribute::OVERRIDE);
-
-        SceneUtil::setCameraClearDepth(mViewer->getCamera());
-
         updateProjectionMatrix();
-
-        mViewer->getCamera()->setClearMask(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     }
 
     RenderingManager::~RenderingManager()
@@ -339,7 +286,7 @@ namespace MWRender
 
     void RenderingManager::updatePreview(PreviewScene& scene)
     {
-        scene.updateIfDirty(mViewer->getFrameStamp());
+        scene.updateIfDirty(mViewer->time());
     }
 
     std::unique_ptr<PreviewScene> RenderingManager::createPreviewScene(int width, int height, const MWWorld::Ptr& actor)
@@ -422,7 +369,7 @@ namespace MWRender
 
     double RenderingManager::getReferenceTime() const
     {
-        return mViewer->getFrameStamp()->getReferenceTime();
+        return mViewer->time().mReference;
     }
 
     SceneUtil::LightManager* RenderingManager::getLightRoot()
@@ -659,12 +606,13 @@ namespace MWRender
         }
         mCamera->update(dt, paused);
 
-        const auto* stamp = mViewer->getFrameStamp();
-        mObjects->updatePoses(stamp->getSimulationTime(), stamp->getFrameNumber());
+        const auto& frameTime = mViewer->time();
+        mObjects->updatePoses(frameTime.mSimulation, frameTime.mFrame);
         if (mPlayerAnimation)
-            mPlayerAnimation->updatePose(stamp->getSimulationTime(), stamp->getFrameNumber());
+            mPlayerAnimation->updatePose(frameTime.mSimulation, frameTime.mFrame);
 
-        mCamera->updateCamera(mViewer->getCamera());
+        const auto perspective = getPerspective();
+        mCamera->updateCamera(perspective);
         if (!paused)
             mSky->update(dt, mCamera->getPosition());
         float fogStart = mFog->getFogStart(false);
@@ -677,27 +625,22 @@ namespace MWRender
 
         bool isUnderwater = mWater->isUnderwater(mCamera->getPosition());
 
-
-        mViewer->getCamera()->setClearColor(isUnderwater ? fogUnderwaterColor : fogColor);
-
-        const auto* viewport = mViewer->getCamera()->getViewport();
-        mPostProcessor->update(static_cast<int>(viewport->width()), static_cast<int>(viewport->height()));
+        mPostProcessor->update(mViewer->width(), mViewer->height());
         if (auto* scene = mObjects->worldScene(); scene && scene->active())
         {
             const auto color = [](const osg::Vec4f& c) { return Render::Color{ c.r(), c.g(), c.b(), c.a() }; };
             ExteriorFrame exterior;
             exterior.mTerrain = dynamic_cast<Terrain::QuadTreeWorld*>(mTerrain);
-            exterior.mTime = mViewer->getFrameStamp()->getSimulationTime();
+            exterior.mTime = mViewer->time().mSimulation;
             mWater->describeSurface(exterior);
             exterior.mUnderwater = isUnderwater;
             exterior.mSunSpecular = color(mSunLight->getSpecular());
-            mSky->describeSky(exterior, mViewer->getCamera()->getCullMask());
-            scene->update(mCamera->getRenderView(), getPerspective(), color(mAmbientColor),
-                color(mSunLight->getDiffuse()), mSunLight->getPosition(),
-                color(isUnderwater ? fogUnderwaterColor : fogColor), isUnderwater ? fogUnderwaterStart : fogStart,
-                isUnderwater ? fogUnderwaterEnd : fogEnd, mPlayerNode, std::move(exterior));
+            mSky->describeSky(exterior, mViewer->getCullMask());
+            scene->update(mCamera->getRenderView(), perspective, color(mAmbientColor), color(mSunLight->getDiffuse()),
+                mSunLight->getPosition(), color(isUnderwater ? fogUnderwaterColor : fogColor),
+                isUnderwater ? fogUnderwaterStart : fogStart, isUnderwater ? fogUnderwaterEnd : fogEnd, mPlayerNode,
+                std::move(exterior), mViewer->getCullMask());
         }
-        auto* camera = mViewer->getCamera();
         {
             if (auto* presenter = dynamic_cast<InteriorPresenter*>(mViewer->presenter()))
             {
@@ -709,7 +652,7 @@ namespace MWRender
                 {
                     if (!mEffectSource)
                         mEffectSource = std::make_shared<SceneUtil::PlacementSource>();
-                    mEffectSource->setRoots(effects, camera->getCullMask());
+                    mEffectSource->setRoots(effects, mViewer->getCullMask());
                 }
                 presenter->setEffects(mEffectSource);
             }
@@ -807,7 +750,7 @@ namespace MWRender
         if (ignoreTerrain)
             mask &= ~Mask_Terrain;
 
-        const auto* stamp = mViewer->getFrameStamp();
+        const auto& frameTime = mViewer->time();
         using namespace Misc::Convert;
         const auto from = toGlmDouble(osg::Vec3d(origin));
         const auto to = toGlmDouble(osg::Vec3d(dest));
@@ -837,7 +780,7 @@ namespace MWRender
         {
             if (!mQueryPages)
                 mQueryPages = std::make_unique<Terrain::PageView>();
-            world->selectPages(*mQueryPages, origin, stamp->getReferenceTime());
+            world->selectPages(*mQueryPages, origin, frameTime.mReference);
             for (const auto& page : mQueryPages->mPages)
             {
                 if (!ignoreTerrain)
@@ -881,9 +824,8 @@ namespace MWRender
     {
         if (!(maxDistance > 0.f))
             return {};
-        const auto* camera = mViewer->getCamera();
-        const auto projection = Misc::Convert::toGlmDouble(camera->getProjectionMatrix());
-        const auto inverse = glm::inverse(projection * Misc::Convert::toGlmDouble(camera->getViewMatrix()));
+        const auto& projection = mCamera->getProjectionMatrix();
+        const auto inverse = glm::inverse(projection * mCamera->getViewMatrix());
         const auto unproject = [&](double z) {
             const auto p = inverse * glm::dvec4(nX * 2. - 1., 1. - nY * 2., z, 1.);
             return Misc::Convert::toOsg(glm::vec3(p / p.w));
@@ -1015,8 +957,8 @@ namespace MWRender
         if (mViewDistance < mNearClip)
             throw std::runtime_error("Viewing distance is less than near clip");
 
-        const int width = Settings::video().mResolutionX;
-        const int height = Settings::video().mResolutionY;
+        const int width = mViewer->width();
+        const int height = mViewer->height();
 
         const float fov = mFieldOfViewOverridden ? mFieldOfViewOverride : mFieldOfView;
         return { fov, mNearClip, mViewDistance, width, height, { mProjectionOffset.x(), mProjectionOffset.y() } };
@@ -1025,10 +967,7 @@ namespace MWRender
     void RenderingManager::updateProjectionMatrix()
     {
         const auto perspective = getPerspective();
-        const auto matrices = SceneUtil::projectionMatrices(perspective, SceneUtil::AutoDepth::isReversed());
-        mViewer->getCamera()->setProjectionMatrix(matrices.mCulling);
-
-
+        mCamera->updateProjection(perspective);
 
         const float distance = terrainViewDistance();
         for (auto& [id, chunks] : mWorldspaceChunks)
@@ -1137,7 +1076,7 @@ namespace MWRender
     void RenderingManager::reportStats() const
     {
         Misc::FrameStats* stats = mViewer->getViewerStats().get();
-        unsigned int frameNumber = mViewer->getFrameStamp()->getFrameNumber();
+        unsigned int frameNumber = mViewer->time().mFrame;
         if (stats->collectStats("resource"))
         {
             mTerrain->reportStats(frameNumber, stats);

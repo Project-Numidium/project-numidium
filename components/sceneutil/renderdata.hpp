@@ -3,7 +3,7 @@
 
 #include <components/render/scene.hpp>
 
-#include <osg/Matrix>
+#include <osg/Vec4f>
 #include <osg/ref_ptr>
 
 namespace osg
@@ -21,15 +21,6 @@ namespace SceneUtil
     osg::ref_ptr<osg::Image> createImage(const Render::ImageView& source, std::string_view filename);
     const char* textureName(Render::TextureRole role);
     osg::Vec4f toOsg(const Render::Color& color);
-
-    struct ProjectionMatrices
-    {
-        osg::Matrix mCulling;
-        osg::Matrix mDrawing;
-    };
-
-    osg::Matrix viewMatrix(const Render::CameraView& view);
-    ProjectionMatrices projectionMatrices(const Render::Perspective& projection, bool reversedDepth);
 }
 
 #endif

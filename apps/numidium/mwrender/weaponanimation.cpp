@@ -2,9 +2,6 @@
 
 #include <components/misc/convert.hpp>
 #include <components/sceneutil/actorbindings.hpp>
-#include <components/sceneutil/util.hpp>
-
-#include <osg/MatrixTransform>
 
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>

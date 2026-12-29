@@ -121,7 +121,7 @@ namespace NUMIDIUM
     class Engine
     {
         SDL_Window* mWindow;
-        osg::ref_ptr<MyGUIPlatform::UiPresenter> mPresenter;
+        std::unique_ptr<MyGUIPlatform::UiPresenter> mPresenter;
         std::unique_ptr<VFS::Manager> mVFS;
         std::unique_ptr<Resource::ResourceSystem> mResourceSystem;
         std::shared_ptr<SceneUtil::WorkQueue> mWorkQueue;
@@ -146,7 +146,7 @@ namespace NUMIDIUM
         Files::PathContainer mDataDirs;
         std::vector<std::string> mArchives;
         std::filesystem::path mResDir;
-        osg::ref_ptr<SceneUtil::FrameLoop> mViewer;
+        std::unique_ptr<SceneUtil::FrameLoop> mViewer;
         std::unique_ptr<SceneUtil::AsyncScreenCaptureOperation> mScreenCaptureOperation;
         std::string mCellName;
         std::vector<std::string> mContentFiles;
@@ -222,7 +222,7 @@ namespace NUMIDIUM
         /// (ignored if !skipMenu).
         void setSkipMenu(bool skipMenu, bool newGame);
 
-        void setUiPresenter(MyGUIPlatform::UiPresenter* presenter);
+        void setUiPresenter(std::unique_ptr<MyGUIPlatform::UiPresenter> presenter);
 
         void setGrabMouse(bool grab) { mGrab = grab; }
 

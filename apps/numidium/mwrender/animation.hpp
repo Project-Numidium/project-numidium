@@ -13,11 +13,11 @@
 #include <components/render/rig.hpp>
 #include <components/render/texture.hpp>
 #include <components/sceneutil/animblendrules.hpp>
-#include <components/sceneutil/controller.hpp>
-#include <components/sceneutil/nodecallback.hpp>
+#include <components/sceneutil/controllersource.hpp>
 #include <components/sceneutil/textkeymap.hpp>
-#include <components/sceneutil/util.hpp>
 #include <components/vfs/pathutil.hpp>
+#include <osg/Matrix>
+#include <osg/Vec4f>
 
 #include <map>
 #include <optional>
@@ -43,7 +43,6 @@ namespace SceneUtil
 {
     class Placement;
     struct KeyframeHolder;
-    class LightSource;
     class ActorBindings;
     struct LightCommon;
 }

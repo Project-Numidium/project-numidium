@@ -3,28 +3,15 @@
 
 #include <map>
 
-#include <osg/ref_ptr>
-
 #include <components/vfs/pathutil.hpp>
 
 #include "../mwworld/containerstore.hpp"
 
 #include "animation.hpp"
 
-namespace osg
-{
-    class Node;
-}
-
 namespace MWWorld
 {
     class ConstPtr;
-}
-
-namespace SceneUtil
-{
-    class LightSource;
-    class LightListCallback;
 }
 
 namespace MWRender

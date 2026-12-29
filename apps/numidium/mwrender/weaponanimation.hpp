@@ -1,7 +1,7 @@
 #ifndef NUMIDIUM_MWRENDER_WEAPONANIMATION_H
 #define NUMIDIUM_MWRENDER_WEAPONANIMATION_H
 
-#include <components/sceneutil/controller.hpp>
+#include <components/sceneutil/controllersource.hpp>
 
 #include "../mwworld/ptr.hpp"
 #include "animation.hpp"

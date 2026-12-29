@@ -13,8 +13,8 @@
 #include <components/render/image.hpp>
 
 #include <MyGUI_Types.h>
+#include <glm/mat4x4.hpp>
 #include <osg/BoundingBox>
-#include <osg/Matrixf>
 #include <osg/Quat>
 #include <osg/ref_ptr>
 
@@ -52,7 +52,7 @@ namespace MWRender
     // The map tile outlives the one-shot camera that described it.
     struct MapView final : osg::Referenced
     {
-        osg::Matrixf mProjection, mView;
+        glm::mat4 mProjection, mView;
         unsigned mSize;
     };
 

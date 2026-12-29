@@ -31,7 +31,7 @@ namespace MWRender
         std::vector<char> screenshot(int w, int h);
 
     private:
-        osg::ref_ptr<SceneUtil::FrameLoop> mViewer;
+        SceneUtil::FrameLoop* mViewer;
     };
 }
 

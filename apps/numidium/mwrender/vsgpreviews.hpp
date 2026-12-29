@@ -6,6 +6,11 @@
 #include <vsg/app/CommandGraph.h>
 #include <vsg/state/ImageView.h>
 
+namespace osg
+{
+    class Texture2D;
+}
+
 namespace MWRender
 {
     class VsgScene;

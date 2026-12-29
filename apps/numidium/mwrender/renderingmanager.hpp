@@ -319,7 +319,7 @@ namespace MWRender
 
         std::unique_ptr<Terrain::PageView> mQueryPages;
 
-        osg::ref_ptr<SceneUtil::FrameLoop> mViewer;
+        SceneUtil::FrameLoop* mViewer;
         osg::ref_ptr<osg::Group> mRootNode;
         osg::ref_ptr<SceneUtil::LightManager> mSceneRoot;
         Resource::ResourceSystem* mResourceSystem;

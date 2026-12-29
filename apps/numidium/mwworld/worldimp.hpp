@@ -5,7 +5,6 @@
 #include <memory>
 
 #include <osg/BoundingBox>
-#include <osg/ref_ptr>
 
 #include <components/debug/debuglog.hpp>
 #include <components/esm3/readerscache.hpp>
@@ -26,11 +25,6 @@
 #include "scene.hpp"
 #include "timestamp.hpp"
 #include "worldmodel.hpp"
-
-namespace osg
-{
-    class Group;
-}
 
 namespace SceneUtil
 {
@@ -196,7 +190,7 @@ namespace MWWorld
         void finishLoading(Loading::Listener* listener);
 
         // Must be called after `loadData`.
-        void init(Debug::Level maxRecastLogLevel, SceneUtil::FrameLoop* viewer, osg::ref_ptr<osg::Group> rootNode,
+        void init(Debug::Level maxRecastLogLevel, SceneUtil::FrameLoop* viewer,
             const std::shared_ptr<SceneUtil::WorkQueue>& workQueue, SceneUtil::UnrefQueue& unrefQueue);
 
         virtual ~World();

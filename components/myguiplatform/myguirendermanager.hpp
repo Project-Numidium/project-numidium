@@ -3,6 +3,7 @@
 
 #include <MyGUI_RenderManager.h>
 
+#include "uibatch.hpp"
 #include "uipresenter.hpp"
 
 namespace Resource
@@ -22,7 +23,7 @@ namespace MyGUIPlatform
 
     class RenderManager : public MyGUI::RenderManager, public MyGUI::IRenderTarget
     {
-        osg::ref_ptr<SceneUtil::FrameLoop> mViewer;
+        SceneUtil::FrameLoop* mViewer;
         std::vector<Batch> mBatches;
         Resource::ImageManager* mImageManager;
 

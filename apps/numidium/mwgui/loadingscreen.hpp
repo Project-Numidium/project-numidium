@@ -70,7 +70,7 @@ namespace MWGui
         void requestFrameCopy();
 
         Resource::ResourceSystem* mResourceSystem;
-        osg::ref_ptr<SceneUtil::FrameLoop> mViewer;
+        SceneUtil::FrameLoop* mViewer;
 
         double mTargetFrameRate;
 

@@ -2,10 +2,10 @@
 
 #include <cmath>
 
-#include <components/render/hierarchy.hpp>
+#include <glm/ext/matrix_clip_space.hpp>
+#include <glm/ext/matrix_transform.hpp>
 #include <osg/Texture2D>
 #include <osg/ValueObject>
-#include <osg/observer_ptr>
 
 #include <components/debug/debuglog.hpp>
 #include <components/fallback/fallback.hpp>
@@ -29,30 +29,30 @@
 namespace MWRender
 {
 
-    class PreviewNode final : public osg::Referenced
+    class PreviewNode final
     {
     public:
         PreviewNode(int width, int height)
             : mAspectRatio(static_cast<float>(width) / static_cast<float>(height))
         {
+            mProjection = glm::perspectiveRH_NO(glm::radians(fovYDegrees), mAspectRatio, znear, zfar);
             mTexture->setTextureSize(width, height);
             mTexture->setInternalFormat(GL_RGBA);
             mSource->setRoots(std::span(&mGroup, 1));
         }
 
-        osg::Matrix projection() const
+        void lookAt(const osg::Vec3f& eye, const osg::Vec3f& target, const osg::Vec3f& up = { 0, 0, 1 })
         {
-            return mProjection.value_or(osg::Matrix::perspective(fovYDegrees, mAspectRatio, znear, zfar));
+            using Misc::Convert::toGlm;
+            mViewMatrix = glm::lookAtRH(toGlm(eye), toGlm(target), toGlm(up));
         }
-
 
         osg::ref_ptr<osg::Texture2D> mTexture = new osg::Texture2D;
         std::shared_ptr<SceneUtil::PlacementSource> mSource = std::make_shared<SceneUtil::PlacementSource>();
-        void setViewMatrix(const osg::Matrixf& viewMatrix) { mViewMatrix = viewMatrix; }
 
         SceneUtil::PlacementPtr mGroup = std::make_shared<SceneUtil::Placement>();
-        osg::Matrixf mViewMatrix;
-        std::optional<osg::Matrix> mProjection;
+        glm::mat4 mViewMatrix{ 1.f };
+        glm::mat4 mProjection;
         osg::Vec4f mClear;
         osg::Vec4f mAmbient, mDiffuse, mDirection;
         float mAspectRatio;
@@ -79,7 +79,7 @@ namespace MWRender
         , mSizeX(sizeX)
         , mSizeY(sizeY)
     {
-        mPreview = new PreviewNode(sizeX, sizeY);
+        mPreview = std::make_shared<PreviewNode>(sizeX, sizeY);
         float diffuseR = Fallback::Map::getFloat("Inventory_DirectionalDiffuseR");
         float diffuseG = Fallback::Map::getFloat("Inventory_DirectionalDiffuseG");
         float diffuseB = Fallback::Map::getFloat("Inventory_DirectionalDiffuseB");
@@ -121,22 +121,22 @@ namespace MWRender
     {
         auto& node = *mPreview;
         const float aspect = node.mAspectRatio;
-        const double n = settings.mNear;
-        const double f = settings.mFar;
-        node.setViewMatrix(osg::Matrixf::lookAt(settings.mPosition, settings.mTarget, settings.mUp));
+        const float n = settings.mNear;
+        const float f = settings.mFar;
+        node.lookAt(settings.mPosition, settings.mTarget, settings.mUp);
         node.mClear = settings.mBackground;
         node.mClear.x() *= node.mClear.a();
         node.mClear.y() *= node.mClear.a();
         node.mClear.z() *= node.mClear.a();
         if (settings.mOrthographic)
         {
-            const double h = settings.mOrthoHeight * .5;
-            const double w = h * aspect;
-            node.mProjection = osg::Matrix::ortho(-w, w, -h, h, n, f);
+            const float h = settings.mOrthoHeight * .5f;
+            const float w = h * aspect;
+            node.mProjection = glm::orthoRH_NO(-w, w, -h, h, n, f);
         }
         else
         {
-            node.mProjection = osg::Matrix::perspective(settings.mFov, aspect, n, f);
+            node.mProjection = glm::perspectiveRH_NO(glm::radians(settings.mFov), aspect, n, f);
         }
         node.mDirection = osg::Vec4f(settings.mDirection, 0);
         node.mDiffuse = settings.mDiffuse;
@@ -145,13 +145,13 @@ namespace MWRender
         redraw();
     }
 
-    void PreviewScene::updateIfDirty(osg::FrameStamp* stamp)
+    void PreviewScene::updateIfDirty(Render::FrameTime frameTime)
     {
         if (!mDirty)
             return;
         mDirty = false;
-        mFrame = stamp->getFrameNumber();
-        mPreview->mSource->sample({ mFrame, stamp->getReferenceTime(), mTime, false });
+        mFrame = frameTime.mFrame;
+        mPreview->mSource->sample({ mFrame, frameTime.mReference, mTime, false });
     }
 
     PreviewScene::~PreviewScene() = default;
@@ -171,21 +171,20 @@ namespace MWRender
         // Texture ownership stays with the UI. A resized or closed scene invalidates the link.
         struct PreviewLink final : osg::Referenced
         {
-            osg::observer_ptr<PreviewNode> mNode;
+            std::weak_ptr<PreviewNode> mNode;
         };
     }
 
     std::optional<PreviewView> describePreview(osg::Texture2D& texture)
     {
         const auto* link = dynamic_cast<const PreviewLink*>(texture.getUserData());
-        if (!link || !link->mNode.valid())
+        const auto preview = link ? link->mNode.lock() : nullptr;
+        if (!preview)
             return std::nullopt;
-        auto& node = *link->mNode;
-        const auto projection = node.projection();
+        const auto& node = *preview;
         using Misc::Convert::toGlm;
-        return PreviewView{ node.mSource, toGlm(node.mViewMatrix), toGlm(osg::Matrixf(projection)),
-            toGlm(node.mProjection ? node.mClear : osg::Vec4f()), toGlm(node.mAmbient), toGlm(node.mDiffuse),
-            toGlm(node.mDirection), static_cast<unsigned>(node.mTexture->getTextureWidth()),
+        return PreviewView{ node.mSource, node.mViewMatrix, node.mProjection, toGlm(node.mClear), toGlm(node.mAmbient),
+            toGlm(node.mDiffuse), toGlm(node.mDirection), static_cast<unsigned>(node.mTexture->getTextureWidth()),
             static_cast<unsigned>(node.mTexture->getTextureHeight()) };
     }
 
@@ -231,7 +230,8 @@ namespace MWRender
         sizeX = std::max(sizeX, 0);
         sizeY = std::max(sizeY, 0);
 
-        mViewport = new osg::Viewport(0, 0, std::min(mSizeX, sizeX), std::min(mSizeY, sizeY));
+        mViewportWidth = std::min(mSizeX, sizeX);
+        mViewportHeight = std::min(mSizeY, sizeY);
 
         redraw();
     }
@@ -305,10 +305,10 @@ namespace MWRender
 
     int InventoryPreview::getSlotSelected(int posX, int posY)
     {
-        if (!mViewport)
+        if (mViewportWidth <= 0 || mViewportHeight <= 0)
             return -1;
-        double projX = (posX / mViewport->width()) * 2 - 1;
-        double projY = (posY / mViewport->height()) * 2 - 1;
+        double projX = (static_cast<double>(posX) / mViewportWidth) * 2 - 1;
+        double projY = (static_cast<double>(posY) / mViewportHeight) * 2 - 1;
         const auto hit = pick(projX, projY);
         return hit ? slotForHit(*hit) : -1;
     }
@@ -320,8 +320,7 @@ namespace MWRender
 
     std::optional<SceneHit> PreviewScene::pick(double projX, double projY)
     {
-        const auto inverse = glm::inverse(Misc::Convert::toGlmDouble(mPreview->projection())
-            * glm::dmat4(Misc::Convert::toGlm(mPreview->mViewMatrix)));
+        const auto inverse = glm::inverse(glm::dmat4(mPreview->mProjection) * glm::dmat4(mPreview->mViewMatrix));
         const auto unproject = [&](double z) {
             const auto point = inverse * glm::dvec4(projX, projY, z, 1.);
             return glm::dvec3(point) / point.w;
@@ -357,8 +356,7 @@ namespace MWRender
 
         mNode->setScale(scale);
 
-        auto viewMatrix = osg::Matrixf::lookAt(mPosition * scale.z(), mLookAt * scale.z(), osg::Vec3f(0, 0, 1));
-        mPreview->setViewMatrix(viewMatrix);
+        mPreview->lookAt(mPosition * scale.z(), mLookAt * scale.z());
     }
 
     // --------------------------------------------------------------------------------------------------
@@ -396,7 +394,7 @@ namespace MWRender
         if (const auto head = mAnimation->getNodeWorldTransform("Bip01 Head"))
         {
             const osg::Vec3f offset = head->getTrans();
-            mPreview->setViewMatrix(osg::Matrixf::lookAt(offset + mPosition, offset + mLookAt, osg::Vec3(0, 0, 1)));
+            mPreview->lookAt(offset + mPosition, offset + mLookAt);
         }
         else
             Log(Debug::Error) << "Error: Bip01 Head node not found";

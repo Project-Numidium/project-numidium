@@ -88,7 +88,7 @@ namespace LuaV2
                 const auto point = SceneUtil::worldPointFromViewport(
                     camera->getViewMatrix(), camera->getProjectionMatrix(), x, y, depth);
                 if (point)
-                    return Math::push(lua, Math::Vector3(point->x(), point->y(), point->z()));
+                    return Math::push(lua, Math::Vector3(point->x, point->y, point->z));
             }
             lua_pushnil(lua);
             return 1;
@@ -103,7 +103,7 @@ namespace LuaV2
                 const auto pixel = SceneUtil::viewportPointFromWorld(
                     camera->getViewMatrix(), camera->getProjectionMatrix(), { point.x, point.y, point.z });
                 if (pixel)
-                    return Math::push(lua, Math::Vector2(pixel->x(), pixel->y()));
+                    return Math::push(lua, Math::Vector2(pixel->x, pixel->y));
             }
             lua_pushnil(lua);
             return 1;

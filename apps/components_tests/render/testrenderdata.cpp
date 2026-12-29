@@ -1,4 +1,5 @@
 #include "../nif/node.hpp"
+#include <components/sceneutil/viewportprojection.hpp>
 
 #include <components/asset/collada.hpp>
 #include <components/esm3/loadligh.hpp>
@@ -22,6 +23,7 @@
 #include <components/sceneutil/colladascene.hpp>
 #include <components/sceneutil/controller.hpp>
 #include <components/sceneutil/depth.hpp>
+#include <components/sceneutil/frameloop.hpp>
 #include <components/sceneutil/lightcommon.hpp>
 #include <components/sceneutil/material.hpp>
 #include <components/sceneutil/morphgeometry.hpp>
@@ -66,29 +68,90 @@ namespace
             throw std::runtime_error(message);
     }
 
+    void checkFrameLoop()
+    {
+        struct Presenter final : MyGUIPlatform::UiPresenter
+        {
+            Render::FrameTime mTime{};
+            bool mUiOnly = false;
+            void beforeInput() override {}
+            bool ownsWorld() const override { return true; }
+            void present(Render::FrameTime time, bool uiOnly) override
+            {
+                mTime = time;
+                mUiOnly = uiOnly;
+            }
+            void capture(Screenshot) override {}
+            void initialize(SDL_Window*) override {}
+            void draw(std::span<const MyGUIPlatform::Batch>) override {}
+        } presenter;
+
+        constexpr unsigned gui = 1, world = 2, uiOnly = gui | 4;
+        SceneUtil::FrameLoop loop(presenter, gui, uiOnly);
+        int updates = 0, collections = 0;
+        loop.mUpdateUi = [&] { ++updates; };
+        presenter.setCollector([&] { ++collections; });
+        loop.resize(0, 0);
+        check(loop.width() == 1 && loop.height() == 1, "Minimized drawable must retain a valid aspect");
+        loop.resize(1920, 1080);
+        loop.advance(4.5);
+        loop.update();
+        loop.present();
+        const auto first = presenter.mTime;
+        check(loop.width() == 1920 && loop.height() == 1080 && first.mFrame == 1 && first.mSimulation == 4.5
+                && first.mAdvance && !presenter.mUiOnly && updates == 1 && collections == 1,
+            "World frame");
+        loop.setCullMask(uiOnly);
+        loop.setUpdateMask(world);
+        loop.advance();
+        loop.update();
+        loop.present();
+        check(presenter.mTime.mFrame == 2 && presenter.mTime.mReference >= first.mReference
+                && presenter.mTime.mSimulation == first.mSimulation && presenter.mUiOnly && updates == 1
+                && collections == 2,
+            "Loading frame must preserve simulation time");
+        loop.setCullMask(world);
+        loop.setUpdateMask(gui);
+        loop.advance(5.);
+        loop.update();
+        loop.present();
+        check(!presenter.mUiOnly && updates == 2 && collections == 2 && presenter.mTime.mSimulation == 5.,
+            "UI update and visibility masks must remain independent");
+    }
+
     void checkActorScene()
     {
-        osg::ref_ptr<osg::MatrixTransform> base = new osg::MatrixTransform(osg::Matrix::translate(3., 0., 0.));
-        osg::ref_ptr<osg::MatrixTransform> bone = new osg::MatrixTransform(osg::Matrix::translate(4., 0., 0.));
-        bone->setName("Hand");
-        bone->setUserValue("recordIndex", 7u);
-        base->addChild(bone);
-        SceneUtil::ActorBindings bindings(*base);
-        const auto hand = bindings.index(*bone);
+        const auto makeModel = [](std::string name, double x) {
+            auto model = std::make_shared<Resource::SceneModel>();
+            model->mNames.push_back(std::move(name));
+            model->mScene.mRoots = { 0 };
+            auto& root = model->mScene.mNodes.emplace_back();
+            root.mLocal = glm::dmat4(1.);
+            (*root.mLocal)[3].x = x;
+            return model;
+        };
+        auto base = makeModel("base", 3.);
+        base->mNames.push_back("Hand");
+        base->mScene.mNodes.front().mChildren.push_back({ 1 });
+        auto& bone = base->mScene.mNodes.emplace_back();
+        bone.mId = 8;
+        bone.mLocal = glm::dmat4(1.);
+        (*bone.mLocal)[3].x = 4.;
+        bone.mAbsolute = true;
+        const SceneUtil::ActorBindings absolute(base);
+        check(absolute.scene().transform(absolute.find("Hand"))[3].x == 4., "Absolute attachment transform");
+        bone.mAbsolute = false;
+        SceneUtil::ActorBindings bindings(base);
+        const auto hand = bindings.find("hand");
         const auto& scene = bindings.scene();
-        check(bindings.group("hand") == bone.get() && scene.record(7) == hand && !scene.record(8),
-            "Joint and record lookup");
+        check(hand && scene.record(7) == hand && !scene.record(8), "Joint and record lookup");
         check(scene.transform(hand)[3].x == 7., "Collision transform omitted model root");
-        osg::ref_ptr<osg::MatrixTransform> weapon = new osg::MatrixTransform(osg::Matrix::translate(1., 0., 0.));
-        weapon->setUserValue("recordIndex", 7u);
-        osg::ref_ptr<osg::Group> other = new osg::Group;
-        other->addChild(weapon);
-        const auto part = bindings.mount(*bone, *weapon);
-        osg::ref_ptr<osg::Group> arrow = new osg::Group;
-        arrow->setName("ArrowBone");
-        const auto nested = bindings.mount(*weapon, *arrow);
-        check(
-            scene.record(7) == hand && bindings.owns(part, nested) && bindings.group("arrowbone", part) == arrow.get(),
+        auto weapon = makeModel("weapon", 1.);
+        weapon->mScene.mNodes.front().mId = 8;
+        const auto part = bindings.mount(hand, weapon, glm::dmat4(1.));
+        const auto nested = bindings.mount(bindings.find("weapon", part), makeModel("ArrowBone", 0.), glm::dmat4(1.));
+        const auto socket = bindings.find("arrowbone", part);
+        check(scene.record(7) == hand && bindings.owns(part, nested) && bindings.owns(nested, socket),
             "Mounted asset replaced base collision or lost nested socket");
         auto local = scene.local(hand);
         local[3].x = 16.;
@@ -96,13 +159,14 @@ namespace
         check(scene.transform(nested)[3].x == 20. && scene.transform(scene.record(7))[3].x == 19.,
             "Collision and attachment disagree on sampled joint");
         bindings.unmount(part);
-        check(!scene.contains(nested) && !bindings.node(part) && !bindings.group("ArrowBone") && !bone->getNumChildren()
-                && other->getChild(0) == weapon.get() && !weapon->getNumChildren(),
-            "Unmount removed another parent or left stale indices");
-        osg::ref_ptr<osg::Group> replacement = new osg::Group;
-        const auto reused = bindings.mount(*bone, *replacement);
+        check(
+            !scene.contains(nested) && !scene.contains(part) && !bindings.find("ArrowBone") && !bindings.find("weapon"),
+            "Unmount left stale indices");
+        const auto reused = bindings.mount(hand, makeModel("replacement", 0.), glm::dmat4(1.));
         bindings.unmount(nested);
-        check(scene.contains(reused) && !scene.contains(nested) && reused.mSlot == nested.mSlot,
+        bindings.unmount(socket);
+        check(scene.contains(reused) && !scene.contains(nested) && !scene.contains(socket)
+                && reused.mSlot == socket.mSlot,
             "A stale holder detached the replacement");
         bindings.unmount(reused);
         check(bindings.order().size() == 2, "Removed equipment retained in pose order");
@@ -158,14 +222,7 @@ namespace
         hand->setName("Hand");
         parent->addChild(hand);
         actor->addChild(parent);
-        const SceneUtil::ActorBindings relative(*actor);
-        check(relative.scene().transform(relative.index(*hand))[3].x == 3.
-                && SceneUtil::findGroup(*actor, "hand") == hand.get(),
-            "Attachment endpoint");
-        hand->setReferenceFrame(osg::Transform::ABSOLUTE_RF);
-        const SceneUtil::ActorBindings absolute(*actor);
-        check(absolute.scene().transform(absolute.index(*hand))[3].x == 1., "Absolute attachment transform");
-        hand->setReferenceFrame(osg::Transform::RELATIVE_RF);
+        check(SceneUtil::findGroup(*actor, "hand") == hand.get(), "Editor attachment endpoint");
 
         auto mesh = std::make_shared<Render::Mesh>();
         mesh->mPositions = { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } };
@@ -606,7 +663,7 @@ namespace
         auto nestedPart = indexed.mount(indexed.find("Tri Left", weapon), asset.instantiate("right"), glm::dmat4(1.));
         indexed.finishPose(1., 0.f);
         auto view = indexed.presentation();
-        check(!indexed.node(weapon) && !indexed.node(anchor) && indexed.owns(weapon, nestedPart)
+        check(indexed.owns(anchor, weapon) && indexed.owns(weapon, nestedPart)
                 && std::ranges::any_of(view->mScene.mNodes, [&](const auto& n) { return n.mAttachment == nestedPart; }),
             "Indexed equipment created a socket or lost picking identity");
         indexed.unmount(weapon);
@@ -982,18 +1039,15 @@ namespace
             "TES3 and TES4 point lights");
 
         const Render::CameraView view{ { 100000.5, 2, 3 }, { 0, 1, 0 }, { 0, 0, 1 } };
-        check(SceneUtil::viewMatrix(view)
-                == osg::Matrix::lookAt(osg::Vec3d(100000.5, 2, 3), osg::Vec3d(100000.5, 3, 3), osg::Vec3d(0, 0, 1)),
-            "Camera pose");
         const Render::Perspective projection{ 70, 2, 5000, 1280, 720, { 10, -5 } };
-        const auto matrices = SceneUtil::projectionMatrices(projection, true);
-        const auto offset = osg::Matrix::translate((10.f / 1280) * 2.0, (-5.f / 720) * 2.0, 0);
-        const auto expected = osg::Matrix::perspective(70, 1280.0 / 720, 2, 5000) * offset;
-        check(matrices.mCulling == expected && SceneUtil::projectionMatrices(projection, false).mDrawing == expected,
-            "Conventional depth for culling");
-        check(matrices.mDrawing
-                == SceneUtil::getReversedZProjectionMatrixAsPerspective(70, 1280.0 / 720, 2, 5000) * offset,
-            "Reversed drawing depth and offset");
+        const auto matrix = SceneUtil::viewMatrix(view);
+        const auto perspective = SceneUtil::projectionMatrix(projection);
+        const auto pixel = SceneUtil::viewportPointFromWorld(matrix, perspective, { 100000.5, 102, 3 });
+        check(pixel && std::abs(pixel->x * 1280 - 650) < 1e-6 && std::abs(pixel->y * 720 - 365) < 1e-6,
+            "Offset projection at large coordinates");
+        const auto point = SceneUtil::worldPointFromViewport(matrix, perspective, pixel->x, pixel->y, 100);
+        check(point && glm::length(*point - glm::dvec3(100000.5, 102, 3)) < 1e-6, "Camera projection round trip");
+        check(!SceneUtil::worldPointFromViewport(matrix, glm::dmat4(0), 0.5, 0.5), "Reject singular projection");
     }
 
     // Optional, read-only smoke test for an installed mesh archive. No graphics context or asset extraction.
@@ -1162,6 +1216,7 @@ int main(int argc, char** argv)
         checkNativeParts();
         checkTerrainTopology();
         checkPlacements();
+        checkFrameLoop();
         checkActorScene();
         checkRig();
         checkSkinBinding();

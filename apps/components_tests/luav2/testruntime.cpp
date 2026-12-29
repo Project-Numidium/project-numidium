@@ -64,23 +64,23 @@ namespace
 
     void verifyProjection()
     {
-        const osg::Vec3d eye(3210, -9500, 72);
-        const osg::Vec3d forward(0, 1, 0);
-        const auto view = osg::Matrixd::lookAt(eye, eye + forward, osg::Vec3d(0, 0, 1));
-        const auto projection = osg::Matrixd::perspective(90, 2, 4, 1000);
+        const glm::dvec3 eye(3210, -9500, 72);
+        const glm::dvec3 forward(0, 1, 0);
+        const auto view = SceneUtil::viewMatrix({ { 3210, -9500, 72 }, { 0, 1, 0 }, { 0, 0, 1 } });
+        const auto projection = SceneUtil::projectionMatrix({ 90, 4, 1000, 1280, 640, {} });
         const auto near = SceneUtil::worldPointFromViewport(view, projection, 0.5, 0.5);
-        if (!near || (*near - eye - forward * 4).length() > 1e-7)
+        if (!near || glm::length(*near - eye - forward * 4.0) > 1e-7)
             throw std::runtime_error("Expected the centre of the near plane");
         const auto corner = SceneUtil::worldPointFromViewport(view, projection, 1, 0, 200);
-        if (!corner || (*corner - eye - osg::Vec3d(400, 200, 200)).length() > 1e-7)
+        if (!corner || glm::length(*corner - eye - glm::dvec3(400, 200, 200)) > 1e-7)
             throw std::runtime_error("Viewport depth must be measured along the camera axis");
         const auto pixel = SceneUtil::viewportPointFromWorld(view, projection, *corner);
-        if (!pixel || (*pixel - osg::Vec2d(1, 0)).length() > 1e-7)
+        if (!pixel || glm::length(*pixel - glm::dvec2(1, 0)) > 1e-7)
             throw std::runtime_error("Viewport round trip failed");
         if (SceneUtil::viewportPointFromWorld(view, projection, eye - forward)
             || SceneUtil::viewportPointFromWorld(view, projection, eye + forward)
-            || SceneUtil::viewportPointFromWorld(view, projection, eye + forward * 1100)
-            || SceneUtil::viewportPointFromWorld(view, projection, *corner + osg::Vec3d(1, 0, 0))
+            || SceneUtil::viewportPointFromWorld(view, projection, eye + forward * 1100.0)
+            || SceneUtil::viewportPointFromWorld(view, projection, *corner + glm::dvec3(1, 0, 0))
             || SceneUtil::worldPointFromViewport(view, projection, -0.1, 0.5)
             || SceneUtil::worldPointFromViewport(view, projection, 0.5, 0.5, 0))
             throw std::runtime_error("Expected offscreen and invalid coordinates to be rejected");

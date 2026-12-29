@@ -1,6 +1,5 @@
 #include "renderdata.hpp"
 
-#include "depth.hpp"
 #include "material.hpp"
 #include "textureimage.hpp"
 
@@ -108,29 +107,5 @@ namespace SceneUtil
                 return "decalMap";
         }
         throw std::logic_error("Unknown texture role");
-    }
-
-    osg::Matrix viewMatrix(const Render::CameraView& view)
-    {
-        const auto vector = [](const auto& v) { return osg::Vec3d(v[0], v[1], v[2]); };
-        const auto eye = vector(view.mEye);
-        return osg::Matrix::lookAt(eye, eye + vector(view.mForward), vector(view.mUp));
-    }
-
-    ProjectionMatrices projectionMatrices(const Render::Perspective& projection, bool reversedDepth)
-    {
-        const auto& [fov, nearClip, farClip, width, height, offset] = projection;
-        const double aspect = projection.aspect();
-        // OSG frustum culling always expects conventional depth, even when drawing with reversed Z.
-        const osg::Matrix culling = osg::Matrix::perspective(fov, aspect, nearClip, farClip);
-        ProjectionMatrices result{ culling,
-            reversedDepth ? getReversedZProjectionMatrixAsPerspective(fov, aspect, nearClip, farClip) : culling };
-        if (width != 0 && height != 0)
-        {
-            const auto translation = osg::Matrix::translate((offset[0] / width) * 2.0, (offset[1] / height) * 2.0, 0.0);
-            result.mCulling.postMult(translation);
-            result.mDrawing.postMult(translation);
-        }
-        return result;
     }
 }

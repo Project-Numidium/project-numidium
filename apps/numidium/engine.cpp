@@ -1,5 +1,6 @@
 #include "engine.hpp"
 #include <MyGUI_VertexData.h>
+#include <components/myguiplatform/uibatch.hpp>
 #include <components/sceneutil/frameloop.hpp>
 #include <components/sceneutil/screencapture.hpp>
 
@@ -253,14 +254,14 @@ namespace
                 setSize(width, height);
 
             // Moves the frame time the shaders animate the logo by, but leaves the simulation time to Engine::go().
-            mViewer.advance(mViewer.getFrameStamp()->getSimulationTime());
+            mViewer.advance();
             if (mWidth <= 0 || mHeight <= 0)
                 return;
-            auto* stamp = mViewer.getFrameStamp();
+            const auto& frameTime = mViewer.time();
             drawLogo(mMoon, 0);
             if (mStar)
-                drawLogo(mStar, static_cast<float>(-2 * std::numbers::pi * stamp->getReferenceTime() / sStarTurnDuration));
-            mPresenter->present(stamp, true);
+                drawLogo(mStar, static_cast<float>(-2 * std::numbers::pi * frameTime.mReference / sStarTurnDuration));
+            mPresenter->present(frameTime, true);
         }
 
         SceneUtil::FrameLoop& mViewer;
@@ -516,8 +517,8 @@ NUMIDIUM::Engine::~Engine()
     mUnrefQueue = nullptr;
     mWorkQueue = nullptr;
 
-    mPresenter = nullptr;
     mViewer = nullptr;
+    mPresenter = nullptr;
 
     mResourceSystem.reset();
 
@@ -580,9 +581,9 @@ void NUMIDIUM::Engine::setSkipMenu(bool skipMenu, bool newGame)
     mNewGame = newGame;
 }
 
-void NUMIDIUM::Engine::setUiPresenter(MyGUIPlatform::UiPresenter* presenter)
+void NUMIDIUM::Engine::setUiPresenter(std::unique_ptr<MyGUIPlatform::UiPresenter> presenter)
 {
-    mPresenter = presenter;
+    mPresenter = std::move(presenter);
 }
 
 void NUMIDIUM::Engine::createWindow()
@@ -644,9 +645,6 @@ void NUMIDIUM::Engine::setWindowIcon()
 
 void NUMIDIUM::Engine::prepareEngine()
 {
-    osg::ref_ptr<osg::Group> rootNode(new osg::Group);
-    mViewer->setSceneData(rootNode);
-
     createWindow();
 
     mVFS = std::make_unique<VFS::Manager>();
@@ -733,7 +731,7 @@ void NUMIDIUM::Engine::prepareEngine()
     }
     // else if it doesn't exist, pass in an empty path
 
-    mWindowManager = std::make_unique<MWGui::WindowManager>(mWindow, mViewer, mResourceSystem.get(), mWorkQueue,
+    mWindowManager = std::make_unique<MWGui::WindowManager>(mWindow, mViewer.get(), mResourceSystem.get(), mWorkQueue,
         mCfgMgr.getLogPath(), mResDir, mTranslationDataStorage, mEncoding, mExportFonts,
         Version::getNumidiumVersionDescription(), mCfgMgr, [viewer = mViewer.get()](bool render) {
             if (render)
@@ -744,7 +742,7 @@ void NUMIDIUM::Engine::prepareEngine()
             // at the time this function is called we are in the middle of a frame,
             // so out of order calls are necessary to get a correct frameNumber for the next frame.
             // refer to the advance() and frame() order in Engine::go()
-            viewer->advance(viewer->getFrameStamp()->getSimulationTime());
+            viewer->advance();
         });
     mEnvironment.setWindowManager(*mWindowManager);
 
@@ -871,7 +869,7 @@ void NUMIDIUM::Engine::prepareEngine()
         return;
     }
 
-    mWorld->init(mMaxRecastLogLevel, mViewer, std::move(rootNode), mWorkQueue, *mUnrefQueue);
+    mWorld->init(mMaxRecastLogLevel, mViewer.get(), mWorkQueue, *mUnrefQueue);
     mEnvironment.setWorldScene(mWorld->getWorldScene());
     mWorld->setupPlayer();
     mWorld->setRandomSeed(mRandomSeed);
@@ -949,7 +947,7 @@ void NUMIDIUM::Engine::go()
     if (!mPresenter)
         throw std::logic_error("A Vulkan presenter is required");
 
-    mViewer = new SceneUtil::FrameLoop(mPresenter, MWRender::Mask_GUI, MWRender::sUiOnlyMask);
+    mViewer = std::make_unique<SceneUtil::FrameLoop>(*mPresenter, MWRender::Mask_GUI, MWRender::sUiOnlyMask);
 
     mEnvironment.setFrameRateLimit(Settings::video().mFramerateLimit);
 
@@ -1005,7 +1003,7 @@ void NUMIDIUM::Engine::go()
 
         mViewer->advance(timeManager.getRenderingSimulationTime());
 
-        const unsigned frameNumber = mViewer->getFrameStamp()->getFrameNumber();
+        const unsigned frameNumber = mViewer->time().mFrame;
 
         if (mClient->network().usesReplicaScene())
         {
@@ -1039,7 +1037,7 @@ void NUMIDIUM::Engine::go()
             {
                 // Viewer frame number can be different from frameNumber because of loading screens which render new
                 // frames inside a simulation frame.
-                const unsigned currentFrameNumber = mViewer->getFrameStamp()->getFrameNumber();
+                const unsigned currentFrameNumber = mViewer->time().mFrame;
                 for (unsigned i = frameNumber; i <= currentFrameNumber; ++i)
                     reportStats(i - statsReportDelay, *mViewer, stats);
             }

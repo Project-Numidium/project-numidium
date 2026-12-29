@@ -8,8 +8,8 @@
 
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
-#include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/material.hpp>
+#include <components/sceneutil/skeleton.hpp>
 #include <components/sceneutil/visitor.hpp>
 
 #include "../../model/prefs/state.hpp"

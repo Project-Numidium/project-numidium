@@ -5,16 +5,8 @@
 #include <algorithm>
 #include <limits>
 
-#include <osg/BlendFunc>
 #include <osg/Matrix>
-#include <osg/MatrixTransform>
-#include <osg/Switch>
-
 #include <osg/Vec4f>
-#include <osgParticle/ParticleProcessor>
-#include <osgParticle/ParticleSystem>
-
-#include <osgAnimation/Bone>
 
 #include <components/debug/debuglog.hpp>
 
@@ -43,13 +35,7 @@
 #include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/keyframe.hpp>
 #include <components/sceneutil/lightcommon.hpp>
-#include <components/sceneutil/lightmanager.hpp>
-#include <components/sceneutil/lightutil.hpp>
 #include <components/sceneutil/placement.hpp>
-#include <components/sceneutil/skeleton.hpp>
-#include <components/sceneutil/statesetupdater.hpp>
-#include <components/sceneutil/util.hpp>
-#include <components/sceneutil/visitor.hpp>
 
 #include <components/settings/values.hpp>
 
@@ -966,7 +952,6 @@ namespace MWRender
             else
                 ++stateiter;
         }
-
 
         const float epsilon = 0.001f;
         float yawOffset = 0;

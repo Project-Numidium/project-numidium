@@ -1,11 +1,8 @@
 #include "camera.hpp"
 
-#include <osg/Camera>
-
 #include <components/misc/mathutil.hpp>
-#include <components/sceneutil/nodecallback.hpp>
 #include <components/sceneutil/placement.hpp>
-#include <components/sceneutil/renderdata.hpp>
+#include <components/sceneutil/viewportprojection.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/windowmanager.hpp"
@@ -24,12 +21,11 @@
 namespace MWRender
 {
 
-    Camera::Camera(osg::Camera* camera)
+    Camera::Camera()
         : mHeightScale(1.f)
         , mCollisionType(
               (MWPhysics::CollisionType::CollisionType_Default & ~MWPhysics::CollisionType::CollisionType_Actor)
               | MWPhysics::CollisionType_CameraOnly)
-        , mCamera(camera)
         , mAnimation(nullptr)
         , mFirstPersonView(true)
         , mMode(Mode::FirstPerson)
@@ -90,25 +86,25 @@ namespace MWRender
         osg::Vec3d forward = orient * osg::Vec3d(0, 1, 0);
         osg::Vec3d up = orient * osg::Vec3d(0, 0, 1);
 
-        osg::Vec3d pos = mPosition;
-        if (mMode == Mode::FirstPerson)
-        {
-            // It is a hack. Camera position depends on neck animation.
-            // Animations are updated in OSG cull traversal and in order to avoid 1 frame delay we
-            // recalculate the position here. Note that it becomes different from mPosition that
-            // is used in other parts of the code.
-            // TODO: detach camera from OSG animation and get rid of this hack.
-            osg::Vec3d recalculatedTrackedPosition = calculateTrackedPosition();
-            pos = calculateFirstPersonPosition(recalculatedTrackedPosition);
-        }
+        const auto& pos = mPosition;
         return { { pos.x(), pos.y(), pos.z() }, { forward.x(), forward.y(), forward.z() }, { up.x(), up.y(), up.z() } };
     }
 
-    void Camera::updateCamera(osg::Camera* cam)
+    void Camera::updateCamera(const Render::Perspective& perspective)
     {
-        cam->setViewMatrix(SceneUtil::viewMatrix(getRenderView()));
-        mViewMatrix = cam->getViewMatrix();
-        mProjectionMatrix = cam->getProjectionMatrix();
+        // The player pose is now complete, including the animated first-person head.
+        if (mMode == Mode::FirstPerson)
+        {
+            mTrackedPosition = calculateTrackedPosition();
+            mPosition = calculateFirstPersonPosition(mTrackedPosition);
+        }
+        mViewMatrix = SceneUtil::viewMatrix(getRenderView());
+        updateProjection(perspective);
+    }
+
+    void Camera::updateProjection(const Render::Perspective& perspective)
+    {
+        mProjectionMatrix = SceneUtil::projectionMatrix(perspective);
     }
 
     void Camera::update(float duration, bool paused)
@@ -119,8 +115,7 @@ namespace MWRender
         if (mProcessViewChange)
             processViewChange();
 
-        // Luau advances animation tracks after the OSG update traversal. Give the neck
-        // controller this frame's look angle before the traversal evaluates the arms.
+        // Apply this frame's look angle before the pose evaluates the arms.
         if (mMode == Mode::FirstPerson && mAnimation)
             mAnimation->updateFirstPersonPose();
 

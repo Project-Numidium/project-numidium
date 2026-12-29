@@ -3,20 +3,16 @@
 #include "rotatecontroller.hpp"
 
 #include <components/debug/debuglog.hpp>
-#include <components/misc/convert.hpp>
-#include <components/nifosg/controller.hpp>
 #include <components/resource/scenemodel.hpp>
 #include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/animblendrules.hpp>
-#include <components/sceneutil/morphgeometry.hpp>
-
-#include <osgAnimation/Bone>
+#include <components/sceneutil/controllersource.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <cmath>
+#include <numbers>
 #include <unordered_map>
-#include <variant>
 #include <vector>
 
 namespace MWRender
@@ -36,17 +32,17 @@ namespace MWRender
 
             float sineOut(float x)
             {
-                return std::sin((x * osg::PIf) / 2.f);
+                return std::sin((x * std::numbers::pi_v<float>) / 2.f);
             }
 
             float sineIn(float x)
             {
-                return 1.f - std::cos((x * osg::PIf) / 2.f);
+                return 1.f - std::cos((x * std::numbers::pi_v<float>) / 2.f);
             }
 
             float sineInOut(float x)
             {
-                return -(std::cos(osg::PIf * x) - 1.f) / 2.f;
+                return -(std::cos(std::numbers::pi_v<float> * x) - 1.f) / 2.f;
             }
 
             float cubicOut(float t)
@@ -101,7 +97,7 @@ namespace MWRender
             {
                 // Higher lambda = lower swing amplitude. 1 = 150% swing amplitude.
                 // w is the frequency of oscillation in the easing func, controls the amount of overswing
-                const float w = 1.5f * osg::PIf; // 4.71238
+                const float w = 1.5f * std::numbers::pi_v<float>; // 4.71238
                 return 1.f - expf(-lambda * x) * std::cos(w * x);
             }
 
@@ -235,16 +231,6 @@ namespace MWRender
             }
         };
 
-        struct LookAt
-        {
-            osg::ref_ptr<NifOsg::LookAtController> mTrack;
-            Index mTarget;
-        };
-
-        using AuthoredTrack = std::variant<osg::ref_ptr<NifOsg::KeyframeController>,
-            osg::ref_ptr<NifOsg::PathController>, osg::ref_ptr<NifOsg::GeomMorpherController>,
-            osg::ref_ptr<NifOsg::VisController>, osg::ref_ptr<NifOsg::RollController>, LookAt>;
-
         struct Channel
         {
             Index mIndex;
@@ -253,10 +239,8 @@ namespace MWRender
             Transition mBlend;
             bool mActive = false;
             bool mAccumulate = false;
-            bool mBone = false;
-            const Resource::SceneModel::Channel* mNative = nullptr;
+            const Resource::SceneModel::Channel* mTrackChannel = nullptr;
             std::vector<std::shared_ptr<RotateController>> mRotations;
-            std::vector<AuthoredTrack> mAuthored;
 
             Channel(Index index, const glm::dmat4& matrix)
                 : mIndex(index)
@@ -266,22 +250,6 @@ namespace MWRender
             }
         };
 
-        std::optional<AuthoredTrack> authored(osg::Callback* cb, const SceneUtil::ActorBindings& bindings)
-        {
-            if (auto* look = dynamic_cast<NifOsg::LookAtController*>(cb))
-                return LookAt{ look, look->target() ? bindings.index(*look->target()) : Index{} };
-            if (auto* track = dynamic_cast<NifOsg::KeyframeController*>(cb))
-                return osg::ref_ptr<NifOsg::KeyframeController>(track);
-            if (auto* track = dynamic_cast<NifOsg::PathController*>(cb))
-                return osg::ref_ptr<NifOsg::PathController>(track);
-            if (auto* track = dynamic_cast<NifOsg::GeomMorpherController*>(cb))
-                return osg::ref_ptr<NifOsg::GeomMorpherController>(track);
-            if (auto* track = dynamic_cast<NifOsg::VisController*>(cb))
-                return osg::ref_ptr<NifOsg::VisController>(track);
-            if (auto* track = dynamic_cast<NifOsg::RollController*>(cb))
-                return osg::ref_ptr<NifOsg::RollController>(track);
-            return std::nullopt;
-        }
     }
 
     struct AnimationPose::Impl
@@ -311,31 +279,8 @@ namespace MWRender
             std::erase_if(mChannels, [&](const auto& pair) { return !scene.contains(pair.second.mIndex); });
             mBindings.forEachModel([&](const Resource::SceneModel& model, std::span<const Index> indices) {
                 for (const auto& track : model.mTracks)
-                    channel(indices[track.mIndex]).mNative = &track;
+                    channel(indices[track.mIndex]).mTrackChannel = &track;
             });
-            for (const auto id : mBindings.order())
-            {
-                if (mBindings.native(id))
-                    continue;
-                auto* node = mBindings.node(id);
-                if (!node)
-                    continue;
-                const bool bone = dynamic_cast<osgAnimation::Bone*>(node) != nullptr;
-                // Adopt the controller once, after game code has assigned its clock. Leave
-                // material, light and particle callbacks on the simulation adapter.
-                for (osg::ref_ptr<osg::Callback> cb = node->getUpdateCallback(); cb;)
-                {
-                    osg::ref_ptr<osg::Callback> next = cb->getNestedCallback();
-                    if (auto track = authored(cb, mBindings))
-                    {
-                        channel(id).mAuthored.push_back(std::move(*track));
-                        node->removeUpdateCallback(cb);
-                    }
-                    cb = next;
-                }
-                if (bone)
-                    channel(id).mBone = true;
-            }
             mRevision = mBindings.revision();
         }
 
@@ -352,7 +297,7 @@ namespace MWRender
                 auto& item = found->second;
                 if (!item.mActive || !item.mBlend.mStart)
                     item.mFrom = item.mLocal;
-                if (item.mNative || item.mBone || item.mActive || !item.mAuthored.empty() || !item.mRotations.empty())
+                if (item.mTrackChannel || item.mActive || !item.mRotations.empty())
                     mOrder.push_back(&item);
             }
             mDirty = false;
@@ -360,58 +305,14 @@ namespace MWRender
 
         void update(Channel& item, double time, const glm::vec3& accumulate, float clipTime)
         {
-            auto* node = mBindings.node(item.mIndex);
             const auto& scene = mBindings.scene();
             const auto parent = scene.parent(item.mIndex);
             auto& pose = item.mLocal;
-            double roll = 0.;
-            bool transformed = item.mNative || item.mActive || item.mBone || !item.mRotations.empty();
-            if (item.mNative)
+            if (item.mTrackChannel)
             {
-                const float input = mBindings.trackTime(item.mIndex, item.mNative->mAutoPlay, time, clipTime);
-                pose.apply(item.mNative->mTrack.sample(input, pose.mScale));
+                const float input = mBindings.trackTime(item.mIndex, item.mTrackChannel->mAutoPlay, time, clipTime);
+                pose.apply(item.mTrackChannel->mTrack.sample(input, pose.mScale));
             }
-            const auto sampleAuthored = [&](const auto& track) {
-                using T = std::decay_t<decltype(track)>;
-                if constexpr (std::is_same_v<T, LookAt>)
-                {
-                    if (!scene.contains(track.mTarget))
-                        return;
-                    const auto dir = scene.transform(track.mTarget)[3] - scene.transform(item.mIndex)[3];
-                    if (auto rotation = track.mTrack->sample(Misc::Convert::toOsg(glm::vec3(dir)),
-                            Misc::Convert::toOsg(glm::mat4(scene.transform(parent)))))
-                    {
-                        pose.mRotation = Misc::Convert::toGlm(*rotation);
-                        transformed = true;
-                    }
-                }
-                else if (track->hasInput())
-                {
-                    const float input = track->inputAt(time);
-                    using Controller = std::remove_pointer_t<decltype(track.get())>;
-                    if constexpr (std::is_same_v<Controller, NifOsg::GeomMorpherController>)
-                        track->sample(static_cast<SceneUtil::MorphGeometry*>(node), input);
-                    else if constexpr (std::is_same_v<Controller, NifOsg::VisController>)
-                        node->setNodeMask(track->mask(input));
-                    else
-                    {
-                        transformed = true;
-                        if constexpr (std::is_same_v<Controller, NifOsg::KeyframeController>)
-                            pose.apply(track->sample(input));
-                        else if constexpr (std::is_same_v<Controller, NifOsg::PathController>)
-                        {
-                            if (auto position = track->sample(input))
-                                pose.mTranslation = Misc::Convert::toGlm(*position);
-                        }
-                        else
-                            roll += track->angle(input, time);
-                    }
-                }
-            };
-            for (const auto& track : item.mAuthored)
-                std::visit(sampleAuthored, track);
-            if (!transformed)
-                return;
             if (item.mActive)
             {
                 auto& transition = item.mBlend;
@@ -421,8 +322,6 @@ namespace MWRender
                     key = Render::blendKey(key, item.mFrom.mTranslation, item.mFrom.mRotation, factor);
                 pose.apply(key);
             }
-            if (roll != 0.)
-                pose.mRotation *= glm::angleAxis(roll, glm::dvec3(0., 0., 1.));
             auto matrix = pose.matrix();
             if (item.mAccumulate)
                 for (int i = 0; i < 3; ++i)
@@ -435,11 +334,6 @@ namespace MWRender
                     offset->apply(matrix, world);
             }
             mBindings.publish(item.mIndex, matrix);
-            if (item.mBone)
-            {
-                auto* bone = static_cast<osgAnimation::Bone*>(node);
-                bone->setMatrixInSkeletonSpace(Misc::Convert::toOsg(glm::mat4(scene.transform(item.mIndex))));
-            }
         }
     };
 

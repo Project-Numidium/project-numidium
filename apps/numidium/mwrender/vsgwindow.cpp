@@ -10,6 +10,7 @@
 #include "vsgui.hpp"
 
 #include <components/debug/debuglog.hpp>
+#include <components/myguiplatform/uibatch.hpp>
 #include <components/sdlutil/display.hpp>
 #include <components/sdlutil/sdlvideowrapper.hpp>
 #include <components/settings/values.hpp>
@@ -632,7 +633,7 @@ namespace MWRender
                 return scene != nullptr;
             }
 
-            void present(osg::FrameStamp* stamp, bool uiOnly) override
+            void present(Render::FrameTime frameTime, bool uiOnly) override
             try
             {
                 const auto size = pixelSize(mWindow);
@@ -657,15 +658,11 @@ namespace MWRender
                 }
                 const auto slot = mFrames->begin();
                 const auto scene = uiOnly && !mSceneCapture ? nullptr : mActive.lock();
-                const bool partsChanged = scene
-                    && scene->updateScene(
-                        { stamp ? stamp->getFrameNumber() : mFrame, stamp ? stamp->getReferenceTime() : 0.,
-                            stamp ? stamp->getSimulationTime() : 0., stamp != nullptr });
+                const bool partsChanged = scene && scene->updateScene(frameTime);
                 if (scene)
                     for (auto& request : mMapRequests)
                         mBatches.push_back({ .mTexture = request.first });
-                const bool previewsChanged
-                    = mPreviews.update(*mAdapter, scene.get(), mBatches, stamp ? stamp->getFrameNumber() : mFrame);
+                const bool previewsChanged = mPreviews.update(*mAdapter, scene.get(), mBatches, frameTime.mFrame);
                 const bool passesChanged = scene && scene->prepareEffects(mAdapter->extent2D(), mPreviews.needsMap());
                 mFrames->mark(VsgFrames::Scene);
                 const bool rebuild
@@ -833,9 +830,9 @@ namespace MWRender
         }
     }
 
-    osg::ref_ptr<MyGUIPlatform::UiPresenter> createVsgUi(const std::filesystem::path& screenshots)
+    std::unique_ptr<MyGUIPlatform::UiPresenter> createVsgUi(const std::filesystem::path& screenshots)
     {
-        return new ClientPresenter(screenshots);
+        return std::make_unique<ClientPresenter>(screenshots);
     }
 
     int runVsgWindow(const VsgOptions& options)

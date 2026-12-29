@@ -50,13 +50,6 @@ namespace SceneUtil
         return mFunction;
     }
 
-    FrameTimeSource::FrameTimeSource() {}
-
-    float FrameTimeSource::getValue(double simulationTime)
-    {
-        return static_cast<float>(simulationTime);
-    }
-
     ControllerVisitor::ControllerVisitor()
         : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
     {

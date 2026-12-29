@@ -184,7 +184,7 @@ Startup parseOptions(
     engine.enableFontExport(variables["export-fonts"].as<bool>());
     engine.setRandomSeed(variables["random-seed"].as<unsigned int>());
 
-    engine.setUiPresenter(MWRender::createVsgUi(cfgMgr.getScreenshotPath()).get());
+    engine.setUiPresenter(MWRender::createVsgUi(cfgMgr.getScreenshotPath()));
     return Startup::Client;
 }
 
