@@ -34,6 +34,7 @@ namespace MWRender
         void removeFromScene() override;
 
     protected:
+        void refreshItemLights();
         void setObjectRoot(const std::string& model, bool baseonly, bool isCreature);
         Render::SceneIndex getBoneByName(std::string_view boneName) const;
         void updateHolsteredWeapon(bool showHolsteredWeapons);
@@ -53,6 +54,7 @@ namespace MWRender
         PartHolderPtr mScabbard;
         PartHolderPtr mHolsteredShield;
         std::vector<PartHolderPtr> mQuiver;
+        std::size_t mAmmoRevision = 0;
 
     private:
         void addHiddenItemLight(const MWWorld::ConstPtr& item, const ESM::Light* esmLight);

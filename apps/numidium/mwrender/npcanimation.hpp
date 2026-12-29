@@ -80,6 +80,10 @@ namespace MWRender
         bool mAccurateAiming;
         float mAimingFactor;
 
+        struct ViewState;
+        std::unique_ptr<ViewState> mInactiveView;
+
+        void switchSkeleton();
         void updateNpcBase();
 
         NpcType getNpcType() const;

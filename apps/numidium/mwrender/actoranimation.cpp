@@ -44,8 +44,13 @@ namespace MWRender
 
     void ActorAnimation::setObjectRoot(const std::string& model, bool baseonly, bool isCreature)
     {
-        mItemLights.clear();
         Animation::setObjectRoot(model, baseonly, isCreature);
+        refreshItemLights();
+    }
+
+    void ActorAnimation::refreshItemLights()
+    {
+        mItemLights.clear();
         if (!mNativePlacement)
             return;
         MWWorld::ContainerStore& store = mPtr.getClass().getContainerStore(mPtr);
@@ -478,7 +483,10 @@ namespace MWRender
             ammo = inv.getSlot(MWWorld::InventoryStore::Slot_Ammunition);
 
         if (ammo != inv.end() && item.getCellRef().getRefId() == ammo->getCellRef().getRefId())
+        {
+            ++mAmmoRevision;
             updateQuiver();
+        }
     }
 
     void ActorAnimation::itemRemoved(const MWWorld::ConstPtr& item, int /*count*/)
@@ -512,7 +520,10 @@ namespace MWRender
             ammo = inv.getSlot(MWWorld::InventoryStore::Slot_Ammunition);
 
         if (ammo != inv.end() && item.getCellRef().getRefId() == ammo->getCellRef().getRefId())
+        {
+            ++mAmmoRevision;
             updateQuiver();
+        }
     }
 
     void ActorAnimation::addHiddenItemLight(const MWWorld::ConstPtr& item, const ESM::Light* esmLight)

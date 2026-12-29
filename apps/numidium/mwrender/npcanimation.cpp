@@ -12,6 +12,7 @@
 #include <components/esm3/loadbody.hpp>
 #include <components/esm3/loadmgef.hpp>
 #include <components/esm3/loadrace.hpp>
+#include <components/misc/constants.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
 #include <components/sceneutil/actorbindings.hpp>
@@ -252,6 +253,55 @@ namespace MWRender
     }
     const NpcAnimation::PartBoneMap NpcAnimation::sPartList = createPartListMap();
 
+    // The player, inventory listener and Luau animator keep their identity.
+    // Only the rig, its clip library and the equipment bound to it are parked.
+    struct NpcAnimation::ViewState
+    {
+        decltype(NpcAnimation::mObjectRoot) mObjectRoot{};
+        decltype(NpcAnimation::mBindings) mBindings{};
+        decltype(NpcAnimation::mNativeModel) mNativeModel{};
+        decltype(NpcAnimation::mRig) mRig{};
+        decltype(NpcAnimation::mJointIndices) mJointIndices{};
+        decltype(NpcAnimation::mAccumRoot) mAccumRoot = Render::NoParent;
+        decltype(NpcAnimation::mAnimSources) mAnimSources{};
+        decltype(NpcAnimation::mSupportedAnimations) mSupportedAnimations{};
+        decltype(NpcAnimation::mSupportedDirections) mSupportedDirections{};
+        decltype(NpcAnimation::mAnimVelocities) mAnimVelocities{};
+        decltype(NpcAnimation::mObjectParts) mObjectParts{};
+        decltype(NpcAnimation::mPartslots) mPartslots{};
+        decltype(NpcAnimation::mPartPriorities) mPartPriorities{};
+        decltype(NpcAnimation::mScabbard) mScabbard{};
+        decltype(NpcAnimation::mHolsteredShield) mHolsteredShield{};
+        decltype(NpcAnimation::mQuiver) mQuiver{};
+        decltype(NpcAnimation::mAmmunition) mAmmunition{};
+
+        std::size_t mAmmoRevision = 0;
+        bool mEquipmentDirty = false;
+        bool mWeapons = false;
+        bool mCarriedLeft = false;
+
+        void exchange(NpcAnimation& actor)
+        {
+            std::swap(mObjectRoot, actor.mObjectRoot);
+            std::swap(mBindings, actor.mBindings);
+            std::swap(mNativeModel, actor.mNativeModel);
+            std::swap(mRig, actor.mRig);
+            std::swap(mJointIndices, actor.mJointIndices);
+            std::swap(mAccumRoot, actor.mAccumRoot);
+            std::swap(mAnimSources, actor.mAnimSources);
+            std::swap(mSupportedAnimations, actor.mSupportedAnimations);
+            std::swap(mSupportedDirections, actor.mSupportedDirections);
+            std::swap(mAnimVelocities, actor.mAnimVelocities);
+            std::swap(mObjectParts, actor.mObjectParts);
+            std::swap(mPartslots, actor.mPartslots);
+            std::swap(mPartPriorities, actor.mPartPriorities);
+            std::swap(mScabbard, actor.mScabbard);
+            std::swap(mHolsteredShield, actor.mHolsteredShield);
+            std::swap(mQuiver, actor.mQuiver);
+            std::swap(mAmmunition, actor.mAmmunition);
+        }
+    };
+
     NpcAnimation::~NpcAnimation()
     {
         mAmmunition.reset();
@@ -298,19 +348,82 @@ namespace MWRender
         MWBase::Environment::get().getWorld()->scaleObject(
             mPtr, mPtr.getCellRef().getScale(), true); // apply race height after view change
 
-        mAmmunition.reset();
-        rebuild();
+        switchSkeleton();
+        MWBase::Environment::get().getMechanicsManager()->forceStateUpdate(mPtr);
 
         if (viewChange && Settings::game().mShieldSheathing)
         {
             ESM::RefId weaponTypeId;
             MWMechanics::getActiveWeapon(mPtr, &weaponTypeId);
-            showCarriedLeft(updateCarriedLeftVisible(weaponTypeId));
+            const bool show = updateCarriedLeftVisible(weaponTypeId);
+            if (show != mShowCarriedLeft)
+                showCarriedLeft(show);
+        }
+    }
+
+    void NpcAnimation::switchSkeleton()
+    {
+        if (!mInactiveView)
+            mInactiveView = std::make_unique<ViewState>();
+        const bool attached = isArrowAttached();
+        const bool equipmentDirty = std::exchange(mInactiveView->mEquipmentDirty, false);
+        const bool ammoChanged = std::exchange(mInactiveView->mAmmoRevision, mAmmoRevision) != mAmmoRevision;
+        const bool weapons = std::exchange(mInactiveView->mWeapons, mShowWeapons);
+        const bool carriedLeft = std::exchange(mInactiveView->mCarriedLeft, mShowCarriedLeft);
+
+        // Tracks and controller targets are specific to the previous pose. Luau
+        // rebinds the active layers using the new rig's text keys and timings.
+        mStates.clear();
+        for (auto& clock : mAnimationTimePtr)
+            clock->setTimePtr({});
+        mAccumCtrl.reset();
+        mPose.reset();
+        mMountedEffects.clear();
+        mGlowLight.reset();
+        mFirstPersonNeckController.reset();
+        WeaponAnimation::deleteControllers();
+        mHeadController.reset();
+        mSpineController.reset();
+        mRootController.reset();
+        if (mObjectRoot)
+            mInsert->removeChild(mObjectRoot);
+        mInactiveView->exchange(*this);
+        mNativePlacement = mObjectRoot.get();
+        mLastPose = 0;
+
+        if (!mObjectRoot)
+            updateNpcBase();
+        else
+        {
+            mInsert->addChild(mObjectRoot);
+            refreshItemLights();
+            if (mGlowRadius > 0)
+                setLightEffect(mGlowRadius / (3.f * std::ceil(Constants::UnitsPerFoot)));
+            if (equipmentDirty)
+                updateParts();
+            else
+            {
+                if (weapons != mShowWeapons)
+                    showWeapons(mShowWeapons);
+                else if (ammoChanged)
+                    updateQuiver();
+                if (carriedLeft != mShowCarriedLeft)
+                    showCarriedLeft(mShowCarriedLeft);
+            }
+            mWeaponAnimationTime->updateStartTime();
+        }
+        if (attached != isArrowAttached())
+        {
+            if (attached)
+                attachArrow();
+            else
+                detachArrow();
         }
     }
 
     void NpcAnimation::rebuild()
     {
+        mInactiveView.reset();
         mScabbard.reset();
         mHolsteredShield.reset();
         updateNpcBase();
@@ -965,6 +1078,8 @@ namespace MWRender
 
     void NpcAnimation::equipmentChanged()
     {
+        if (mInactiveView)
+            mInactiveView->mEquipmentDirty = true;
         if (Settings::game().mShieldSheathing)
         {
             ESM::RefId weaponTypeId;
