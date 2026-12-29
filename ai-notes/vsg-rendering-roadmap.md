@@ -2,7 +2,40 @@
 
 The current target is a VulkanSceneGraph client and editor with no OSG or OpenGL dependency. [Phase 1](vsg-rendering-phase-1.md) and the [Imperial Prison opening](oblivion-imperial-prison.md) give the original reference points. Earlier reviews below document historical builds. Their recommendations to keep two selectable renderers are superseded. Verification here covers the local Windows machine.
 
-## Asset loading retirement
+## Scene construction and traversal
+
+The Vulkan renderer now builds and traverses native scene data. The client still links OSG for legacy simulation and presentation objects. The asset-loading review below describes the starting point at `0c0d205ab4`.
+
+### Native paths
+
+- `components/render/hierarchy.*` owns an indexed graph with stable IDs, per-path GLM transforms, absolute transforms, masks, enabled edges, inherited material state, meshes, skin poses, morphs, lights and particles. The iterative traversal checks for cycles on the current path and permits instancing. `Render::SceneSource` takes frame numbers and times. The VSG scene, models, actors, exterior and diagnostic units no longer accept OSG nodes or visitors.
+- `Nif::describeHierarchy` preserves record identity. VSG builds static geometry from the NIF streams. The session interior and its actors use native transforms, animation samples, palettes, attachments and face morphs. The Luau policy still selects actor parts. The camera dimensions and presenter are supplied by the client. No duplicate OSG interior is attached.
+- Eligible STAT and STAT4 placements keep the gameplay transform and share a cached `Render::StaticModel` for bounds and triangle queries. Cell preloading warms the same cache. A model with controllers, skins, specialized node types or marker filtering still takes the simulation adapter path. Static placements are included in scene diagnostics even though the placement has no OSG mesh children.
+- World and inventory picking use finite segments against deformed triangles. World hits preserve vertex offsets for grouped references, return in distance order for filtering and select terrain pages independently of the rendered camera. Object bounds, interior map bounds and groundcover bounds use the same transform convention. Preview rendering no longer installs an OSG intersection camera, dummy depth texture or OpenGL blend-state visitor.
+- Terrain feeds the renderer stable page IDs, vertex and index streams, texture layers and blend maps. The live sky, effects, animated world objects and preview models use an indexed binding to publish simulation data into the native scene. Simulation-side attachments are checked for structural changes. Rendering traverses the resulting native graph.
+
+### Windows verification for the scene migration
+
+- Built RelWithDebInfo x64 with the shared Visual Studio preset. All 30 CTests passed. The installed Oblivion.esm interior check found 467 references, 389 models, 336 collision entries and four portals. Logs in `ai-tests/scene/` include `finalcompile.log`, `skyfix.log`, `finalctest.log` and `installed.log`.
+- The headless archive scan read 23,159 textures and 13,943 supported models without failures. It exercised finite NIF transforms and found 4,900 Morrowind models and 6,645 Oblivion models eligible for the static path. Eligibility counts cover assets in the archives. Actual use depends on placement type. See `archive.log`.
+- The staged clients ran without an OSG plugin directory. `actors-final.log` records 38 skinned and 19 rigid parts, then 33 and 15, then the original counts after restoration. `dynamic-final.log` records 1,408 restored model pixels. `interiors-final.log` records two 382-instance Oblivion views and a 300-instance Morrowind view.
+- Testing found a null visitor dereference in the sky transform during camera-independent map bounds and world picking. After the fix, `ui-sky.log` passed equipment, inventory preview, the Oblivion scene and title, single-player resume and pause.
+### Exterior travel performance
+
+The six-move Morrowind route with night and effects passed in 40.7 seconds after the allocation fix, with 14 terrain updates, 110 peak chunks, six distinct views and 2,752 MiB peak resident memory. The original 150-second timeout and rendering settings are unchanged. Earlier runs took about 127 seconds during migration and 309 seconds at the regression, with the latter requiring an extended timeout. Compare `ai-tests/scene/exteriors1-perf.log` and `ai-tests/vsg-exterior-h0jb8f6f/` with `ai-tests/vsg-exterior-pmrcybcv/` and `ai-tests/vsg-exterior-8njzrrk5/`. These are elapsed route times on the local RTX 3080, including loading and cell changes.
+
+- CPU samples during the first exterior compile attributed roughly 25 of 36.5 sampled CPU seconds on the busy thread to `vsg::MemoryBufferPools::reserveMemory` and `vsg::DeviceMemory::maximumAvailableSpace`. The old paged draw setup allocated separate material, palette and weight buffers even for rigid geometry with no bone influences. VSG 1.1.15 creates individual buffers in that descriptor path and scans the growing memory pool for available space. See `ai-tests/vsg-exterior-0g8wx_9r/stacks.log`.
+- `VsgActors` now shares bindings keyed by the exact material bytes and the three image and sampler identities. Animated materials, skin matrices, billboard and grass instance data retain private bindings. Empty palette and weight bindings share placeholders. The transfer task uploads aligned buffer slices allocated by VSG. Scene teardown and reference counts govern reuse.
+- On the initial selection, 10,450 rigid parts used 167 cached material sets and reused them 10,283 times. The interval from initial visibility logging to the next interface frame fell from about 63 seconds to 0.68 seconds. The profile-enabled rerun also completed in about 42 seconds. `scripts/test_vsg_exteriors.py` reports elapsed time and checks for reuse in addition to its existing terrain, weather, travel and image checks.
+- The three-cycle test passed all 14 moves in 68.1 seconds with 29 terrain updates, 110 peak chunks, 13 distinct views and 3,070 MiB peak resident memory. The Imperial Prison actor restoration, equipment and preview checks passed, along with all 30 CTests. See `ai-tests/scene/exteriors3-perf.log`, `actors-perf.log`, `ui-perf.log` and `perf-ctest.log`. Repeat the travel test with `scripts/test_vsg_exteriors.py` and `--cycles 1 --effects --night` or `--cycles 3 --effects --night` against the installed Morrowind data.
+
+### Remaining dependencies
+
+1. Move the Morrowind animation and attachment producers off `Resource::SceneManager`, `NifOsg`, `SptOsg` and `SceneUtil::instantiateCollada`. They still construct OSG simulation trees. Object paging, inactive template queries and the editor also consume those trees. Keep authored controllers, day/night switches, harvesting, attachment points, rig data and modded models working during that change.
+2. Replace the simulation callbacks in `SceneUtil::FrameLoop` and preview updates. They still run `osgUtil::UpdateVisitor`. The bridge in `sceneutil/frameextractor.cpp` reads OSG children, bounds, states and refnum metadata, and drives the old particle processors. The world query broad phase still reads this attachment tree. The quadtree page source still consumes legacy page objects. Remove these adapters as each producer gains native ownership.
+3. Separate the UI texture handles, remaining OSG math, editor views and optional serializer tests before removing the build and packaging dependencies. The client can run without the OSG file plugins. It still needs OSG libraries.
+
+## Asset loading retirement (historical)
 
 Runtime file readers no longer use osgDB or its plugins. Model parsing, texture decoding and collision extraction can run in a process with no OSG, OpenGL or Vulkan DLLs. The client and editor still construct OSG nodes after loading. The older dependency lists below describe earlier builds.
 
@@ -17,7 +50,7 @@ Runtime file readers no longer use osgDB or its plugins. Model parsing, texture 
 - Run `numidium-asset-test` with BSA paths as positional arguments to exercise the VFS readers. Morrowind.bsa and Oblivion’s compressed texture and mesh archives yielded 23,159 decoded textures and 13,943 parsed models with zero failures. The scan checks decoding and parsing. It does not assess visual fidelity. See `ai-tests/assets/all-archive.log`.
 - A staged client without an OSG plugin directory passed title, prison, equipment, preview, single-player resume, pause and actor checks. The installed Oblivion.esm interior test found 467 references, 389 models, 336 collision entries and four portals. Local logs are in `ai-tests/assets/` under `ui2.log`, `actor.log`, `installed.log` and `finalctest.log`.
 
-### Next dependency to remove
+### Next dependency identified at the time
 
 Replace the scene construction and traversal used by `NifOsg`, `SptOsg`, `SceneUtil::instantiateCollada`, `Resource::SceneManager` and the frame extractor. Preserve animation, material state, bounds, picking, character attachments and particles when switching their consumers to native data. Shared math headers, editor views and optional serializer tests also remain before CMake can drop OSG entirely.
 
