@@ -84,6 +84,21 @@ namespace MWRender
             bool mHands = false;
             bool mCast = true;
             bool mSkinned = false;
+            vsg::ref_ptr<vsg::StateSwitch> mBindings;
+            Render::TextureFrames mFrames;
+            Render::TexturePtr mFixedBase;
+            bool mEnvironmentFrames = false;
+
+            void selectTexture(const Render::Surface& surface)
+            {
+                const auto& current = mEnvironmentFrames ? surface.mEnvironment : surface.mBase;
+                for (size_t i = 0; i < mFrames->size(); ++i)
+                    mBindings->children[i].mask = vsg::MASK_OFF;
+                const auto it = std::find(mFrames->begin(), mFrames->end(), current);
+                const size_t frame = it == mFrames->end() ? 0 : it - mFrames->begin();
+                mBindings->children[frame].mask = vsg::MASK_ALL;
+            }
+
             vsg::ref_ptr<vsg::MatrixTransform> mRoot;
             vsg::ref_ptr<vsg::mat4Array> mPalette;
             vsg::ref_ptr<vsg::vec3Array> mPositions;
@@ -152,6 +167,9 @@ namespace MWRender
                 if (colored)
                     values[4].w = static_cast<float>(m->mVertexMode);
             }
+            values[6].z = static_cast<float>(surface.mFacing);
+            if (surface.mEnvironment)
+                values[3] = color(glm::vec4(surface.mEnvironmentTint, -1.f));
             if (surface.mTest)
             {
                 values[4].x = static_cast<float>(*surface.mTest);
@@ -287,14 +305,15 @@ namespace MWRender
             return result;
         }
 
-        vsg::ref_ptr<vsg::BindDescriptorSet> binding(const Part& part, const Render::Surface& surface,
+        vsg::ref_ptr<vsg::StateCommand> binding(Part& part, const Render::Surface& surface,
             vsg::ref_ptr<vsg::vec4Array> material, const std::vector<vsg::vec2>& weights)
         {
-            Images textures{ image(surface.mBase), image(surface.mNormal), image(surface.mGlow, true) };
+            Images textures{ image(surface.mBase), image(surface.mNormal),
+                image(surface.mEnvironment ? surface.mEnvironment : surface.mGlow, true) };
             // Transforms and vertex streams stay per draw. A palette (including grass and
             // billboard instances) or a mutable uniform makes the descriptor set private.
             vsg::ref_ptr<vsg::BindDescriptorSet>* cached = nullptr;
-            if (!part.mPalette && !part.mAnimatedMaterial)
+            if (!part.mPalette && !part.mAnimatedMaterial && !surface.mEnvironmentFrames && !surface.mBaseFrames)
             {
                 MaterialBits bits;
                 static_assert(sizeof(bits) == 7 * sizeof(vsg::vec4));
@@ -319,6 +338,27 @@ namespace MWRender
             vsg::Descriptors descriptors{ mLights, SceneBuffer::create(material, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER),
                 vsg::DescriptorImage::create(textures[0], 2), vsg::DescriptorImage::create(textures[1], 3),
                 vsg::DescriptorImage::create(textures[2], 4), palette, influences };
+            // Compile the sequence once. Keep in-flight descriptor sets immutable and share
+            // the material, palette and influences across every frame of the same draw.
+            part.mEnvironmentFrames = bool(surface.mEnvironmentFrames);
+            part.mFrames = part.mEnvironmentFrames ? surface.mEnvironmentFrames : surface.mBaseFrames;
+            if (part.mFrames && !part.mFrames->empty())
+            {
+                if (part.mEnvironmentFrames && surface.mBaseFrames)
+                    part.mFixedBase = surface.mBase;
+                part.mBindings = vsg::StateSwitch::create();
+                const unsigned slot = part.mEnvironmentFrames ? 4 : 2;
+                for (const auto& frame : *part.mFrames)
+                {
+                    descriptors[slot] = vsg::DescriptorImage::create(image(frame, part.mEnvironmentFrames), slot);
+                    auto command = vsg::BindDescriptorSet::create(
+                        VK_PIPELINE_BIND_POINT_GRAPHICS, mLayout.get(), 1, descriptors);
+                    part.mBindings->slot = command->slot;
+                    part.mBindings->add(vsg::MASK_OFF, command);
+                }
+                part.selectTexture(surface);
+                return part.mBindings;
+            }
             auto bind = vsg::BindDescriptorSet::create(VK_PIPELINE_BIND_POINT_GRAPHICS, mLayout.get(), 1, descriptors);
             if (cached)
                 *cached = bind;
@@ -329,7 +369,8 @@ namespace MWRender
         {
             const auto& geom = *path.back()->mMesh;
             const auto& skin = geom.mSkin;
-            const bool morph = path.back()->mDeformation && !path.back()->mDeformation->mPositions.empty();
+            const bool morph = !geom.mMorphs.empty()
+                || (path.back()->mDeformation && !path.back()->mDeformation->mPositions.empty());
             if (geom.mIndices.empty())
                 return;
             const auto count = static_cast<unsigned>(geom.mPositions.size());
@@ -484,15 +525,31 @@ namespace MWRender
             }
             auto [it, inserted] = mParts.try_emplace(mKey);
             auto& part = it->second;
+            if (!inserted && (part.mAnimatedMaterial || part.mBindings))
+            {
+                const auto surface = Render::resolveSurface(path);
+                // An independent base flip beneath an animated environment changes
+                // the other image binding. Avoid allocating the product of both sequences.
+                if (part.mFixedBase && part.mFixedBase != surface.mBase)
+                {
+                    part = {};
+                    inserted = true;
+                }
+                else
+                {
+                    if (part.mBindings)
+                        part.selectTexture(surface);
+                    if (auto& data = part.mAnimatedMaterial)
+                        updateMaterial(*data, surface, !node.mMesh->mColors.empty(),
+                            path.front()->mId == mStarField ? mStarOpacity : -1.f);
+                }
+            }
             if (inserted)
             {
                 if (node.mMesh)
                     create(part, path);
                 mChanged = true;
             }
-            else if (auto& data = part.mAnimatedMaterial)
-                updateMaterial(*data, Render::resolveSurface(path), !node.mMesh->mColors.empty(),
-                    path.front()->mId == mStarField ? mStarOpacity : -1.f);
             if (node.mParticles)
                 particles(part, path, *node.mParticles);
             mChanged |= part.mHands != hands || part.mCast != cast || part.mMask != path.front()->mMask;

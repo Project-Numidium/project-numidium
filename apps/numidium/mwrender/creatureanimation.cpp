@@ -26,7 +26,7 @@ namespace MWRender
 
         if (!model.empty())
         {
-            setObjectRoot(model, false, false, true);
+            setObjectRoot(model, false, true);
 
             if ((ref->mBase->mFlags & ESM::Creature::Bipedal))
                 addAnimSource(Settings::models().mXbaseanim.get(), model);
@@ -47,7 +47,7 @@ namespace MWRender
 
         if (!model.empty())
         {
-            setObjectRoot(model, true, false, true);
+            setObjectRoot(model, false, true);
 
             if ((ref->mBase->mFlags & ESM::Creature::Bipedal))
                 addAnimSource(Settings::models().mXbaseanim.get(), model);
@@ -142,11 +142,9 @@ namespace MWRender
         {
             const bool enchanted = !item.getClass().getEnchantment(item).empty();
             scene = attach(itemModel, bonename, bonename, item.getType() == ESM::Light::sRecordId);
-            auto attached = scene->getNode();
 
             if (enchanted)
-                mGlowUpdater
-                    = SceneUtil::addEnchantedGlow(attached, mResourceSystem, item.getClass().getEnchantmentColor(item));
+                enchant(scene->index(), item.getClass().getEnchantmentColor(item));
 
             // Crossbows start out with a bolt attached
             // FIXME: code duplicated from NpcAnimation
@@ -171,11 +169,9 @@ namespace MWRender
                 source = mAnimationTimePtr[0];
 
             bindings()->setPartClock(scene->index(), source);
-            SceneUtil::AssignControllerSourcesVisitor assignVisitor(std::move(source));
-            bindings()->visitControllers(scene->index(), assignVisitor);
 
             if (item.getType() == ESM::Light::sRecordId)
-                addExtraLight(scene->getNode()->asGroup(), SceneUtil::LightCommon(*item.get<ESM::Light>()->mBase));
+                addExtraLight(*scene, SceneUtil::LightCommon(*item.get<ESM::Light>()->mBase));
         }
         catch (std::exception& e)
         {
@@ -206,29 +202,29 @@ namespace MWRender
         updateQuiver();
     }
 
-    osg::Group* CreatureWeaponAnimation::getArrowBone()
+    Render::SceneIndex CreatureWeaponAnimation::getArrowBone()
     {
         if (!mWeapon)
-            return nullptr;
+            return {};
 
         if (!mPtr.getClass().hasInventoryStore(mPtr))
-            return nullptr;
+            return {};
 
         const MWWorld::InventoryStore& inv = mPtr.getClass().getInventoryStore(mPtr);
         MWWorld::ConstContainerStoreIterator weapon = inv.getSlot(MWWorld::InventoryStore::Slot_CarriedRight);
         if (weapon == inv.end() || weapon->getType() != ESM::Weapon::sRecordId)
-            return nullptr;
+            return {};
 
         const ESM::RefId type = weapon->get<ESM::Weapon>()->mBase->mData.mType;
         const ESM::RefId ammoType = MWMechanics::getWeaponType(type)->mAmmoType;
         if (ammoType.empty())
-            return nullptr;
+            return {};
 
         // Try to find and attachment bone in actor's skeleton, otherwise fall back to the ArrowBone in weapon's mesh
-        osg::Group* bone = getBoneByName(MWMechanics::getWeaponType(ammoType)->mAttachBone);
-        if (bone == nullptr)
+        Render::SceneIndex bone = getBoneByName(MWMechanics::getWeaponType(ammoType)->mAttachBone);
+        if (!bone)
         {
-            bone = bindings()->group("ArrowBone", mWeapon->index());
+            bone = bindings()->find("ArrowBone", mWeapon->index());
         }
         return bone;
     }

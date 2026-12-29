@@ -29,9 +29,28 @@ namespace Resource
             std::vector<float> mWeights;
             void sample(Render::SceneNode& node, float time);
         };
+        struct Controller
+        {
+            size_t mIndex;
+            Nif::ControllerTime mClock;
+            bool mAutoPlay;
+            // Each copy owns its interpolation cursor and simulation state.
+            std::function<void(Render::SceneNode&, float, double, const glm::dmat4&)> mSample;
+            size_t mTarget = Render::NoParent;
+        };
+        std::vector<std::function<void(SceneModel&, double)>> mUpdates;
+        std::vector<Controller> mControllers;
         std::vector<Channel> mTracks;
+        bool animated() const
+        {
+            return !mUpdates.empty() || !mControllers.empty() || !mTracks.empty() || !mMorphs.empty();
+        }
         std::vector<Morph> mMorphs;
         SceneUtil::TextKeyMap mTextKeys;
+        float mDuration = 0.f;
+        std::vector<size_t> mEffectTextures;
+        std::map<size_t, std::vector<std::string>> mMetadata;
+        void configureEffect(Render::TexturePtr texture, bool firstOnly, bool ambient);
         bool mSkinned = false;
         bool mHasGeometry = false;
         bool mCollada = false;

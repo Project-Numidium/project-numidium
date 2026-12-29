@@ -318,6 +318,8 @@ namespace MWRender
                 if (mBindings.native(id))
                     continue;
                 auto* node = mBindings.node(id);
+                if (!node)
+                    continue;
                 const bool bone = dynamic_cast<osgAnimation::Bone*>(node) != nullptr;
                 // Adopt the controller once, after game code has assigned its clock. Leave
                 // material, light and particle callbacks on the simulation adapter.

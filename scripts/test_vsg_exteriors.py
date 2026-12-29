@@ -225,6 +225,11 @@ def check(binary, data, profile, cycles, renderer, night=False, effects=False):
             raise SystemExit(f"Landscape did not resume after interior in {log}")
         if not any(0 < int(reused) < int(n) for n, reused, _ in pages):
             raise SystemExit(f"No partial reuse across terrain selections in {log}")
+        # On this stock route, cell changes and weather can rebuild actor draws.
+        # Advancing the enchantment textures must not recompile the scene every frame.
+        rebuilds = text.count("VSG actor parts:")
+        if rebuilds > 5 * len(pages):
+            raise SystemExit(f"Excessive actor rebuilds ({rebuilds} for {len(pages)} terrain updates) in {log}")
         # Read swapchain pixels only after the first populated selection. Ignore the HUD and loading screens.
         start = re.search(r"VSG terrain: [1-9]\d* chunks", text)
         frames = re.findall(r"VSG captured UI frame (\d+)", text[start.end():])
@@ -238,7 +243,7 @@ def check(binary, data, profile, cycles, renderer, night=False, effects=False):
         if len(views) < 2:
             raise SystemExit(f"Blank or frozen landscape in {profile}")
         print("Terrain updates", len(pages), "peak chunks", max(int(p[0]) for p in pages),
-              "distinct views", len(views))
+              "distinct views", len(views), "actor rebuilds", rebuilds)
     print("Travel passed", 4 * cycles + 2, f"moves in {duration:.1f}s, peak resident MiB", max(samples, default=None))
 
 

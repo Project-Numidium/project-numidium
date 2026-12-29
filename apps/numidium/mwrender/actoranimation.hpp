@@ -46,7 +46,8 @@ namespace MWRender
         void removeFromScene() override;
 
     protected:
-        osg::Group* getBoneByName(std::string_view boneName) const;
+        void setObjectRoot(const std::string& model, bool baseonly, bool isCreature);
+        Render::SceneIndex getBoneByName(std::string_view boneName) const;
         void updateHolsteredWeapon(bool showHolsteredWeapons);
         void updateHolsteredShield(bool showCarriedLeft);
         void updateQuiver();
@@ -68,10 +69,10 @@ namespace MWRender
     private:
         void addHiddenItemLight(const MWWorld::ConstPtr& item, const ESM::Light* esmLight);
         void removeHiddenItemLight(const MWWorld::ConstPtr& item);
-        void resetControllers(osg::Node* node);
+        void resetControllers(Render::SceneIndex part);
         void removeFromSceneImpl();
 
-        typedef std::map<MWWorld::ConstPtr, osg::ref_ptr<SceneUtil::LightSource>> ItemLightMap;
+        using ItemLightMap = std::map<MWWorld::ConstPtr, PartHolderPtr>;
         ItemLightMap mItemLights;
     };
 

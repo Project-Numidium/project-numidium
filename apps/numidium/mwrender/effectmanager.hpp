@@ -12,9 +12,12 @@ namespace osg
 {
     class Group;
     class Vec3f;
-    class PositionAttitudeTransform;
 }
 
+namespace SceneUtil
+{
+    class ActorBindings;
+}
 namespace Resource
 {
     class ResourceSystem;
@@ -23,6 +26,7 @@ namespace Resource
 namespace MWRender
 {
     class EffectAnimationTime;
+    class AnimationPose;
 
     // Note: effects attached to another object should be managed by MWRender::Animation::addEffect.
     // This class manages "free" effects, i.e. attached to a dedicated scene node in the world.
@@ -53,7 +57,10 @@ namespace MWRender
             float mMaxControllerLength;
             bool mLoop;
             std::shared_ptr<EffectAnimationTime> mAnimTime;
-            osg::ref_ptr<osg::PositionAttitudeTransform> mTransform;
+            osg::ref_ptr<osg::Group> mTransform;
+            std::shared_ptr<SceneUtil::ActorBindings> mBindings;
+            std::shared_ptr<AnimationPose> mPose;
+            double mTime = 0.;
         };
 
         std::vector<Effect> mEffects;

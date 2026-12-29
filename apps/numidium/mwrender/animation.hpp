@@ -11,6 +11,7 @@
 
 #include <components/misc/strings/algorithm.hpp>
 #include <components/render/rig.hpp>
+#include <components/render/texture.hpp>
 #include <components/sceneutil/animblendrules.hpp>
 #include <components/sceneutil/controller.hpp>
 #include <components/sceneutil/nodecallback.hpp>
@@ -40,10 +41,9 @@ namespace Resource
 
 namespace SceneUtil
 {
+    class PositionAttitudeTransform;
     struct KeyframeHolder;
     class LightSource;
-    class LightListCallback;
-    class Skeleton;
     class ActorBindings;
     struct LightCommon;
 }
@@ -52,7 +52,6 @@ namespace MWRender
 {
 
     class RotateController;
-    class TransparencyUpdater;
 
 
     class EffectAnimationTime : public SceneUtil::ControllerSource
@@ -77,12 +76,11 @@ namespace MWRender
     class PartHolder
     {
     public:
-        PartHolder(std::shared_ptr<SceneUtil::ActorBindings> scene, osg::Group& owner, osg::Node& part,
-            VFS::Path::NormalizedView model);
-
+        PartHolder(
+            std::shared_ptr<SceneUtil::ActorBindings> scene, Render::SceneIndex index, VFS::Path::NormalizedView model);
         ~PartHolder();
 
-        osg::ref_ptr<osg::Node> getNode() const;
+        const Resource::SceneModel* sceneModel() const;
         Render::SceneIndex index() const { return mIndex; }
         void setFallback(std::unique_ptr<PartHolder> part) { mFallback = std::move(part); }
 
@@ -195,16 +193,17 @@ namespace MWRender
         friend class WeaponAnimation;
         mutable std::shared_ptr<SceneUtil::ActorBindings> mBindings;
         std::shared_ptr<Resource::SceneModel> mNativeModel;
-        osg::ref_ptr<osg::Group> mNativePlacement;
+        SceneUtil::PositionAttitudeTransform* mNativePlacement = nullptr;
+        int mActivity = 2;
+        unsigned mLastPose = 0;
+        std::uint64_t mPoseRevision = 0;
         const std::shared_ptr<SceneUtil::ActorBindings>& bindings() const;
-        PartHolderPtr mount(osg::Group& parent, osg::Node& part, VFS::Path::NormalizedView model);
-        PartHolderPtr mountMesh(osg::Group& parent, VFS::Path::NormalizedView model);
-        PartHolderPtr mountNative(osg::Group& parent, VFS::Path::NormalizedView model,
+        PartHolderPtr mountMesh(Render::SceneIndex parent, VFS::Path::NormalizedView model);
+        PartHolderPtr mountNative(Render::SceneIndex parent, VFS::Path::NormalizedView model,
             std::optional<std::string_view> filter = {}, bool light = false);
         glm::dmat4 nodeWorld(Render::SceneIndex index) const;
 
         osg::ref_ptr<osg::Group> mObjectRoot;
-        SceneUtil::Skeleton* mSkeleton;
 
         // The node expected to accumulate movement during movement animations.
         size_t mAccumRoot = Render::NoParent;
@@ -239,25 +238,33 @@ namespace MWRender
 
         std::shared_ptr<RotateController> addRotateController(std::string_view bone, bool requireTrack = true);
 
-        bool mHasMagicEffects;
+        struct MountedEffect
+        {
+            EffectParams mParams;
+            PartHolderPtr mPart;
+            std::optional<double> mStart;
+        };
+        std::vector<MountedEffect> mMountedEffects;
+        void updateMountedEffects(double time);
+        void loadGlowFrames();
+        Render::TextureFrames mGlowFrames;
+        std::optional<float> mSpellDuration;
+        std::optional<double> mSpellStart;
+        glm::vec3 mSpellColor{ 1.f };
 
-        osg::ref_ptr<SceneUtil::LightSource> mGlowLight;
-        osg::ref_ptr<SceneUtil::GlowUpdater> mGlowUpdater;
-        osg::ref_ptr<TransparencyUpdater> mTransparencyUpdater;
-        osg::ref_ptr<SceneUtil::LightSource> mExtraLightSource;
+        PartHolderPtr mountLight();
+        PartHolderPtr mGlowLight;
+        float mGlowRadius = 0;
 
         float mAlpha;
         float mActorFade;
 
         mutable std::map<std::string, float, std::less<>> mAnimVelocities;
 
-        osg::ref_ptr<SceneUtil::LightListCallback> mLightListCallback;
 
         bool mPlayScriptedOnly;
-        bool mRequiresBoneMap;
 
         Render::SceneIndex jointIndex(std::string_view name) const;
-        osg::Group* jointGroup(std::string_view name) const;
 
         /* Sets the appropriate animations on the bone groups based on priority by finding
          * the highest priority AnimationStates and linking the appropriate controllers stored
@@ -285,14 +292,12 @@ namespace MWRender
         /** Sets the root model of the object.
          *
          * Note that you must make sure all animation sources are cleared before resetting the object
-         * root. All nodes previously retrieved with getNode will also become invalidated.
-         * @param forceskeleton Wrap the object root in a Skeleton, even if it contains no skinned parts. Use this if
-         * you intend to add skinned parts manually.
+         * root. All previous scene indices are invalidated.
          * @param baseonly If true, then any meshes or particle systems in the model are ignored
          *      (useful for NPCs, where only the skeleton is needed for the root, and the actual NPC parts are then
          * assembled from separate files).
          */
-        void setObjectRoot(const std::string& model, bool forceskeleton, bool baseonly, bool isCreature);
+        void setObjectRoot(const std::string& model, bool baseonly, bool isCreature);
 
         void loadAdditionalAnimations(VFS::Path::NormalizedView model, const std::string& baseModel);
 
@@ -306,7 +311,8 @@ namespace MWRender
         std::shared_ptr<AnimSource> addSingleAnimSource(VFS::Path::NormalizedView kfname, const std::string& baseModel);
 
         /** Adds an additional light to the given node using the specified ESM record. */
-        void addExtraLight(osg::ref_ptr<osg::Group> parent, const SceneUtil::LightCommon& light);
+        void enchant(Render::SceneIndex part, const osg::Vec4f& color);
+        void addExtraLight(const PartHolder& part, const SceneUtil::LightCommon& light);
 
         void clearAnimSources();
 
@@ -323,18 +329,16 @@ namespace MWRender
         virtual ~Animation();
         void updatePose(double time, unsigned frame);
 
+        const Resource::SceneModel* sceneModel() const { return mNativeModel.get(); }
         MWWorld::ConstPtr getPtr() const { return mPtr; }
 
         MWWorld::Ptr getPtr() { return mPtr; }
 
         /// Set active flag on the object skeleton, if one exists.
-        /// @see SceneUtil::Skeleton::setActive
-        /// 0 = Inactive, 1 = Active in place, 2 = Active
+        /// 0 = Inactive, 1 = Active while visible, 2 = Active
         void setActive(int active);
 
-        osg::Group* getOrCreateObjectRoot();
 
-        osg::Group* getObjectRoot();
 
         /**
          * @brief Add an effect mesh attached to a bone or the insert scene node
@@ -443,13 +447,6 @@ namespace MWRender
 
         void setLoopingEnabled(std::string_view groupname, bool enabled);
 
-        /// This is typically called as part of runAnimation, but may be called manually if needed.
-        void updateEffects();
-
-        /// Return a node with the specified name, or nullptr if not existing.
-        /// @note The matching is case-insensitive.
-        const osg::Node* getNode(std::string_view name) const;
-
         bool hasNode(std::string_view name) const { return bool(jointIndex(name)); }
 
         /// Return the world transform of the node with the specified name, or nothing if not existing.
@@ -517,23 +514,5 @@ namespace MWRender
         void harvest(const MWWorld::Ptr& ptr) override;
     };
 
-    class UpdateVfxCallback : public SceneUtil::NodeCallback<UpdateVfxCallback>
-    {
-    public:
-        UpdateVfxCallback(EffectParams& params)
-            : mFinished(false)
-            , mParams(params)
-            , mStartingTime(0)
-        {
-        }
-
-        bool mFinished;
-        EffectParams mParams;
-
-        void operator()(osg::Node* node, osg::NodeVisitor* nv);
-
-    private:
-        double mStartingTime;
-    };
 }
 #endif

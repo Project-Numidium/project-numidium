@@ -490,7 +490,22 @@ namespace MWRender
 
     bool VsgScene::updateScene(Render::FrameTime time)
     {
-        const bool actors = mImpl->mActors && mImpl->mActors->update(mImpl->mActorSource->sample(time));
+        mImpl->mEffectLights.clear();
+        bool actors = false;
+        if (mImpl->mActors)
+        {
+            const auto& scene = mImpl->mActorSource->sample(time);
+            actors = mImpl->mActors->update(scene);
+            scene.traverse([&](size_t, Render::ScenePath path, const glm::dmat4& world) {
+                const auto& light = path.back()->mLight;
+                if (!light || light->mRadius <= 0 || !path.back()->mId)
+                    return;
+                const auto& p = world[3];
+                const auto& c = light->mColor;
+                mImpl->mEffectLights.emplace_back(
+                    vsg::dvec4(p.x, p.y, p.z, light->mRadius), vsg::vec4(c.r, c.g, c.b, 1));
+            });
+        }
         if (mImpl->mExterior)
             mImpl->mExterior->selectPages(mImpl->mLook->eye, time.mReference);
         const bool pages = mImpl->mExterior && mImpl->mExterior->update(time.mFrame);
@@ -509,7 +524,6 @@ namespace MWRender
         if (mImpl->mTransient)
         {
             const auto& scene = mImpl->mEffectSource ? mImpl->mEffectSource->sample(time) : empty;
-            mImpl->mEffectLights.clear();
             scene.traverse([&](size_t, Render::ScenePath path, const glm::dmat4& world) {
                 const auto& light = path.back()->mLight;
                 if (!light || light->mRadius <= 0)

@@ -65,7 +65,7 @@ namespace MWRender
         void setControllerRotate(const osg::Quat& rotate);
         void setControllerEnabled(bool enabled);
 
-        virtual osg::Group* getArrowBone() = 0;
+        virtual Render::SceneIndex getArrowBone() = 0;
         virtual const PartHolder* weaponPart() const = 0;
         virtual Resource::ResourceSystem* getResourceSystem() = 0;
 

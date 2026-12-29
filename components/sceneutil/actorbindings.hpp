@@ -2,9 +2,14 @@
 #define NUMIDIUM_COMPONENTS_SCENEUTIL_ACTORBINDINGS_HPP
 
 #include <components/render/rig.hpp>
+#include <components/render/texture.hpp>
 
 #include <osg/MatrixTransform>
 
+namespace Render
+{
+    struct StaticModel;
+}
 namespace Resource
 {
     struct SceneModel;
@@ -17,14 +22,13 @@ namespace SceneUtil
     class ControllerSource;
     class TextKeyMap;
 
-    // The compatibility endpoints mirror the indexed scene for legacy effects and picking.
+    // Native actors own indexed branches. The node constructor is for legacy consumers only.
     class ActorBindings
     {
     public:
         using Index = Render::SceneIndex;
         explicit ActorBindings(osg::Node& root);
-        explicit ActorBindings(std::shared_ptr<Resource::SceneModel> model, osg::Group* root = nullptr);
-        void bindPart(Index handle, std::shared_ptr<Resource::SceneModel> model);
+        explicit ActorBindings(std::shared_ptr<Resource::SceneModel> model);
         void setPartClock(Index handle, std::shared_ptr<ControllerSource> clock, bool force = false);
         const TextKeyMap* textKeys(Index handle) const;
         void finishPose(double time, float clipTime);
@@ -36,8 +40,14 @@ namespace SceneUtil
                 visit(*branch.mModel, std::span<const Index>(branch.mNodes));
         }
         float trackTime(Index id, bool autoplay, double time, float clipTime) const;
-        osg::Group* socket(Index id) const;
         Resource::SceneModel* model() const { return mModel.get(); }
+        Index mount(Index parent, std::shared_ptr<Resource::SceneModel> model, const glm::dmat4& local);
+        Index find(std::string_view name, Index root = {}) const;
+        void hide(Index id);
+        Resource::SceneModel* partModel(Index id) const;
+        std::string_view name(Index id) const;
+        std::shared_ptr<const Render::StaticModel> presentation(float alpha = 1.f, const Render::TexturePtr& glow = {},
+            glm::vec3 color = glm::vec3(1.f), const Render::TextureFrames& frames = {});
         Index mount(osg::Group& parent, osg::Node& part);
         void unmount(Index part);
         void visitControllers(Index root, ControllerVisitor& visitor) const;
@@ -68,10 +78,8 @@ namespace SceneUtil
             std::vector<Skin> mSkins;
             std::shared_ptr<ControllerSource> mClock;
             bool mForceClock = false;
-            osg::ref_ptr<osg::Group> mHost;
-            mutable std::vector<size_t> mSockets;
         };
-        void addBranch(std::shared_ptr<Resource::SceneModel> model, Index owner, osg::Group* host, bool base);
+        void addBranch(std::shared_ptr<Resource::SceneModel> model, Index owner, bool base);
         glm::dmat4 branchMatrix(Index id, size_t owner) const;
         std::unordered_map<size_t, Branch> mBranches;
         // Actor slots can be recycled. A branch keeps its own file-local index order.
@@ -83,6 +91,11 @@ namespace SceneUtil
         std::unordered_map<std::string, std::vector<Index>, Misc::StringUtils::CiHash, Misc::StringUtils::CiEqual>
             mGroups;
         std::uint64_t mRevision = 0;
+        bool mTransparent = false;
+        bool mGlowing = false;
+        std::uint64_t mPresentedRevision = 0;
+        std::vector<size_t> mOffsets;
+        std::shared_ptr<Resource::SceneModel> mPresentation;
     };
 
     // Controller endpoints are borrowed from the simulation root. Re-index after a structural change.

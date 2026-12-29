@@ -47,6 +47,14 @@ namespace MWRender
         const MWWorld::Ptr& ptr, osg::ref_ptr<osg::Group> parentNode, Resource::ResourceSystem* resourceSystem)
         : Animation(ptr, std::move(parentNode), resourceSystem)
     {
+    }
+
+    void ActorAnimation::setObjectRoot(const std::string& model, bool baseonly, bool isCreature)
+    {
+        mItemLights.clear();
+        Animation::setObjectRoot(model, baseonly, isCreature);
+        if (!mNativePlacement)
+            return;
         MWWorld::ContainerStore& store = mPtr.getClass().getContainerStore(mPtr);
 
         for (MWWorld::ConstContainerStoreIterator iter = store.cbegin(MWWorld::ContainerStore::Type_Light);
@@ -58,9 +66,6 @@ namespace MWRender
                 addHiddenItemLight(*iter, light);
             }
         }
-
-        // Make sure we cleaned object from effects, just in cast if we re-use node
-        removeEffects();
     }
 
     ActorAnimation::~ActorAnimation()
@@ -71,28 +76,22 @@ namespace MWRender
     PartHolderPtr ActorAnimation::attachMesh(
         VFS::Path::NormalizedView model, std::string_view bonename, const osg::Vec4f* glowColor)
     {
-        auto* parent = jointGroup(bonename);
+        const auto parent = jointIndex(bonename);
         if (!parent)
             return {};
-        auto part = mountMesh(*parent, model);
+        auto part = mountMesh(parent, model);
         if (glowColor)
-            mGlowUpdater = SceneUtil::addEnchantedGlow(part->getNode(), mResourceSystem, *glowColor);
+            enchant(part->index(), *glowColor);
         return part;
     }
 
     PartHolderPtr ActorAnimation::attach(
         VFS::Path::NormalizedView model, std::string_view bonename, std::string_view bonefilter, bool isLight)
     {
-        auto* parent = jointGroup(bonename);
+        const auto parent = jointIndex(bonename);
         if (!parent)
             throw std::runtime_error("Can't find attachment node " + std::string{ bonename });
-        if (auto part = mountNative(*parent, model, bonefilter, isLight))
-            return part;
-        osg::ref_ptr<const osg::Node> templateNode = mResourceSystem->getSceneManager()->getTemplate(model);
-        const osg::Quat rotation(osg::DegreesToRadians(-90.f), osg::Vec3f(1, 0, 0));
-        const auto part = SceneUtil::preparePart(std::move(templateNode), mObjectRoot, bonefilter, parent,
-            mResourceSystem->getSceneManager(), isLight ? &rotation : nullptr);
-        return mount(*part.mParent, *part.mRoot, model);
+        return mountNative(parent, model, bonefilter, isLight);
     }
 
     VFS::Path::Normalized ActorAnimation::getShieldMesh(const MWWorld::ConstPtr& shield, bool female) const
@@ -145,8 +144,7 @@ namespace MWRender
         {
             auto* manager = mResourceSystem->getSceneManager();
             const auto native = manager->getSceneModel(holsteredName);
-            if (native ? !native->hasNode("Bip01 Sheath")
-                       : !SceneUtil::findGroup(*manager->getTemplate(holsteredName), "Bip01 Sheath"))
+            if (!native || !native->hasNode("Bip01 Sheath"))
                 return {};
         }
 
@@ -161,7 +159,7 @@ namespace MWRender
             MWMechanics::CreatureStats& stats = cls.getCreatureStats(mPtr);
             if (cls.hasInventoryStore(mPtr) && stats.getDrawState() == MWMechanics::DrawState::Nothing)
             {
-                if (bindings()->group("Bip01 AttachShield"))
+                if (bindings()->find("Bip01 AttachShield"))
                 {
                     const MWWorld::InventoryStore& inv = cls.getInventoryStore(mPtr);
                     const MWWorld::ConstContainerStoreIterator shield
@@ -226,16 +224,17 @@ namespace MWRender
         if (!mHolsteredShield)
             return;
 
-        osg::Group* shieldNode = bindings()->group("Bip01 Sheath", mHolsteredShield->index());
+        const auto shieldNode = bindings()->find("Bip01 Sheath", mHolsteredShield->index());
 
         // If mesh author declared an empty sheath node, use transformation from this node, but use the common shield
         // mesh. This approach allows to tweak shield position without need to store the whole shield mesh in the _sh
         // file.
-        if (shieldNode && bindings()->scene().children(bindings()->index(*shieldNode)).empty())
+        if (shieldNode && bindings()->scene().children(shieldNode).empty())
         {
-            mHolsteredShield->setFallback(mountMesh(*shieldNode, mesh));
+            auto fallback = mountMesh(shieldNode, mesh);
             if (isEnchanted)
-                SceneUtil::addEnchantedGlow(shieldNode, mResourceSystem, glowColor);
+                enchant(fallback->index(), glowColor);
+            mHolsteredShield->setFallback(std::move(fallback));
         }
     }
 
@@ -271,12 +270,12 @@ namespace MWRender
         return false;
     }
 
-    osg::Group* ActorAnimation::getBoneByName(std::string_view boneName) const
+    Render::SceneIndex ActorAnimation::getBoneByName(std::string_view boneName) const
     {
         if (!mObjectRoot)
-            return nullptr;
+            return {};
 
-        return bindings()->group(boneName);
+        return bindings()->find(boneName);
     }
 
     std::string_view ActorAnimation::getHolsteredWeaponBoneName(const MWWorld::ConstPtr& weapon)
@@ -295,16 +294,10 @@ namespace MWRender
         return {};
     }
 
-    void ActorAnimation::resetControllers(osg::Node* node)
+    void ActorAnimation::resetControllers(Render::SceneIndex part)
     {
-        if (node == nullptr)
-            return;
-
-        // This is used to avoid playing animations intended for equipped weapons on holstered weapons.
-        auto clock = std::make_shared<NullAnimationTime>();
-        bindings()->setPartClock(bindings()->index(*node), clock, true);
-        SceneUtil::ForceControllerSourcesVisitor removeVisitor(clock);
-        bindings()->visitControllers(bindings()->index(*node), removeVisitor);
+        // Holstered weapons must not run equipped weapon tracks.
+        bindings()->setPartClock(part, std::make_shared<NullAnimationTime>(), true);
     }
 
     void ActorAnimation::updateHolsteredWeapon(bool showHolsteredWeapons)
@@ -347,7 +340,7 @@ namespace MWRender
                     = isEnchanted ? weapon->getClass().getEnchantmentColor(*weapon) : osg::Vec4f();
                 mScabbard = attachMesh(mesh, boneName, isEnchanted ? &glowColor : nullptr);
                 if (mScabbard && weaponClass == ESM::WeaponType::Ranged)
-                    resetControllers(mScabbard->getNode());
+                    resetControllers(mScabbard->index());
             }
 
             return;
@@ -355,13 +348,13 @@ namespace MWRender
 
         mScabbard = attachMesh(scabbardName, boneName);
 
-        if (!mScabbard || !mScabbard->getNode())
+        if (!mScabbard)
             return;
 
         if (weaponClass == ESM::WeaponType::Ranged)
-            resetControllers(mScabbard->getNode());
+            resetControllers(mScabbard->index());
 
-        osg::Group* weaponNode = bindings()->group("Bip01 Weapon", mScabbard->index());
+        const auto weaponNode = bindings()->find("Bip01 Weapon", mScabbard->index());
 
         if (!weaponNode)
             return;
@@ -370,25 +363,25 @@ namespace MWRender
         // Otherwise add the enchanted glow to it.
         if (!showHolsteredWeapons)
         {
-            weaponNode->setNodeMask(0);
+            bindings()->hide(weaponNode);
         }
         else
         {
             // If mesh author declared empty weapon node, use transformation from this node, but use the common weapon
             // mesh. This approach allows to tweak weapon position without need to store the whole weapon mesh in the
             // _sh file.
-            if (bindings()->scene().children(bindings()->index(*weaponNode)).empty())
+            if (bindings()->scene().children(weaponNode).empty())
             {
-                auto fallback = mountMesh(*weaponNode, mesh);
+                auto fallback = mountMesh(weaponNode, mesh);
                 if (weaponClass == ESM::WeaponType::Ranged)
-                    resetControllers(fallback->getNode());
+                    resetControllers(fallback->index());
                 mScabbard->setFallback(std::move(fallback));
             }
 
             if (isEnchanted)
             {
                 osg::Vec4f glowColor = weapon->getClass().getEnchantmentColor(*weapon);
-                mGlowUpdater = SceneUtil::addEnchantedGlow(weaponNode, mResourceSystem, glowColor);
+                enchant(mScabbard->index(), glowColor);
             }
         }
     }
@@ -412,7 +405,7 @@ namespace MWRender
         if (mesh.empty() || boneName.empty())
             return;
 
-        osg::Group* ammoNode = getBoneByName("Bip01 Ammo");
+        const auto ammoNode = getBoneByName("Bip01 Ammo");
         if (!ammoNode)
             return;
 
@@ -425,8 +418,8 @@ namespace MWRender
         if (weaponType->mWeaponClass == ESM::WeaponType::Thrown)
         {
             ammoCount = ammo->getCellRef().getCount();
-            osg::Group* throwingWeaponNode = getBoneByName(weaponType->mAttachBone);
-            if (throwingWeaponNode && !bindings()->scene().children(bindings()->index(*throwingWeaponNode)).empty())
+            const auto throwingWeaponNode = getBoneByName(weaponType->mAttachBone);
+            if (throwingWeaponNode && !bindings()->scene().children(throwingWeaponNode).empty())
                 ammoCount--;
 
             suitableAmmo = true;
@@ -449,7 +442,8 @@ namespace MWRender
             return;
 
         // We should not show more ammo than equipped and more than quiver mesh has
-        const auto slots = bindings()->scene().children(bindings()->index(*ammoNode));
+        const auto children = bindings()->scene().children(ammoNode);
+        const std::vector<Render::SceneIndex> slots(children.begin(), children.end());
         ammoCount = std::min(ammoCount, static_cast<unsigned int>(slots.size()));
 
         // Add new ones
@@ -457,12 +451,9 @@ namespace MWRender
         const VFS::Path::Normalized model(ammo->getClass().getCorrectedModel(*ammo));
         for (unsigned int i = 0; i < ammoCount; ++i)
         {
-            auto* arrowNode = bindings()->socket(slots[i]);
-            if (!arrowNode)
-                continue;
-            mQuiver.push_back(mountMesh(*arrowNode, model));
+            mQuiver.push_back(mountMesh(slots[i], model));
             if (!ammo->getClass().getEnchantment(*ammo).empty())
-                mGlowUpdater = SceneUtil::addEnchantedGlow(mQuiver.back()->getNode(), mResourceSystem, glowColor);
+                enchant(mQuiver.back()->index(), glowColor);
         }
     }
 
@@ -536,36 +527,16 @@ namespace MWRender
         if (mItemLights.find(item) != mItemLights.end())
             return;
 
-        bool exterior = mPtr.isInCell() && mPtr.getCell()->getCell()->isExterior();
-
-        osg::Vec4f ambient(1, 1, 1, 1);
-        osg::ref_ptr<SceneUtil::LightSource> lightSource
-            = SceneUtil::createLightSource(SceneUtil::LightCommon(*esmLight), Mask_Lighting, exterior, ambient);
-
-        mInsert->addChild(lightSource);
-
-        if (mLightListCallback && mPtr == MWMechanics::getPlayer())
-            mLightListCallback->getIgnoredLightSources().insert(lightSource.get());
-
-        mItemLights.insert(std::make_pair(item, lightSource));
+        if (!mNativePlacement)
+            return;
+        auto part = mountLight();
+        addExtraLight(*part, SceneUtil::LightCommon(*esmLight));
+        mItemLights.emplace(item, std::move(part));
     }
 
     void ActorAnimation::removeHiddenItemLight(const MWWorld::ConstPtr& item)
     {
-        ItemLightMap::iterator iter = mItemLights.find(item);
-        if (iter == mItemLights.end())
-            return;
-
-        if (mLightListCallback && mPtr == MWMechanics::getPlayer())
-        {
-            std::set<SceneUtil::LightSource*>::iterator ignoredIter
-                = mLightListCallback->getIgnoredLightSources().find(iter->second.get());
-            if (ignoredIter != mLightListCallback->getIgnoredLightSources().end())
-                mLightListCallback->getIgnoredLightSources().erase(ignoredIter);
-        }
-
-        mInsert->removeChild(iter->second);
-        mItemLights.erase(iter);
+        mItemLights.erase(item);
     }
 
     void ActorAnimation::removeFromScene()
@@ -576,7 +547,6 @@ namespace MWRender
 
     void ActorAnimation::removeFromSceneImpl()
     {
-        for (const auto& [k, v] : mItemLights)
-            mInsert->removeChild(v);
+        mItemLights.clear();
     }
 }

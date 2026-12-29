@@ -140,10 +140,8 @@ namespace MWWorld
                     auto model = mesh.extension() == nif && mStatic[i] ? mNifs->getStaticModel(mesh) : nullptr;
                     if (model)
                         mPreloadedOwnedObjects.insert(std::move(model));
-                    else if (auto scene = mSceneManager->getSceneModel(mesh))
-                        mPreloadedOwnedObjects.insert(std::move(scene));
                     else
-                        mPreloadedObjects.insert(mSceneManager->getTemplate(mesh));
+                        mPreloadedOwnedObjects.insert(mSceneManager->getSceneModel(mesh));
                     mPreloadedOwnedObjects.insert(mPhysics->preloadCollision(mesh, mPreloadInstances));
                 }
                 catch (const std::exception& e)
@@ -175,7 +173,6 @@ namespace MWWorld
         // Keep the loaded objects alive for as long as this cell is preloaded. Two sets
         // because the render-owned ones are still osg::Object; they merge once those move
         // behind the render backend.
-        std::set<osg::ref_ptr<const osg::Object>> mPreloadedObjects;
         std::set<std::shared_ptr<const void>> mPreloadedOwnedObjects;
     };
 

@@ -146,7 +146,7 @@ namespace MWRender
         void detachArrow() override;
         void releaseArrow(float attackStrength, float attackWindUp) override;
 
-        osg::Group* getArrowBone() override;
+        Render::SceneIndex getArrowBone() override;
         const PartHolder* weaponPart() const override;
         Resource::ResourceSystem* getResourceSystem() override;
 
@@ -161,7 +161,7 @@ namespace MWRender
         void rebuild();
 
         /// Get the inventory slot that the given node path leads into, or -1 if not found.
-        int getSlot(const osg::NodePath& path) const;
+        int getSlot(const osg::NodePath& path, Render::SceneIndex part = {}) const;
 
         const PartHolder* getPart(ESM::PartReferenceType type) const { return mObjectParts[type].get(); }
 

@@ -49,6 +49,14 @@ void main()
         n = normalize(cross(right,up));
     }
     vec4 eye = matrices.modelView * vertex;
+    if (material.uvY.z != 0.0)
+    {
+        vec3 up = material.uvY.z > 1.5 ? normalize(matrices.modelView[2].xyz) : vec3(0,1,0);
+        vec3 right = cross(up,vec3(0,0,1));
+        right = length(right) < .0001 ? vec3(1,0,0) : normalize(right);
+        float scale = length(matrices.modelView[0].xyz);
+        eye.xyz = matrices.modelView[3].xyz + scale * (vertex.x * right + vertex.z * up - vertex.y * cross(right,up));
+    }
     gl_Position = matrices.projection * eye;
     if (material.flags.z < 0) gl_Position.z = 1e-8 * gl_Position.w;
     eyePosition = eye.xyz;
@@ -61,4 +69,9 @@ void main()
     tint = color;
     texCoord = vec2(dot(material.uvX,vec4(uv,0,1)),dot(material.uvY,vec4(uv,0,1)));
     glowCoord = uv;
+    if (material.specular.a < 0.0)
+    {
+        vec3 reflected = reflect(normalize(eye.xyz), normalize(eyeNormal));
+        glowCoord = vec2(.5) + reflected.xy / max(.0001, 2.0 * length(reflected + vec3(0,0,1)));
+    }
 }

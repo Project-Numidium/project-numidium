@@ -161,7 +161,7 @@ namespace MWRender
                     continue;
                 // ObjectAnimation may have supplied a live native hierarchy after insertion.
                 // It must not also be compiled into the static draw grid.
-                if (entry->mNode->presentedModel())
+                if (!entry->mLight && entry->mNode->presentedModel())
                     entry->mActor = true;
                 if (entry->mActor)
                     continue;

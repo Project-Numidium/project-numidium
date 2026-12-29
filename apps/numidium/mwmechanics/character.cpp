@@ -1607,11 +1607,11 @@ namespace MWMechanics
                                 const VFS::Path::Normalized castStaticModel
                                     = Misc::ResourceHelpers::correctMeshPath(castStatic->mModel.getNormalized());
 
-                                if (mAnimation->getNode("Bip01 L Hand"))
+                                if (mAnimation->hasNode("Bip01 L Hand"))
                                     mAnimation->addEffect(castStaticModel.value(), "", false, "Bip01 L Hand",
                                         effect->mParticle.getOriginal());
 
-                                if (mAnimation->getNode("Bip01 R Hand"))
+                                if (mAnimation->hasNode("Bip01 R Hand"))
                                     mAnimation->addEffect(castStaticModel.value(), "", false, "Bip01 R Hand",
                                         effect->mParticle.getOriginal());
                             }

@@ -87,6 +87,13 @@ namespace MWRender
 
     osg::Vec3d Camera::calculateTrackedPosition() const
     {
+        if (mMode == Mode::FirstPerson && mAnimation)
+        {
+            if (const auto view = mAnimation->getNodeWorldTransform("Camera"))
+                return view->getTrans();
+            if (const auto head = mAnimation->getNodeWorldTransform("Head"))
+                return head->getTrans();
+        }
         if (!mTrackingNode)
             return osg::Vec3d();
         osg::NodePathList nodepaths = mTrackingNode->getParentalNodePaths();
@@ -372,9 +379,7 @@ namespace MWRender
         if (mMode == Mode::FirstPerson)
         {
             mAnimation->setViewMode(NpcAnimation::VM_FirstPerson);
-            mTrackingNode = mAnimation->getNode("Camera");
-            if (!mTrackingNode)
-                mTrackingNode = mAnimation->getNode("Head");
+            mTrackingNode = nullptr;
             mHeightScale = 1.f;
         }
         else

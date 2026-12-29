@@ -629,6 +629,7 @@ namespace SceneUtil
                 {
                     auto& target = nodes.emplace_back();
                     target.mId = binding.mFirstId + nodes.size() - first - 1;
+                    target.mAttachment = source.mAttachment;
                     target.mAbsolute = source.mAbsolute;
                     target.mMesh = source.mMesh;
                     if (source.mSurface)
@@ -655,11 +656,24 @@ namespace SceneUtil
                 mScene.mNodes[index].mBounds = bounds(*mBindings[index].mSource);
             for (const auto& range : mNative)
             {
-                const auto& model = mBindings[range.mParent].mModel->mScene;
+                const auto& placement = mBindings[range.mParent];
+                if (placement.mSource->getNodeMask() & mScene.mMask)
+                    placement.mModel->mLastVisible = frame;
+                const auto& model = placement.mModel->mScene;
                 for (size_t i = 0; i < model.mNodes.size(); ++i)
                 {
                     auto& target = mScene.mNodes[range.mFirst + i];
-                    target.mLocal = model.mNodes[i].mLocal;
+                    const auto& source = model.mNodes[i];
+                    target.mLocal = source.mLocal;
+                    target.mLight = source.mLight;
+                    if (source.mSurface && source.mSurface->animated())
+                        *target.mSurface = *source.mSurface;
+                    if (source.mParticles)
+                    {
+                        if (!target.mParticles)
+                            target.mParticles = std::make_unique<std::vector<Render::Particle>>();
+                        *target.mParticles = *source.mParticles;
+                    }
                     if (const auto& streams = model.mNodes[i].mDeformation)
                     {
                         if (!target.mDeformation)

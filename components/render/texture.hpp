@@ -36,6 +36,7 @@ namespace Render
     };
 
     using TexturePtr = std::shared_ptr<const Texture>;
+    using TextureFrames = std::shared_ptr<const std::vector<TexturePtr>>;
     struct ImageView;
     TexturePtr embeddedTexture(const ImageView& source);
     Texture decodeTexture(std::span<const char> data, std::string_view extension, bool preserveOrigin = false);

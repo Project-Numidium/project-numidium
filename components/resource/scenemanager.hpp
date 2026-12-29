@@ -70,7 +70,7 @@ namespace Resource
             Resource::SptFileManager* sptFileManager, double expiryDelay);
         ~SceneManager();
 
-        // Null requests a compatibility producer or missing-model marker.
+        // Missing or unreadable assets use the native error marker.
         std::shared_ptr<const SceneModel> getSceneModel(VFS::Path::NormalizedView path);
 
         Shader::ShaderManager& getShaderManager();

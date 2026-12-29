@@ -16,6 +16,7 @@
 #include <components/resource/errormarker.hpp>
 #include <components/resource/imagemanager.hpp>
 #include <components/resource/keyframemanager.hpp>
+#include <components/resource/scenecontrollers.hpp>
 #include <components/resource/scenemodel.hpp>
 #include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/colladascene.hpp>
@@ -334,7 +335,9 @@ namespace
         Resource::ImageManager images(&vfs, 0);
         const VFS::Path::NormalizedView path("meshes/triangle.dae");
         auto asset = Asset::readCollada(path.value(), xml);
-        check(!Resource::buildSceneModel(asset, path, images), "Collada custom metadata was silently discarded");
+        const auto tagged = Resource::buildSceneModel(asset, path, images);
+        check(tagged && !tagged->mMetadata.empty() && tagged->instantiate()->mMetadata == tagged->mMetadata,
+            "Collada custom metadata was silently discarded");
         auto metadata = asset.mDescriptions;
         asset.mDescriptions.clear();
         const auto model = Resource::buildSceneModel(asset, path, images);
@@ -466,6 +469,70 @@ namespace
         check(!root.mFoundNode, "Collada body part retained its source skeleton");
     }
 
+    void checkSceneControllers()
+    {
+        VFS::Manager vfs;
+        Resource::ImageManager images(&vfs, 0);
+        const auto marker = Resource::buildSceneModel(
+            Resource::readEmbeddedErrorMarker(), VFS::Path::NormalizedView("meshes/marker_error.nif"), images);
+        check(marker && marker->mHasGeometry && marker->mMax != marker->mMin, "Native error marker missing");
+
+        Resource::SceneModel model;
+        model.mNames = { "Surface" };
+        model.mScene.mRoots = { 0 };
+        auto& node = model.mScene.mNodes.emplace_back();
+        node.mSurface = std::make_unique<Render::Surface>();
+        node.mSurface->mColors.emplace();
+        auto values = std::make_shared<Nif::FloatKeyMap>();
+        values->mInterpolationType = Nif::InterpolationType_Linear;
+        values->mKeys = { { 0.f, { 0.f, {}, {} } }, { 1.f, { 1.f, {}, {} } } };
+        Nif::NiUVData uvData{};
+        uvData.mKeyList[0] = values;
+        uvData.mKeyList[1] = values;
+        Nif::NiFloatData alphaData{};
+        alphaData.mKeyList = values;
+        Nif::NiVisData visibility{};
+        visibility.mKeys = std::make_shared<std::vector<std::pair<float, bool>>>(
+            std::initializer_list<std::pair<float, bool>>{ { 0.f, false }, { .5f, true } });
+        Nif::NiUVController uv{};
+        Nif::NiVisController vis{};
+        Nif::NiAlphaController alpha{};
+        const auto init = [](Nif::NiTimeController& c, Nif::RecordType type, Nif::NiTimeController* next) {
+            c.mRecordType = type;
+            c.mNext = next;
+            c.mFlags = Nif::NiTimeController::Flag_Active;
+            c.mPhase = c.mTimeStart = 0.f;
+            c.mFrequency = c.mTimeStop = 1.f;
+        };
+        init(uv, Nif::RC_NiUVController, &vis);
+        init(vis, Nif::RC_NiVisController, &alpha);
+        init(alpha, Nif::RC_NiAlphaController, nullptr);
+        uv.mData = &uvData;
+        vis.mData = &visibility;
+        vis.mInterpolator = nullptr;
+        alpha.mData = &alphaData;
+        alpha.mInterpolator = nullptr;
+        Nif::NiMaterialProperty material{};
+        material.mController = &uv;
+        check(Resource::addControllers(model, 0, material, false, images) && model.mControllers.size() == 3,
+            "Controller chain");
+        SceneUtil::ActorBindings a(model.instantiate()), b(model.instantiate());
+        a.finishPose(1., .25f);
+        b.finishPose(1., .75f);
+        auto first = a.presentation();
+        auto second = b.presentation(.5f);
+        const auto& surface = *first->mScene.mNodes.front().mSurface;
+        check(!first->mScene.mNodes.front().mMask && second->mScene.mNodes.front().mMask
+                && surface.mColors->mDiffuse.a == .25f
+                && second->mScene.mNodes.front().mSurface->mColors->mDiffuse.a == .375f && (*surface.mUV)[3].x == -.25f
+                && (*surface.mUV)[3].y == .25f,
+            "Independent UV, visibility and fade");
+        a.finishPose(2., 1.5f);
+        check(a.presentation()->mScene.mNodes.front().mMask && surface.mColors->mDiffuse.a == .5f
+                && node.mSurface->mColors->mDiffuse.a == 1.f,
+            "Cycled material leaked back into the template");
+    }
+
     void checkNativeParts()
     {
         using Model = Resource::SceneModel;
@@ -484,14 +551,13 @@ namespace
         extension.mCustomBones = { 1 };
         check(skeleton->appendBones(extension) && skeleton->hasNode("ArrowBone") && skeleton->mNames.size() == 4,
             "Custom bone subtree was not imported");
-        osg::ref_ptr<osg::Group> host = new osg::Group;
-        SceneUtil::ActorBindings bindings(skeleton, host);
-        check(host->getNumChildren() == 0, "Native skeleton created a duplicate bone tree");
+        osg::ref_ptr<SceneUtil::PositionAttitudeTransform> host = new SceneUtil::PositionAttitudeTransform;
+        SceneUtil::ActorBindings bindings(skeleton);
         const auto hand = bindings.scene().record(41);
         glm::dmat4 translation(1.);
         translation[3].x = 5.;
         bindings.publish(hand, translation);
-        const auto socketIndex = bindings.index(*bindings.group("ArrowBone"));
+        const auto socketIndex = bindings.find("ArrowBone");
         check(bindings.owns(hand, socketIndex) && !bindings.scene().record(50)
                 && bindings.scene().transform(socketIndex)[3].x == 5.,
             "Custom bones did not inherit the parent or leaked a record ID");
@@ -511,30 +577,43 @@ namespace
         asset.mScene.mNodes[2].mMesh = mesh;
         auto left = asset.instantiate("left");
         check(left && left->mScene.mNodes.size() == 1 && !asset.instantiate("unrelated"), "Native part selection");
-        osg::ref_ptr<SceneUtil::PositionAttitudeTransform> part = new SceneUtil::PositionAttitudeTransform;
-        const auto slot = bindings.mount(*host, *part);
-        bindings.bindPart(slot, left);
+        const auto slot = bindings.mount({}, left, glm::dmat4(1.));
         bindings.finishPose(0., 0.f);
+        host->setStaticModel(bindings.presentation(), true);
         const auto& node = left->mScene.mNodes.front();
-        check(node.mDeformation->mPose.front()[3].x == 5.f && left->mMin.x == 5., "Skin did not bind to parent rig");
+        check(node.mDeformation->mPose.front()[3].x == 5.f && host->staticModel()->mMin.x == 5.,
+            "Skin did not bind to parent rig");
         SceneUtil::SceneBinding frame;
         frame.setRoot(*host);
         glm::dvec3 from(5.25, .25, 1.), to(5.25, .25, -1.);
         check(Render::pick(frame.update(2), from, to) && !SceneUtil::querySegment(*host, from, to, ~0u, 2).empty(),
             "Native skin picking ignored deformation");
-        auto* socket = bindings.group("Tri Left", slot);
-        check(socket && bindings.owns(slot, bindings.index(*socket)), "Missing attachment socket");
-        osg::ref_ptr<osg::Group> nested = new osg::Group;
-        const auto arrow = bindings.mount(*socket, *nested);
+        const auto socket = bindings.find("Tri Left", slot);
+        check(socket && bindings.owns(slot, socket), "Missing attachment socket");
+        const auto arrow = bindings.mount(socket, std::make_shared<Model>(), glm::dmat4(1.));
         translation[3].x = 10.;
         bindings.publish(hand, translation);
         bindings.finishPose(1., 0.f);
+        host->setStaticModel(bindings.presentation(), true);
         check(!Render::pick(frame.update(3), from, to) && node.mDeformation->mPose.front()[3].x == 10.f,
             "Stale native skin pose");
         bindings.unmount(slot);
-        check(!bindings.scene().contains(arrow) && !bindings.group("Tri Left") && host->getNumChildren() == 1
-                && !part->getNumChildren() && !part->staticModel(),
+        check(!bindings.scene().contains(arrow) && !bindings.find("Tri Left") && !host->getNumChildren(),
             "Native socket survived removal");
+
+        SceneUtil::ActorBindings indexed(skeleton->instantiate());
+        auto anchor = indexed.find("ArrowBone");
+        auto weapon = indexed.mount(anchor, asset.instantiate("left"), glm::dmat4(1.));
+        auto nestedPart = indexed.mount(indexed.find("Tri Left", weapon), asset.instantiate("right"), glm::dmat4(1.));
+        indexed.finishPose(1., 0.f);
+        auto view = indexed.presentation();
+        check(!indexed.node(weapon) && !indexed.node(anchor) && indexed.owns(weapon, nestedPart)
+                && std::ranges::any_of(view->mScene.mNodes, [&](const auto& n) { return n.mAttachment == nestedPart; }),
+            "Indexed equipment created a socket or lost picking identity");
+        indexed.unmount(weapon);
+        auto revised = indexed.presentation();
+        check(!indexed.scene().contains(nestedPart) && revised != view && revised->mScene.mNodes.size() == 4,
+            "Indexed equipment removal leaked a branch or mutated the retained view");
 
         Model face;
         face.mNames = { "Mouth" };
@@ -553,9 +632,8 @@ namespace
         face.mMorphs.push_back(
             { 0, Nif::ControllerTime(&ctrl), true, { {}, Nif::FloatInterpolator(keys) }, {}, { 0, 0 } });
         face.mTextKeys.emplace(0.f, "talk: start");
-        const auto replacement = bindings.mount(*host, *part);
         auto instance = face.instantiate();
-        bindings.bindPart(replacement, instance);
+        const auto replacement = bindings.mount({}, instance, glm::dmat4(1.));
         check(!bindings.textKeys(slot) && bindings.textKeys(replacement)->hasGroupStart("talk"), "Stale face keys");
         bindings.finishPose(.5, 0.f);
         check(instance->mScene.mNodes.front().mDeformation->mPositions[0].z == 1.f
@@ -986,11 +1064,14 @@ namespace
             {
                 native += model->mHasGeometry;
                 skeletons += !model->mHasGeometry;
-                if (model->mSkinned || !model->mMorphs.empty())
+                if (model->mSkinned || model->animated())
                 {
                     auto copy = model->instantiate();
                     SceneUtil::ActorBindings actor(copy);
+                    actor.finishPose(.25, .125f);
                     actor.finishPose(.5, .25f);
+                    check(actor.presentation()->mScene.mNodes.size() == copy->mScene.mNodes.size(),
+                        "Incomplete presentation");
                     copy->updateBounds();
                     check(std::isfinite(glm::length(copy->mMax - copy->mMin)), "Non-finite native actor bounds");
                     skins += model->mSkinned;
@@ -1004,6 +1085,8 @@ namespace
                         check(instance.scene().contains(instance.order()[track.mIndex]), "Invalid native track index");
                 }
             }
+            else
+                std::cout << "Unconverted " << path.value() << '\n';
             if (files % 256 == 0)
                 images.clearCache();
             ++files;
@@ -1058,6 +1141,7 @@ int main(int argc, char** argv)
         checkVectorSettings();
         checkImages();
         checkCollada();
+        checkSceneControllers();
         checkNativeParts();
         checkSceneBinding();
         checkActorScene();

@@ -146,7 +146,9 @@ void main()
     vec3 emission = material.emissive.rgb * material.emissive.a;
     if (vertexMode == 1) emission = tint.rgb;
     if (vertexMode == 2) surface *= tint.rgb;
-    vec3 rgb = base.rgb * clampLighting(surface + emission) + texture(glowMap,glowCoord).rgb;
+    vec3 glow = texture(glowMap,glowCoord).rgb;
+    if (material.specular.a < 0.0) glow *= material.specular.rgb;
+    vec3 rgb = base.rgb * clampLighting(surface + emission) + glow;
     rgb += spec * material.specular.rgb * bump.a;
     rgb = fogged(rgb,eyePosition,material.flags.w >= 8);
     outColor = vec4(rgb,alpha);

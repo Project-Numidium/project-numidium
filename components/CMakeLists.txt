@@ -262,7 +262,7 @@ add_component_dir (vfs
     )
 
 add_component_dir (resource
-    scenemanager keyframemanager imagemanager animblendrulesmanager collisionshape collisionshapemanager colladacollision model scenemodel niffilemanager objectcache resourcesystem
+    scenemanager keyframemanager imagemanager animblendrulesmanager collisionshape collisionshapemanager colladacollision model scenemodel scenecontrollers niffilemanager objectcache resourcesystem
     resourcemanager animation errormarker cachestats bgsmfilemanager sptfilemanager
     )
 

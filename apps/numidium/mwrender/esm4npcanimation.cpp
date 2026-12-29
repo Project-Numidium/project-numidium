@@ -1,6 +1,7 @@
 #include "esm4npcanimation.hpp"
 
 #include <algorithm>
+#include <components/sceneutil/actorbindings.hpp>
 
 #include <components/esm4/loadarma.hpp>
 #include <components/esm4/loadarmo.hpp>
@@ -63,7 +64,7 @@ namespace MWRender
         const MWWorld::Ptr& ptr, osg::ref_ptr<osg::Group> parentNode, Resource::ResourceSystem* resourceSystem)
         : Animation(ptr, std::move(parentNode), resourceSystem)
     {
-        setObjectRoot(mPtr.getClass().getCorrectedModel(mPtr), true, true, false);
+        setObjectRoot(mPtr.getClass().getCorrectedModel(mPtr), true, false);
         updateParts();
     }
 
@@ -95,7 +96,7 @@ namespace MWRender
         if (model.empty())
             return;
         const auto path = Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(model));
-        mParts.push_back(mountMesh(*mObjectRoot, path));
+        mParts.push_back(mountMesh({}, path));
     }
 
     template <class Record>

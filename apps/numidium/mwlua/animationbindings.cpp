@@ -238,7 +238,7 @@ namespace MWLua
         // Note: This checks the nodemap, and does not read the scene graph itself, and so should be thread safe.
         Native::bind(lua, "hasBone", [](const LObject& object, std::string_view bonename) -> bool {
             const MWRender::Animation* anim = getConstAnimationOrThrow(object);
-            return anim->getNode(bonename) != nullptr;
+            return anim->hasNode(bonename);
         });
 
         Native::bind(lua, "addGlow", [context](const SelfObject& object, const Native::Table& options) {

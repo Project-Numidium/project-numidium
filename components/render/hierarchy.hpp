@@ -3,6 +3,7 @@
 
 #include "actor.hpp"
 #include "particles.hpp"
+#include "rig.hpp"
 #include "scene.hpp"
 #include "texture.hpp"
 
@@ -38,10 +39,17 @@ namespace Render
         std::optional<unsigned> mTest;
         std::optional<float> mCutoff;
         std::optional<bool> mBlend, mAdditive;
+        TextureFrames mBaseFrames, mEnvironmentFrames;
+        unsigned mFacing = 0;
+        TexturePtr mEnvironment;
+        glm::vec3 mEnvironmentTint{ 1.f };
         TexturePtr mBase, mNormal, mGlow;
 
         void inherit(const Surface& child);
-        bool animated() const { return mBlend.value_or(false) || mUV || (mColors && mColors->mDynamic); }
+        bool animated() const
+        {
+            return mBaseFrames || mEnvironmentFrames || mBlend.value_or(false) || mUV || (mColors && mColors->mDynamic);
+        }
     };
 
     std::vector<std::uint16_t> triangleIndices(const MeshView& mesh);
@@ -84,6 +92,7 @@ namespace Render
 
         // Stable across reordering and rebuilding the compact node table.
         std::uint64_t mId = 0;
+        SceneIndex mAttachment;
         unsigned mMask = ~0u;
         std::vector<Edge> mChildren;
         std::optional<glm::dmat4> mLocal;
@@ -161,6 +170,7 @@ namespace Render
     // Shared CPU query geometry for immutable placements. The VSG draw cache owns the GPU streams.
     struct StaticModel
     {
+        mutable unsigned mLastVisible = 0;
         Hierarchy mScene;
         std::vector<std::string> mNames;
         glm::dvec3 mMin{}, mMax{};

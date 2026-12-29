@@ -198,7 +198,7 @@ namespace LuaV2
                 if (node->get() == view->mPlayer)
                 {
                     const auto& preview = static_cast<const MWRender::InventoryPreview&>(*view->mScene);
-                    const auto slot = equipmentSlotName(preview.slotForPath(hit->mPath));
+                    const auto slot = equipmentSlotName(preview.slotForHit(*hit));
                     if (!slot.empty())
                     {
                         pushString(lua, slot);

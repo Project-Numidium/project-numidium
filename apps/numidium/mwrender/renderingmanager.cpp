@@ -108,11 +108,7 @@ namespace MWRender
                 for (const VFS::Path::Normalized& v : mModels)
                     mResourceSystem->getSceneManager()->getTemplate(v);
                 for (const auto& path : mActorModels)
-                {
-                    auto* manager = mResourceSystem->getSceneManager();
-                    if (!manager->getSceneModel(path))
-                        manager->getTemplate(path);
-                }
+                    mResourceSystem->getSceneManager()->getSceneModel(path);
                 for (const VFS::Path::Normalized& v : mTextures)
                     mResourceSystem->getImageManager()->getImage(v);
                 for (const VFS::Path::Normalized& v : mKeyframes)
@@ -1320,13 +1316,12 @@ namespace MWRender
                 if (path.extension() == VFS::Path::ExtensionView("nif"))
                     if (auto cached = resources.getNifFileManager()->getStaticModel(path))
                         return cached;
-                return resources.getSceneManager()->getSceneModel(path);
             }
             catch (const std::exception&)
             {
-                // The legacy template loader supplies the configured missing-model marker.
-                return {};
+                // Fall through to the native marker for missing or malformed files.
             }
+            return resources.getSceneManager()->getSceneModel(path);
         }
     }
 
@@ -1337,19 +1332,8 @@ namespace MWRender
         if (modelName.empty())
             return halfExtents;
 
-        if (auto model = modelForBounds(*mResourceSystem, modelName))
-            return Misc::Convert::toOsg(glm::vec3((model->mMax - model->mMin) * 0.5));
-        osg::ref_ptr<const osg::Node> node = mResourceSystem->getSceneManager()->getTemplate(modelName);
-        const auto bounds = SceneUtil::sceneBounds(*node, ~(Mask_ParticleSystem | Mask_Effect));
-
-        if (bounds.valid())
-        {
-            halfExtents[0] = std::abs(bounds.xMax() - bounds.xMin()) / 2.f;
-            halfExtents[1] = std::abs(bounds.yMax() - bounds.yMin()) / 2.f;
-            halfExtents[2] = std::abs(bounds.zMax() - bounds.zMin()) / 2.f;
-        }
-
-        return halfExtents;
+        const auto model = modelForBounds(*mResourceSystem, modelName);
+        return Misc::Convert::toOsg(glm::vec3((model->mMax - model->mMin) * .5));
     }
 
     osg::BoundingBox RenderingManager::getCullSafeBoundingBox(const MWWorld::Ptr& ptr) const
@@ -1392,8 +1376,7 @@ namespace MWRender
             }
 
             rootNode = new SceneUtil::PositionAttitudeTransform;
-            // Hack even used by osg internally, osg's NodeVisitor won't accept const qualified nodes
-            rootNode->addChild(const_cast<osg::Node*>(mResourceSystem->getSceneManager()->getTemplate(model).get()));
+            rootNode->setStaticModel(modelForBounds(*mResourceSystem, model));
 
             const float refScale = ptr.getCellRef().getScale();
             rootNode->setScale({ refScale, refScale, refScale });
@@ -1409,6 +1392,7 @@ namespace MWRender
             {
                 rootNode->setNodeMask(Mask_Actor);
                 animation = std::make_unique<NpcAnimation>(ptr, osg::ref_ptr<osg::Group>(rootNode), mResourceSystem);
+                animation->updatePose(0., 0);
             }
         }
 

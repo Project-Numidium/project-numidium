@@ -84,7 +84,7 @@ namespace MWRender
         }
         else if (weapclass == ESM::WeaponType::Ranged)
         {
-            osg::Group* parent = getArrowBone();
+            const auto parent = getArrowBone();
             if (!parent)
                 return;
 
@@ -93,10 +93,9 @@ namespace MWRender
                 return;
             VFS::Path::Normalized model(ammo->getClass().getCorrectedModel(*ammo));
 
-            mAmmunition = mOwner.mountMesh(*parent, model);
+            mAmmunition = mOwner.mountMesh(parent, model);
             if (!ammo->getClass().getEnchantment(*ammo).empty())
-                SceneUtil::addEnchantedGlow(
-                    mAmmunition->getNode(), getResourceSystem(), ammo->getClass().getEnchantmentColor(*ammo));
+                mOwner.enchant(mAmmunition->index(), ammo->getClass().getEnchantmentColor(*ammo));
         }
     }
 

@@ -8,15 +8,10 @@
 #include <utility>
 #include <vector>
 
-#include <osg/Image>
-#include <osg/Node>
-#include <osg/NodeVisitor>
-#include <osg/StateSet>
-#include <osg/Texture>
-
 #include <components/esm3/loadarmo.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
+#include <components/resource/scenemodel.hpp>
 #include <components/sceneutil/positionattitudetransform.hpp>
 #include <components/sceneutil/util.hpp>
 #include <components/vfs/manager.hpp>
@@ -38,45 +33,25 @@ namespace MWRender
             "Left Forearm", "Right Upperarm", "Left Upperarm", "Right Foot", "Left Foot", "Right Ankle", "Left Ankle",
             "Right Knee", "Left Knee", "Right Leg", "Left Leg", "Right Pauldron", "Left Pauldron", "Weapon", "Tail" };
 
-        struct TextureFetchVisitor : osg::NodeVisitor
+        std::vector<std::pair<std::string, std::string>> textures(const Render::StaticModel* model)
         {
-            std::vector<std::pair<std::string, std::string>> mTextures;
-            std::set<const osg::Node*> mSkippedNodes;
-
-            TextureFetchVisitor(osg::NodeVisitor::TraversalMode mode = TRAVERSE_ALL_CHILDREN)
-                : osg::NodeVisitor(mode)
-            {
-            }
-
-            void apply(osg::Node& node) override
-            {
-                if (mSkippedNodes.contains(&node))
-                    return;
-
-                const osg::StateSet* stateset = node.getStateSet();
-                if (stateset)
+            std::vector<std::pair<std::string, std::string>> result;
+            if (model)
+                for (const auto& node : model->mScene.mNodes)
                 {
-                    const osg::StateSet::TextureAttributeList& texAttributes = stateset->getTextureAttributeList();
-                    for (unsigned i = 0; i < static_cast<unsigned>(texAttributes.size()); i++)
-                    {
-                        const osg::StateAttribute* attr
-                            = stateset->getTextureAttribute(i, osg::StateAttribute::TEXTURE);
-                        if (!attr)
-                            continue;
-                        const osg::Texture* texture = attr->asTexture();
-                        if (!texture)
-                            continue;
-                        const osg::Image* image = texture->getImage(0);
-                        std::string fileName;
+                    if (!node.mSurface)
+                        continue;
+                    const auto add = [&](const char* type, const Render::TexturePtr& image) {
                         if (image)
-                            fileName = image->getFileName();
-                        mTextures.emplace_back(SceneUtil::getTextureType(*stateset, *texture, i), fileName);
-                    }
+                            result.emplace_back(type, image->mName);
+                    };
+                    add("diffuseMap", node.mSurface->mBase);
+                    add("normalMap", node.mSurface->mNormal);
+                    add("glowMap", node.mSurface->mGlow);
+                    add("envMap", node.mSurface->mEnvironment);
                 }
-
-                traverse(node);
-            }
-        };
+            return result;
+        }
 
         void printTextures(std::ostream& msg, const ModelTextures& visitor, const VFS::Manager& vfs)
         {
@@ -105,35 +80,23 @@ namespace MWRender
     std::vector<ModelTextures> getModelTextures(const MWWorld::Ptr& ptr, const VFS::Path::Normalized& model)
     {
         std::vector<ModelTextures> parts;
-        TextureFetchVisitor visitor;
-        const auto* npcAnimation
-            = dynamic_cast<const MWRender::NpcAnimation*>(MWBase::Environment::get().getWorld()->getAnimation(ptr));
-        if (npcAnimation)
-        {
-            for (int type = 0; type < ESM::PRT_Count; ++type)
-                if (const auto* part = npcAnimation->getPart(static_cast<ESM::PartReferenceType>(type)))
-                    visitor.mSkippedNodes.insert(part->getNode().get());
-        }
-        SceneUtil::PositionAttitudeTransform* baseNode = ptr.getRefData().getBaseNode();
-        if (baseNode)
-            baseNode->accept(visitor);
-        // The instance might not have a physical model due to paging or scripting.
-        // If this is the case, fall back to the template
-        const bool fromTemplate = visitor.mTextures.empty() && !npcAnimation && !model.empty();
+        const auto* animation = MWBase::Environment::get().getWorld()->getAnimation(ptr);
+        const auto* npcAnimation = dynamic_cast<const MWRender::NpcAnimation*>(animation);
+        const Render::StaticModel* source = animation ? animation->sceneModel() : nullptr;
+        if (auto* base = ptr.getRefData().getBaseNode(); !source && base)
+            source = base->staticModel();
+        auto actual = textures(source);
+        const bool fromTemplate = actual.empty() && !npcAnimation && !model.empty();
         if (fromTemplate)
-        {
-            Resource::SceneManager* sceneManager = MWBase::Environment::get().getResourceSystem()->getSceneManager();
-            const_cast<osg::Node*>(sceneManager->getTemplate(model).get())->accept(visitor);
-        }
-        parts.push_back({ {}, model, std::move(visitor.mTextures), fromTemplate });
+            actual = textures(
+                MWBase::Environment::get().getResourceSystem()->getSceneManager()->getSceneModel(model).get());
+        parts.push_back({ {}, model, std::move(actual), fromTemplate });
         for (int type = 0; npcAnimation && type < ESM::PRT_Count; ++type)
         {
             const auto* part = npcAnimation->getPart(static_cast<ESM::PartReferenceType>(type));
             if (!part)
                 continue;
-            TextureFetchVisitor partVisitor;
-            part->getNode()->accept(partVisitor);
-            parts.push_back({ sPartNames[type], part->getModel(), std::move(partVisitor.mTextures) });
+            parts.push_back({ sPartNames[type], part->getModel(), textures(part->sceneModel()) });
         }
         return parts;
     }

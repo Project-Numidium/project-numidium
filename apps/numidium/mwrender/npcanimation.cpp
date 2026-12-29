@@ -321,10 +321,14 @@ namespace MWRender
         MWBase::Environment::get().getMechanicsManager()->forceStateUpdate(mPtr);
     }
 
-    int NpcAnimation::getSlot(const osg::NodePath& path) const
+    int NpcAnimation::getSlot(const osg::NodePath& path, Render::SceneIndex part) const
     {
         if (!mBindings)
             return -1;
+        if (part)
+            for (int i = 0; i < ESM::PRT_Count; ++i)
+                if (mObjectParts[i] && mBindings->owns(mObjectParts[i]->index(), part))
+                    return mPartslots[i];
         for (auto it = path.rbegin(); it != path.rend(); ++it)
         {
             const auto hit = mBindings->index(**it);
@@ -403,7 +407,7 @@ namespace MWRender
             smodel = Misc::ResourceHelpers::correctActorModelPath(model, mResourceSystem->getVFS());
         }
 
-        setObjectRoot(smodel, true, true, false);
+        setObjectRoot(smodel, true, false);
 
         updateParts();
 
@@ -528,7 +532,7 @@ namespace MWRender
                 addOrReplaceIndividualPart(ESM::PRT_Shield, MWWorld::InventoryStore::Slot_CarriedLeft, 1,
                     Misc::ResourceHelpers::correctMeshPath(light->mModel.getNormalized()), false, nullptr, true);
                 if (mObjectParts[ESM::PRT_Shield])
-                    addExtraLight(mObjectParts[ESM::PRT_Shield]->getNode()->asGroup(), SceneUtil::LightCommon(*light));
+                    addExtraLight(*mObjectParts[ESM::PRT_Shield], SceneUtil::LightCommon(*light));
             }
         }
 
@@ -564,7 +568,7 @@ namespace MWRender
     {
         auto attached = attach(model, bonename, bonefilter, isLight);
         if (enchantedGlow)
-            mGlowUpdater = SceneUtil::addEnchantedGlow(attached->getNode(), mResourceSystem, *glowColor);
+            enchant(attached->index(), *glowColor);
 
         return attached;
     }
@@ -691,15 +695,12 @@ namespace MWRender
             }
         }
 
-        osg::Node* node = mObjectParts[type]->getNode();
         std::shared_ptr<SceneUtil::ControllerSource> src;
         if (type == ESM::PRT_Head)
         {
             src = mHeadAnimationTime;
 
             const auto* keys = bindings()->textKeys(mObjectParts[type]->index());
-            if (!keys)
-                keys = SceneUtil::findUserData<SceneUtil::TextKeyMap>(*node);
             if (keys)
             {
                 for (const auto& key : *keys)
@@ -715,8 +716,6 @@ namespace MWRender
                 }
             }
             bindings()->setPartClock(mObjectParts[type]->index(), src, true);
-            SceneUtil::ForceControllerSourcesVisitor assignVisitor(std::move(src));
-            bindings()->visitControllers(mObjectParts[type]->index(), assignVisitor);
         }
         else
         {
@@ -725,8 +724,6 @@ namespace MWRender
             else
                 src = mAnimationTimePtr[0];
             bindings()->setPartClock(mObjectParts[type]->index(), src);
-            SceneUtil::AssignControllerSourcesVisitor assignVisitor(std::move(src));
-            bindings()->visitControllers(mObjectParts[type]->index(), assignVisitor);
         }
 
         return true;
@@ -848,7 +845,7 @@ namespace MWRender
             MWMechanics::CreatureStats& stats = cls.getCreatureStats(mPtr);
             if (stats.getDrawState() == MWMechanics::DrawState::Nothing)
             {
-                if (bindings()->group("Bip01 AttachShield") || mViewMode == VM_FirstPerson)
+                if (bindings()->find("Bip01 AttachShield") || mViewMode == VM_FirstPerson)
                 {
                     const MWWorld::InventoryStore& inv = cls.getInventoryStore(mPtr);
                     const MWWorld::ConstContainerStoreIterator shield
@@ -885,8 +882,8 @@ namespace MWRender
                 if (mesh.empty())
                     reserveIndividualPart(ESM::PRT_Shield, MWWorld::InventoryStore::Slot_CarriedLeft, 1);
                 if (iter->getType() == ESM::Light::sRecordId && mObjectParts[ESM::PRT_Shield])
-                    addExtraLight(mObjectParts[ESM::PRT_Shield]->getNode()->asGroup(),
-                        SceneUtil::LightCommon(*iter->get<ESM::Light>()->mBase));
+                    addExtraLight(
+                        *mObjectParts[ESM::PRT_Shield], SceneUtil::LightCommon(*iter->get<ESM::Light>()->mBase));
             }
         }
         else
@@ -913,27 +910,27 @@ namespace MWRender
         updateQuiver();
     }
 
-    osg::Group* NpcAnimation::getArrowBone()
+    Render::SceneIndex NpcAnimation::getArrowBone()
     {
         const PartHolder* const part = mObjectParts[ESM::PRT_Weapon].get();
         if (part == nullptr)
-            return nullptr;
+            return {};
 
         const MWWorld::InventoryStore& inv = mPtr.getClass().getInventoryStore(mPtr);
         MWWorld::ConstContainerStoreIterator weapon = inv.getSlot(MWWorld::InventoryStore::Slot_CarriedRight);
         if (weapon == inv.end() || weapon->getType() != ESM::Weapon::sRecordId)
-            return nullptr;
+            return {};
 
         const ESM::RefId type = weapon->get<ESM::Weapon>()->mBase->mData.mType;
         const ESM::RefId ammoType = MWMechanics::getWeaponType(type)->mAmmoType;
         if (ammoType.empty())
-            return nullptr;
+            return {};
 
         // Try to find and attachment bone in actor's skeleton, otherwise fall back to the ArrowBone in weapon's mesh
-        osg::Group* bone = getBoneByName(MWMechanics::getWeaponType(ammoType)->mAttachBone);
-        if (bone == nullptr)
+        Render::SceneIndex bone = getBoneByName(MWMechanics::getWeaponType(ammoType)->mAttachBone);
+        if (!bone)
         {
-            bone = bindings()->group("ArrowBone", part->index());
+            bone = bindings()->find("ArrowBone", part->index());
         }
         return bone;
     }

@@ -1,4 +1,5 @@
 #include "animation.hpp"
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
 #include <limits>
@@ -17,6 +18,7 @@
 #include <components/debug/debuglog.hpp>
 
 #include <components/resource/animblendrulesmanager.hpp>
+#include <components/resource/imagemanager.hpp>
 #include <components/resource/keyframemanager.hpp>
 #include <components/resource/scenemanager.hpp>
 #include <components/resource/scenemodel.hpp>
@@ -68,96 +70,6 @@
 
 namespace
 {
-    /// Removes all particle systems and related nodes in a subgraph.
-    class RemoveParticlesVisitor : public osg::NodeVisitor
-    {
-    public:
-        RemoveParticlesVisitor()
-            : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
-        {
-        }
-
-        void apply(osg::Node& node) override
-        {
-            if (dynamic_cast<osgParticle::ParticleProcessor*>(&node))
-                mToRemove.emplace_back(&node);
-
-            traverse(node);
-        }
-
-        void apply(osg::Drawable& drw) override
-        {
-            if (osgParticle::ParticleSystem* partsys = dynamic_cast<osgParticle::ParticleSystem*>(&drw))
-                mToRemove.emplace_back(partsys);
-        }
-
-        void remove()
-        {
-            for (osg::Node* node : mToRemove)
-            {
-                // FIXME: a Drawable might have more than one parent
-                if (node->getNumParents())
-                    node->getParent(0)->removeChild(node);
-            }
-            mToRemove.clear();
-        }
-
-    private:
-        std::vector<osg::ref_ptr<osg::Node>> mToRemove;
-    };
-
-    class DayNightCallback : public SceneUtil::NodeCallback<DayNightCallback, osg::Switch*>
-    {
-    public:
-        void operator()(osg::Switch* node, osg::NodeVisitor* nv)
-        {
-            unsigned int state = MWBase::Environment::get().getWorld()->getNightDayMode();
-            const unsigned int newState = node->getNumChildren() > state ? state : 0;
-
-            const osg::Switch::ValueList& values = node->getValueList();
-            if (newState >= values.size() || !values[newState] || std::count(values.begin(), values.end(), true) != 1)
-                node->setSingleChildOn(newState);
-
-            traverse(node, nv);
-        }
-    };
-
-    class AddSwitchCallbacksVisitor : public osg::NodeVisitor
-    {
-    public:
-        AddSwitchCallbacksVisitor()
-            : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
-        {
-        }
-
-        void apply(osg::Switch& switchNode) override
-        {
-            if (switchNode.getName() == Constants::NightDayLabel)
-                switchNode.addUpdateCallback(new DayNightCallback());
-
-            traverse(switchNode);
-        }
-    };
-
-    class HarvestVisitor : public osg::NodeVisitor
-    {
-    public:
-        HarvestVisitor()
-            : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
-        {
-        }
-
-        void apply(osg::Switch& node) override
-        {
-            if (node.getName() == Constants::HerbalismLabel)
-            {
-                node.setSingleChildOn(1);
-            }
-
-            traverse(node);
-        }
-    };
-
     bool equalsParts(std::string_view value, std::string_view s1, std::string_view s2, std::string_view s3 = {})
     {
         if (value.starts_with(s1))
@@ -216,170 +128,10 @@ namespace
         return 0.0f;
     }
 
-    class RemoveFinishedCallbackVisitor : public SceneUtil::RemoveVisitor
-    {
-    public:
-        bool mHasMagicEffects;
-
-        RemoveFinishedCallbackVisitor()
-            : RemoveVisitor()
-            , mHasMagicEffects(false)
-        {
-        }
-
-        void apply(osg::Node& node) override { traverse(node); }
-
-        void apply(osg::MatrixTransform& node) override
-        {
-            traverse(node);
-
-            osg::Callback* callback = node.getUpdateCallback();
-            if (callback)
-            {
-                // We should remove empty transformation nodes and finished callbacks here
-                MWRender::UpdateVfxCallback* vfxCallback = dynamic_cast<MWRender::UpdateVfxCallback*>(callback);
-                if (vfxCallback)
-                {
-                    if (vfxCallback->mFinished)
-                        mToRemove.emplace_back(node.asNode(), node.getParent(0));
-                    else
-                        mHasMagicEffects = true;
-                }
-            }
-        }
-
-        void apply(osg::Geometry&) override {}
-    };
-
-    class RemoveCallbackVisitor : public SceneUtil::RemoveVisitor
-    {
-    public:
-        bool mHasMagicEffects;
-
-        RemoveCallbackVisitor()
-            : RemoveVisitor()
-            , mHasMagicEffects(false)
-        {
-        }
-
-        RemoveCallbackVisitor(std::string_view effectId)
-            : RemoveVisitor()
-            , mHasMagicEffects(false)
-            , mEffectId(effectId)
-        {
-        }
-
-        void apply(osg::Node& node) override { traverse(node); }
-
-        void apply(osg::MatrixTransform& node) override
-        {
-            traverse(node);
-
-            osg::Callback* callback = node.getUpdateCallback();
-            if (callback)
-            {
-                MWRender::UpdateVfxCallback* vfxCallback = dynamic_cast<MWRender::UpdateVfxCallback*>(callback);
-                if (vfxCallback)
-                {
-                    bool toRemove = mEffectId == "" || vfxCallback->mParams.mEffectId == mEffectId;
-                    if (toRemove)
-                        mToRemove.emplace_back(node.asNode(), node.getParent(0));
-                    else
-                        mHasMagicEffects = true;
-                }
-            }
-        }
-
-        void apply(osg::Geometry&) override {}
-
-    private:
-        std::string_view mEffectId;
-    };
-
-    class FindVfxCallbacksVisitor : public osg::NodeVisitor
-    {
-    public:
-        std::vector<MWRender::UpdateVfxCallback*> mCallbacks;
-
-        FindVfxCallbacksVisitor()
-            : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
-        {
-        }
-
-        FindVfxCallbacksVisitor(std::string_view effectId)
-            : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
-            , mEffectId(effectId)
-        {
-        }
-
-        void apply(osg::Node& node) override { traverse(node); }
-
-        void apply(osg::MatrixTransform& node) override
-        {
-            osg::Callback* callback = node.getUpdateCallback();
-            if (callback)
-            {
-                MWRender::UpdateVfxCallback* vfxCallback = dynamic_cast<MWRender::UpdateVfxCallback*>(callback);
-                if (vfxCallback)
-                {
-                    if (mEffectId == "" || vfxCallback->mParams.mEffectId == mEffectId)
-                    {
-                        mCallbacks.push_back(vfxCallback);
-                    }
-                }
-            }
-            traverse(node);
-        }
-
-        void apply(osg::Geometry&) override {}
-
-    private:
-        std::string_view mEffectId;
-    };
-
 }
 
 namespace MWRender
 {
-    class TransparencyUpdater : public SceneUtil::StateSetUpdater
-    {
-    public:
-        TransparencyUpdater(float actorFade, float alpha)
-            : mActorFade(actorFade)
-            , mAlpha(alpha)
-        {
-        }
-
-        void setAlpha(float actorFade, float alpha)
-        {
-            mActorFade = actorFade;
-            mAlpha = alpha;
-        }
-
-    protected:
-        void setDefaults(osg::StateSet* stateset) override
-        {
-            osg::BlendFunc* blendfunc(new osg::BlendFunc);
-            stateset->setAttributeAndModes(blendfunc, osg::StateAttribute::ON);
-
-            stateset->setRenderingHint(osg::StateSet::TRANSPARENT_BIN);
-            stateset->setRenderBinMode(osg::StateSet::OVERRIDE_RENDERBIN_DETAILS);
-
-            stateset->addUniform(new osg::Uniform("alpha", mAlpha));
-            stateset->addUniform(new osg::Uniform("actorFade", mActorFade));
-        }
-
-        void apply(osg::StateSet* stateset, osg::NodeVisitor* /*nv*/) override
-        {
-            stateset->getUniform("actorFade")->set(mActorFade);
-            stateset->getUniform("alpha")->set(mAlpha);
-        }
-
-    private:
-        float mActorFade;
-        float mAlpha;
-    };
-
     struct Animation::AnimSource
     {
         std::shared_ptr<const SceneUtil::KeyframeHolder> mKeyframes;
@@ -393,46 +145,9 @@ namespace MWRender
         std::shared_ptr<const SceneUtil::AnimBlendRules> mAnimBlendRules;
     };
 
-    void UpdateVfxCallback::operator()(osg::Node* node, osg::NodeVisitor* nv)
-    {
-        traverse(node, nv);
-
-        if (mFinished)
-            return;
-
-        double newTime = nv->getFrameStamp()->getSimulationTime();
-        if (mStartingTime == 0)
-        {
-            mStartingTime = newTime;
-            return;
-        }
-
-        double duration = newTime - mStartingTime;
-        mStartingTime = newTime;
-
-        mParams.mAnimTime->addTime(static_cast<float>(duration));
-        if (mParams.mAnimTime->getTime() >= mParams.mMaxControllerLength)
-        {
-            if (mParams.mLoop)
-            {
-                // Start from the beginning again; carry over the remainder
-                // Not sure if this is actually needed, the controller function might already handle loops
-                float remainder = mParams.mAnimTime->getTime() - mParams.mMaxControllerLength;
-                mParams.mAnimTime->resetTime(remainder);
-            }
-            else
-            {
-                // Hide effect immediately
-                node->setNodeMask(0);
-                mFinished = true;
-            }
-        }
-    }
-
     Animation::Animation(
         const MWWorld::Ptr& ptr, osg::ref_ptr<osg::Group> parentNode, Resource::ResourceSystem* resourceSystem)
         : mInsert(std::move(parentNode))
-        , mSkeleton(nullptr)
         , mPtr(ptr)
         , mResourceSystem(resourceSystem)
         , mAccumulate(1.f, 1.f, 0.f)
@@ -442,16 +157,13 @@ namespace MWRender
         , mUpperBodyYawRadians(0.f)
         , mLegsYawRadians(0.f)
         , mBodyPitchRadians(0.f)
-        , mHasMagicEffects(false)
         , mAlpha(1.f)
         , mActorFade(1.f)
         , mPlayScriptedOnly(false)
-        , mRequiresBoneMap(false)
     {
         for (size_t i = 0; i < sNumBlendMasks; i++)
             mAnimationTimePtr[i] = std::make_shared<AnimationTime>();
 
-        mLightListCallback = new SceneUtil::LightListCallback;
     }
 
     Animation::~Animation()
@@ -461,8 +173,7 @@ namespace MWRender
 
     void Animation::setActive(int active)
     {
-        if (mSkeleton)
-            mSkeleton->setActive(static_cast<SceneUtil::Skeleton::ActiveType>(active));
+        mActivity = active;
     }
 
     void Animation::updatePtr(const MWWorld::Ptr& ptr)
@@ -581,12 +292,6 @@ namespace MWRender
         mSupportedDirections.clear();
         for (const std::string& group : mAnimSources.back()->getTextKeys().getGroups())
             mSupportedAnimations.insert(group);
-
-        if (mObjectRoot)
-        {
-            SceneUtil::AssignControllerSourcesVisitor assignVisitor(mAnimationTimePtr[0]);
-            bindings()->visitControllers(bindings()->index(*mObjectRoot), assignVisitor);
-        }
 
         // Determine the movement accumulation bone if necessary
         if (mAccumRoot == Render::NoParent)
@@ -933,7 +638,7 @@ namespace MWRender
             return {};
         if (!mRig)
         {
-            auto joints = bindings()->joints(mRequiresBoneMap);
+            auto joints = bindings()->joints();
             mJointIndices = std::move(joints.mIndices);
             mRig = std::make_unique<Render::Rig>(std::move(joints.mRig));
         }
@@ -941,12 +646,6 @@ namespace MWRender
         if (joint == Render::NoParent || !mBindings->scene().contains(mJointIndices[joint]))
             return {};
         return mJointIndices[joint];
-    }
-
-    osg::Group* Animation::jointGroup(std::string_view name) const
-    {
-        const auto id = jointIndex(name);
-        return id ? mBindings->socket(id) : nullptr;
     }
 
     AnimationPose& Animation::pose()
@@ -958,13 +657,15 @@ namespace MWRender
 
     void Animation::updatePose(double time, unsigned frame)
     {
-        if ((!mObjectRoot && !mNativeModel) || (mSkeleton && !mSkeleton->shouldUpdate(frame)))
+        if (!mNativeModel)
             return;
-        if (mObjectRoot && !mPose && !mBindings && !mObjectRoot->getUpdateCallback()
-            && !mObjectRoot->getNumChildrenRequiringUpdateTraversal())
+        if (!mMountedEffects.empty())
+            updateMountedEffects(time);
+        if (mNativePlacement && mLastPose && mNativePlacement->staticModel() && mActivity != 2
+            && (mActivity == 0 || mNativePlacement->staticModel()->mLastVisible + 3 <= frame)
+            && mPoseRevision == mBindings->revision())
             return;
-        const bool animate
-            = !mNativeModel || mObjectRoot || mPose || !mNativeModel->mTracks.empty() || mNativeModel->requiresRig();
+        const bool animate = mNativePlacement || mPose || mNativeModel->animated() || mNativeModel->requiresRig();
         if (animate)
             pose().update(time, Misc::Convert::toGlm(mAccumulate), mAnimationTimePtr[0]->getValue(time));
         if (mNativeModel)
@@ -973,15 +674,31 @@ namespace MWRender
                 && mNativeModel->hasSwitch(Constants::NightDayLabel)
                 && mNativeModel->select(
                     Constants::NightDayLabel, MWBase::Environment::get().getWorld()->getNightDayMode());
-            if (mSkeleton)
-                mSkeleton->updateBoneMatrices(frame);
-            if (mNativeModel->mHasGeometry && (animate || switched))
+            if (mNativePlacement)
+            {
+                Render::TexturePtr glow;
+                if (mSpellDuration)
+                {
+                    if (!mSpellStart)
+                        mSpellStart = time;
+                    if (time - *mSpellStart > *mSpellDuration)
+                        mSpellDuration.reset();
+                    else
+                        glow = (*mGlowFrames)[static_cast<size_t>(
+                            std::fmod(std::max(time, 0.) * 16., double(mGlowFrames->size())))];
+                }
+                const auto scene = mBindings->presentation(mAlpha * mActorFade, glow, mSpellColor, mGlowFrames);
+                if (mNativePlacement->staticModel() != scene.get())
+                    mNativePlacement->setStaticModel(scene, true);
+                else
+                    mNativePlacement->dirtyBound();
+                mLastPose = frame;
+                mPoseRevision = mBindings->revision();
+            }
+            else if (mNativeModel->mHasGeometry && (animate || switched))
             {
                 mNativeModel->updateBounds();
-                if (mNativePlacement)
-                    mNativePlacement->dirtyBound();
-                else
-                    mInsert->dirtyBound();
+                mInsert->dirtyBound();
             }
         }
     }
@@ -1252,7 +969,6 @@ namespace MWRender
                 ++stateiter;
         }
 
-        updateEffects();
 
         const float epsilon = 0.001f;
         float yawOffset = 0;
@@ -1300,13 +1016,6 @@ namespace MWRender
             state->second.mLoopingEnabled = enabled;
     }
 
-    void loadBonesFromFile(
-        osg::ref_ptr<osg::Node>& baseNode, VFS::Path::NormalizedView model, Resource::ResourceSystem* resourceSystem)
-    {
-        const auto source = resourceSystem->getSceneManager()->getTemplate(model);
-        SceneUtil::injectBones(*baseNode, *source, "CustomBone");
-    }
-
     static std::string boneDirectory(const std::string& model)
     {
         std::string animationPath = model;
@@ -1335,81 +1044,20 @@ namespace MWRender
         return true;
     }
 
-    void injectCustomBones(
-        osg::ref_ptr<osg::Node>& node, const std::string& model, Resource::ResourceSystem* resourceSystem)
+    void Animation::setObjectRoot(const std::string& model, bool baseonly, bool isCreature)
     {
-        if (model.empty())
-            return;
-        const std::string animationPath = boneDirectory(model);
-        for (const VFS::Path::Normalized& name : resourceSystem->getVFS()->getRecursiveDirectoryIterator(animationPath))
-        {
-            if (Misc::getFileExtension(name) == "nif")
-                loadBonesFromFile(node, name, resourceSystem);
-        }
-    }
-
-    osg::ref_ptr<osg::Node> getModelInstance(Resource::ResourceSystem* resourceSystem, const std::string& model,
-        bool baseonly, bool inject, const std::string& defaultSkeleton)
-    {
-        Resource::SceneManager* sceneMgr = resourceSystem->getSceneManager();
-        if (baseonly)
-        {
-            typedef std::map<std::string, osg::ref_ptr<osg::Node>> Cache;
-            static Cache cache;
-            Cache::iterator found = cache.find(model);
-            if (found == cache.end())
-            {
-                osg::ref_ptr<osg::Node> created = sceneMgr->getInstance(VFS::Path::toNormalized(model));
-
-                if (inject)
-                {
-                    injectCustomBones(created, defaultSkeleton, resourceSystem);
-                    injectCustomBones(created, model, resourceSystem);
-                }
-
-                SceneUtil::stripSkin(*created);
-
-                cache.insert(std::make_pair(model, created));
-
-                return sceneMgr->getInstance(created);
-            }
-            else
-                return sceneMgr->getInstance(found->second);
-        }
-        else
-        {
-            osg::ref_ptr<osg::Node> created = sceneMgr->getInstance(VFS::Path::toNormalized(model));
-
-            if (inject)
-            {
-                injectCustomBones(created, defaultSkeleton, resourceSystem);
-                injectCustomBones(created, model, resourceSystem);
-            }
-
-            return created;
-        }
-    }
-
-    void Animation::setObjectRoot(const std::string& model, bool forceskeleton, bool baseonly, bool isCreature)
-    {
-        osg::ref_ptr<osg::StateSet> previousStateset;
         if (mObjectRoot)
-        {
-            if (mLightListCallback)
-                mObjectRoot->removeCullCallback(mLightListCallback);
-            if (mTransparencyUpdater)
-                mObjectRoot->removeCullCallback(mTransparencyUpdater);
-            previousStateset = mObjectRoot->getStateSet();
             mInsert->removeChild(mObjectRoot);
-        }
         mObjectRoot = nullptr;
-        mSkeleton = nullptr;
         mNativePlacement = nullptr;
+        mLastPose = 0;
         mNativeModel.reset();
 
         mJointIndices.clear();
         mRig.reset();
         mPose.reset();
+        mGlowLight.reset();
+        mMountedEffects.clear();
         mBindings.reset();
         mAccumRoot = Render::NoParent;
         mAccumCtrl = nullptr;
@@ -1453,136 +1101,133 @@ namespace MWRender
             }
         }
 
-        if ((baseonly || isCreature) && !model.empty())
+        if (model.empty())
+            return;
+        auto source = mResourceSystem->getSceneManager()->getSceneModel(VFS::Path::Normalized(model));
+        mNativeModel = source->instantiate({}, baseonly);
+        if (inject
+            && (!appendCustomBones(*mNativeModel, defaultSkeleton, mResourceSystem)
+                || !appendCustomBones(*mNativeModel, model, mResourceSystem)))
+            Log(Debug::Warning) << "Incomplete custom bone extension for " << model;
         {
-            try
-            {
-                const auto source = mResourceSystem->getSceneManager()->getSceneModel(VFS::Path::Normalized(model));
-                if (source && source->mSwitches.empty())
-                {
-                    auto instance = source->instantiate({}, baseonly);
-                    if (!inject
-                        || (appendCustomBones(*instance, defaultSkeleton, mResourceSystem)
-                            && appendCustomBones(*instance, model, mResourceSystem)))
-                        mNativeModel = std::move(instance);
-                }
-            }
-            catch (const std::exception& error)
-            {
-                Log(Debug::Warning) << "Cannot build native skeleton " << model << ": " << error.what();
-            }
-        }
-        if (mNativeModel)
-        {
-            // Keep one visibility and effects boundary. Bones live only in the indexed model.
-            osg::ref_ptr<SceneUtil::Skeleton> host = new SceneUtil::Skeleton;
-            mSkeleton = host;
+            // One world placement publishes the rig and all mounted branches.
+            osg::ref_ptr<SceneUtil::PositionAttitudeTransform> host = new SceneUtil::PositionAttitudeTransform;
             mObjectRoot = host;
-            mBindings = std::make_shared<SceneUtil::ActorBindings>(mNativeModel, host);
-            host->setBindings(mBindings);
-            if (mNativeModel->mHasGeometry)
-            {
-                if (isCreature)
-                    for (size_t i = 0; i < mNativeModel->mNames.size(); ++i)
-                        if (Misc::StringUtils::ciStartsWith(mNativeModel->mNames[i], "tri bip"))
-                            mNativeModel->mScene.mNodes[i].mMask = 0;
-                osg::ref_ptr<SceneUtil::PositionAttitudeTransform> placement = new SceneUtil::PositionAttitudeTransform;
-                placement->setStaticModel(mNativeModel, true);
-                host->addChild(placement);
-                mNativePlacement = placement;
-            }
+            mNativePlacement = host;
+            if (isCreature)
+                for (size_t i = 0; i < mNativeModel->mNames.size(); ++i)
+                    if (Misc::StringUtils::ciStartsWith(mNativeModel->mNames[i], "tri bip"))
+                        mNativeModel->mScene.mNodes[i].mMask = 0;
+            mBindings = std::make_shared<SceneUtil::ActorBindings>(mNativeModel);
+            if (mGlowRadius > 0)
+                setLightEffect(mGlowRadius / (3.f * std::ceil(Constants::UnitsPerFoot)));
+            host->setStaticModel(mBindings->presentation(), true);
             mInsert->addChild(host);
             Log(Debug::Verbose) << "Native skeleton " << model << " nodes " << mNativeModel->mNames.size();
         }
-        else if (!forceskeleton)
-        {
-            osg::ref_ptr<osg::Node> created
-                = getModelInstance(mResourceSystem, model, baseonly, inject, defaultSkeleton);
-            mInsert->addChild(created);
-            mObjectRoot = created->asGroup();
-            if (!mObjectRoot)
-            {
-                mInsert->removeChild(created);
-                mObjectRoot = new osg::Group;
-                mObjectRoot->addChild(created);
-                mInsert->addChild(mObjectRoot);
-            }
-            osg::ref_ptr<SceneUtil::Skeleton> skel = dynamic_cast<SceneUtil::Skeleton*>(mObjectRoot.get());
-            if (skel)
-                mSkeleton = skel.get();
-        }
-        else
-        {
-            osg::ref_ptr<osg::Node> created
-                = getModelInstance(mResourceSystem, model, baseonly, inject, defaultSkeleton);
-            osg::ref_ptr<SceneUtil::Skeleton> skel = dynamic_cast<SceneUtil::Skeleton*>(created.get());
-            if (!skel)
-            {
-                skel = new SceneUtil::Skeleton;
-                skel->addChild(created);
-            }
-            mSkeleton = skel.get();
-            mObjectRoot = skel;
-            mInsert->addChild(mObjectRoot);
-        }
-
-        // osgAnimation formats with skeletons should have their nodemap be bone instances
-        // FIXME: better way to detect osgAnimation here instead of relying on extension?
-        mRequiresBoneMap = mSkeleton != nullptr && !Misc::StringUtils::ciEndsWith(model, ".nif");
-
-        if (previousStateset)
-            mObjectRoot->setStateSet(previousStateset);
-
-        if (isCreature && !mNativeModel)
-        {
-            SceneUtil::removeDrawables(*mObjectRoot, "tri bip");
-        }
-
-        if (!mLightListCallback)
-            mLightListCallback = new SceneUtil::LightListCallback;
-        mObjectRoot->addCullCallback(mLightListCallback);
-        if (mTransparencyUpdater)
-            mObjectRoot->addCullCallback(mTransparencyUpdater);
-    }
-
-    osg::Group* Animation::getObjectRoot()
-    {
-        return mObjectRoot.get();
-    }
-
-    osg::Group* Animation::getOrCreateObjectRoot()
-    {
-        if (mObjectRoot)
-            return mObjectRoot.get();
-
-        mObjectRoot = new osg::Group;
-        mInsert->addChild(mObjectRoot);
-        return mObjectRoot.get();
     }
 
     void Animation::addSpellCastGlow(const osg::Vec4f& color, float glowDuration)
     {
-        if (!mGlowUpdater || (mGlowUpdater->isDone() || (mGlowUpdater->isPermanentGlowUpdater() == true)))
-        {
-            if (mGlowUpdater && mGlowUpdater->isDone())
-                mObjectRoot->removeUpdateCallback(mGlowUpdater);
+        if (!mNativePlacement || mSpellDuration)
+            return;
+        loadGlowFrames();
+        mSpellColor = glm::vec3(Misc::Convert::toGlm(color));
+        mSpellDuration = glowDuration;
+        mSpellStart.reset();
+    }
 
-            if (mGlowUpdater && mGlowUpdater->isPermanentGlowUpdater())
+    void Animation::loadGlowFrames()
+    {
+        if (mGlowFrames)
+            return;
+        auto frames = std::make_shared<std::vector<Render::TexturePtr>>();
+        for (unsigned i = 0; i < 32; ++i)
+        {
+            auto path = std::string("textures/magicitem/caust") + (i < 10 ? "0" : "") + std::to_string(i) + ".dds";
+            frames->push_back(mResourceSystem->getImageManager()->getImage(VFS::Path::Normalized(path)));
+        }
+        mGlowFrames = std::move(frames);
+    }
+
+    void Animation::enchant(Render::SceneIndex part, const osg::Vec4f& color)
+    {
+        Resource::SceneModel* model = part ? bindings()->partModel(part) : mNativeModel.get();
+        if (!model)
+            return;
+        loadGlowFrames();
+        const auto& frames = mGlowFrames;
+        for (auto& node : model->mScene.mNodes)
+            if (node.mMesh && node.mSurface)
             {
-                mGlowUpdater->setColor(color);
-                mGlowUpdater->setDuration(glowDuration);
+                node.mSurface->mEnvironment = frames->front();
+                node.mSurface->mEnvironmentTint = glm::vec3(Misc::Convert::toGlm(color));
+                node.mSurface->mEnvironmentFrames = frames;
             }
-            else if (mObjectRoot)
-                mGlowUpdater = SceneUtil::addEnchantedGlow(mObjectRoot, mResourceSystem, color, glowDuration);
+        model->mUpdates.emplace_back([frames](Resource::SceneModel& instance, double time) {
+            const auto frame = static_cast<size_t>(std::fmod(std::max(time, 0.) * 16., double(frames->size())));
+            for (auto& node : instance.mScene.mNodes)
+                if (node.mMesh && node.mSurface)
+                    node.mSurface->mEnvironment = (*frames)[frame];
+        });
+    }
+
+    void Animation::addExtraLight(const PartHolder& part, const SceneUtil::LightCommon& light)
+    {
+        auto* model = bindings()->partModel(part.index());
+        if (!model)
+            return;
+        if (model->mScene.mRoots.empty())
+            return;
+        size_t slot = model->mScene.mRoots.front();
+        for (size_t i = 0; i < model->mNames.size(); ++i)
+            if (Misc::StringUtils::ciEqual(model->mNames[i], "AttachLight"))
+            {
+                slot = i;
+                break;
+            }
+        const auto& c = light.mColor;
+        const auto color = glm::vec4(c[0], c[1], c[2], 1.f) * (light.mNegative ? -1.f : 1.f);
+        model->mScene.mNodes[slot].mLight = Render::PointLight{ color, std::max(16.f, light.mRadius) };
+        if (light.mPulse || light.mPulseSlow || light.mFlicker || light.mFlickerSlow)
+        {
+            const float speed = light.mPulseSlow || light.mFlickerSlow ? .05f : .1f;
+            const bool flicker = !light.mPulse && !light.mPulseSlow;
+            model->mUpdates.emplace_back(
+                [slot, color, speed, flicker, phase = .25f, brightness = .675f, last = -1., ticks = 0.f,
+                    seed = uint32_t(slot + 1)](Resource::SceneModel& instance, double time) mutable {
+                    if (last >= 0.)
+                        ticks = static_cast<float>(time - last) * 15.f * .25f + ticks * .75f;
+                    last = time;
+                    brightness += (brightness < phase ? speed : -speed) * ticks;
+                    if (std::abs(brightness - phase) < speed)
+                    {
+                        seed = seed * 1664525u + 1013904223u;
+                        phase = flicker ? .25f + .75f * static_cast<float>(seed >> 8) / 16777216.f
+                                        : (phase <= .5f ? 1.f : .25f);
+                    }
+                    instance.mScene.mNodes[slot].mLight->mColor = color * brightness;
+                });
         }
     }
 
-    void Animation::addExtraLight(osg::ref_ptr<osg::Group> parent, const SceneUtil::LightCommon& esmLight)
+    void Animation::updateMountedEffects(double time)
     {
-        bool exterior = mPtr.isInCell() && mPtr.getCell()->getCell()->isExterior();
-
-        mExtraLightSource = SceneUtil::addLight(parent, esmLight, Mask_Lighting, exterior);
-        mExtraLightSource->setActorFade(mActorFade);
+        std::erase_if(mMountedEffects, [time](MountedEffect& effect) {
+            if (!effect.mStart)
+                effect.mStart = time;
+            auto& params = effect.mParams;
+            float elapsed = static_cast<float>(time - *effect.mStart);
+            if (elapsed >= params.mMaxControllerLength)
+            {
+                if (!params.mLoop)
+                    return true;
+                if (params.mMaxControllerLength > 0.f)
+                    elapsed = std::fmod(elapsed, params.mMaxControllerLength);
+            }
+            params.mAnimTime->resetTime(elapsed);
+            return false;
+        });
     }
 
     void Animation::addEffect(std::string_view model, std::string_view effectId, bool loop, std::string_view bonename,
@@ -1591,33 +1236,8 @@ namespace MWRender
         if (!mObjectRoot && (!mInsert || !bonename.empty()))
             return;
 
-        // Early out if we already have this effect
-        FindVfxCallbacksVisitor visitor(effectId);
-        mInsert->accept(visitor);
-
-        for (std::vector<UpdateVfxCallback*>::iterator it = visitor.mCallbacks.begin(); it != visitor.mCallbacks.end();
-             ++it)
-        {
-            UpdateVfxCallback* callback = *it;
-
-            if (loop && !callback->mFinished && callback->mParams.mLoop && callback->mParams.mBoneName == bonename)
-                return;
-        }
-
         EffectParams params;
         params.mModelName = model;
-        osg::ref_ptr<osg::Group> parentNode;
-        if (bonename.empty())
-            parentNode = mInsert;
-        else
-        {
-            parentNode = jointGroup(bonename);
-            if (!parentNode)
-                throw std::runtime_error("Can't find bone " + std::string{ bonename });
-        }
-
-        osg::ref_ptr<osg::MatrixTransform> trans = new osg::MatrixTransform;
-
         osg::Matrix finalTransform;
 
         if (!mPtr.getClass().isNpc() && autoTransform)
@@ -1642,50 +1262,57 @@ namespace MWRender
             finalTransform *= (*transform);
         }
 
-        trans->setMatrix(finalTransform);
-
-        parentNode->addChild(trans);
-
-        osg::ref_ptr<osg::Node> node
-            = mResourceSystem->getSceneManager()->getInstance(VFS::Path::toNormalized(model), trans);
-
-        if (useAmbientLight)
+        if (!mNativePlacement)
         {
-            // Morrowind has a white ambient light attached to the root VFX node of the scenegraph
-            SceneUtil::configureSunAmbientOverride(osg::Vec4f(1, 1, 1, 1), node->getOrCreateStateSet());
-            node->getOrCreateStateSet()->addUniform(new osg::Uniform("alpha", 1.f), osg::StateAttribute::ON);
+            // A static placement acquires a separate effect tree on first use.
+            if (mNativeModel)
+                mNativePlacement = static_cast<SceneUtil::PositionAttitudeTransform*>(mInsert.get());
+            else
+            {
+                mNativeModel = std::make_shared<Resource::SceneModel>();
+                mBindings = std::make_shared<SceneUtil::ActorBindings>(mNativeModel);
+                mNativePlacement = new SceneUtil::PositionAttitudeTransform;
+                mObjectRoot = mNativePlacement;
+                mInsert->addChild(mObjectRoot);
+            }
         }
-
-        mResourceSystem->getSceneManager()->setUpNormalsRTForStateSet(node->getOrCreateStateSet(), false);
-
-        SceneUtil::FindMaxControllerLengthVisitor findMaxLengthVisitor;
-        node->accept(findMaxLengthVisitor);
-
-        node->setNodeMask(Mask_Effect);
-
-        params.mMaxControllerLength = findMaxLengthVisitor.getMaxLength();
-        params.mLoop = loop;
-        params.mEffectId = effectId;
-        params.mBoneName = bonename;
-        params.mAnimTime = std::make_shared<EffectAnimationTime>();
-        trans->addUpdateCallback(new UpdateVfxCallback(params));
-
-        SceneUtil::AssignControllerSourcesVisitor assignVisitor(
-            std::shared_ptr<SceneUtil::ControllerSource>(params.mAnimTime));
-        node->accept(assignVisitor);
-
-        // Notify that this animation has attached magic effects
-        mHasMagicEffects = true;
-
-        overrideFirstRootTexture(VFS::Path::toNormalized(texture), mResourceSystem, *node);
+        {
+            if (loop && std::ranges::any_of(mMountedEffects, [&](const auto& effect) {
+                    return effect.mParams.mLoop && effect.mParams.mEffectId == effectId
+                        && effect.mParams.mBoneName == bonename;
+                }))
+                return;
+            const auto path = VFS::Path::toNormalized(model);
+            if (auto source = mResourceSystem->getSceneManager()->getSceneModel(path))
+            {
+                const auto parent = bonename.empty() ? Render::SceneIndex{} : jointIndex(bonename);
+                if (!bonename.empty() && !parent)
+                    throw std::runtime_error("Can't find bone " + std::string{ bonename });
+                auto instance = source->instantiate();
+                Render::TexturePtr image;
+                if (!texture.empty())
+                    image = mResourceSystem->getImageManager()->getImage(Misc::ResourceHelpers::correctTexturePath(
+                        VFS::Path::Normalized(texture), *mResourceSystem->getVFS()));
+                instance->configureEffect(image, true, useAmbientLight);
+                params.mMaxControllerLength = instance->mDuration;
+                params.mEffectId = effectId;
+                params.mBoneName = bonename;
+                params.mLoop = loop;
+                params.mAnimTime = std::make_shared<EffectAnimationTime>();
+                const auto id = bindings()->mount(parent, instance, Misc::Convert::toGlmDouble(finalTransform));
+                bindings()->setPartClock(id, params.mAnimTime);
+                mMountedEffects.push_back(
+                    { std::move(params), std::make_unique<PartHolder>(bindings(), id, path), {} });
+                return;
+            }
+        }
     }
 
     void Animation::removeEffect(std::string_view effectId)
     {
-        RemoveCallbackVisitor visitor(effectId);
-        mInsert->accept(visitor);
-        visitor.remove();
-        mHasMagicEffects = visitor.mHasMagicEffects;
+        std::erase_if(mMountedEffects, [effectId](const MountedEffect& effect) {
+            return effectId.empty() || effect.mParams.mEffectId == effectId;
+        });
     }
 
     void Animation::removeEffects()
@@ -1695,38 +1322,11 @@ namespace MWRender
 
     std::vector<std::string_view> Animation::getLoopingEffects() const
     {
-        if (!mHasMagicEffects)
-            return {};
-
-        FindVfxCallbacksVisitor visitor;
-        mInsert->accept(visitor);
-
         std::vector<std::string_view> out;
-
-        for (std::vector<UpdateVfxCallback*>::iterator it = visitor.mCallbacks.begin(); it != visitor.mCallbacks.end();
-             ++it)
-        {
-            UpdateVfxCallback* callback = *it;
-
-            if (callback->mParams.mLoop && !callback->mFinished)
-                out.push_back(callback->mParams.mEffectId);
-        }
+        for (const auto& effect : mMountedEffects)
+            if (effect.mParams.mLoop)
+                out.push_back(effect.mParams.mEffectId);
         return out;
-    }
-
-    void Animation::updateEffects()
-    {
-        // We do not need to visit scene every frame.
-        // We can use a bool flag to check in spellcasting effect found.
-        if (!mHasMagicEffects)
-            return;
-
-        // TODO: objects without animation still will have
-        // transformation nodes with finished callbacks
-        RemoveFinishedCallbackVisitor visitor;
-        mInsert->accept(visitor);
-        visitor.remove();
-        mHasMagicEffects = visitor.mHasMagicEffects;
     }
 
     bool Animation::upperBodyReady() const
@@ -1740,11 +1340,6 @@ namespace MWRender
                 return false;
         }
         return true;
-    }
-
-    const osg::Node* Animation::getNode(std::string_view name) const
-    {
-        return jointGroup(name);
     }
 
     std::optional<osg::Matrixf> Animation::getNodeWorldTransform(std::string_view name) const
@@ -1768,68 +1363,34 @@ namespace MWRender
             return;
         mAlpha = alpha;
         mActorFade = actorFade;
+    }
 
-        // TODO: we use it to fade actors away too, but it would be nice to have a dithering shader instead.
-        if (mAlpha != 1.f || mActorFade != 1.f)
-        {
-            if (mTransparencyUpdater == nullptr)
-            {
-                mTransparencyUpdater = new TransparencyUpdater(actorFade, alpha);
-                mObjectRoot->addCullCallback(mTransparencyUpdater);
-            }
-            else
-                mTransparencyUpdater->setAlpha(actorFade, alpha);
-        }
-        else
-        {
-            mObjectRoot->removeCullCallback(mTransparencyUpdater);
-            mTransparencyUpdater = nullptr;
-        }
-        if (mExtraLightSource)
-            mExtraLightSource->setActorFade(actorFade);
+    PartHolderPtr Animation::mountLight()
+    {
+        auto light = std::make_shared<Resource::SceneModel>();
+        light->mScene.mNodes.emplace_back();
+        light->mScene.mRoots.push_back(0);
+        light->mNames.emplace_back("AttachLight");
+        const auto id = bindings()->mount({}, light, glm::dmat4(1.));
+        return std::make_unique<PartHolder>(bindings(), id, VFS::Path::NormalizedView(""));
     }
 
     void Animation::setLightEffect(float effect)
     {
-        if (effect == 0)
+        // One point corresponds to one foot. Extend the cutoff to smooth the edge.
+        const float radius = effect * std::ceil(Constants::UnitsPerFoot) * 3.f;
+        if (radius == mGlowRadius && mGlowLight)
+            return;
+        mGlowRadius = radius;
+        if (radius <= 0 || !mNativePlacement)
         {
-            if (mGlowLight)
-            {
-                mInsert->removeChild(mGlowLight);
-                mGlowLight = nullptr;
-            }
+            mGlowLight.reset();
+            return;
         }
-        else
-        {
-            // 1 pt of Light magnitude corresponds to 1 foot of radius
-            float radius = effect * std::ceil(Constants::UnitsPerFoot);
-            // Arbitrary multiplier used to make the obvious cut-off less obvious
-            float cutoffMult = 3;
-
-            if (!mGlowLight || (radius * cutoffMult) != mGlowLight->getRadius())
-            {
-                if (mGlowLight)
-                {
-                    mInsert->removeChild(mGlowLight);
-                    mGlowLight = nullptr;
-                }
-
-                SceneUtil::Light light;
-                light.setDiffuse(osg::Vec4f(0, 0, 0, 0));
-                light.setSpecular(osg::Vec4f(0, 0, 0, 0));
-                light.setAmbient(osg::Vec4f(1.5f, 1.5f, 1.5f, 1.f));
-
-                bool isExterior = mPtr.isInCell() && mPtr.getCell()->getCell()->isExterior();
-                SceneUtil::configureLight(light, radius, isExterior);
-
-                mGlowLight = new SceneUtil::LightSource;
-                mGlowLight->setNodeMask(Mask_Lighting);
-                mInsert->addChild(mGlowLight);
-                mGlowLight->setLight(light);
-            }
-
-            mGlowLight->setRadius(radius * cutoffMult);
-        }
+        if (!mGlowLight)
+            mGlowLight = mountLight();
+        bindings()->partModel(mGlowLight->index())->mScene.mNodes.front().mLight
+            = Render::PointLight{ { 1.5f, 1.5f, 1.5f, 1.f }, radius };
     }
 
     void Animation::addControllers()
@@ -1885,11 +1446,7 @@ namespace MWRender
     const std::shared_ptr<SceneUtil::ActorBindings>& Animation::bindings() const
     {
         if (!mBindings)
-        {
-            mBindings = std::make_shared<SceneUtil::ActorBindings>(*mObjectRoot);
-            if (mSkeleton)
-                mSkeleton->setBindings(mBindings);
-        }
+            throw std::logic_error("Missing actor bindings");
         return mBindings;
     }
 
@@ -1903,75 +1460,56 @@ namespace MWRender
     }
 
     PartHolderPtr Animation::mountNative(
-        osg::Group& parent, VFS::Path::NormalizedView model, std::optional<std::string_view> filter, bool light)
+        Render::SceneIndex parent, VFS::Path::NormalizedView model, std::optional<std::string_view> filter, bool light)
     {
-        // Keep one handle for slot picking and the parent rig. Geometry stays in the shared model.
-        const auto source = mResourceSystem->getSceneManager()->getSceneModel(model);
-        if (!source || !source->mHasGeometry || !source->mSwitches.empty() || source->mBillboard)
+        if (!mNativePlacement)
             return {};
-        const bool bodyPart = filter && !source->mSkinned;
-        bool dynamic = source->mSkinned || !source->mMorphs.empty() || !source->mTracks.empty();
-        glm::vec3 offset(0.f);
-        bool hasOffset = false;
-        for (size_t i = 0; i < source->mNames.size(); ++i)
-        {
-            const auto& name = source->mNames[i];
-            // These slots are themselves mount points or independently hidden subtrees.
-            if (Misc::StringUtils::ciEqual(name, "ArrowBone") || Misc::StringUtils::ciEqual(name, "Bip01 Weapon")
-                || Misc::StringUtils::ciEqual(name, "Bip01 Sheath"))
-                dynamic = true;
-            if (bodyPart && !hasOffset && Misc::StringUtils::ciEqual(name, "BoneOffset"))
-            {
-                offset = glm::vec3(source->mScene.mNodes[i].mLocal.value_or(glm::dmat4(1.))[3]);
-                hasOffset = true;
-            }
-        }
-        const bool mirrored = bodyPart && parent.getName().find("Left") != std::string::npos;
-        // A projectile's launch origin is the part handle. Preserve authored root translations.
-        if (!dynamic && !hasOffset && !mirrored && !light && source->mScene.mRoots.size() == 1)
-        {
-            const auto& root = source->mScene.mNodes[source->mScene.mRoots.front()];
-            if (root.mLocal && glm::dvec3((*root.mLocal)[3]) != glm::dvec3(0.))
-                return {};
-        }
-        osg::ref_ptr<SceneUtil::PositionAttitudeTransform> handle = new SceneUtil::PositionAttitudeTransform;
-        if (light && bodyPart)
-            handle->setAttitude(osg::Quat(osg::DegreesToRadians(-90.f), osg::Vec3f(1, 0, 0)));
-        if (mirrored)
-            handle->setScale({ -1, 1, 1 });
-        handle->setPosition(Misc::Convert::toOsg(offset));
-        if (!dynamic)
-        {
-            handle->setStaticModel(source, true);
-            return mount(parent, *handle, model);
-        }
+        const auto source = mResourceSystem->getSceneManager()->getSceneModel(model);
+        if (!source)
+            return {};
         auto instance = source->instantiate(source->mSkinned ? filter : std::nullopt);
         if (!instance)
-            return {};
-        auto part = mount(source->mSkinned ? *mObjectRoot : parent, *handle, model);
-        bindings()->bindPart(part->index(), std::move(instance));
+            instance = std::make_shared<Resource::SceneModel>(); // No shape matched the requested part.
+        glm::dmat4 local(1.);
+        if (source->mSkinned)
+            parent = {};
+        else if (filter)
+        {
+            for (size_t i = 0; i < source->mNames.size(); ++i)
+                if (Misc::StringUtils::ciEqual(source->mNames[i], "BoneOffset"))
+                {
+                    local[3] = source->mScene.mNodes[i].mLocal.value_or(glm::dmat4(1.))[3];
+                    break;
+                }
+            if (light)
+                local = glm::rotate(local, glm::radians(-90.), glm::dvec3(1, 0, 0));
+            if (bindings()->name(parent).find("Left") != std::string_view::npos)
+                local[0] *= -1.;
+        }
+        // A projectile launches at its authored root, even when the root has no controllers.
+        else if (!source->animated() && instance->mScene.mRoots.size() == 1)
+        {
+            auto& root = instance->mScene.mNodes[instance->mScene.mRoots.front()];
+            if (root.mLocal)
+            {
+                local[3] = (*root.mLocal)[3];
+                (*root.mLocal)[3] = glm::dvec4(0, 0, 0, 1);
+            }
+        }
+        const auto id = bindings()->mount(parent, std::move(instance), local);
         Log(Debug::Verbose) << "Native attachment " << model << " skin " << source->mSkinned << " morphs "
                             << source->mMorphs.size();
-        return part;
+        return std::make_unique<PartHolder>(bindings(), id, model);
     }
 
-    PartHolderPtr Animation::mountMesh(osg::Group& parent, VFS::Path::NormalizedView model)
+    PartHolderPtr Animation::mountMesh(Render::SceneIndex parent, VFS::Path::NormalizedView model)
     {
-        if (auto part = mountNative(parent, model))
-            return part;
-        auto instance = mResourceSystem->getSceneManager()->getInstance(model);
-        return mount(parent, *instance, model);
-    }
-
-    PartHolderPtr Animation::mount(osg::Group& parent, osg::Node& part, VFS::Path::NormalizedView model)
-    {
-        return std::make_unique<PartHolder>(bindings(), parent, part, model);
+        return mountNative(parent, model);
     }
 
     void Animation::removeFromSceneImpl()
     {
-        if (mGlowLight != nullptr)
-            mInsert->removeChild(mGlowLight);
+        mGlowLight.reset();
 
         if (mObjectRoot != nullptr)
             mInsert->removeChild(mObjectRoot);
@@ -2049,17 +1587,23 @@ namespace MWRender
         Resource::ResourceSystem* resourceSystem, bool animated, bool allowLight, bool nativeScene)
         : Animation(ptr, osg::ref_ptr<osg::Group>(ptr.getRefData().getBaseNode()), resourceSystem)
     {
-        if (nativeScene && !model.empty() && ptr.getType() != ESM::Light::sRecordId
-            && ptr.getType() != ESM4::Light::sRecordId && ptr.getClass().getEnchantment(ptr).empty())
+        if (!model.empty())
         {
             const auto source = mResourceSystem->getSceneManager()->getSceneModel(VFS::Path::Normalized(model));
-            if (source && source->mHasGeometry)
+            if (source)
             {
                 auto* placement = static_cast<SceneUtil::PositionAttitudeTransform*>(mInsert.get());
-                if (animated || source->requiresRig() || !source->mTracks.empty() || !source->mSwitches.empty()
-                    || source->mBillboard)
+                const bool enchanted = !ptr.getClass().getEnchantment(ptr).empty();
+                if (animated || enchanted || !allowLight || source->requiresRig() || source->animated()
+                    || !source->mSwitches.empty() || source->mBillboard)
                 {
                     mNativeModel = source->instantiate();
+                    if (enchanted)
+                        enchant({}, ptr.getClass().getEnchantmentColor(ptr));
+                    if (!allowLight)
+                        for (auto& node : mNativeModel->mScene.mNodes)
+                            if (node.mParticles)
+                                node.mMask = 0;
                     if (mNativeModel->mBillboard)
                         mNativeModel->mScene.mNodes.front().mMask = Mask_Billboard;
                     placement->setStaticModel(mNativeModel, true);
@@ -2074,40 +1618,6 @@ namespace MWRender
                     placement->setStaticModel(source, true);
                 return;
             }
-        }
-        if (!model.empty())
-        {
-            setObjectRoot(model, false, false, false);
-            if (animated)
-                addAnimSource(model, model);
-
-            if (!ptr.getClass().getEnchantment(ptr).empty())
-                mGlowUpdater = SceneUtil::addEnchantedGlow(
-                    mObjectRoot, mResourceSystem, ptr.getClass().getEnchantmentColor(ptr));
-        }
-        if (ptr.getType() == ESM::Light::sRecordId && allowLight)
-            addExtraLight(getOrCreateObjectRoot(), SceneUtil::LightCommon(*ptr.get<ESM::Light>()->mBase));
-        if (ptr.getType() == ESM4::Light::sRecordId && allowLight)
-            addExtraLight(getOrCreateObjectRoot(), SceneUtil::LightCommon(*ptr.get<ESM4::Light>()->mBase));
-
-        if (!allowLight && mObjectRoot)
-        {
-            RemoveParticlesVisitor visitor;
-            mObjectRoot->accept(visitor);
-            visitor.remove();
-        }
-
-        if (mObjectRoot && Settings::game().mDayNightSwitches
-            && SceneUtil::hasUserDescription(mObjectRoot, Constants::NightDayLabel))
-        {
-            AddSwitchCallbacksVisitor visitor;
-            mObjectRoot->accept(visitor);
-        }
-
-        if (Settings::game().mGraphicHerbalism && ptr.getRefData().getCustomData() != nullptr
-            && ObjectAnimation::canBeHarvested())
-        {
-            harvest(ptr);
         }
     }
 
@@ -2125,8 +1635,6 @@ namespace MWRender
                 }
                 return;
             }
-            HarvestVisitor visitor;
-            mObjectRoot->accept(visitor);
         }
     }
 
@@ -2139,24 +1647,22 @@ namespace MWRender
         if (!(ref->mBase->mFlags & ESM::Container::Organic))
             return false;
 
-        if (mNativeModel)
-            return mNativeModel->hasSwitch(Constants::HerbalismLabel);
-        return mObjectRoot && SceneUtil::hasUserDescription(mObjectRoot, Constants::HerbalismLabel);
+        return mNativeModel && mNativeModel->hasSwitch(Constants::HerbalismLabel);
     }
 
     // ------------------------------
 
-    PartHolder::PartHolder(std::shared_ptr<SceneUtil::ActorBindings> scene, osg::Group& owner, osg::Node& part,
-        VFS::Path::NormalizedView model)
+    PartHolder::PartHolder(
+        std::shared_ptr<SceneUtil::ActorBindings> scene, Render::SceneIndex index, VFS::Path::NormalizedView model)
         : mScene(std::move(scene))
-        , mIndex(mScene->mount(owner, part))
+        , mIndex(index)
         , mModel(model)
     {
     }
 
-    osg::ref_ptr<osg::Node> PartHolder::getNode() const
+    const Resource::SceneModel* PartHolder::sceneModel() const
     {
-        return mScene->node(mIndex);
+        return mScene->partModel(mIndex);
     }
 
     PartHolder::~PartHolder()

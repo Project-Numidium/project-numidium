@@ -8,6 +8,7 @@
 #include <osg/PositionAttitudeTransform>
 
 #include <components/esm3/loadnpc.hpp>
+#include <components/render/rig.hpp>
 #include <components/render/scenesource.hpp>
 #include <glm/mat4x4.hpp>
 
@@ -64,6 +65,7 @@ namespace MWRender
 
     struct SceneHit
     {
+        Render::SceneIndex mAttachment;
         osg::NodePath mPath;
         osg::Vec3f mPosition;
         osg::Vec3f mNormal;
@@ -103,7 +105,7 @@ namespace MWRender
         ~CharacterPreview() override;
         void rebuild();
         void attachTo(osg::Group& parent);
-        int slotForPath(const osg::NodePath& path) const;
+        int slotForHit(const SceneHit& hit) const;
 
     protected:
         virtual bool renderHeadOnly() { return false; }

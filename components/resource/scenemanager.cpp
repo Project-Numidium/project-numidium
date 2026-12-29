@@ -624,7 +624,6 @@ namespace Resource
 
     std::shared_ptr<const SceneModel> SceneManager::getSceneModel(VFS::Path::NormalizedView path)
     {
-        // Cache unsupported templates as well. Each actor may request the same weighted parts.
         if (auto cached = mSceneModels.getRefFromObjectCacheOrNone(path))
             return *cached;
         std::shared_ptr<const SceneModel> model;
@@ -634,8 +633,33 @@ namespace Resource
         }
         catch (const std::exception& error)
         {
-            // The compatibility loader can still supply an error marker for a missing asset.
             Log(Debug::Warning) << "Cannot build native scene " << path << ": " << error.what();
+        }
+        if (!model)
+        {
+            Log(Debug::Warning) << "Using native error marker for " << path;
+            for (auto name : { VFS::Path::NormalizedView("meshes/marker_error.nif"),
+                     VFS::Path::NormalizedView("meshes/marker_error.dae") })
+            {
+                if (!mVFS->exists(name) || name.value() == path.value())
+                    continue;
+                try
+                {
+                    model = buildSceneModel(
+                        readModel(name, *mVFS, *mNifFileManager, *mSptFileManager), name, *mImageManager);
+                    if (model)
+                        break;
+                }
+                catch (const std::exception& e)
+                {
+                    Log(Debug::Warning) << "Cannot load " << name << ": " << e.what();
+                }
+            }
+            if (!model)
+                model = buildSceneModel(
+                    readEmbeddedErrorMarker(), VFS::Path::NormalizedView("meshes/marker_error.nif"), *mImageManager);
+            if (!model)
+                throw std::runtime_error("Invalid embedded scene marker");
         }
         mSceneModels.addEntryToObjectCache(path.value(), model);
         return model;

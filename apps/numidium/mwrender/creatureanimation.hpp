@@ -48,7 +48,7 @@ namespace MWRender
         void detachArrow() override;
         void releaseArrow(float attackStrength, float attackWindUp) override;
         // WeaponAnimation
-        osg::Group* getArrowBone() override;
+        Render::SceneIndex getArrowBone() override;
         const PartHolder* weaponPart() const override;
         Resource::ResourceSystem* getResourceSystem() override;
         void showWeapon(bool show) override { showWeapons(show); }

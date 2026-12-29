@@ -1071,8 +1071,7 @@ namespace MWWorld
 
             try
             {
-                if (!mSceneManager->getSceneModel(mMesh))
-                    mSceneManager->getTemplate(mMesh);
+                mSceneManager->getSceneModel(mMesh);
             }
             catch (const std::exception& e)
             {

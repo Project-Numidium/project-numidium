@@ -1,18 +1,22 @@
 #include "scenemodel.hpp"
 
 #include "imagemanager.hpp"
+#include "scenecontrollers.hpp"
 
 #include <components/misc/convert.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/algorithm.hpp>
+#include <components/nif/effect.hpp>
 #include <components/nif/extra.hpp>
 #include <components/nif/node.hpp>
 #include <components/nif/property.hpp>
 #include <components/nif/renderdata.hpp>
+#include <components/nif/texture.hpp>
 #include <components/render/rig.hpp>
 #include <components/vfs/manager.hpp>
 
 #include <assimp/scene.h>
+#include <sstream>
 
 #include <glm/gtc/type_ptr.hpp>
 
@@ -109,11 +113,9 @@ namespace Resource
                 transform.mLocal = local;
                 if (std::ranges::any_of(*clips, [&](const auto& clip) { return clip.mChannels.contains(joint); }))
                     model.mTracks.push_back({ id, AnimationTrack(clips, joint), true });
-                if (const auto it = asset.mDescriptions.find(name);
-                    it != asset.mDescriptions.end() && std::ranges::any_of(it->second, [&](const auto& text) {
-                        return !model.mSkinned || (text != "bodypart" && !text.starts_with("bodypart "));
-                    }))
-                    return false;
+                const auto descriptions = asset.mDescriptions.find(name);
+                if (descriptions != asset.mDescriptions.end())
+                    model.mMetadata.emplace(id, descriptions->second);
                 for (unsigned i = 0; i < input.mNumMeshes; ++i)
                 {
                     const unsigned index = input.mMeshes[i];
@@ -177,6 +179,26 @@ namespace Resource
                     shape.mMesh = meshes[index];
                     auto& surface = *(shape.mSurface = std::make_unique<Render::Surface>());
                     const auto& material = *scene.mMaterials[source.mMaterialIndex];
+                    if (descriptions != asset.mDescriptions.end())
+                    {
+                        constexpr std::array<std::string_view, 8> modes{ "ALWAYS", "LESS", "EQUAL", "LEQUAL", "GREATER",
+                            "NOTEQUAL", "GEQUAL", "NEVER" };
+                        for (const auto& text : descriptions->second)
+                        {
+                            std::istringstream data(text);
+                            std::string tag, mode, required;
+                            float cutoff;
+                            if (!(data >> tag >> mode >> cutoff >> required) || tag != "alphatest"
+                                || required != material.GetName().C_Str())
+                                continue;
+                            auto test = std::ranges::find(modes, mode);
+                            if (test != modes.end())
+                            {
+                                surface.mTest = static_cast<unsigned>(test - modes.begin());
+                                surface.mCutoff = cutoff;
+                            }
+                        }
+                    }
                     auto& colors = surface.mColors.emplace();
                     const auto color = [&](const char* key, unsigned type, unsigned slot, glm::vec4& out) {
                         aiColor4D c;
@@ -211,23 +233,59 @@ namespace Resource
             return add(add, *scene.mRootNode);
         }
 
+        // A NIF can instance the same record below several parents. A pose is local to
+        // an occurrence, whereas the first occurrence retains the collision record ID.
+        bool expandInstances(Render::Hierarchy& scene)
+        {
+            std::vector<size_t> parents(scene.mNodes.size(), Render::NoParent);
+            for (size_t i = 0; i < scene.mNodes.size(); ++i)
+            {
+                for (size_t j = 0; j < scene.mNodes[i].mChildren.size(); ++j)
+                {
+                    const auto child = scene.mNodes[i].mChildren[j].mIndex;
+                    if (child <= i || parents.at(child) != Render::NoParent)
+                    {
+                        const auto& source = scene.mNodes[child];
+                        for (size_t parent = i; parent != Render::NoParent; parent = parents[parent])
+                            if (scene.mNodes[parent].mId == source.mId)
+                                return false;
+                        if (scene.mNodes.size() >= 1'000'000)
+                            return false;
+                        Render::SceneNode copy;
+                        copy.mId = source.mId;
+                        copy.mChildren = source.mChildren;
+                        copy.mLocal = source.mLocal;
+                        copy.mMask = source.mMask;
+                        scene.mNodes[i].mChildren[j].mIndex = scene.mNodes.size();
+                        scene.mNodes.push_back(std::move(copy));
+                        parents.push_back(i);
+                    }
+                    else
+                        parents[child] = i;
+                }
+            }
+            return true;
+        }
+
         bool nif(SceneModel& model, const Nif::NIFFile& file, ImageManager& images)
         {
-            // Reject a whole incompatible model before decoding any textures. Never emit a partial model.
+            bool markers = false;
+            size_t firstTexture = Render::NoParent;
             for (const auto& record : file.mRecords)
             {
-                const auto* object = dynamic_cast<const Nif::NiObjectNET*>(record.get());
+                const auto* object = dynamic_cast<const Nif::NiAVObject*>(record.get());
                 if (!object)
                     continue;
-                if (!dynamic_cast<const Nif::NiAVObject*>(object))
-                {
-                    if (!object->mController.empty())
-                        return false;
-                    continue;
-                }
                 switch (object->mRecordType)
                 {
                     case Nif::RC_NiNode:
+                    case Nif::RC_NiBSParticleNode:
+                    case Nif::RC_NiParticleSystem:
+                    case Nif::RC_NiParticles:
+                    case Nif::RC_NiBillboardNode:
+                    case Nif::RC_NiTextureEffect:
+                    case Nif::RC_NiLight:
+                    case Nif::RC_AvoidNode:
                     case Nif::RC_NiCamera: // A named transform in a first-person rig.
                     case Nif::RC_NiBSAnimationNode:
                     case Nif::RC_RootCollisionNode:
@@ -255,30 +313,20 @@ namespace Resource
                     if (extra->mRecordType == Nif::RC_NiStringExtraData)
                     {
                         const auto& value = static_cast<const Nif::NiStringExtraData*>(extra.getPtr())->mData;
-                        if (value == "MRK" || value.starts_with("numidium:data"))
-                            return false;
+                        markers |= value == "MRK" && object->mParents.empty();
                     }
                     if (extra->mRecordType == Nif::RC_BSXFlags
                         && (static_cast<const Nif::NiIntegerExtraData*>(extra.getPtr())->mData & 32))
-                        return false;
-                }
-                if (!object->mController.empty())
-                {
-                    const auto& ctrl = object->mController;
-                    if (ctrl->mNext.empty() && ctrl->mRecordType == Nif::RC_NiGeomMorpherController
-                        && dynamic_cast<const Nif::NiGeometry*>(object))
-                        continue;
-                    if (!ctrl->mNext.empty() || ctrl->mRecordType != Nif::RC_NiKeyframeController)
-                        return false;
-                    const auto& key = static_cast<const Nif::NiKeyframeController&>(ctrl.get());
-                    if (!key.mInterpolator.empty() && key.mInterpolator->mRecordType != Nif::RC_NiTransformInterpolator)
-                        return false;
+                        markers |= object->mParents.empty();
                 }
             }
             model.mScene = Nif::describeHierarchy(file);
+            if (!expandInstances(model.mScene))
+                return false;
             auto& nodes = model.mScene.mNodes;
-            std::vector<bool> autoplay(nodes.size()), hasParent(nodes.size());
+            std::vector<bool> autoplay(nodes.size());
             std::vector<unsigned> uv(nodes.size());
+            std::vector<const Nif::NiMaterialProperty*> colorSources(nodes.size());
             std::vector<Render::Surface::Colors> materials(nodes.size());
             std::vector<bool> specular(nodes.size(), true), emissiveOnly(nodes.size());
             const bool legacy = file.mVersion <= Nif::NIFFile::VER_MW;
@@ -290,12 +338,15 @@ namespace Resource
                 const auto& object = static_cast<const Nif::NiAVObject&>(*file.mRecords[node.mId - 1]);
                 model.mNames.push_back(object.mName);
                 for (const auto& extra : object.getExtraList())
-                    if (!extra.empty() && extra->mRecordType == Nif::RC_NiStringExtraData
-                        && static_cast<const Nif::NiStringExtraData*>(extra.getPtr())->mData == "BONE")
-                    {
+                {
+                    if (extra.empty() || extra->mRecordType != Nif::RC_NiStringExtraData)
+                        continue;
+                    const auto& value = static_cast<const Nif::NiStringExtraData*>(extra.getPtr())->mData;
+                    if (value == "BONE")
                         model.mCustomBones.push_back(i);
-                        break;
-                    }
+                    if (value.starts_with("numidium:data"))
+                        model.mMetadata[i].push_back(value);
+                }
                 if (object.mRecordType == Nif::RC_NiSwitchNode)
                     model.mSwitches.push_back(i);
                 if (Misc::StringUtils::ciEqual(object.mName, "Bounding Box")
@@ -303,14 +354,13 @@ namespace Resource
                         && (Misc::StringUtils::ciStartsWith(object.mName, "shadow")
                             || Misc::StringUtils::ciStartsWith(object.mName, "tri shadow"))))
                     node.mMask = 0;
-                if (object.mRecordType == Nif::RC_NiBSAnimationNode)
+                if (markers
+                    && (legacy ? Misc::StringUtils::ciStartsWith(object.mName, "tri editormarker")
+                               : (Misc::StringUtils::ciStartsWith(object.mName, "EditorMarker")
+                                   || Misc::StringUtils::ciStartsWith(object.mName, "VisibilityEditorMarker"))))
+                    node.mMask = 0;
+                if (object.mRecordType == Nif::RC_NiBSAnimationNode || object.mRecordType == Nif::RC_NiBSParticleNode)
                     autoplay[i] = (object.mFlags & Nif::NiNode::AnimFlag_AutoPlay) != 0;
-                if (!object.mController.empty() && object.mController->isActive()
-                    && object.mController->mRecordType == Nif::RC_NiKeyframeController)
-                {
-                    const auto* key = static_cast<const Nif::NiKeyframeController*>(object.mController.getPtr());
-                    model.mTracks.push_back({ i, AnimationTrack(key), autoplay[i] });
-                }
                 auto& colors = materials[i];
                 if (!object.mProperties.empty())
                 {
@@ -321,6 +371,7 @@ namespace Resource
                             continue;
                         if (const auto* material = dynamic_cast<const Nif::NiMaterialProperty*>(property.getPtr()))
                         {
+                            colorSources[i] = material;
                             const auto data = Nif::describeMaterial(*material);
                             colors.mDiffuse = glm::make_vec4(data.mDiffuse.data());
                             colors.mAmbient = glm::make_vec4(data.mAmbient.data());
@@ -354,6 +405,12 @@ namespace Resource
                         else if (const auto* textures
                             = dynamic_cast<const Nif::NiTexturingProperty*>(property.getPtr()))
                         {
+                            if (firstTexture == Render::NoParent && object.mParents.empty())
+                                firstTexture = textures->mRecordIndex;
+                            else if (textures->mRecordIndex == firstTexture)
+                                model.mEffectTextures.push_back(i);
+                            if (!addControllers(model, i, *textures, autoplay[i], images))
+                                return false;
                             const auto load = [&](size_t stage, Render::TexturePtr& out) {
                                 const auto texture = Nif::describeTexture(*textures, stage);
                                 if (!texture)
@@ -371,13 +428,36 @@ namespace Resource
                         }
                     }
                 }
+                if (object.mRecordType == Nif::RC_NiBillboardNode)
+                {
+                    using Mode = Nif::NiBillboardNode::BillboardMode;
+                    const auto mode = static_cast<const Nif::NiBillboardNode&>(object).mMode;
+                    if (!node.mSurface)
+                        node.mSurface = std::make_unique<Render::Surface>();
+                    node.mSurface->mFacing = (mode == Mode::RotateAboutUp || mode == Mode::BSRotateAboutUp) ? 2 : 1;
+                }
+                if (const auto* group = dynamic_cast<const Nif::NiNode*>(&object))
+                    for (const auto& effect : group->mEffects)
+                    {
+                        if (effect.empty() || effect->mRecordType != Nif::RC_NiTextureEffect)
+                            continue;
+                        const auto& env = static_cast<const Nif::NiTextureEffect&>(effect.get());
+                        if (!env.mSwitchState || env.mTexture.empty() || env.mTexture->mFile.empty()
+                            || env.mTextureType != Nif::NiTextureEffect::TextureType::EnvironmentMap
+                            || env.mCoordGenType != Nif::NiTextureEffect::CoordGenType::SphereMap)
+                            continue;
+                        if (!node.mSurface)
+                            node.mSurface = std::make_unique<Render::Surface>();
+                        node.mSurface->mEnvironment = images.getImage(Misc::ResourceHelpers::correctTexturePath(
+                            VFS::Path::Normalized(env.mTexture->mFile), *images.getVFS()));
+                    }
+                if (!addControllers(model, i, object, autoplay[i], images))
+                    return false;
                 for (const auto& edge : node.mChildren)
                 {
-                    if (edge.mIndex <= i || hasParent.at(edge.mIndex))
-                        return false;
-                    hasParent[edge.mIndex] = true;
                     autoplay[edge.mIndex] = autoplay[i];
                     uv[edge.mIndex] = uv[i];
+                    colorSources[edge.mIndex] = colorSources[i];
                     materials[edge.mIndex] = colors;
                     specular[edge.mIndex] = specular[i];
                     emissiveOnly[edge.mIndex] = emissiveOnly[i];
@@ -395,15 +475,19 @@ namespace Resource
                     if (legacy || !specular[i])
                         colors.mSpecular = {};
                     node.mSurface->mColors = colors;
+                    if (colorSources[i] && !addControllers(model, i, *colorSources[i], autoplay[i], images))
+                        return false;
+                    if (dynamic_cast<const Nif::NiParticles*>(geometry))
+                        continue;
                     auto mesh = Render::makeActorMesh(Nif::describeMesh(*geometry), uv[i]);
                     if (!geometry->mSkin.empty())
                         mesh->mSkin = Nif::describeSkin(*geometry->mSkin.getPtr(), mesh->mPositions.size());
-                    if (!object.mController.empty() && object.mController->isActive()
-                        && object.mController->mRecordType == Nif::RC_NiGeomMorpherController)
+                    for (auto link = object.mController; !link.empty(); link = link->mNext)
                     {
-                        const auto* ctrl
-                            = static_cast<const Nif::NiGeomMorpherController*>(object.mController.getPtr());
-                        if (ctrl->mData.empty() || ctrl->mData->mMorphs.empty() || mesh->mSkin)
+                        if (!link->isActive() || link->mRecordType != Nif::RC_NiGeomMorpherController)
+                            continue;
+                        const auto* ctrl = static_cast<const Nif::NiGeomMorpherController*>(link.getPtr());
+                        if (ctrl->mData.empty() || ctrl->mData->mMorphs.empty())
                             return false;
                         SceneModel::Morph track{ i, Nif::ControllerTime(ctrl), autoplay[i], {}, ctrl->mWeights, {} };
                         for (const auto& morph : ctrl->mData->mMorphs)
@@ -421,6 +505,12 @@ namespace Resource
                         {
                             if (interpolator.empty())
                                 track.mKeys.emplace_back();
+                            else if (interpolator->mRecordType == Nif::RC_NiBlendFloatInterpolator)
+                            {
+                                const float value
+                                    = static_cast<const Nif::NiBlendFloatInterpolator*>(interpolator.getPtr())->mValue;
+                                track.mKeys.emplace_back(nullptr, value >= 0.f && value <= 1.f ? value : 0.f);
+                            }
                             else if (interpolator->mRecordType == Nif::RC_NiFloatInterpolator)
                                 track.mKeys.emplace_back(
                                     static_cast<const Nif::NiFloatInterpolator*>(interpolator.getPtr()));
@@ -453,6 +543,21 @@ namespace Resource
             node.mDeformation->morph(*node.mMesh, mWeights);
     }
 
+    void SceneModel::configureEffect(Render::TexturePtr texture, bool firstOnly, bool ambient)
+    {
+        for (size_t i = 0; i < mScene.mNodes.size(); ++i)
+        {
+            auto& surface = mScene.mNodes[i].mSurface;
+            if (!surface)
+                continue;
+            if (texture
+                && (firstOnly ? std::ranges::find(mEffectTextures, i) != mEffectTextures.end() : bool(surface->mBase)))
+                surface->mBase = texture;
+            if (ambient && surface->mColors)
+                surface->mColors->mEmission = glm::vec4(1.f);
+        }
+    }
+
     bool SceneModel::hasNode(std::string_view name) const
     {
         return std::ranges::any_of(mNames, [&](const auto& value) { return Misc::StringUtils::ciEqual(value, name); });
@@ -464,6 +569,7 @@ namespace Resource
         if (source.mCustomBones.empty())
             return true;
         const auto& nodes = source.mScene.mNodes;
+        auto copy = source.instantiate();
         std::vector<size_t> remap(nodes.size(), Render::NoParent);
         std::vector<bool> marked(nodes.size());
         for (const auto i : source.mCustomBones)
@@ -484,18 +590,33 @@ namespace Resource
                         continue;
                     parent = found - mNames.begin();
                 }
-                const auto& original = nodes[child];
-                if (original.mMesh || std::ranges::find(source.mSwitches, child) != source.mSwitches.end())
-                    return false;
                 remap[child] = mScene.mNodes.size();
                 mScene.mNodes[parent].mChildren.push_back({ remap[child], edge.mEnabled });
-                auto& target = mScene.mNodes.emplace_back();
-                target.mLocal = original.mLocal;
-                target.mAbsolute = original.mAbsolute;
-                target.mMask = original.mMask;
+                auto& target = mScene.mNodes.emplace_back(std::move(copy->mScene.mNodes[child]));
+                target.mChildren.clear();
+                target.mId = 0;
+                if (target.mMesh)
+                {
+                    mHasGeometry = true;
+                    mSkinned |= target.mMesh->mSkin.has_value();
+                }
                 mNames.push_back(source.mNames[child]);
             }
         }
+        for (size_t index : source.mSwitches)
+            if (remap[index] != Render::NoParent)
+                mSwitches.push_back(remap[index]);
+        for (const auto& track : source.mControllers)
+            if (remap[track.mIndex] != Render::NoParent)
+            {
+                auto& controller = mControllers.emplace_back(track);
+                controller.mIndex = remap[track.mIndex];
+                if (track.mTarget != Render::NoParent)
+                    controller.mTarget = remap[track.mTarget];
+            }
+        for (const auto& track : source.mMorphs)
+            if (remap[track.mIndex] != Render::NoParent)
+                mMorphs.emplace_back(track).mIndex = remap[track.mIndex];
         for (const auto& track : source.mTracks)
             if (remap[track.mIndex] != Render::NoParent)
                 mTracks.emplace_back(track).mIndex = remap[track.mIndex];
@@ -530,6 +651,16 @@ namespace Resource
         bool valid = false;
         mScene.traverse([&](size_t index, Render::ScenePath, const glm::dmat4& world) {
             const auto& mesh = mScene.mNodes[index].mMesh;
+            if (const auto& sprites = mScene.mNodes[index].mParticles)
+                for (const auto& particle : *sprites)
+                {
+                    const auto& v = particle.mPositionSize;
+                    const glm::dvec3 center(world * glm::dvec4(v[0], v[1], v[2], 1.));
+                    const double radius = std::abs(v[3]) * glm::length(glm::dvec3(world[0]));
+                    mMin = valid ? glm::min(mMin, center - radius) : center - radius;
+                    mMax = valid ? glm::max(mMax, center + radius) : center + radius;
+                    valid = true;
+                }
             if (!mesh || mesh->mBounds.mRadius < 0.)
                 return;
             const auto& streams = mScene.mNodes[index].mDeformation;
@@ -542,7 +673,10 @@ namespace Resource
             if (streams && mesh->mSkin && !mesh->mSkin->mInfluences.empty())
             {
                 mesh->mSkin->deform(streams->mPose, [&](size_t vertex, const glm::mat4& pose) {
-                    include(glm::vec3(pose * glm::vec4(mesh->mPositions.at(vertex), 1.f)));
+                    include(glm::vec3(pose
+                        * glm::vec4(
+                            streams->mPositions.empty() ? mesh->mPositions.at(vertex) : streams->mPositions.at(vertex),
+                            1.f)));
                 });
                 return;
             }
@@ -605,6 +739,7 @@ namespace Resource
                         keep[edge.mIndex] = true;
         }
         auto instance = std::make_shared<SceneModel>();
+        instance->mDuration = mDuration;
         instance->mDynamicBounds = true;
         instance->mTextKeys = mTextKeys;
         instance->mCollada = mCollada;
@@ -636,6 +771,11 @@ namespace Resource
             node.mAbsolute = source.mAbsolute;
             if (skeletonOnly)
                 continue;
+            if (source.mParticles)
+            {
+                node.mParticles = std::make_unique<std::vector<Render::Particle>>();
+                instance->mHasGeometry = true;
+            }
             node.mMesh = source.mMesh;
             if (source.mSurface)
                 node.mSurface = std::make_unique<Render::Surface>(*source.mSurface);
@@ -658,6 +798,23 @@ namespace Resource
             for (const auto& track : mMorphs)
                 if (keep[track.mIndex])
                     instance->mMorphs.emplace_back(track).mIndex = remap[track.mIndex];
+        for (const auto& [index, values] : mMetadata)
+            if (keep[index])
+                instance->mMetadata.emplace(remap[index], values);
+        for (const auto index : mEffectTextures)
+            if (keep[index])
+                instance->mEffectTextures.push_back(remap[index]);
+        for (const auto& track : mControllers)
+        {
+            if (!keep[track.mIndex]
+                || (skeletonOnly
+                    && (nodes[track.mIndex].mMesh || nodes[track.mIndex].mParticles || nodes[track.mIndex].mSurface)))
+                continue;
+            auto& copy = instance->mControllers.emplace_back(track);
+            copy.mIndex = remap[track.mIndex];
+            if (copy.mTarget != Render::NoParent)
+                copy.mTarget = remap.at(copy.mTarget);
+        }
         for (auto index : mSwitches)
             if (keep[index])
                 instance->mSwitches.push_back(remap[index]);
@@ -682,8 +839,8 @@ namespace Resource
             billboard(*result, path, images);
         if (result->mScene.mNodes.empty())
             return {};
-        result->mHasGeometry = std::ranges::any_of(
-            result->mScene.mNodes, [](const auto& node) { return node.mMesh && !node.mMesh->mIndices.empty(); });
+        result->mHasGeometry = std::ranges::any_of(result->mScene.mNodes,
+            [](const auto& node) { return node.mParticles || (node.mMesh && !node.mMesh->mIndices.empty()); });
         result->updateBounds();
         return result;
     }

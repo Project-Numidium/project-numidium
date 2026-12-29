@@ -50,6 +50,14 @@ namespace Render
     {
         if (child.mColors)
             mColors = child.mColors;
+        if (child.mFacing)
+            mFacing = child.mFacing;
+        if (child.mEnvironment)
+        {
+            mEnvironment = child.mEnvironment;
+            mEnvironmentFrames = child.mEnvironmentFrames;
+            mEnvironmentTint = child.mEnvironmentTint;
+        }
         if (child.mUV)
             mUV = child.mUV;
         if (child.mTest)
@@ -61,7 +69,10 @@ namespace Render
         if (child.mAdditive)
             mAdditive = child.mAdditive;
         if (child.mBase)
+        {
             mBase = child.mBase;
+            mBaseFrames = child.mBaseFrames;
+        }
         if (child.mNormal)
             mNormal = child.mNormal;
         if (child.mGlow)

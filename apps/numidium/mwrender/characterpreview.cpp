@@ -407,12 +407,12 @@ namespace MWRender
         double projX = (posX / mViewport->width()) * 2 - 1;
         double projY = (posY / mViewport->height()) * 2 - 1;
         const auto hit = pick(projX, projY);
-        return hit ? slotForPath(hit->mPath) : -1;
+        return hit ? slotForHit(*hit) : -1;
     }
 
-    int CharacterPreview::slotForPath(const osg::NodePath& path) const
+    int CharacterPreview::slotForHit(const SceneHit& hit) const
     {
-        return mAnimation ? mAnimation->getSlot(path) : -1;
+        return mAnimation ? mAnimation->getSlot(hit.mPath, hit.mAttachment) : -1;
     }
 
     std::optional<SceneHit> PreviewScene::pick(double projX, double projY)
@@ -431,7 +431,12 @@ namespace MWRender
             return std::nullopt;
         SceneHit result;
         for (auto index : hit->mPath)
-            result.mPath.push_back(source.source(index));
+        {
+            if (scene.mNodes[index].mAttachment)
+                result.mAttachment = scene.mNodes[index].mAttachment;
+            if (auto* node = source.source(index); node && (result.mPath.empty() || node != result.mPath.back()))
+                result.mPath.push_back(node);
+        }
         result.mPosition = Misc::Convert::toOsg(glm::vec3(hit->mPosition));
         result.mNormal = Misc::Convert::toOsg(glm::vec3(hit->mNormal));
         return result;
