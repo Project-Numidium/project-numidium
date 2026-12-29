@@ -89,9 +89,45 @@ Baseline logs are in `ai-tests/streaming-_g9yn5ch/` and `ai-tests/streaming-a7ih
 
 All 31 preset tests passed. The nighttime travel test with water and shadows completed 14 moves in 37.5 seconds with a peak working set of 2,204 MiB. Both interior lighting comparisons measured zero mean RGB error at sampled pixels. An isolated Luau menu check confirmed that changing the setting hides and restores both forward-only controls.
 
-## Subsequent batches
+## Phases 10–12
 
-- **10–12.** Introduce linear HDR and tone mapping, ambient occlusion and contact shadows, then improve material response and shadow filtering.
+10. **Linear HDR and tone mapping.** The world, sky, reflection, temporal history and water targets use RGBA16F when the device supports sampling, filtering and blending that format. Lighting and transparency accumulate in linear space. A fixed exposure, shadow lift and soft highlight shoulder convert the result for the existing display and post chain. The swapchain remains SDR. UI, local maps, previews and first-person models retain their own passes.
+11. **Ambient occlusion and contact shadows.** The existing composite shader reconstructs eye positions and one-sided normals from reverse depth. Eight neighboring samples estimate occlusion and five short steps toward the directional light check contacts on shadowed exterior views. These are screen-space approximations applied to the combined color. They cannot see off-screen blockers or separate emissive light. Clear depth and visible water skip the calculation. The camera-side transparent bin draws afterwards in water views.
+12. **Materials and shadow filtering.** Authored specular materials respond to view angle and normal-map variation. Negative lights keep their sign. Four depth gathers cover a 4 by 4 cubic shadow kernel with per-tap receiver-plane correction. The classic path uses one gather for bilinear filtering. Alpha-tested caster coverage is unchanged.
+
+The client calls `LightingService:SetProfile` from `world_ui.v2.lua` when the service is available. The two games supply their own profiles in their Luau v2 startup modules. Exposure is a linear multiplier between 0.01 and 16. AmbientOcclusion, ContactShadows and ShadowSoftness are strengths from 0 to 1. Passing nil or using an unsupported target format selects classic lighting.
+
+### Autosave comparison
+
+`scripts/test_vsg_streaming.py --capture-views` captures five stationary views without forcing player movement. Add `--classic` to reset the profile in the temporary copy. Capture and timing runs are separate. The local comparison in `ai-tests/lighting-autosave.html` uses `streaming-srvsdcb5` (classic) and `streaming-8gbkggjp` (enhanced). Logs confirm the target change. The initial linear conversion lost dark detail. After tuning, the percentage of the hillside capture with average RGB below 6/255 dropped from 18.0% to 0.6% versus 0.3% classic, sampling every fourth pixel. Water, animation and moving actors vary between runs.
+
+Before moving profile ownership to the shared presenter, two 16-second travel runs per configuration crossed the same two cell boundaries from Pelagiad at 1920 by 1009. The paired order was classic, enhanced, enhanced, classic. Pooling sampled present intervals after 60 warm-up updates gave the following results in milliseconds.
+
+| Configuration | Samples | Median | p95 | p99 | Peak | GPU median | GPU main median |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before, 2a2994183c | 3,558 | 8.30 | 12.10 | 15.92 | 30.89 | n/a | n/a |
+| Same build, classic | 3,576 | 8.38 | 12.47 | 16.55 | 36.83 | 2.51 | 1.18 |
+| Same build, enhanced | 3,598 | 8.26 | 12.39 | 16.16 | 33.66 | 2.57 | 1.24 |
+
+Baseline log suffixes are `0lqghlms` and `5129xfi3`. Classic suffixes are `g2fsw4ld` and `18p9putr`. Enhanced suffixes are `z24rn877` and `k3r7ehd6`. The median GPU cost increased by about 0.06 ms. Frame time differences are within run variation. Each enhanced run crossed 33 ms once near the first transition. Those samples reported about 15.5 ms in scene work, 5.4 ms compiling, 10–11 ms of local simulation and 2.2–2.3 ms on the GPU. GPU samples can lag the CPU. Keep the 33 ms target open for the final performance checks.
+
+### Final build repeat
+
+After moving the profile to the shared presenter, repeated in the opposite order (enhanced, classic, classic, enhanced). Both paths had longer intervals in this session. Compare within each pair of configurations. The renderer and shaders were the same between the two sets of measurements apart from the way the client supplies the profile.
+
+| Final build | Samples | Median | p95 | p99 | Peak | GPU median | GPU main median |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Classic | 3,112 | 9.44 | 14.30 | 18.65 | 37.82 | 2.59 | 1.20 |
+| Enhanced | 3,181 | 9.16 | 14.74 | 18.93 | 37.63 | 2.62 | 1.25 |
+
+Classic logs are `9p4wh2i0` and `oyhbpiok`. Enhanced logs are `_0251_ef` and `li3fb7qd`. Each configuration had three intervals over 33 ms. Two were associated with the first cell crossing. The other coincided with 18.5–19.4 ms in compilation near the end of the route. Median intervals improved slightly, upper percentiles went up and overall throughput remains sensitive to simulation and scene updates.
+
+### Compatibility checks
+
+The shared presenter keeps the client profile across cell changes and resets it when leaving the world. This covers the replica scene used by the Imperial Prison, where the full local-world RenderService is unavailable. The diagnostics test verifies the HDR flag in both games. See `ai-tests/vsg-diagnostics-h9ex5hc_` for the two live scenes. The UI remained visible through the title dialog. The preset passed all 31 tests and all 12 spec tests passed with Luau definitions checked. The direct, batched, bound and frustum comparisons passed. Night travel with water and shadows completed 14 moves. The scaled Seyda Neen test in `ai-tests/render-baseline-25d7zhdo` confirmed temporal history, sky blending, post processing, water and shadows together at 960 by 540 with a 1280 by 720 output. The last sampled interval with screenshot readback reached 197.65 ms. Repeating with `--no-frame-capture` in `ai-tests/render-baseline-u_l_uh9x` measured an 8.32 ms median and 13.41 ms peak. Autosave travel runs did not capture screenshots.
+
+## Subsequent batch
+
 - **13–14.** Evaluate atmospheric lighting and finish performance, compatibility and visual checks.
 
 Keep game-specific art direction outside the shared Vulkan implementation. Evaluate changes to lighting against a classic reference before changing the defaults.

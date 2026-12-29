@@ -197,6 +197,8 @@ def run(binary, data, profile, oblivion):
     text = log.read_text(encoding="utf-8", errors="replace")
     if " E] " in text or "STATS_OK" not in text or "DIAGNOSTICS_PASSED" not in text or "Quitting peacefully" not in text:
         raise SystemExit(f"Diagnostics failed in {log}")
+    if not re.search(r"VSG effects: .* hdr=1", text):
+        raise SystemExit(f"World lighting profile was not applied in {log}")
     # Probe both accent rails to verify panel visibility independently of world art.
     for frame, left, right in ((120, 0, False), (220, 1, False), (280, 2, False),
                                (440, 3, True), (500, 0, True), (640, 0, False)):

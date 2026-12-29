@@ -11,12 +11,15 @@ import subprocess
 import tempfile
 import uuid
 
+from test_vsg_interiors import read_frame
+
 
 CLIENT = """
 Numidium.Services.RunService.EngineReady:Connect(function()
     local services = Numidium.Services
     local saves = services.SaveService
     local performance = services.PerformanceService
+    local capture = CAPTURE
     local frame = 0
     local elapsed = 0
     local entered = false
@@ -52,6 +55,18 @@ Numidium.Services.RunService.EngineReady:Connect(function()
             local camera = services.CameraService.CurrentCamera
             camera.Yaw = 1.57
             camera.Pitch = 0.12
+            if capture then
+                if frame >= 330 then
+                    camera.Yaw = 0
+                    camera.Pitch = 0.55
+                elseif frame >= 260 then
+                    camera.Yaw = 3.14
+                elseif frame >= 190 then
+                    camera.Yaw = 0
+                elseif frame >= 120 then
+                    camera.Pitch = -0.6
+                end
+            end
             elapsed += dt
             local pos = camera.Position
             local cell = tostring(math.floor(pos.X / 8192)) .. ',' .. tostring(math.floor(pos.Y / 8192))
@@ -63,9 +78,9 @@ Numidium.Services.RunService.EngineReady:Connect(function()
             local times = stats.FrameTimes
             if frame > 60 then
                 -- A completed present may be observed one update after a simulation stall.
-                print('STREAM_SAMPLE', frame, times[#times], stats.LocalSimulation, stats.Scene, stats.Compile)
+                print('STREAM_SAMPLE', frame, times[#times], stats.LocalSimulation, stats.Scene, stats.Compile, stats.GPU, stats.GPUMain)
             end
-            if elapsed >= DURATION then
+            if (capture and frame >= 395) or (not capture and elapsed >= DURATION) then
                 print('STREAM_DONE')
                 services.MenuService.Quit()
             end
@@ -98,23 +113,48 @@ fallback=Movies_Company_Logo,missing.bik
                       if line.startswith(("content=", "data=", "fallback-archive=")))
     (profile / "numidium.cfg").write_text(config, encoding="utf8")
     scripts = profile / "resources/vfs/scripts/numidium-v2"
-    startup = CLIENT.replace("DURATION", str(args.seconds)).replace("SNAPSHOT", json.dumps(args.snapshot, ensure_ascii=False))
+    startup = CLIENT.replace("DURATION", str(args.seconds)).replace("CAPTURE", str(args.capture_views).lower())
+    startup = startup.replace("SNAPSHOT", json.dumps(args.snapshot, ensure_ascii=False))
     (scripts / "startup.v2.lua").write_text(startup, encoding="utf8")
-    controls = scripts / "morrowind/player_controls.lua"
-    text = controls.read_text(encoding="utf8")
-    for old, new in (("Forward = forward,", "Forward = 1,"), ("Run = run,", "Run = true,")):
-        if text.count(old) != 1:
-            raise SystemExit(f"Unrecognized movement module at {old}")
-        text = text.replace(old, new)
-    controls.write_text(text, encoding="utf8")
+    if args.classic:
+        with (scripts / "world_ui.v2.lua").open("a", encoding="utf8") as world_ui:
+            world_ui.write("\nNumidium.Services.LightingService:SetProfile(nil)\n")
+    if not args.capture_views:
+        controls = scripts / "morrowind/player_controls.lua"
+        text = controls.read_text(encoding="utf8")
+        for old, new in (("Forward = forward,", "Forward = 1,"), ("Run = run,", "Run = true,")):
+            if text.count(old) != 1:
+                raise SystemExit(f"Unrecognized movement module at {old}")
+            text = text.replace(old, new)
+        controls.write_text(text, encoding="utf8")
     env = dict(os.environ, NUMIDIUM_DEBUG_LEVEL="INFO", NUMIDIUM_STREAM_PROFILE="1",
                TEMP=str(profile), TMP=str(profile))
+    frames = (90, 160, 230, 300, 370)
+    if args.capture_views:
+        env.update(NUMIDIUM_DEBUG_LEVEL="VERBOSE", NUMIDIUM_VSG_CAPTURE_WORLD_ONLY="1",
+                   NUMIDIUM_VSG_CAPTURE_FRAMES=",".join(map(str, frames)))
     log = output / "streaming.log"
     with log.open("w", encoding="utf8") as stream:
         subprocess.run([binary, "--replace=config", "--config", profile], cwd=profile, env=env,
                        stdout=stream, stderr=subprocess.STDOUT, timeout=args.seconds * 2 + 90, check=True)
     text = log.read_text(encoding="utf8", errors="replace")
     cells = re.findall(r"STREAM_CELL\s+([\d,-]+)\s+(\d+)", text)
+    if args.capture_views:
+        if not cells or "STREAM_DONE" not in text or " E] " in text:
+            raise SystemExit(f"Could not capture views. See {log}")
+        passes = re.findall(r"VSG effects: .*hdr=(\d)", text)
+        if not passes or int(passes[-1]) != int(not args.classic):
+            raise SystemExit(f"Unexpected HDR state {passes} in {log}")
+        print("HDR", passes[-1], "views", frames)
+        for frame in frames:
+            image = data / f"screenshots/vsg-ui-{frame}.bmp"
+            width, height, pixel = read_frame(image)
+            levels = [sum(pixel(x, y)) for x in range(width // 8, 7 * width // 8, 8)
+                      for y in range(height // 8, 7 * height // 8, 8)]
+            if max(levels) == min(levels):
+                raise SystemExit(f"Empty world image at frame {frame}")
+            shutil.copyfile(image, output / f"view-{frame}.bmp")
+        return
     if len(cells) < 2 or "STREAM_DONE" not in text or " E] " in text:
         raise SystemExit(f"Could not verify a crossing. See {log}")
     samples = [line.split("STREAM_SAMPLE\t")[1].split() for line in text.splitlines() if "STREAM_SAMPLE\t" in line]
@@ -126,6 +166,10 @@ fallback=Movies_Company_Logo,missing.bik
             percentiles = statistics.quantiles(values, n=100)
             print("sampled intervals", len(values), "median ms", round(statistics.median(values), 2),
                   "p95 ms", round(percentiles[94], 2), "p99 ms", round(percentiles[98], 2))
+    for i, name in ((5, "GPU"), (6, "GPU main")):
+        values = [float(row[i]) for row in samples if row[i] != "nil"]
+        if values:
+            print(name, "median ms", round(statistics.median(values), 2))
     for name in ("geometry reuse", "page buffer reuse", "page input bytes"):
         counts = re.findall(rf"VSG {name}: (\d+) of (\d+)", text)
         # Each alternating scenery branch needs an initial allocation.
@@ -145,7 +189,10 @@ if __name__ == "__main__":
     parser.add_argument("--world", type=uuid.UUID, required=True)
     parser.add_argument("--snapshot", default="Autosave")
     parser.add_argument("--seconds", type=int, default=16)
-    parser.add_argument("--check-reuse", action="store_true", help="Require repeated paged scenery updates")
+    parser.add_argument("--classic", action="store_true", help="Reset the lighting profile in the copied client")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--capture-views", action="store_true", help="Capture stationary views instead of timing travel")
+    modes.add_argument("--check-reuse", action="store_true", help="Require repeated paged scenery updates")
     options = parser.parse_args()
     root = Path(__file__).resolve().parents[1] / "ai-tests"
     root.mkdir(exist_ok=True)
