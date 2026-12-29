@@ -1468,14 +1468,21 @@ namespace NifOsg
                     });
         }
 
-        void handleNiGeometryData(const Nif::NiAVObject* nifNode, const Nif::Parent* parent, osg::Geometry* geometry,
-            osg::Node* parentNode, SceneUtil::CompositeStateSetUpdater* composite,
-            const std::vector<unsigned int>& boundTextures, int animflags)
+        void handleNiGeometry(const Nif::NiAVObject* nifNode, const Nif::Parent* parent, osg::Group* parentNode,
+            SceneUtil::CompositeStateSetUpdater* composite, const std::vector<unsigned int>& boundTextures,
+            int animflags)
         {
-            const Nif::NiGeometry* niGeometry = static_cast<const Nif::NiGeometry*>(nifNode);
+            assert(Nif::isTypeNiGeometry(nifNode->mRecordType));
+            const auto* niGeometry = static_cast<const Nif::NiGeometry*>(nifNode);
             const auto mesh = Nif::describeMesh(*niGeometry);
-            if (!mesh.mPositions.size())
+            if (!mesh.mPositions.size() || mesh.mPrimitives.empty())
                 return;
+            const auto actorMesh = [&] {
+                std::optional<unsigned> uv;
+                if (!boundTextures.empty())
+                    uv = boundTextures.front();
+                return Render::makeActorMesh(mesh, uv);
+            };
 
             for (unsigned int uvSet : boundTextures)
             {
@@ -1483,7 +1490,6 @@ namespace NifOsg
                     Log(Debug::Verbose) << "Out of bounds UV set " << uvSet << " on shape \"" << nifNode->mName
                                         << "\" in " << mFilename;
             }
-            SceneUtil::applyMesh(*geometry, mesh, boundTextures);
 
             // SceneUtil::Material properties are handled here for two reasons:
             // - if there are no vertex colors, we need to disable colorMode.
@@ -1496,30 +1502,15 @@ namespace NifOsg
             if (!niGeometry->mAlphaProperty.empty())
                 drawableProps.emplace_back(niGeometry->mAlphaProperty.getPtr());
             applyDrawableProperties(parentNode, drawableProps, composite, mesh.mColors.size() != 0, animflags);
-        }
 
-        void handleNiGeometry(const Nif::NiAVObject* nifNode, const Nif::Parent* parent, osg::Group* parentNode,
-            SceneUtil::CompositeStateSetUpdater* composite, const std::vector<unsigned int>& boundTextures,
-            int animflags)
-        {
-            assert(Nif::isTypeNiGeometry(nifNode->mRecordType));
-
-            osg::ref_ptr<osg::Geometry> geom(new osg::Geometry);
-            handleNiGeometryData(nifNode, parent, geom, parentNode, composite, boundTextures, animflags);
-            // If the record had no valid geometry data in it, early-out
-            if (geom->empty() || geom->getVertexArray() == nullptr)
-                return;
-
-            osg::ref_ptr<osg::Drawable> drawable = geom;
-
-            auto niGeometry = static_cast<const Nif::NiGeometry*>(nifNode);
+            osg::ref_ptr<osg::Drawable> drawable;
             if (!niGeometry->mSkin.empty())
             {
                 osg::ref_ptr<SceneUtil::RigGeometry> rig(new SceneUtil::RigGeometry);
-                rig->setSourceGeometry(geom);
-
                 const Nif::NiSkinInstance* skin = niGeometry->mSkin.getPtr();
-                rig->setSkin(Nif::describeSkin(*skin, geom->getVertexArray()->getNumElements()));
+                auto data = actorMesh();
+                data->mSkin = Nif::describeSkin(*skin, data->mPositions.size());
+                rig->setMesh(std::move(data));
 
                 drawable = rig;
 
@@ -1536,39 +1527,37 @@ namespace NifOsg
                 }
             }
 
-            for (Nif::NiTimeControllerPtr ctrl = nifNode->mController; !ctrl.empty(); ctrl = ctrl->mNext)
+            for (auto ctrl = nifNode->mController; !drawable && !ctrl.empty(); ctrl = ctrl->mNext)
             {
-                if (!ctrl->isActive())
+                if (!ctrl->isActive() || ctrl->mRecordType != Nif::RC_NiGeomMorpherController)
                     continue;
-                if (ctrl->mRecordType == Nif::RC_NiGeomMorpherController)
+                const auto* controller = static_cast<const Nif::NiGeomMorpherController*>(ctrl.getPtr());
+                if (controller->mData.empty())
+                    continue;
+                const auto& morphs = controller->mData->mMorphs;
+                if (morphs.empty() || morphs.front().mVertices.size() != mesh.mPositions.size())
+                    continue;
+
+                auto data = actorMesh();
+                for (const auto& morph : morphs)
                 {
-                    if (!niGeometry->mSkin.empty())
-                        continue;
-
-                    auto nimorphctrl = static_cast<const Nif::NiGeomMorpherController*>(ctrl.getPtr());
-                    if (nimorphctrl->mData.empty())
-                        continue;
-
-                    const std::vector<Nif::NiMorphData::MorphData>& morphs = nimorphctrl->mData.getPtr()->mMorphs;
-                    if (morphs.empty()
-                        || morphs[0].mVertices.size()
-                            != static_cast<const osg::Vec3Array*>(geom->getVertexArray())->size())
-                        continue;
-
-                    osg::ref_ptr<SceneUtil::MorphGeometry> morphGeom = new SceneUtil::MorphGeometry;
-                    morphGeom->setSourceGeometry(geom);
-                    for (unsigned int i = 0; i < morphs.size(); ++i)
-                        morphGeom->addMorphTarget(new osg::Vec3Array(static_cast<unsigned>(morphs[i].mVertices.size()),
-                                                      morphs[i].mVertices.data()),
-                            0.f);
-
-                    osg::ref_ptr<GeomMorpherController> morphctrl = new GeomMorpherController(nimorphctrl);
-                    setupController(ctrl.getPtr(), morphctrl, animflags);
-                    morphGeom->setUpdateCallback(morphctrl);
-
-                    drawable = morphGeom;
-                    break;
+                    auto& target = data->mMorphs.emplace_back();
+                    target.reserve(morph.mVertices.size());
+                    for (const auto& point : morph.mVertices)
+                        target.push_back(Misc::Convert::toGlm(point));
                 }
+                osg::ref_ptr<SceneUtil::MorphGeometry> face = new SceneUtil::MorphGeometry;
+                face->setMesh(std::move(data));
+                osg::ref_ptr<GeomMorpherController> callback = new GeomMorpherController(controller);
+                setupController(ctrl.getPtr(), callback, animflags);
+                face->setUpdateCallback(callback);
+                drawable = face;
+            }
+            if (!drawable)
+            {
+                osg::ref_ptr<osg::Geometry> geometry = new osg::Geometry;
+                SceneUtil::applyMesh(*geometry, mesh, boundTextures);
+                drawable = geometry;
             }
 
             drawable->setName(nifNode->mName);
@@ -1606,18 +1595,9 @@ namespace NifOsg
             else
                 triangleLists.push_back(&bsTriShape->mTriangles);
 
-            osg::ref_ptr<osg::Geometry> geometry(new osg::Geometry);
-            for (const auto* triangles : triangleLists)
-            {
-                if (triangles->empty())
-                    continue;
-                geometry->addPrimitiveSet(new osg::DrawElementsUShort(
-                    osg::PrimitiveSet::TRIANGLES, static_cast<unsigned>(triangles->size()), triangles->data()));
-            }
-            if (geometry->getNumPrimitiveSets() == 0)
+            if (std::none_of(triangleLists.begin(), triangleLists.end(), [](auto* list) { return !list->empty(); }))
                 return;
-
-            osg::ref_ptr<osg::Drawable> drawable = geometry;
+            osg::ref_ptr<osg::Drawable> drawable;
 
             // Some input geometry may not be used as is so it needs to be converted.
             // Normals, tangents and bitangents use a special normal map-like format not equivalent to snorm8 or
@@ -1662,17 +1642,6 @@ namespace NifOsg
             if (vertices.empty())
                 return;
 
-            geometry->setVertexArray(new osg::Vec3Array(static_cast<unsigned>(vertices.size()), vertices.data()));
-            if (!normals.empty())
-                geometry->setNormalArray(new osg::Vec3Array(static_cast<unsigned>(normals.size()), normals.data()),
-                    osg::Array::BIND_PER_VERTEX);
-            if (!colors.empty())
-                geometry->setColorArray(new osg::Vec4ubArray(static_cast<unsigned>(colors.size()), colors.data()),
-                    osg::Array::BIND_PER_VERTEX);
-            if (!uvlist.empty())
-                geometry->setTexCoordArray(0, new osg::Vec2Array(static_cast<unsigned>(uvlist.size()), uvlist.data()),
-                    osg::Array::BIND_PER_VERTEX);
-
             if (!bsTriShape->mSkin.empty()
                 && (bsTriShape->mSkin->mRecordType == Nif::RC_NiSkinInstance // SSE
                     || bsTriShape->mSkin->mRecordType == Nif::RC_BSDismemberSkinInstance // SSE
@@ -1680,12 +1649,27 @@ namespace NifOsg
                 && vertDesc->mFlags & Nif::BSVertexDesc::VertexAttribute::Skinned)
             {
                 osg::ref_ptr<SceneUtil::RigGeometry> rig(new SceneUtil::RigGeometry);
-                rig->setSourceGeometry(std::move(geometry));
+                auto mesh = std::make_shared<Render::Mesh>();
+                for (const auto& point : vertices)
+                    mesh->mPositions.push_back(Misc::Convert::toGlm(point));
+                for (const auto& normal : normals)
+                    mesh->mNormals.push_back(Misc::Convert::toGlm(normal));
+                for (const auto& uv : uvlist)
+                    mesh->mUV.push_back(Misc::Convert::toGlm(uv));
+                for (const auto& color : colors)
+                    mesh->mColors.push_back(glm::vec4(color.r(), color.g(), color.b(), color.a()) / 255.f);
+                Render::MeshView view;
+                view.mPositions.mBytes = std::as_bytes(std::span(mesh->mPositions));
+                for (const auto* list : triangleLists)
+                    view.mPrimitives.push_back({ Render::Topology::Triangles, *list });
+                const auto indices = Render::triangleIndices(view);
+                mesh->mIndices.assign(indices.begin(), indices.end());
+                auto& binding = mesh->mSkin.emplace();
 
                 auto handleRigBones = [&](const auto& skin, const auto& data) {
                     const Nif::NiAVObjectList& bones = skin.mBones;
-                    std::vector<SceneUtil::RigGeometry::BoneInfo> boneInfo(bones.size());
-                    std::vector<SceneUtil::RigGeometry::BoneWeights> influences(vertices.size());
+                    std::vector<Render::Skin::Bone> boneInfo(bones.size());
+                    std::vector<Render::Skin::Weights> influences(vertices.size());
                     for (std::size_t i = 0; i < bones.size(); ++i)
                     {
                         boneInfo[i].mName = Misc::StringUtils::lowerCase(bones[i].getPtr()->mName);
@@ -1704,10 +1688,10 @@ namespace NifOsg
                             influences[i].emplace_back(vert.mBoneIndices[j], weight);
                         }
                     }
-                    rig->setBoneInfo(std::move(boneInfo));
-                    rig->setInfluences(influences);
+                    binding.mBones = std::move(boneInfo);
+                    binding.setInfluences(influences);
                     if (const Nif::NiAVObject* rootBone = skin.mRoot.getPtr())
-                        rig->setRootBone(rootBone->mName);
+                        binding.mRootBone = rootBone->mName;
                 };
 
                 if (bsTriShape->mSkin->mRecordType != Nif::RC_BSSkinInstance) // SSE
@@ -1716,7 +1700,7 @@ namespace NifOsg
                         = static_cast<const Nif::NiSkinInstance&>(*bsTriShape->mSkin.getPtr());
                     const Nif::NiSkinData& data = *skin.mData.getPtr();
                     handleRigBones(skin, data);
-                    rig->setTransform(data.mTransform.toMatrix());
+                    binding.mTransform = data.mTransform.matrix();
                 }
                 else // FO4
                 {
@@ -1726,6 +1710,7 @@ namespace NifOsg
                     handleRigBones(skin, data);
                 }
 
+                rig->setMesh(std::move(mesh));
                 drawable = rig;
 
                 // FO4 subsegment user slots 100-102 are dismemberment caps.
@@ -1741,6 +1726,29 @@ namespace NifOsg
                     if (isCap) // TODO: Handle actual dismemberment.
                         drawable->setNodeMask(Loader::getHiddenNodeMask());
                 }
+            }
+            else
+            {
+                osg::ref_ptr<osg::Geometry> geometry(new osg::Geometry);
+                for (const auto* triangles : triangleLists)
+                {
+                    if (triangles->empty())
+                        continue;
+                    geometry->addPrimitiveSet(new osg::DrawElementsUShort(
+                        osg::PrimitiveSet::TRIANGLES, static_cast<unsigned>(triangles->size()), triangles->data()));
+                }
+                geometry->setVertexArray(new osg::Vec3Array(static_cast<unsigned>(vertices.size()), vertices.data()));
+                if (!normals.empty())
+                    geometry->setNormalArray(new osg::Vec3Array(static_cast<unsigned>(normals.size()), normals.data()),
+                        osg::Array::BIND_PER_VERTEX);
+                if (!colors.empty())
+                    geometry->setColorArray(new osg::Vec4ubArray(static_cast<unsigned>(colors.size()), colors.data()),
+                        osg::Array::BIND_PER_VERTEX);
+                if (!uvlist.empty())
+                    geometry->setTexCoordArray(0,
+                        new osg::Vec2Array(static_cast<unsigned>(uvlist.size()), uvlist.data()),
+                        osg::Array::BIND_PER_VERTEX);
+                drawable = geometry;
             }
 
             std::vector<const Nif::NiProperty*> drawableProps;

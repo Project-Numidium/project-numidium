@@ -38,6 +38,8 @@
 #include <components/vfs/pathutil.hpp>
 #include <components/vfs/recursivedirectoryiterator.hpp>
 
+#include <components/misc/convert.hpp>
+#include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/keyframe.hpp>
 #include <components/sceneutil/lightcommon.hpp>
 #include <components/sceneutil/lightmanager.hpp>
@@ -215,28 +217,6 @@ namespace
 
         return 0.0f;
     }
-
-    class GetExtendedBonesVisitor : public osg::NodeVisitor
-    {
-    public:
-        GetExtendedBonesVisitor()
-            : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
-        {
-        }
-
-        void apply(osg::Node& node) override
-        {
-            if (SceneUtil::hasUserDescription(&node, "CustomBone"))
-            {
-                mFoundBones.emplace_back(&node, node.getParent(0));
-                return;
-            }
-
-            traverse(node);
-        }
-
-        std::vector<std::pair<osg::Node*, osg::Group*>> mFoundBones;
-    };
 
     class RemoveFinishedCallbackVisitor : public SceneUtil::RemoveVisitor
     {
@@ -534,7 +514,6 @@ namespace MWRender
         const MWWorld::Ptr& ptr, osg::ref_ptr<osg::Group> parentNode, Resource::ResourceSystem* resourceSystem)
         : mInsert(std::move(parentNode))
         , mSkeleton(nullptr)
-        , mNodeMapCreated(false)
         , mPtr(ptr)
         , mResourceSystem(resourceSystem)
         , mAccumulate(1.f, 1.f, 0.f)
@@ -581,7 +560,7 @@ namespace MWRender
     }
 
     // controllerName is used for Collada animated deforming models
-    size_t Animation::detectBlendMask(const osg::Node* node, const std::string& controllerName) const
+    size_t Animation::detectBlendMask(size_t joint, const std::string& controllerName) const
     {
         static const std::string_view sBlendMaskRoots[sNumBlendMasks] = {
             "", /* Lower body / character root */
@@ -590,18 +569,16 @@ namespace MWRender
             "Bip01 R Clavicle", /* Right arm */
         };
 
-        while (node != mObjectRoot)
+        while (joint != Render::NoParent)
         {
-            const std::string& name = node->getName();
+            const auto& name = (*mRig)[joint].mName;
             for (size_t i = 1; i < sNumBlendMasks; i++)
             {
                 if (name == sBlendMaskRoots[i] || controllerName == sBlendMaskRoots[i])
                     return i;
             }
 
-            assert(node->getNumParents() > 0);
-
-            node = node->getParent(0);
+            joint = (*mRig)[joint].mParent;
         }
 
         return 0;
@@ -680,9 +657,7 @@ namespace MWRender
                 continue;
             }
 
-            osg::Node* node = found->second;
-
-            size_t blendMask = detectBlendMask(node, it->second->getName());
+            const size_t blendMask = detectBlendMask(mRig->find(bonename), it->second->getName());
 
             // clone the controller, because each Animation needs its own ControllerSource
             osg::ref_ptr<SceneUtil::KeyframeController> cloned
@@ -1045,20 +1020,11 @@ namespace MWRender
 
     const Animation::NodeMap& Animation::getNodeMap() const
     {
-        if (!mNodeMapCreated && mObjectRoot)
+        if (!mRig && mObjectRoot)
         {
-            // If the base of this animation is an osgAnimation, we should map the bones not matrix transforms
-            if (mRequiresBoneMap)
-            {
-                SceneUtil::NodeMapVisitorBoneOnly visitor(mNodeMap);
-                mObjectRoot->accept(visitor);
-            }
-            else
-            {
-                SceneUtil::NodeMapVisitor visitor(mNodeMap);
-                mObjectRoot->accept(visitor);
-            }
-            mNodeMapCreated = true;
+            auto bindings = SceneUtil::indexJoints(*mObjectRoot, mRequiresBoneMap);
+            mNodeMap = SceneUtil::mapJoints(bindings);
+            mRig = std::make_unique<Render::Rig>(std::move(bindings.mRig));
         }
         return mNodeMap;
     }
@@ -1457,24 +1423,8 @@ namespace MWRender
     void loadBonesFromFile(
         osg::ref_ptr<osg::Node>& baseNode, VFS::Path::NormalizedView model, Resource::ResourceSystem* resourceSystem)
     {
-        const osg::Node* node = resourceSystem->getSceneManager()->getTemplate(model).get();
-        osg::ref_ptr<osg::Node> sheathSkeleton(
-            const_cast<osg::Node*>(node)); // const-trickery required because there is no const version of NodeVisitor
-
-        GetExtendedBonesVisitor getBonesVisitor;
-        sheathSkeleton->accept(getBonesVisitor);
-        for (auto& nodePair : getBonesVisitor.mFoundBones)
-        {
-            SceneUtil::FindByNameVisitor findVisitor(nodePair.second->getName());
-            baseNode->accept(findVisitor);
-
-            osg::Group* sheathParent = findVisitor.mFoundNode;
-            if (sheathParent)
-            {
-                osg::Node* copy = static_cast<osg::Node*>(nodePair.first->clone(osg::CopyOp::DEEP_COPY_NODES));
-                sheathParent->addChild(copy);
-            }
-        }
+        const auto source = resourceSystem->getSceneManager()->getTemplate(model);
+        SceneUtil::injectBones(*baseNode, *source, "CustomBone");
     }
 
     void injectCustomBones(
@@ -1516,9 +1466,7 @@ namespace MWRender
                     injectCustomBones(created, model, resourceSystem);
                 }
 
-                SceneUtil::CleanObjectRootVisitor removeDrawableVisitor;
-                created->accept(removeDrawableVisitor);
-                removeDrawableVisitor.remove();
+                SceneUtil::stripSkin(*created);
 
                 cache.insert(std::make_pair(model, created));
 
@@ -1557,7 +1505,8 @@ namespace MWRender
         mSkeleton = nullptr;
 
         mNodeMap.clear();
-        mNodeMapCreated = false;
+        mRig.reset();
+        mNifRecordIndexToNodePath.clear();
         mActiveControllers.clear();
         mAccumRoot = nullptr;
         mAccumCtrl = nullptr;
@@ -1642,9 +1591,7 @@ namespace MWRender
 
         if (isCreature)
         {
-            SceneUtil::RemoveTriBipVisitor removeTriBipVisitor;
-            mObjectRoot->accept(removeTriBipVisitor);
-            removeTriBipVisitor.remove();
+            SceneUtil::removeDrawables(*mObjectRoot, "tri bip");
         }
 
         if (!mLightListCallback)
@@ -1867,8 +1814,7 @@ namespace MWRender
         const osg::Node* node = getNode(name);
         if (node == nullptr)
             return std::nullopt;
-        // Never empty: a node without parents still yields the path to itself
-        return osg::computeLocalToWorld(node->getParentalNodePaths()[0]);
+        return Misc::Convert::toOsg(glm::mat4(SceneUtil::actorTransform(*node)));
     }
 
     std::optional<osg::Matrixf> Animation::getHeadWorldTransform() const

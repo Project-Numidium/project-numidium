@@ -8,6 +8,7 @@
 #include <osg/ValueObject>
 
 #include <components/debug/debuglog.hpp>
+#include <components/misc/convert.hpp>
 #include <components/misc/rng.hpp>
 #include <components/nif/data.hpp>
 #include <components/sceneutil/morphgeometry.hpp>
@@ -26,7 +27,7 @@ namespace
 
         void apply(osg::Node& node) override
         {
-            if (mGeometry)
+            if (mGeometry || mMesh)
                 return;
 
             traverse(node);
@@ -36,12 +37,12 @@ namespace
         {
             if (auto morph = dynamic_cast<SceneUtil::MorphGeometry*>(&drawable))
             {
-                mGeometry = morph->getSourceGeometry();
+                mMesh = morph->mesh();
                 return;
             }
             else if (auto rig = dynamic_cast<SceneUtil::RigGeometry*>(&drawable))
             {
-                mGeometry = rig->getSourceGeometry();
+                mMesh = rig->mesh();
                 return;
             }
 
@@ -51,6 +52,7 @@ namespace
         void apply(osg::Geometry& geometry) override { mGeometry = &geometry; }
 
         osg::Geometry* mGeometry;
+        std::shared_ptr<const Render::Mesh> mMesh;
     };
 
     class LocalToWorldAccumulator : public osg::NodeVisitor
@@ -471,6 +473,7 @@ namespace NifOsg
         osg::Matrix emitterToPs = ltw * worldToPs;
 
         osg::ref_ptr<osg::Vec3Array> geometryVertices = nullptr;
+        std::shared_ptr<const Render::Mesh> emitterMesh;
 
         const bool useGeometryEmitter = mFlags & Nif::NiParticleSystemController::BSPArrayController_AtVertex;
 
@@ -508,6 +511,7 @@ namespace NifOsg
                     FindFirstGeometry geometryVisitor;
                     visitor.mFound->accept(geometryVisitor);
 
+                    emitterMesh = geometryVisitor.mMesh;
                     if (geometryVisitor.mGeometry)
                     {
                         if (auto* vertices = dynamic_cast<osg::Vec3Array*>(geometryVisitor.mGeometry->getVertexArray()))
@@ -545,7 +549,8 @@ namespace NifOsg
 
         emitterToPs.orthoNormalize(emitterToPs);
 
-        if (useGeometryEmitter && (!geometryVertices.valid() || geometryVertices->empty()))
+        if (useGeometryEmitter && (!geometryVertices.valid() || geometryVertices->empty())
+            && (!emitterMesh || emitterMesh->mPositions.empty()))
             return;
 
         for (int i = 0; i < n; ++i)
@@ -554,7 +559,16 @@ namespace NifOsg
             if (particle)
             {
                 if (useGeometryEmitter)
-                    particle->setPosition((*geometryVertices)[Misc::Rng::rollDice(geometryVertices->getNumElements())]);
+                {
+                    if (emitterMesh)
+                    {
+                        const auto& points = emitterMesh->mPositions;
+                        particle->setPosition(Misc::Convert::toOsg(points[Misc::Rng::rollDice(points.size())]));
+                    }
+                    else
+                        particle->setPosition(
+                            (*geometryVertices)[Misc::Rng::rollDice(geometryVertices->getNumElements())]);
+                }
                 else if (mPlacer)
                     mPlacer->place(particle);
 

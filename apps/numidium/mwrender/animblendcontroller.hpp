@@ -79,7 +79,6 @@ namespace MWRender
     private:
         osg::Quat mBlendStartRot;
         osg::Vec3f mBlendStartTrans;
-        float mBlendStartScale = 0.0f;
     };
 
     class BoneAnimBlendController : public SceneUtil::NodeCallback<BoneAnimBlendController, osgAnimation::Bone*>,

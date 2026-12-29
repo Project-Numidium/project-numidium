@@ -25,6 +25,11 @@
 #include <unordered_set>
 #include <vector>
 
+namespace Render
+{
+    class Rig;
+}
+
 namespace ESM
 {
     struct Light;
@@ -217,7 +222,7 @@ namespace MWRender
         std::shared_ptr<AnimationTime> mAnimationTimePtr[sNumBlendMasks];
 
         mutable NodeMap mNodeMap;
-        mutable bool mNodeMapCreated;
+        mutable std::unique_ptr<Render::Rig> mRig;
 
         MWWorld::Ptr mPtr;
 
@@ -263,7 +268,7 @@ namespace MWRender
          */
         void resetActiveGroups();
 
-        size_t detectBlendMask(const osg::Node* node, const std::string& controllerName) const;
+        size_t detectBlendMask(size_t joint, const std::string& controllerName) const;
 
         /* Updates the position of the accum root node for the given time, and
          * returns the wanted movement vector from the previous time. */

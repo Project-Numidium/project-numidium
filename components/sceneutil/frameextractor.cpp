@@ -182,7 +182,6 @@ namespace SceneUtil
             bool mProcessor = false;
             osg::ref_ptr<osg::Geometry> mGeometry;
             osg::ref_ptr<const osg::StateSet> mState, mMeshState;
-            std::vector<float> mWeights;
 
             Binding(osg::Node& source, Render::SceneNode& node)
                 : mSource(&source)
@@ -201,11 +200,7 @@ namespace SceneUtil
             {
                 if (mParticles)
                     node.mParticles = std::make_unique<std::vector<Render::Particle>>();
-                if (mRig)
-                    mGeometry = mRig->getSourceGeometry();
-                else if (mMorph)
-                    mGeometry = mMorph->getSourceGeometry();
-                else if (auto* holder = dynamic_cast<RigGeometryHolder*>(&source))
+                if (auto* holder = dynamic_cast<RigGeometryHolder*>(&source))
                     mGeometry = holder->getSourceRigGeometry().get();
                 else
                     mGeometry = source.asGeometry();
@@ -213,24 +208,19 @@ namespace SceneUtil
 
             void bindMesh(Render::SceneNode& node, bool positionsOnly = false)
             {
-                auto data = mesh(*mGeometry, positionsOnly);
-                if (!data)
-                    return;
-                if (mRig || mMorph)
-                    node.mDeformation = std::make_unique<Render::Deformation>();
                 if (mRig)
-                {
-                    data->mSkin = mRig->skin();
-                    node.mDeformation->mPose.resize(data->mSkin->mBones.size());
-                }
+                    node.mMesh = mRig->mesh();
+                else if (mMorph)
+                    node.mMesh = mMorph->mesh();
+                else if (mGeometry)
+                    node.mMesh = mesh(*mGeometry, positionsOnly);
+                if (!node.mMesh || !(mRig || mMorph))
+                    return;
+                node.mDeformation = std::make_unique<Render::Deformation>();
+                if (mRig)
+                    node.mDeformation->mPose.resize(node.mMesh->mSkin->mBones.size());
                 if (mMorph)
-                {
-                    auto& streams = *node.mDeformation;
-                    streams.mPositions = data->mPositions;
-                    for (auto& target : mMorph->getMorphTargetList())
-                        copy(streams.mMorphs.emplace_back(), target.getOffsets());
-                }
-                node.mMesh = std::move(data);
+                    node.mDeformation->mPositions = node.mMesh->mPositions;
             }
 
             void refresh(Render::SceneNode& node, unsigned frame, unsigned mask)
@@ -238,7 +228,7 @@ namespace SceneUtil
                 node.mMask = mSource->getNodeMask();
                 if (!(node.mMask & mask))
                     return;
-                if (mGeometry && !node.mMesh)
+                if ((mGeometry || mRig || mMorph) && !node.mMesh)
                     bindMesh(node);
                 if (mLight)
                     node.mLight = Render::PointLight{ toGlm(mLight->getLight(0)->getDiffuse()), mLight->getRadius() };
@@ -290,12 +280,7 @@ namespace SceneUtil
                 if (mRig && node.mDeformation)
                     node.mLocal = glm::dmat4(mRig->pose(node.mDeformation->mPose, frame));
                 if (mMorph && node.mDeformation)
-                {
-                    mWeights.clear();
-                    for (const auto& target : mMorph->getMorphTargetList())
-                        mWeights.push_back(target.getWeight());
-                    node.mDeformation->morph(mWeights);
-                }
+                    node.mDeformation->morph(*node.mMesh, mMorph->weights());
             }
         };
 
@@ -440,8 +425,6 @@ namespace SceneUtil
                 }
                 Render::SceneNode node;
                 Binding binding(source, node);
-                if (!binding.mGeometry)
-                    return;
                 binding.bindMesh(node, true);
                 if (!node.mMesh || node.mMesh->mIndices.empty())
                     return;

@@ -8,6 +8,7 @@
 
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
+#include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/material.hpp>
 #include <components/sceneutil/visitor.hpp>
 
@@ -107,9 +108,7 @@ namespace CSVRender
 
         mBaseNode->accept(matMapper);
 
-        SceneUtil::NodeMap sceneNodes;
-        SceneUtil::NodeMapVisitor nodeMapper(sceneNodes);
-        mBaseNode->accept(nodeMapper);
+        const auto sceneNodes = SceneUtil::mapJoints(SceneUtil::indexJoints(*mBaseNode));
 
         mMarkerNodes.insert(sceneNodes.begin(), sceneNodes.end());
 

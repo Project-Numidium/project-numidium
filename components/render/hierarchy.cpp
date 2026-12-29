@@ -1,6 +1,7 @@
 #include "hierarchy.hpp"
 
 #include <cmath>
+#include <cstring>
 
 namespace Render
 {
@@ -24,6 +25,25 @@ namespace Render
             }
         }
         return indices;
+    }
+
+    std::shared_ptr<Mesh> makeActorMesh(const MeshView& view, std::optional<unsigned> uvSet)
+    {
+        const auto copy = []<class T, size_t N>(std::vector<T>& out, FloatStream<N> stream) {
+            static_assert(sizeof(T) == N * sizeof(float) && std::is_trivially_copyable_v<T>);
+            out.resize(stream.size());
+            if (!out.empty())
+                std::memcpy(out.data(), stream.mBytes.data(), out.size() * sizeof(T));
+        };
+        auto mesh = std::make_shared<Mesh>();
+        const auto indices = triangleIndices(view);
+        mesh->mIndices.assign(indices.begin(), indices.end());
+        copy(mesh->mPositions, view.mPositions);
+        copy(mesh->mNormals, view.mNormals);
+        copy(mesh->mColors, view.mColors);
+        if (uvSet && !view.mTexCoords.empty())
+            copy(mesh->mUV, view.mTexCoords[*uvSet < view.mTexCoords.size() ? *uvSet : 0]);
+        return mesh;
     }
 
     void Surface::inherit(const Surface& child)
@@ -57,13 +77,13 @@ namespace Render
         return result;
     }
 
-    void Deformation::morph(std::span<const float> weights)
+    void Deformation::morph(const Mesh& mesh, std::span<const float> weights)
     {
-        if (mMorphs.empty() || mMorphs.front().size() != mPositions.size())
+        if (mesh.mMorphs.empty() || mesh.mMorphs.front().size() != mesh.mPositions.size())
             return;
-        mPositions = mMorphs.front();
-        for (size_t i = 1; i < std::min(mMorphs.size(), weights.size()); ++i)
-            applyMorph(mPositions, mMorphs[i], weights[i]);
+        mPositions = mesh.mMorphs.front();
+        for (size_t i = 1; i < std::min(mesh.mMorphs.size(), weights.size()); ++i)
+            applyMorph(mPositions, mesh.mMorphs[i], weights[i]);
     }
 
     static std::vector<MeshHit> intersect(
@@ -83,14 +103,9 @@ namespace Render
             if (mesh.mSkin && streams)
             {
                 // Match the shader's weighted matrices, including vertices without any influences.
-                for (const auto& [weights, vertices] : mesh.mSkin->mInfluences)
-                {
-                    glm::mat4 skin(0.f);
-                    for (auto [joint, weight] : weights)
-                        skin += streams->mPose.at(joint) * weight;
-                    for (auto vertex : vertices)
-                        points.at(vertex) = glm::vec3(skin * glm::vec4(positions.at(vertex), 1.f));
-                }
+                mesh.mSkin->deform(streams->mPose, [&](auto vertex, const glm::mat4& skin) {
+                    points.at(vertex) = glm::vec3(skin * glm::vec4(positions.at(vertex), 1.f));
+                });
             }
             for (auto& point : points)
                 point = glm::dvec3(world * glm::dvec4(point, 1.));

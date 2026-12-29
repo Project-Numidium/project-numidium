@@ -15,15 +15,19 @@
 #include <components/render/image.hpp>
 #include <components/resource/errormarker.hpp>
 #include <components/resource/imagemanager.hpp>
+#include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/colladascene.hpp>
 #include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/frameextractor.hpp>
 #include <components/sceneutil/lightcommon.hpp>
 #include <components/sceneutil/material.hpp>
+#include <components/sceneutil/morphgeometry.hpp>
 #include <components/sceneutil/positionattitudetransform.hpp>
 #include <components/sceneutil/renderdata.hpp>
+#include <components/sceneutil/riggeometry.hpp>
 #include <components/sceneutil/riggeometryosgaextension.hpp>
 #include <components/sceneutil/sharedstate.hpp>
+#include <components/sceneutil/skeleton.hpp>
 #include <components/sceneutil/visitor.hpp>
 #include <components/settings/sanitizerimpl.hpp>
 #include <components/settings/settings.hpp>
@@ -42,6 +46,7 @@
 #include <osg/Geometry>
 #include <osg/Image>
 #include <osg/Switch>
+#include <osgUtil/UpdateVisitor>
 
 #include <fstream>
 #include <iostream>
@@ -55,6 +60,137 @@ namespace
     {
         if (!ok)
             throw std::runtime_error(message);
+    }
+
+    void checkRig()
+    {
+        Render::Rig rig;
+        rig.add({ "root", Render::NoParent });
+        rig.add({ "arm", 0 });
+        rig.add({ "hand", 1 });
+        rig.add({ "HAND", 0 });
+        rig.add({ "other", Render::NoParent });
+        Render::RigPose pose;
+        pose.reset(rig);
+        check(pose.bind(rig, "Hand") == 2 && !pose.matrix(pose.bind(rig, "absent")), "Joint lookup");
+        int samples = 0;
+        const auto sample = [&](size_t i) {
+            ++samples;
+            glm::mat4 matrix(1.f);
+            matrix[3].x = float(i + 1);
+            if (i == 0)
+                matrix[0].x = 2.f;
+            return matrix;
+        };
+        pose.update(rig, 0, sample);
+        pose.update(rig, 0, sample);
+        check(samples == 3 && (*pose.matrix(2))[3].x == 11, "Pose order, frame zero or unused joint sampled");
+        pose.bind(rig, "other");
+        pose.update(rig, 0, sample);
+        check((*pose.matrix(4))[3].x == 5, "Same-frame attachment was not sampled");
+        pose.reset(rig);
+        pose.bind(rig, "arm");
+        samples = 0;
+        pose.update(rig, 0, sample);
+        check(samples == 2, "Reset retained a detached joint");
+
+        const auto key = Render::blendKey({ glm::vec3(8), std::nullopt, 0.f }, {}, { 1., 0., 0., 0. }, .25f);
+        check(key.mTranslation == glm::vec3(2) && !key.mRotation && key.mScale == 0.f, "Partial animation channels");
+        const auto offset = Render::attachmentOffset({ 2, 3, 4 }, { 1, 0, 0, 0 }, true);
+        check(offset * glm::vec4(1, 0, 0, 1) == glm::vec4(1, 3, 4, 1), "Mirrored attachment offset");
+        const Render::Part parts[] = { { "base", Render::NoParent, false }, { "Foot", 0, false },
+            { "Tri Foot01", 1, true }, { "foot02", 1, true }, { "Tri Hand", 0, true }, { "Foot rigid", 0, false },
+            { "TRI Foot03", 0, true } };
+        check(Render::selectParts(parts, "fOOt", "tri ") == std::vector<size_t>{ 1, 6 }, "Skin group selection");
+    }
+
+    void checkSkinBinding()
+    {
+        osg::ref_ptr<SceneUtil::Skeleton> actor = new SceneUtil::Skeleton;
+        osg::ref_ptr<osg::MatrixTransform> parent = new osg::MatrixTransform(osg::Matrix::translate(2., 0., 0.));
+        osg::ref_ptr<osg::MatrixTransform> hand = new osg::MatrixTransform(osg::Matrix::translate(1., 0., 0.));
+        hand->setName("Hand");
+        parent->addChild(hand);
+        actor->addChild(parent);
+        check(SceneUtil::actorTransform(*hand)[3].x == 3. && SceneUtil::findGroup(*actor, "hand") == hand.get(),
+            "Attachment endpoint");
+        hand->setReferenceFrame(osg::Transform::ABSOLUTE_RF);
+        check(SceneUtil::actorTransform(*hand)[3].x == 1., "Absolute attachment transform");
+        hand->setReferenceFrame(osg::Transform::RELATIVE_RF);
+
+        auto mesh = std::make_shared<Render::Mesh>();
+        mesh->mPositions = { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } };
+        mesh->mIndices = { 0, 1, 2 };
+        osg::ref_ptr<SceneUtil::RigGeometry> part = new SceneUtil::RigGeometry;
+        Render::Skin skin;
+        skin.mBones.push_back({ "HAND", { {}, 2.f } });
+        skin.setInfluences({ { { 0, 1.f } }, { { 0, 1.f } }, { { 0, 1.f } } });
+        mesh->mSkin = std::move(skin);
+        part->setMesh(mesh);
+        actor->addChild(part);
+
+        osgUtil::UpdateVisitor update;
+        update.setTraversalNumber(1);
+        actor->accept(update);
+        SceneUtil::SceneBinding binding;
+        binding.setRoot(*actor);
+        const auto verify = [&](float x) {
+            bool found = false;
+            binding.update(1).traverse([&](size_t, Render::ScenePath path, const glm::dmat4&) {
+                if (const auto& streams = path.back()->mDeformation)
+                {
+                    check(path.back()->mMesh == mesh, "Skin mesh was copied");
+                    check(streams->mPose.at(0)[3].x == x, "Skin retained a stale pose");
+                    found = true;
+                }
+            });
+            check(found, "No attached skin");
+            const auto hits = SceneUtil::querySegment(*actor, { x + .2, .2, 1. }, { x + .2, .2, -1. }, ~0u, 1);
+            check(hits.size() == 1 && hits.front().mPath.back() == part.get(), "Deformed skin pick");
+        };
+        verify(3.f);
+        actor->removeChild(parent);
+        osg::ref_ptr<osg::MatrixTransform> replacement = new osg::MatrixTransform(osg::Matrix::translate(9., 0., 0.));
+        replacement->setName("Hand");
+        actor->addChild(replacement);
+        actor->accept(update);
+        verify(9.f);
+        check(mesh->mPositions.front() == glm::vec3(0), "Skinning changed the template");
+
+        osg::ref_ptr<SceneUtil::Skeleton> other = new SceneUtil::Skeleton;
+        hand->setMatrix(osg::Matrix::translate(16., 0., 0.));
+        parent->removeChild(hand);
+        other->addChild(hand);
+        actor->removeChild(part);
+        other->addChild(part);
+        actor = other;
+        binding.setRoot(*actor);
+        actor->accept(update);
+        verify(16.f);
+    }
+
+    void checkFaceBinding()
+    {
+        auto mesh = std::make_shared<Render::Mesh>();
+        mesh->mPositions = { { 1, 2, 3 }, { 2, 3, 4 }, { 0, 0, 0 } };
+        mesh->mIndices = { 0, 1, 2 };
+        mesh->mMorphs = { mesh->mPositions, { { 0, 0, 4 } } };
+        osg::ref_ptr<SceneUtil::MorphGeometry> face = new SceneUtil::MorphGeometry;
+        face->setMesh(mesh);
+        osg::ref_ptr<SceneUtil::MorphGeometry> copy = new SceneUtil::MorphGeometry(*face, osg::CopyOp::SHALLOW_COPY);
+        face->setWeight(1, .5f);
+        check(copy->weights()[1] == 0.f && copy->mesh() == mesh, "Cloned face lost shared mesh or private weights");
+        check(face->getBoundingBox().zMax() == 7.f, "Morph bounds");
+        SceneUtil::SceneBinding binding;
+        binding.setRoot(*face);
+        const auto vertex = [&](unsigned frame) {
+            const auto& root = binding.update(frame).mNodes.front();
+            check(root.mMesh == mesh && root.mDeformation, "Missing native morph mesh");
+            return root.mDeformation->mPositions.front();
+        };
+        check(vertex(1).z == 5.f, "Animated morph");
+        face->setWeight(1, 0.f);
+        check(vertex(2).z == 3.f, "Morph reset");
     }
 
     void checkMarkers(const std::filesystem::path& selection)
@@ -84,9 +220,7 @@ namespace
             "VSG export lost marker transforms");
         std::filesystem::remove(path);
 #endif
-        SceneUtil::NodeMap nodes;
-        SceneUtil::NodeMapVisitor collect(nodes);
-        marker->accept(collect);
+        const auto nodes = SceneUtil::mapJoints(SceneUtil::indexJoints(*marker));
         for (const auto* group : { "unitArrows", "moveMarkers", "scaleMarkers", "rotateMarkers" })
             check(nodes.contains(group), "Missing marker group");
         for (const auto* suffix : { "_Axis", "_Wall", "_Axis_Scale", "_Wall_Scale", "_Axis_Rot" })
@@ -592,6 +726,9 @@ int main(int argc, char** argv)
         checkImages();
         checkCollada();
         checkSceneBinding();
+        checkRig();
+        checkSkinBinding();
+        checkFaceBinding();
         checkSharedState();
         checkFrameHistory();
         checkMesh();

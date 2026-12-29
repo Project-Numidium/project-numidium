@@ -108,10 +108,12 @@ namespace
         check(rejected, "Accepted scene cycle");
         Render::Deformation deformation;
         deformation.mPositions.resize(1);
-        deformation.mMorphs = { { { 0, 1, 0 } }, { { 1, 2, 3 } } };
-        deformation.morph(std::array{ 1.f, .5f });
+        Render::Mesh face;
+        face.mPositions = deformation.mPositions;
+        face.mMorphs = { { { 0, 1, 0 } }, { { 1, 2, 3 } } };
+        deformation.morph(face, std::array{ 1.f, .5f });
         check(deformation.mPositions.front() == glm::vec3(.5f, 2.f, 1.5f), "Morph offsets");
-        deformation.morph(std::array{ 1.f, 0.f });
+        deformation.morph(face, std::array{ 1.f, 0.f });
         check(deformation.mPositions.front() == glm::vec3(0, 1, 0), "Morph reset");
     }
 

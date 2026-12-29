@@ -12,6 +12,7 @@
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
 
+#include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/attach.hpp>
 #include <components/sceneutil/lightcommon.hpp>
 #include <components/sceneutil/lightmanager.hpp>
@@ -69,16 +70,11 @@ namespace MWRender
     PartHolderPtr ActorAnimation::attachMesh(
         VFS::Path::NormalizedView model, std::string_view bonename, const osg::Vec4f* glowColor)
     {
-        osg::Group* parent = getBoneByName(bonename);
-        if (!parent)
-            return nullptr;
-
-        osg::ref_ptr<osg::Node> instance = mResourceSystem->getSceneManager()->getInstance(model, parent);
-
-        const NodeMap& nodeMap = getNodeMap();
-        NodeMap::const_iterator found = nodeMap.find(bonename);
-        if (found == nodeMap.end())
+        const auto& nodes = getNodeMap();
+        const auto found = nodes.find(bonename);
+        if (found == nodes.end())
             return {};
+        auto instance = mResourceSystem->getSceneManager()->getInstance(model, found->second);
 
         if (glowColor != nullptr)
             mGlowUpdater = SceneUtil::addEnchantedGlow(instance, mResourceSystem, *glowColor);
@@ -148,11 +144,8 @@ namespace MWRender
         const VFS::Path::Normalized holsteredName(addSuffixBeforeExtension(mesh, "_sh"));
         if (mResourceSystem->getVFS()->exists(holsteredName))
         {
-            osg::ref_ptr<osg::Node> shieldTemplate = mResourceSystem->getSceneManager()->getInstance(holsteredName);
-            SceneUtil::FindByNameVisitor findVisitor("Bip01 Sheath");
-            shieldTemplate->accept(findVisitor);
-            osg::ref_ptr<osg::Node> sheathNode = findVisitor.mFoundNode;
-            if (!sheathNode)
+            const auto shieldTemplate = mResourceSystem->getSceneManager()->getTemplate(holsteredName);
+            if (!SceneUtil::findGroup(*shieldTemplate, "Bip01 Sheath"))
                 return std::string();
         }
 
@@ -167,9 +160,7 @@ namespace MWRender
             MWMechanics::CreatureStats& stats = cls.getCreatureStats(mPtr);
             if (cls.hasInventoryStore(mPtr) && stats.getDrawState() == MWMechanics::DrawState::Nothing)
             {
-                SceneUtil::FindByNameVisitor findVisitor("Bip01 AttachShield");
-                mObjectRoot->accept(findVisitor);
-                if (findVisitor.mFoundNode)
+                if (SceneUtil::findGroup(*mObjectRoot, "Bip01 AttachShield"))
                 {
                     const MWWorld::InventoryStore& inv = cls.getInventoryStore(mPtr);
                     const MWWorld::ConstContainerStoreIterator shield
@@ -234,9 +225,7 @@ namespace MWRender
         if (!mHolsteredShield)
             return;
 
-        SceneUtil::FindByNameVisitor findVisitor("Bip01 Sheath");
-        mHolsteredShield->getNode()->accept(findVisitor);
-        osg::Group* shieldNode = findVisitor.mFoundNode;
+        osg::Group* shieldNode = SceneUtil::findGroup(*mHolsteredShield->getNode(), "Bip01 Sheath");
 
         // If mesh author declared an empty sheath node, use transformation from this node, but use the common shield
         // mesh. This approach allows to tweak shield position without need to store the whole shield mesh in the _sh
@@ -286,10 +275,7 @@ namespace MWRender
         if (!mObjectRoot)
             return nullptr;
 
-        SceneUtil::FindByNameVisitor findVisitor(boneName);
-        mObjectRoot->accept(findVisitor);
-
-        return findVisitor.mFoundNode;
+        return SceneUtil::findGroup(*mObjectRoot, boneName);
     }
 
     std::string_view ActorAnimation::getHolsteredWeaponBoneName(const MWWorld::ConstPtr& weapon)
@@ -372,9 +358,7 @@ namespace MWRender
         if (weaponClass == ESM::WeaponType::Ranged)
             resetControllers(mScabbard->getNode());
 
-        SceneUtil::FindByNameVisitor findVisitor("Bip01 Weapon");
-        mScabbard->getNode()->accept(findVisitor);
-        osg::Group* weaponNode = findVisitor.mFoundNode;
+        osg::Group* weaponNode = SceneUtil::findGroup(*mScabbard->getNode(), "Bip01 Weapon");
 
         if (!weaponNode)
             return;

@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import re
 from pathlib import Path
 import tempfile
 
@@ -36,6 +37,11 @@ def check_frames(profile, case):
         expected.append("VSG UI dynamic image:")
     if case in ("preview", "equipment"):
         expected.append("VSG actor preview:")
+        preview = log.partition("VSG actor preview:")[2]
+        if not re.search(r"VSG actor parts: [1-9]\d* skins, [1-9]\d* rigid, [1-9]\d* morphs", preview):
+            raise SystemExit(f"Missing skin, rigid equipment or face morph in {profile}")
+        if "RigGeometry did not find bone" in log:
+            raise SystemExit(f"Unbound stock animation joint in {profile}")
     for marker in expected:
         if marker not in log:
             raise SystemExit(f"Missing {marker} in {profile}")

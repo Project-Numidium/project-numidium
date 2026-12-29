@@ -18,6 +18,7 @@
 #include <components/misc/resourcehelpers.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
+#include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/attach.hpp>
 #include <components/sceneutil/skeleton.hpp>
 
@@ -53,9 +54,7 @@ namespace CSVRender
         if (!mActorData->isCreature())
         {
             // Get rid of the extra attachments
-            SceneUtil::CleanObjectRootVisitor cleanVisitor;
-            mSkeleton->accept(cleanVisitor);
-            cleanVisitor.remove();
+            SceneUtil::stripSkin(*mSkeleton);
 
             // Attach parts to skeleton
             loadBodyParts();
@@ -66,9 +65,7 @@ namespace CSVRender
         }
         else
         {
-            SceneUtil::RemoveTriBipVisitor removeTriBipVisitor;
-            mSkeleton->accept(removeTriBipVisitor);
-            removeTriBipVisitor.remove();
+            SceneUtil::removeDrawables(*mSkeleton, "tri bip");
         }
 
         // Post setup
@@ -98,9 +95,7 @@ namespace CSVRender
         mBaseNode->addChild(mSkeleton);
 
         // Map bone names to bones
-        mNodeMap.clear();
-        SceneUtil::NodeMapVisitor nmVisitor(mNodeMap);
-        mSkeleton->accept(nmVisitor);
+        mNodeMap = SceneUtil::mapJoints(SceneUtil::indexJoints(*mSkeleton));
     }
 
     void Actor::loadBodyParts()

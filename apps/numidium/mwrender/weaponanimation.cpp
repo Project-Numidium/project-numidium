@@ -1,5 +1,8 @@
 #include "weaponanimation.hpp"
 
+#include <components/misc/convert.hpp>
+#include <components/sceneutil/actorbindings.hpp>
+
 #include <osg/MatrixTransform>
 
 #include <components/resource/resourcesystem.hpp>
@@ -104,10 +107,7 @@ namespace MWRender
         auto* node = ammunition ? (mAmmunition ? mAmmunition->getNode().get() : nullptr) : getWeaponNode();
         if (!node)
             return std::nullopt;
-        const auto paths = node->getParentalNodePaths();
-        if (paths.empty())
-            return std::nullopt;
-        return osg::Vec3f(osg::computeLocalToWorld(paths.front()).getTrans());
+        return Misc::Convert::toOsg(glm::vec3(SceneUtil::actorTransform(*node)[3]));
     }
 
     void WeaponAnimation::releaseArrow(MWWorld::Ptr actor, float attackStrength, float attackWindUp)
@@ -133,13 +133,9 @@ namespace MWRender
             == ESM::WeaponType::Thrown)
         {
             // Thrown weapons get detached now
-            osg::Node* weaponNode = getWeaponNode();
-            if (!weaponNode)
+            const auto launchPos = attachmentPosition(false);
+            if (!launchPos)
                 return;
-            osg::NodePathList nodepaths = weaponNode->getParentalNodePaths();
-            if (nodepaths.empty())
-                return;
-            osg::Vec3f launchPos = osg::computeLocalToWorld(nodepaths[0]).getTrans();
 
             float fThrownWeaponMinSpeed = gmst.find("fThrownWeaponMinSpeed")->mValue.getFloat();
             float fThrownWeaponMaxSpeed = gmst.find("fThrownWeaponMaxSpeed")->mValue.getFloat();
@@ -147,7 +143,7 @@ namespace MWRender
 
             MWWorld::Ptr weaponPtr = *weapon;
             MWBase::Environment::get().getWorld()->launchProjectile(
-                actor, weaponPtr, launchPos, orient, weaponPtr, speed, attackStrength, attackWindUp);
+                actor, weaponPtr, *launchPos, orient, weaponPtr, speed, attackStrength, attackWindUp);
 
             showWeapon(false);
 
@@ -160,14 +156,9 @@ namespace MWRender
             if (ammo == inv.end())
                 return;
 
-            if (!mAmmunition)
+            const auto launchPos = attachmentPosition(true);
+            if (!launchPos)
                 return;
-
-            osg::ref_ptr<osg::Node> ammoNode = mAmmunition->getNode();
-            osg::NodePathList nodepaths = ammoNode->getParentalNodePaths();
-            if (nodepaths.empty())
-                return;
-            osg::Vec3f launchPos = osg::computeLocalToWorld(nodepaths[0]).getTrans();
 
             float fProjectileMinSpeed = gmst.find("fProjectileMinSpeed")->mValue.getFloat();
             float fProjectileMaxSpeed = gmst.find("fProjectileMaxSpeed")->mValue.getFloat();
@@ -176,7 +167,7 @@ namespace MWRender
             MWWorld::Ptr weaponPtr = *weapon;
             MWWorld::Ptr ammoPtr = *ammo;
             MWBase::Environment::get().getWorld()->launchProjectile(
-                actor, ammoPtr, launchPos, orient, weaponPtr, speed, attackStrength, attackWindUp);
+                actor, ammoPtr, *launchPos, orient, weaponPtr, speed, attackStrength, attackWindUp);
 
             inv.remove(ammoPtr, 1);
             mAmmunition.reset();

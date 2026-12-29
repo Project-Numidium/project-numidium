@@ -54,15 +54,18 @@ namespace Render
         std::vector<glm::vec4> mOrigins;
         std::vector<glm::vec3> mAxes;
         std::optional<Skin> mSkin;
+        std::vector<std::vector<glm::vec3>> mMorphs;
         Bounds mBounds;
     };
+
+    // Own the borrowed asset streams, selecting the diffuse UV set for the actor pipeline.
+    std::shared_ptr<Mesh> makeActorMesh(const MeshView& view, std::optional<unsigned> uvSet);
 
     struct Deformation
     {
         std::vector<glm::mat4> mPose;
         std::vector<glm::vec3> mPositions;
-        std::vector<std::vector<glm::vec3>> mMorphs;
-        void morph(std::span<const float> weights);
+        void morph(const Mesh& mesh, std::span<const float> weights);
     };
 
     struct PointLight

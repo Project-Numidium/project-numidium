@@ -132,12 +132,7 @@ namespace NifOsg
                         val *= mWeights[i];
                 }
 
-                SceneUtil::MorphGeometry::MorphTarget& target = node->getMorphTarget(i);
-                if (target.getWeight() != val)
-                {
-                    target.setWeight(val);
-                    node->dirty();
-                }
+                node->setWeight(i, val);
             }
         }
     }

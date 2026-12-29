@@ -5,6 +5,7 @@
 #include <components/debug/debuglog.hpp>
 #include <components/esm3/loadcrea.hpp>
 #include <components/resource/resourcesystem.hpp>
+#include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/lightcommon.hpp>
 #include <components/sceneutil/positionattitudetransform.hpp>
 #include <components/sceneutil/visitor.hpp>
@@ -239,9 +240,7 @@ namespace MWRender
         osg::Group* bone = getBoneByName(MWMechanics::getWeaponType(ammoType)->mAttachBone);
         if (bone == nullptr)
         {
-            SceneUtil::FindByNameVisitor findVisitor("ArrowBone");
-            mWeapon->getNode()->accept(findVisitor);
-            bone = findVisitor.mFoundNode;
+            bone = SceneUtil::findGroup(*mWeapon->getNode(), "ArrowBone");
         }
         return bone;
     }

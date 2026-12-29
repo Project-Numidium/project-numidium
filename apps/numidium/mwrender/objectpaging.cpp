@@ -5,6 +5,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include <osg/Geometry>
 #include <osg/LOD>
 #include <osg/MatrixTransform>
 #include <osg/Sequence>
@@ -30,6 +31,7 @@
 #include <components/esm4/loadtree.hpp>
 #include <components/esm4/loadwrld.hpp>
 #include <components/esm4/model.hpp>
+#include <components/misc/convert.hpp>
 #include <components/misc/pathhelpers.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/rng.hpp>
@@ -351,6 +353,41 @@ namespace MWRender
                         cloned->addCullCallback(const_cast<osg::Callback*>(callback));
                 }
             }
+            // The legacy distant-object merger takes rigid geometry in the undeformed pose.
+            static osg::Geometry* pageGeometry(const Render::Mesh& mesh)
+            {
+                osg::ref_ptr<osg::Geometry> geometry = new osg::Geometry;
+                geometry->setDataVariance(osg::Object::STATIC);
+                osg::ref_ptr<osg::Vec3Array> points = new osg::Vec3Array;
+                for (const auto& point : mesh.mPositions)
+                    points->push_back(Misc::Convert::toOsg(point));
+                geometry->setVertexArray(points);
+                if (!mesh.mNormals.empty())
+                {
+                    osg::ref_ptr<osg::Vec3Array> normals = new osg::Vec3Array;
+                    for (const auto& normal : mesh.mNormals)
+                        normals->push_back(Misc::Convert::toOsg(normal));
+                    geometry->setNormalArray(normals, osg::Array::BIND_PER_VERTEX);
+                }
+                if (!mesh.mColors.empty())
+                {
+                    osg::ref_ptr<osg::Vec4Array> colors = new osg::Vec4Array;
+                    for (const auto& color : mesh.mColors)
+                        colors->push_back(Misc::Convert::toOsg(color));
+                    geometry->setColorArray(colors, osg::Array::BIND_PER_VERTEX);
+                }
+                if (!mesh.mUV.empty())
+                {
+                    osg::ref_ptr<osg::Vec2Array> uv = new osg::Vec2Array;
+                    for (const auto& point : mesh.mUV)
+                        uv->push_back(Misc::Convert::toOsg(point));
+                    geometry->setTexCoordArray(0, uv);
+                }
+                geometry->addPrimitiveSet(
+                    new osg::DrawElementsUInt(GL_TRIANGLES, mesh.mIndices.begin(), mesh.mIndices.end()));
+                return geometry.release();
+            }
+
             osg::Drawable* operator()(const osg::Drawable* drawable) const override
             {
                 if (!(drawable->getNodeMask() & mCopyMask))
@@ -362,9 +399,9 @@ namespace MWRender
                 if (dynamic_cast<const SceneUtil::OsgaRigGeometry*>(drawable))
                     return nullptr;
                 if (const SceneUtil::RigGeometry* rig = dynamic_cast<const SceneUtil::RigGeometry*>(drawable))
-                    return operator()(rig->getSourceGeometry());
+                    return pageGeometry(*rig->mesh());
                 if (const SceneUtil::MorphGeometry* morph = dynamic_cast<const SceneUtil::MorphGeometry*>(drawable))
-                    return operator()(morph->getSourceGeometry());
+                    return pageGeometry(*morph->mesh());
 
                 if (getCopyFlags() & DEEP_COPY_DRAWABLES)
                 {

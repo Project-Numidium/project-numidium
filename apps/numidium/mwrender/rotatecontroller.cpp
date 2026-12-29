@@ -1,5 +1,8 @@
 #include "rotatecontroller.hpp"
 
+#include <components/misc/convert.hpp>
+#include <components/sceneutil/actorbindings.hpp>
+
 #include <osg/MatrixTransform>
 #include <osgAnimation/Bone>
 
@@ -36,14 +39,8 @@ namespace MWRender
         }
         osg::Matrix matrix = node->getMatrix();
 
-        osg::Quat worldOrient;
-        osg::NodePathList nodepaths = node->getParentalNodePaths(mRelativeTo);
-
-        if (!nodepaths.empty())
-        {
-            osg::Matrixf worldMat = osg::computeLocalToWorld(nodepaths[0]);
-            worldOrient = worldMat.getRotate();
-        }
+        const auto world = SceneUtil::actorTransform(*node, mRelativeTo);
+        const osg::Quat worldOrient = Misc::Convert::toOsg(glm::mat4(world)).getRotate();
 
         osg::Quat worldOrientInverse = worldOrient.inverse();
 

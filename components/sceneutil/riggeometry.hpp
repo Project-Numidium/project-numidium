@@ -1,9 +1,9 @@
 #ifndef NUMIDIUM_COMPONENTS_NIFOSG_RIGGEOMETRY_H
 #define NUMIDIUM_COMPONENTS_NIFOSG_RIGGEOMETRY_H
 
-#include <components/render/actor.hpp>
-#include <osg/Geometry>
-#include <osg/Matrixf>
+#include <components/render/hierarchy.hpp>
+#include <osg/Drawable>
+#include <osg/observer_ptr>
 
 #include <memory>
 #include <string_view>
@@ -11,22 +11,8 @@
 namespace SceneUtil
 {
     class Skeleton;
-    class Bone;
 
-    // TODO: This class has a lot of issues.
-    // - We require too many workarounds to ensure safety.
-    // - mSourceGeometry should be const, but can not be const because of a use case in shadervisitor.cpp.
-    // - We create useless mGeometry clones in template RigGeometries.
-    // - We do not support compileGLObjects.
-    // - We duplicate some code in MorphGeometry.
-
-    /// @brief Mesh skinning implementation.
-    /// @note A RigGeometry may be attached directly to a Skeleton, or somewhere below a Skeleton.
-    /// Note though that the RigGeometry ignores any transforms below the Skeleton, so the attachment point is not that
-    /// important.
-    /// @note The internal Geometry used for rendering is double buffered, this allows updates to be done in a thread
-    /// safe way while not compromising rendering performance. This is crucial when using osg's default threading model
-    /// of DrawThreadPerContext.
+    // Simulation handle for a skinned mesh. Vulkan consumes the immutable source and a per-instance palette.
     class RigGeometry : public osg::Drawable
     {
     public:
@@ -35,74 +21,26 @@ namespace SceneUtil
 
         META_Object(SceneUtil, RigGeometry)
 
-        // Currently empty as this is difficult to implement. Technically we would need to compile both internal
-        // geometries in separate frames but this method is only called once. Alternatively we could compile just the
-        // static parts of the model.
-        void compileGLObjects(osg::RenderInfo& renderInfo) const override {}
-
-        using BoneInfo = Render::Skin::Bone;
-        using BoneWeight = Render::Skin::Weight;
-        using BoneWeights = Render::Skin::Weights;
-        void setSkin(Render::Skin skin) { mData = std::make_shared<Render::Skin>(std::move(skin)); }
-        const Render::Skin& skin() const { return *mData; }
+        void setMesh(std::shared_ptr<const Render::Mesh> mesh);
+        const std::shared_ptr<const Render::Mesh>& mesh() const { return mMesh; }
         glm::mat4 pose(std::span<glm::mat4> palette, unsigned int frame) const;
-
-        void setBoneInfo(std::vector<BoneInfo>&& bones);
-        // Convert influences in bone and weight list per vertex format
-        void setInfluences(const std::vector<BoneWeights>& influences);
-
-        /// Initialize this geometry from the source geometry.
-        /// @note The source geometry will not be modified.
-        void setSourceGeometry(osg::ref_ptr<osg::Geometry> sourceGeom);
-
-        void setTransform(osg::Matrixf&& transform);
-
-        void setRootBone(std::string_view name);
-
-        osg::ref_ptr<osg::Geometry> getSourceGeometry() const;
 
         void accept(osg::NodeVisitor& nv) override;
         bool supports(const osg::PrimitiveFunctor&) const override { return true; }
         void accept(osg::PrimitiveFunctor&) const override;
 
-        struct CopyBoundingBoxCallback : osg::Drawable::ComputeBoundingBoxCallback
-        {
-            osg::BoundingBox boundingBox;
-
-            osg::BoundingBox computeBound(const osg::Drawable&) const override { return boundingBox; }
-        };
-
-        struct CopyBoundingSphereCallback : osg::Node::ComputeBoundingSphereCallback
-        {
-            osg::BoundingSphere boundingSphere;
-
-            osg::BoundingSphere computeBound(const osg::Node&) const override { return boundingSphere; }
-        };
-
     private:
-        void cull(osg::NodeVisitor* nv);
-        void deform(unsigned int frame) const;
-        mutable unsigned int mPoseFrame = 0;
         void updateBounds(osg::NodeVisitor* nv);
-
-        osg::ref_ptr<osg::Geometry> mGeometry[2];
-        osg::Geometry* getGeometry(unsigned int frame) const;
-
-        osg::ref_ptr<osg::Geometry> mSourceGeometry;
-        osg::ref_ptr<const osg::Vec4Array> mSourceTangents;
-        Skeleton* mSkeleton{ nullptr };
-
-        osg::ref_ptr<osg::RefMatrix> mSkinToSkelMatrix;
-
-        std::shared_ptr<Render::Skin> mData;
-        std::vector<Bone*> mNodes;
-
-        mutable unsigned int mLastFrameNumber{ 0 };
+        void bindSkin() const;
+        mutable unsigned int mPoseFrame = 0;
+        mutable std::uint64_t mRevision = 0;
+        mutable std::vector<size_t> mJoints;
+        std::shared_ptr<const Render::Mesh> mMesh;
+        osg::observer_ptr<Skeleton> mSkeleton;
+        glm::mat4 mSkinToSkeleton{ 1.f };
         bool mBoundsFirstFrame{ true };
 
-        bool initFromParentSkeleton(osg::NodeVisitor* nv);
-
-        void updateSkinToSkelMatrix(const osg::NodePath& nodePath);
+        void updateSkinToSkelMatrix(std::span<osg::Node* const> path);
     };
 
 }

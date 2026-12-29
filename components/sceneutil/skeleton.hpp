@@ -1,35 +1,15 @@
 #ifndef NUMIDIUM_COMPONENTS_NIFOSG_SKELETON_H
 #define NUMIDIUM_COMPONENTS_NIFOSG_SKELETON_H
 
-#include <glm/mat4x4.hpp>
+#include "actorbindings.hpp"
 #include <osg/Group>
 
-#include <memory>
-#include <unordered_map>
+#include <cstdint>
 
 namespace SceneUtil
 {
 
-    /// @brief Defines a Bone hierarchy, used for updating of skeleton-space bone matrices.
-    /// @note To prevent unnecessary updates, only bones that are used for skinning will be added to this hierarchy.
-    class Bone
-    {
-    public:
-        Bone();
-
-        glm::mat4 mMatrixInSkeletonSpace{ 1.f };
-
-        osg::MatrixTransform* mNode;
-
-        std::vector<std::unique_ptr<Bone>> mChildren;
-
-        /// Update the skeleton-space matrix of this bone and all its children.
-        void update(const glm::mat4* parentMatrixInSkeletonSpace);
-    };
-
-    /// @brief Handles the bone matrices for any number of child RigGeometries.
-    /// @par Bones should be created as osg::MatrixTransform children of the skeleton.
-    /// To be a referenced by a RigGeometry, a bone needs to have a unique name.
+    // Adapter for legacy transform controllers. Joint resolution and poses live in Render.
     class Skeleton : public osg::Group
     {
     public:
@@ -38,8 +18,9 @@ namespace SceneUtil
 
         META_Node(SceneUtil, Skeleton)
 
-        /// Retrieve a bone by name.
-        Bone* getBone(const std::string& name);
+        std::uint64_t revision() const { return mRevision; }
+        size_t bind(std::string_view name);
+        const glm::mat4* matrix(size_t index) const { return mPose.matrix(index); }
 
         /// Request an update of bone matrices. May be a no-op if already updated in this frame.
         void updateBoneMatrices(unsigned int traversalNumber);
@@ -66,15 +47,10 @@ namespace SceneUtil
         void childRemoved(unsigned int, unsigned int) override;
 
     private:
-        // The root bone is not a "real" bone, it has no corresponding node in the scene graph.
-        // As far as the scene graph goes we support multiple root bones.
-        std::unique_ptr<Bone> mRootBone;
-
-        typedef std::unordered_map<std::string, std::vector<osg::MatrixTransform*>> BoneCache;
-        BoneCache mBoneCache;
-        bool mBoneCacheInit;
-
-        bool mNeedToUpdateBoneMatrices;
+        JointBindings mJoints;
+        Render::RigPose mPose;
+        std::uint64_t mRevision = 1;
+        bool mDirty = true;
 
         ActiveType mActive;
 

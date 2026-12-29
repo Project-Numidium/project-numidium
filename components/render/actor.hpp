@@ -69,6 +69,24 @@ namespace Render
             mInfluences.assign(influencesToVertices.begin(), influencesToVertices.end());
         }
 
+        template <class Apply>
+        void deform(std::span<const glm::mat4> pose, Apply&& apply) const
+        {
+            for (const auto& [weights, vertices] : mInfluences)
+            {
+                glm::mat4 matrix(0.f);
+                for (const auto& [joint, weight] : weights)
+                {
+                    if (joint >= pose.size())
+                        throw std::out_of_range("Invalid skin joint");
+                    matrix += pose[joint] * weight;
+                }
+                matrix[3][3] = 1.f;
+                for (auto vertex : vertices)
+                    apply(vertex, matrix);
+            }
+        }
+
         // Preserve all influences, including meshes with more than four per vertex.
         template <class Lookup>
         void palette(std::span<glm::mat4> output, const Lookup& lookup) const

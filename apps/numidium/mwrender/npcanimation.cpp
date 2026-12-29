@@ -15,6 +15,7 @@
 #include <components/esm3/loadrace.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
+#include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/keyframe.hpp>
 #include <components/sceneutil/lightcommon.hpp>
@@ -433,11 +434,8 @@ namespace MWRender
         const VFS::Path::Normalized holsteredName(addSuffixBeforeExtension(mesh, "_sh"));
         if (mResourceSystem->getVFS()->exists(holsteredName))
         {
-            osg::ref_ptr<osg::Node> shieldTemplate = mResourceSystem->getSceneManager()->getInstance(holsteredName);
-            SceneUtil::FindByNameVisitor findVisitor("Bip01 Sheath");
-            shieldTemplate->accept(findVisitor);
-            osg::ref_ptr<osg::Node> sheathNode = findVisitor.mFoundNode;
-            if (!sheathNode)
+            const auto shieldTemplate = mResourceSystem->getSceneManager()->getTemplate(holsteredName);
+            if (!SceneUtil::findGroup(*shieldTemplate, "Bip01 Sheath"))
                 return std::string();
         }
 
@@ -872,9 +870,7 @@ namespace MWRender
             MWMechanics::CreatureStats& stats = cls.getCreatureStats(mPtr);
             if (stats.getDrawState() == MWMechanics::DrawState::Nothing)
             {
-                SceneUtil::FindByNameVisitor findVisitor("Bip01 AttachShield");
-                mObjectRoot->accept(findVisitor);
-                if (findVisitor.mFoundNode || mViewMode == VM_FirstPerson)
+                if (SceneUtil::findGroup(*mObjectRoot, "Bip01 AttachShield") || mViewMode == VM_FirstPerson)
                 {
                     const MWWorld::InventoryStore& inv = cls.getInventoryStore(mPtr);
                     const MWWorld::ConstContainerStoreIterator shield
@@ -970,9 +966,7 @@ namespace MWRender
         osg::Group* bone = getBoneByName(MWMechanics::getWeaponType(ammoType)->mAttachBone);
         if (bone == nullptr)
         {
-            SceneUtil::FindByNameVisitor findVisitor("ArrowBone");
-            part->getNode()->accept(findVisitor);
-            bone = findVisitor.mFoundNode;
+            bone = SceneUtil::findGroup(*part->getNode(), "ArrowBone");
         }
         return bone;
     }

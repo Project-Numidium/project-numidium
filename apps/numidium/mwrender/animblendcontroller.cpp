@@ -1,5 +1,7 @@
 #include "animblendcontroller.hpp"
 
+#include <components/sceneutil/actorbindings.hpp>
+
 #include <components/misc/convert.hpp>
 
 #include "rotatecontroller.hpp"
@@ -301,16 +303,7 @@ namespace MWRender
 
     void NifAnimBlendController::operator()(NifOsg::MatrixTransform* node, osg::NodeVisitor* nv)
     {
-        // HOW THIS WORKS: The actual retrieval of the bone transformation based on animation is done by the
-        // KeyframeController (mKeyframeTrack). The KeyframeController retreives time data (playback position) every
-        // frame from controller's input (getInputValue(nv)) which is bound to an appropriate AnimationState time value
-        // in Animation.cpp. Animation.cpp ultimately manages animation playback via updating AnimationState objects and
-        // determines when and what should be playing.
-        // This controller exploits KeyframeController to get transformations and upon animation change blends from
-        // the last known position to the new animated one.
-
-        auto [translation, rotation, scale] = mKeyframeTrack->getCurrentTransformation(nv);
-
+        auto transform = mKeyframeTrack->getCurrentTransformation(nv);
         float time = static_cast<float>(nv->getFrameStamp()->getSimulationTime());
 
         if (mBlendTrigger)
@@ -321,7 +314,6 @@ namespace MWRender
             // Nif mRotationScale is used here because it's unaffected by the side-effects of RotationController
             mBlendStartRot = node->mRotationScale.toOsgMatrix().getRotate();
             mBlendStartTrans = node->getMatrix().getTrans();
-            mBlendStartScale = node->mScale;
 
             // Subtract any rotate controller's offset from start transform (if it appears after this callback)
             // this is required otherwise the blend start will be with an offset, then offset could be applied again
@@ -335,14 +327,8 @@ namespace MWRender
                     const osg::Quat& rotate = rotateController->getRotate();
                     const osg::Vec3f& offset = rotateController->getOffset();
 
-                    osg::NodePathList nodepaths = node->getParentalNodePaths(rotateController->getRelativeTo());
-                    osg::Quat worldOrient;
-                    if (!nodepaths.empty())
-                    {
-                        osg::Matrixf worldMat = osg::computeLocalToWorld(nodepaths[0]);
-                        worldOrient = worldMat.getRotate();
-                    }
-
+                    const auto world = SceneUtil::actorTransform(*node, rotateController->getRelativeTo());
+                    osg::Quat worldOrient = Misc::Convert::toOsg(glm::mat4(world)).getRotate();
                     worldOrient = worldOrient * rotate.inverse();
                     const osg::Quat worldOrientInverse = worldOrient.inverse();
 
@@ -357,39 +343,17 @@ namespace MWRender
 
         if (mInterpActive)
         {
-            if (rotation)
-            {
-                osg::Quat lerpedRot;
-                lerpedRot.slerp(mInterpFactor, mBlendStartRot, Misc::Convert::toOsg(*rotation));
-                node->setRotation(lerpedRot);
-            }
-            else
-            {
-                // This is necessary to prevent first person animation glitching out
-                node->setRotation(node->mRotationScale);
-            }
-
-            if (translation)
-            {
-                osg::Vec3f lerpedTrans = vec3fLerp(mInterpFactor, mBlendStartTrans, Misc::Convert::toOsg(*translation));
-                node->setTranslation(lerpedTrans);
-            }
+            const glm::dquat rotation(mBlendStartRot.w(), mBlendStartRot.x(), mBlendStartRot.y(), mBlendStartRot.z());
+            transform = Render::blendKey(transform, Misc::Convert::toGlm(mBlendStartTrans), rotation, mInterpFactor);
         }
+        if (transform.mTranslation)
+            node->setTranslation(Misc::Convert::toOsg(*transform.mTranslation));
+        if (transform.mRotation)
+            node->setRotation(Misc::Convert::toOsg(*transform.mRotation));
         else
-        {
-            if (translation)
-                node->setTranslation(Misc::Convert::toOsg(*translation));
-
-            if (rotation)
-                node->setRotation(Misc::Convert::toOsg(*rotation));
-            else
-                node->setRotation(node->mRotationScale);
-        }
-
-        if (scale)
-            // Scale is not lerped based on the idea that it is much more likely that scale animation will be used to
-            // instantly hide/show objects in which case the scale interpolation is undesirable.
-            node->setScale(*scale);
+            node->setRotation(node->mRotationScale); // Undo first-person rotation offsets from the previous frame.
+        if (transform.mScale)
+            node->setScale(*transform.mScale);
 
         SceneUtil::NodeCallback<NifAnimBlendController, NifOsg::MatrixTransform*>::traverse(node, nv);
     }
