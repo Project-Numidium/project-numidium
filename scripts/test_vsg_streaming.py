@@ -122,7 +122,7 @@ def activation_intervals(travel, require_complete=False):
     return cells, intervals[:end]
 
 
-def run(args, output, profile):
+def prepare_snapshot(args, profile):
     binary = args.numidium.resolve()
     data = profile / "user"
     world = str(args.world)
@@ -144,6 +144,12 @@ fallback=Movies_Company_Logo,missing.bik
     config += "".join(line for line in source_config.splitlines(True)
                       if line.startswith(("content=", "data=", "fallback-archive=")))
     (profile / "numidium.cfg").write_text(config, encoding="utf8")
+    return data
+
+
+def run(args, output, profile):
+    binary = args.numidium.resolve()
+    data = prepare_snapshot(args, profile)
     scripts = profile / "resources/vfs/scripts/numidium-v2"
     startup = CLIENT.replace("DURATION", str(args.seconds)).replace("CAPTURE", str(args.capture_views).lower())
     startup = startup.replace("PERSPECTIVE", str(args.check_perspective).lower())
