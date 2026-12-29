@@ -26,7 +26,7 @@ CLIENT = """
 CAPTURES = (40, 85, 130, 175)
 
 
-def run(binary, data, profile, direct):
+def run(binary, data, profile, direct=False, occlusion=True):
     profile.mkdir()
     entry = prepare(binary, data, profile, "seyda", SCENES["seyda"], "vulkan")
     source = entry.read_text(encoding="utf-8")
@@ -42,6 +42,10 @@ def run(binary, data, profile, direct):
     env = dict(os.environ, NUMIDIUM_DEBUG_LEVEL="VERBOSE", NUMIDIUM_VSG_PROFILE="1",
                NUMIDIUM_VSG_CAPTURE_WORLD_ONLY="1", NUMIDIUM_VSG_CAPTURE_FRAMES=",".join(map(str, CAPTURES)))
     env.pop("NUMIDIUM_VSG_DIRECT_PAGES", None)
+    env.pop("NUMIDIUM_VSG_NO_OCCLUSION", None)
+    env["NUMIDIUM_VSG_OCCLUSION_STATS"] = "1"
+    if not occlusion:
+        env["NUMIDIUM_VSG_NO_OCCLUSION"] = "1"
     if direct:
         env["NUMIDIUM_VSG_DIRECT_PAGES"] = "1"
     log = profile / "client.log"
@@ -58,6 +62,10 @@ def run(binary, data, profile, direct):
     merged = re.findall(r"VSG transparent bin: view=([01]) entries=\d+ ordered=[1-9]\d* drawsMerged=[1-9]\d*", text)
     if (direct and merged) or (not direct and set(merged) != {"0", "1"}):
         raise SystemExit(f"Unexpected transparent batching in {log}")
+    rejected = sum(map(int, re.findall(r"VSG paged Hi-Z: rejected=(\d+)", text)))
+    if (rejected > 0) != (occlusion and not direct):
+        raise SystemExit(f"Unexpected paged Hi-Z rejection count {rejected} in {log}")
+    print(profile.name, "paged bounds rejected", rejected)
     intervals = [float(x) for values in re.findall(r"FRAME_INTERVALS ([\d.,]+)", text) for x in values.split(",")]
     if len(intervals) != 300:
         raise SystemExit(f"Missing rotation timing in {log}")
@@ -89,10 +97,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--numidium", type=Path, required=True)
     parser.add_argument("--data", type=Path, required=True, help="Morrowind Data Files folder")
+    parser.add_argument("--check-occlusion", action="store_true", help="Also compare against frustum-only batching")
     args = parser.parse_args()
     scratch = Path(__file__).resolve().parents[1] / "ai-tests"
     scratch.mkdir(exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="vsg-paging-", dir=scratch))
     print(folder, flush=True)
-    compare(run(args.numidium.resolve(), args.data.resolve(), folder / "direct", True),
-            run(args.numidium.resolve(), args.data.resolve(), folder / "batched", False))
+    binary, data = args.numidium.resolve(), args.data.resolve()
+    direct = run(binary, data, folder / "direct", direct=True)
+    batched = run(binary, data, folder / "batched")
+    compare(direct, batched)
+    if args.check_occlusion:
+        compare(run(binary, data, folder / "frustum", occlusion=False), batched)

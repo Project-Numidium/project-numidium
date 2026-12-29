@@ -45,20 +45,33 @@ namespace MWRender
             memory.dstAccessMask = reads;
             vkCmdPipelineBarrier(cmd, from, to, 0, 1, &memory, 0, nullptr, 0, nullptr);
         }
+
+        template <class Elements>
+        void collectFaces(std::vector<IndirectMesh::Face>& faces, const vsg::vec3Array& vertices,
+            const Elements& elements, size_t first, size_t length, float winding, size_t limit, float minArea)
+        {
+            for (size_t i = first; i + 2 < first + length && faces.size() < limit; i += 3)
+            {
+                const auto& a = vertices[elements[i]];
+                const auto& b = vertices[elements[i + 1]];
+                const auto& c = vertices[elements[i + 2]];
+                if (vsg::length(vsg::cross(b - a, c - a)) > minArea)
+                    faces.push_back({ vsg::vec4(a, 0), vsg::vec4(b, winding), vsg::vec4(c, 0) });
+            }
+        }
     }
 
     void IndirectMesh::occluders(const vsg::vec3Array& vertices, const vsg::ushortArray& elements, float winding)
     {
-        // Only large solid triangles are worth rasterizing. All others can
-        // still be occluded, including cutouts, but never obscure geometry.
-        for (size_t i = 0; i < elements.size() && mFaces.size() < 32; i += 3)
-        {
-            const auto& a = vertices[elements[i]];
-            const auto& b = vertices[elements[i + 1]];
-            const auto& c = vertices[elements[i + 2]];
-            if (vsg::length(vsg::cross(b - a, c - a)) > 8192.f)
-                mFaces.push_back({ vsg::vec4(a, 0), vsg::vec4(b, winding), vsg::vec4(c, 0) });
-        }
+        collectFaces(mFaces, vertices, elements, 0, elements.size(), winding, 32, 8192.f);
+    }
+
+    void IndirectMesh::occluders(
+        const vsg::vec3Array& vertices, const vsg::uintArray& elements, uint32_t first, uint32_t length)
+    {
+        // Paged pipelines draw both sides. Favor broad faces so distant
+        // detail and repeated props cannot exhaust the raster budget.
+        collectFaces(mFaces, vertices, elements, first, length, 0.f, 16, 16384.f);
     }
 
     void IndirectMesh::record(vsg::CommandBuffer& command) const
@@ -86,6 +99,7 @@ namespace MWRender
         : mCamera(camera)
         , mPipeline(previous ? previous->mPipeline : nullptr)
         , mOcclusion(!std::getenv("NUMIDIUM_VSG_NO_OCCLUSION"))
+        , mMeasureOcclusion(std::getenv("NUMIDIUM_VSG_OCCLUSION_STATS") != nullptr)
     {
     }
 
@@ -132,7 +146,7 @@ namespace MWRender
             box.add(vsg::dvec3(sphere.xyz) - vsg::dvec3(sphere.w, sphere.w, sphere.w));
             box.add(vsg::dvec3(sphere.xyz) + vsg::dvec3(sphere.w, sphere.w, sphere.w));
         }
-        else if (mOcclusion)
+        if (mOcclusion)
             for (auto face : mesh.mFaces)
             {
                 if (mFaces.size() >= 32768)
@@ -208,24 +222,26 @@ namespace MWRender
         auto transforms = allocate(scenePassCount * transformStride, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
         mCommands = allocate(scenePassCount * commandStride + 2ull * mBlendCount * sizeof(VkDrawIndexedIndirectCommand),
             VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
-        mDepth = allocate(
-            mPages.empty() ? hierarchyBytes + mFaces.size() * sizeof(IndirectMesh::Face) : mPages.size() * sizeof(Page),
-            VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        mDepth
+            = allocate(hierarchyBytes + mFaces.size() * sizeof(IndirectMesh::Face), VK_BUFFER_USAGE_TRANSFER_DST_BIT);
         if (!mPages.empty())
         {
             // Two frame slots, each with a main and a reflection list. The first
             // record in each list also supplies VkDispatchIndirectCommand.
             if (mBatches >= (1u << 22))
                 throw std::runtime_error("Too many transparent page runs");
-            const auto bytes = 4ull * (1 + mBlendCount) * sizeof(vsg::uivec4);
+            const auto bytes = (4ull * (1 + mBlendCount) + 2) * sizeof(vsg::uivec4);
             mOrder = allocate(bytes, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            mRegions = allocate(mPages.size() * sizeof(Page), VK_BUFFER_USAGE_TRANSFER_DST_BIT);
             const auto id = context.device->deviceID;
             mMemory = mOrder->getDeviceMemory(id);
             void* mapped = nullptr;
             if (mMemory->map(mOrder->getMemoryOffset(id), bytes, 0, &mapped) != VK_SUCCESS)
                 throw std::runtime_error("Cannot map VSG transparent sort input");
             mMapped = static_cast<vsg::uivec4*>(mapped);
+            for (unsigned i = 0; i < 2; ++i)
+                mMapped[4 * (1 + mBlendCount) + i].x = 0;
             for (unsigned i = 0; i < 4; ++i)
                 mMapped[i * (1 + mBlendCount)] = vsg::uivec4{ 0, 1, 1, 0 };
         }
@@ -302,6 +318,19 @@ namespace MWRender
         if (slot >= 2)
             throw std::logic_error("Invalid transparent frame slot");
         mSlot = slot;
+        // Read only the completed frame slot. No extra waits or readbacks
+        // are introduced when the optional diagnostic is off.
+        if (mMapped && mMeasureOcclusion && mFaceCount)
+        {
+            mRejected += mMapped[counter()].x;
+            mMapped[counter()].x = 0;
+            if (++mSamples == 120)
+            {
+                Log(Debug::Info) << "VSG paged Hi-Z: rejected=" << mRejected << " samples=" << mSamples;
+                mSamples = 0;
+                mRejected = 0;
+            }
+        }
         if (mMapped)
             for (unsigned view = 0; view < 2; ++view)
                 mMapped[orderBase(view)] = vsg::uivec4{ 0, 1, 1, 0 };
@@ -316,7 +345,10 @@ namespace MWRender
     void VsgVisibility::record(vsg::CommandBuffer& command) const
     {
         // Device-local draw and transform ranges persist across submissions.
-        if (!mSet || (!mBlendCount && !mInitial && !mViewsChanged && mDirty.empty()))
+        // Moving actors can change the interleaving of transparent ranges
+        // even when the camera and all static placements stayed put.
+        const bool recull = mInitial || mViewsChanged || !mDirty.empty();
+        if (!mSet || (!mBlendCount && !recull))
             return;
         mViewsChanged = false;
         const auto cmd = command.vk();
@@ -331,7 +363,7 @@ namespace MWRender
         {
             upload(cmd, input, 0, mInstances.data(), mInstances.size() * sizeof(Instance));
             if (!mPages.empty())
-                upload(cmd, depth, 0, mPages.data(), mPages.size() * sizeof(Page));
+                upload(cmd, mRegions->vk(command.deviceID), 0, mPages.data(), mPages.size() * sizeof(Page));
             upload(cmd, depth, hierarchyBytes, mFaces.data(), mFaces.size() * sizeof(IndirectMesh::Face));
             std::vector<IndirectMesh::Face>().swap(mFaces);
             mInitial = false;
@@ -349,7 +381,7 @@ namespace MWRender
             }
             mDirty.clear();
         }
-        if (mFaceCount)
+        if (recull && mFaceCount)
             vkCmdFillBuffer(cmd, depth, 0, hierarchyBytes, 0);
         barrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, compute, readWrite);
 
@@ -359,12 +391,12 @@ namespace MWRender
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
         static_assert(sizeof(Params) <= 128);
         Params params{ mClip, mBatches, mFaceCount, 0, 0, 0, static_cast<uint32_t>(mPages.size()),
-            static_cast<uint32_t>(mInstances.size()), 0 };
+            static_cast<uint32_t>(mInstances.size()), 0, mMeasureOcclusion && mRegions ? counter() : 0 };
         auto dispatch = [&](uint32_t count) {
             vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
             vkCmdDispatch(cmd, (count + 63) / 64, 1, 1);
         };
-        if (mFaceCount)
+        if (recull && mFaceCount)
         {
             const uint32_t counts[]{ mFaceCount * 64u, 2048, 512, 128 };
             for (params.mPass = 0; params.mPass < 4; ++params.mPass)
@@ -375,15 +407,16 @@ namespace MWRender
         }
         // Cull pages once per view before any material reads its fine bounds.
         // Auxiliary views never consult the main camera's occlusion pyramid.
-        for (params.mPass = mPages.empty() ? 4 : 0; params.mPass <= 4; params.mPass += 4)
+        for (unsigned pass = mPages.empty() ? 1u : 0u; recull && pass <= 1; ++pass)
         {
+            params.mPass = pass == 0 ? 6 : 4;
             const auto view = [&](const vsg::mat4& clip, uint32_t index) {
                 params.mClip = clip;
                 params.mView = index;
                 params.mFaces = index == 0 ? mFaceCount : 0;
                 params.mTransformBase = index * params.mInstanceCount;
                 params.mDrawBase = index * params.mBatches;
-                dispatch(params.mPass ? params.mBatches : params.mPageCount);
+                dispatch(pass == 0 ? params.mPageCount : params.mBatches);
             };
             view(mClip, 0);
             if (mAuxiliary.mReflection)
@@ -393,7 +426,7 @@ namespace MWRender
             for (unsigned i = 0; i < maxCascades; ++i)
                 if (mAuxiliary.mCascades[i])
                     view(*mAuxiliary.mCascades[i], static_cast<uint32_t>(ScenePass::Shadow) + i);
-            if (!params.mPass)
+            if (pass == 0)
                 barrier(cmd, compute, VK_ACCESS_SHADER_WRITE_BIT, compute, readWrite);
         }
         // The CPU bin fills these lists during parallel recording, before queue
@@ -415,6 +448,8 @@ namespace MWRender
                 vkCmdDispatchIndirect(cmd, mOrder->vk(command.deviceID), orderBase(view) * sizeof(vsg::uivec4));
             }
         }
+        if (params.mCounter)
+            barrier(cmd, compute, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_READ_BIT);
         barrier(cmd, compute, VK_ACCESS_SHADER_WRITE_BIT, graphics,
             VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT);
     }

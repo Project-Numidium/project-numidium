@@ -650,7 +650,7 @@ namespace MWRender
                         && (mAdapter->getPhysicalDevice()->getQueueFamilyProperties().at(mGraph->queueFamily).queueFlags
                             & VK_QUEUE_COMPUTE_BIT),
                     mAdapter->traits()->deviceFeatures->get().multiDrawIndirect
-                        && limits.maxPerStageDescriptorStorageBuffers >= 5 && limits.maxDescriptorSetStorageBuffers >= 5
+                        && limits.maxPerStageDescriptorStorageBuffers >= 6 && limits.maxDescriptorSetStorageBuffers >= 6
                         && limits.maxDrawIndirectCount >= 32 && !std::getenv("NUMIDIUM_VSG_DIRECT_PAGES"));
             }
 

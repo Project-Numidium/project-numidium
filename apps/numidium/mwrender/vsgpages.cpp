@@ -386,6 +386,16 @@ namespace MWRender
                         [base](unsigned i) { return base + i; });
                     const auto& c = mesh->mBounds.mCenter;
                     draw->mSphere = vsg::dsphere(c.x, c.y, c.z, mesh->mBounds.mRadius);
+                    // Camera-facing geometry rotates about its origin. Bound
+                    // every orientation, including off-center foliage.
+                    if (runs.begin()->second.front()->mFacing)
+                        draw->mSphere
+                            = vsg::dsphere(vsg::dvec3{}, vsg::length(draw->mSphere.center) + draw->mSphere.radius);
+                    // The packed draw spans many meshes, so replace its candidate
+                    // triangles for each range before expanding the placements.
+                    draw->mFaces.clear();
+                    if (runs.begin()->second.front()->mSolid)
+                        draw->occluders(*positions, *indices, first, length);
                     for (const auto& [page, instances] : runs)
                     {
                         for (size_t i = 0; i < instances.size();)

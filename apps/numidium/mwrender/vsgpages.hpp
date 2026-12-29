@@ -26,6 +26,8 @@ namespace MWRender
         vsg::dmat4 mTransform;
         uint64_t mRegion = 0;
         unsigned mBlend = 0;
+        bool mSolid = false;
+        bool mFacing = false;
     };
 
     // Page geometry is immutable until the terrain selection changes.

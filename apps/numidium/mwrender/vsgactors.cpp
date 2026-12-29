@@ -392,6 +392,10 @@ namespace MWRender
                 part.mPage = std::make_unique<PageInstance>();
                 part.mPage->mBlend
                     = surface.mBlend.value_or(false) ? (surface.mAdditive.value_or(false) ? 2u : 1u) : 0u;
+                // A cutout can receive occlusion but can never be an occluder.
+                // Camera-facing vertices do not follow the stored model transform.
+                part.mPage->mFacing = surface.mFacing != 0;
+                part.mPage->mSolid = !part.mPage->mBlend && !surface.mTest.value_or(0) && !surface.mFacing;
                 part.mPage->mGeometry = path.back()->mMesh;
                 part.mPage->mBinding = binding(part, surface, material, {});
                 return;

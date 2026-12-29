@@ -40,6 +40,7 @@ namespace MWRender
 
         uint32_t mDrawCount = 1, mDrawLimit = 1;
         void occluders(const vsg::vec3Array& vertices, const vsg::ushortArray& elements, float winding);
+        void occluders(const vsg::vec3Array& vertices, const vsg::uintArray& elements, uint32_t first, uint32_t length);
         void record(vsg::CommandBuffer& command) const override;
     };
 
@@ -56,7 +57,7 @@ namespace MWRender
         struct Params
         {
             vsg::mat4 mClip;
-            uint32_t mBatches, mFaces, mPass, mTransformBase, mDrawBase, mPageCount, mInstanceCount, mView;
+            uint32_t mBatches, mFaces, mPass, mTransformBase, mDrawBase, mPageCount, mInstanceCount, mView, mCounter;
         };
         struct Page
         {
@@ -80,7 +81,7 @@ namespace MWRender
         AuxiliaryViews mAuxiliary;
         vsg::ref_ptr<vsg::ComputePipeline> mPipeline;
         vsg::ref_ptr<vsg::DescriptorSet> mSet;
-        vsg::ref_ptr<vsg::Buffer> mInput, mDepth;
+        vsg::ref_ptr<vsg::Buffer> mInput, mDepth, mRegions;
         std::vector<vsg::ref_ptr<IndirectMesh>> mMeshes;
         std::vector<Instance> mInstances;
         mutable std::vector<IndirectMesh::Face> mFaces;
@@ -90,6 +91,10 @@ namespace MWRender
         mutable bool mInitial = true;
         mutable bool mViewsChanged = true;
         bool mOcclusion;
+        bool mMeasureOcclusion;
+        uint64_t mRejected = 0;
+        uint32_t mSamples = 0;
+        uint32_t counter() const { return 4 * (1 + mBlendCount) + mSlot; }
 
     public:
         VsgVisibility(vsg::ref_ptr<vsg::Camera> camera, const VsgVisibility* previous);

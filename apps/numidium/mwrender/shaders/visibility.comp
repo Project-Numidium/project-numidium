@@ -13,14 +13,12 @@ const ivec2 size = ivec2(128,64);
 const int offsets[4] = int[](0,8192,10240,10752);
 #ifdef PAGED
 struct Page { vec4 sphere; uint visible[12]; };
-layout(std430,binding=3) buffer Regions { Page pages[]; };
-layout(std430,binding=4) readonly buffer SortInput { uvec4 keys[]; };
-#else
-layout(std430,binding=3) buffer Depth { uint z[10880]; Triangle triangles[]; };
+layout(std430,binding=5) buffer Regions { Page pages[]; };
+layout(std430,binding=4) buffer SortInput { uvec4 keys[]; };
 #endif
-layout(push_constant) uniform Params { mat4 clip; uint batches, faces, pass, transformBase, drawBase, pageCount, instanceCount, view; } pc;
+layout(std430,binding=3) buffer Depth { uint z[10880]; Triangle triangles[]; };
+layout(push_constant) uniform Params { mat4 clip; uint batches, faces, pass, transformBase, drawBase, pageCount, instanceCount, view, counter; } pc;
 
-#ifndef PAGED
 float area(vec2 a, vec2 b) { return a.x*b.y-a.y*b.x; }
 
 // Rasterize only fully covered cells. A triangle crossing the eye or a clip
@@ -66,8 +64,6 @@ void reduceLevel(uint index, int level)
     z[offsets[level]+index] = min(min(z[i],z[i+1]),min(z[i+2*stride],z[i+2*stride+1]));
 }
 
-#endif
-
 bool visible(vec4 bound)
 {
     if (bound.w < 0) return false;
@@ -76,7 +72,6 @@ bool visible(vec4 bound)
     vec4 extent = bound.w * vec4(length(rows[0].xyz),length(rows[1].xyz),length(rows[2].xyz),length(rows[3].xyz));
     vec4 lo = p-extent, hi = p+extent;
     if (max(abs(p.x)-extent.x,abs(p.y)-extent.y) > hi.w || hi.z < 0 || lo.z > hi.w) return false;
-#ifndef PAGED
     if (pc.faces == 0 || lo.w <= 0 || hi.z >= lo.w) return true;
 
     vec2 lower = min(lo.xy/lo.w,lo.xy/hi.w);
@@ -91,10 +86,11 @@ bool visible(vec4 bound)
         for (int x=a.x; x<=b.x; ++x)
             if (uintBitsToFloat(z[offsets[level]+y*(size.x>>level)+x]) <= nearest*1.002+.000001)
                 return true;
-    return false;
-#else
-    return true;
+#ifdef PAGED
+    if (pc.counter != 0)
+        atomicAdd(keys[pc.counter].x,1u);
 #endif
+    return false;
 }
 
 #ifdef PAGED
@@ -123,9 +119,11 @@ void orderBlend(uint i)
 void main()
 {
     uint i = gl_GlobalInvocationID.x;
+    if (pc.pass == 0) { raster(gl_WorkGroupID.x); return; }
+    if (pc.pass < 4) { reduceLevel(i,int(pc.pass)); return; }
 #ifdef PAGED
     if (pc.pass == 5) { orderBlend(i); return; }
-    if (pc.pass == 0)
+    if (pc.pass == 6)
     {
         if (i < pc.pageCount)
             pages[i].visible[pc.view] = uint(visible(pages[i].sphere));
@@ -144,8 +142,6 @@ void main()
                 transforms[pc.transformBase+run.x+count++] = objects[j].model;
     draws[pc.drawBase+i] = Draw(run.y,count,run.z,0,run.x);
 #else
-    if (pc.pass == 0) { raster(gl_WorkGroupID.x); return; }
-    if (pc.pass < 4) { reduceLevel(i,int(pc.pass)); return; }
     if (i >= pc.batches) return;
     uvec3 batch = objects[i].batch.xyz;
     uint count = 0;
