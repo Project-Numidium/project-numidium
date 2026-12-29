@@ -2,6 +2,7 @@
 #define GAME_MWMECHANICS_AITRAVEL_H
 
 #include "typedaipackage.hpp"
+#include <components/misc/vector.hpp>
 
 namespace ESM
 {
@@ -45,7 +46,7 @@ namespace MWMechanics
             return options;
         }
 
-        osg::Vec3f getDestination() const override { return osg::Vec3f(mX, mY, mZ); }
+        Misc::Vec3f getDestination() const override { return Misc::Vec3f(mX, mY, mZ); }
 
     private:
         const float mX;

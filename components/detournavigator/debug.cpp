@@ -10,7 +10,6 @@
 #include <DetourNavMesh.h>
 #include <DetourStatus.h>
 
-#include <osg/io_utils>
 
 #include <array>
 #include <filesystem>

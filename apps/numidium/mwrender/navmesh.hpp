@@ -4,9 +4,8 @@
 #include <components/detournavigator/tileposition.hpp>
 #include <components/detournavigator/version.hpp>
 #include <components/misc/guarded.hpp>
+#include <components/render/debuggeometry.hpp>
 #include <components/settings/navmeshrendermode.hpp>
-
-#include <osg/ref_ptr>
 
 #include <cstddef>
 #include <map>
@@ -15,12 +14,6 @@
 
 class dtNavMesh;
 
-namespace osg
-{
-    class Group;
-    class Geometry;
-    class StateSet;
-}
 
 namespace DetourNavigator
 {
@@ -38,8 +31,8 @@ namespace MWRender
     class NavMesh
     {
     public:
-        explicit NavMesh(const osg::ref_ptr<osg::Group>& root, const std::shared_ptr<SceneUtil::WorkQueue>& workQueue,
-            bool enabled, Settings::NavMeshRenderMode mode);
+        explicit NavMesh(std::shared_ptr<Render::DebugOverlay> root,
+            const std::shared_ptr<SceneUtil::WorkQueue>& workQueue, bool enabled, Settings::NavMeshRenderMode mode);
         ~NavMesh();
 
         bool toggle();
@@ -61,17 +54,15 @@ namespace MWRender
         struct Tile
         {
             DetourNavigator::Version mVersion;
-            osg::ref_ptr<osg::Group> mGroup;
+            std::shared_ptr<const Render::DebugGeometry> mGroup;
         };
 
         struct LessByTilePosition;
         struct CreateNavMeshTileGroups;
         struct DeallocateCreateNavMeshTileGroups;
 
-        osg::ref_ptr<osg::Group> mRootNode;
+        std::shared_ptr<Render::DebugOverlay> mOverlay;
         std::shared_ptr<SceneUtil::WorkQueue> mWorkQueue;
-        osg::ref_ptr<osg::StateSet> mGroupStateSet;
-        osg::ref_ptr<osg::StateSet> mDebugDrawStateSet;
         bool mEnabled;
         Settings::NavMeshRenderMode mMode;
         std::size_t mId;

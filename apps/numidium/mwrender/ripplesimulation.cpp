@@ -1,4 +1,5 @@
 #include "ripplesimulation.hpp"
+#include <components/misc/vector.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -27,7 +28,7 @@ namespace MWRender
                 ptr = MWBase::Environment::get().getWorld()->getPlayerPtr();
             }
 
-            osg::Vec3f currentPos(ptr.getRefData().getPosition().asVec3());
+            Misc::Vec3f currentPos(ptr.getRefData().getPosition().asVec3());
 
             bool shouldEmit = (world->isUnderwater(ptr.getCell(), currentPos) && !world->isSubmerged(ptr))
                 || world->isWalkingOnWater(ptr);
@@ -54,7 +55,7 @@ namespace MWRender
         newEmitter.mPtr = ptr;
         newEmitter.mScale = scale;
         newEmitter.mForce = force;
-        newEmitter.mLastEmitPosition = osg::Vec3f(0, 0, 0);
+        newEmitter.mLastEmitPosition = Misc::Vec3f(0, 0, 0);
         newEmitter.mTimer = 0.f;
         mEmitters.push_back(newEmitter);
     }
@@ -96,7 +97,7 @@ namespace MWRender
         }
     }
 
-    void RippleSimulation::emitRipple(const osg::Vec3f& pos)
+    void RippleSimulation::emitRipple(const Misc::Vec3f& pos)
     {
         if (std::abs(pos.z() - mHeight) < 20)
         {

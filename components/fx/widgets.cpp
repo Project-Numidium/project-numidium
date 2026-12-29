@@ -1,4 +1,5 @@
 #include "widgets.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/widgets/box.hpp>
 
@@ -158,15 +159,15 @@ namespace Fx
                     }
                     else
                     {
-                        if constexpr (std::is_same_v<osg::Vec4f, T>)
+                        if constexpr (std::is_same_v<Misc::Vec4f, T>)
                         {
                             createVectorWidget<T, EditNumberFloat4>(uniform, mClient, this);
                         }
-                        else if constexpr (std::is_same_v<osg::Vec3f, T>)
+                        else if constexpr (std::is_same_v<Misc::Vec3f, T>)
                         {
                             createVectorWidget<T, EditNumberFloat3>(uniform, mClient, this);
                         }
-                        else if constexpr (std::is_same_v<osg::Vec2f, T>)
+                        else if constexpr (std::is_same_v<Misc::Vec2f, T>)
                         {
                             createVectorWidget<T, EditNumberFloat2>(uniform, mClient, this);
                         }

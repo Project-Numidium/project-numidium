@@ -11,10 +11,6 @@ namespace SceneUtil
 {
     class FrameLoop;
 }
-namespace osg
-{
-    class Group;
-}
 namespace Resource
 {
     class ImageManager;

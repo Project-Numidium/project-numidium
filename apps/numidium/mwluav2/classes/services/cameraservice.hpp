@@ -2,9 +2,9 @@
 #define NUMIDIUM_MWLUAV2_CAMERASERVICE_HPP
 
 #include <components/luav2/signal.hpp>
+#include <components/misc/vector.hpp>
 
 #include <optional>
-#include <osg/Vec2f>
 
 namespace LuaV2
 {
@@ -12,13 +12,13 @@ namespace LuaV2
     {
     public:
         void registerService(lua_State* lua, bool nativeCamera);
-        osg::Vec2f look(osg::Vec2f delta, osg::Vec2f gyro);
+        Misc::Vec2f look(Misc::Vec2f delta, Misc::Vec2f gyro);
 
     private:
         static int rotate(lua_State* lua);
         RuntimeSignal mLookInput;
         bool mSampling = false;
-        std::optional<osg::Vec2f> mAngles;
+        std::optional<Misc::Vec2f> mAngles;
     };
 }
 

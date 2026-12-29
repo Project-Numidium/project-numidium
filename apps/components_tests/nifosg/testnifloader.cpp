@@ -8,14 +8,15 @@
 #include <components/nifosg/nifloader.hpp>
 #include <components/resource/bgsmfilemanager.hpp>
 #include <components/resource/imagemanager.hpp>
-#include <components/sceneutil/serialize.hpp>
 #include <components/sceneutil/visitor.hpp>
 #include <components/vfs/manager.hpp>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
-#include <osgDB/Registry>
+#include <osg/Depth>
+#include <osg/Group>
+#include <osg/ValueObject>
 #include <osgParticle/ParticleSystem>
 
 #include <array>
@@ -39,34 +40,40 @@ namespace
         VFS::Manager mVfs;
         Resource::ImageManager mImageManager{ &mVfs, 0 };
         Resource::BgsmFileManager mMaterialManager{ &mVfs, 0 };
-        const osgDB::ReaderWriter* mReaderWriter = osgDB::Registry::instance()->getReaderWriterForExtension("osgt");
-        osg::ref_ptr<osgDB::Options> mOptions = new osgDB::Options;
-
-        BaseNifOsgLoaderTest()
+        void checkNode(const osg::Node& root, std::string_view prefix = {}, bool lighting = false) const
         {
-            SceneUtil::registerSerializers();
-
-            if (mReaderWriter == nullptr)
-                throw std::runtime_error("osgt reader writer is not found");
-
-            mOptions->setPluginStringData("fileType", "Ascii");
-            mOptions->setPluginStringData("WriteImageHint", "UseExternal");
-        }
-
-        std::string serialize(const osg::Node& node) const
-        {
-            std::stringstream stream;
-            mReaderWriter->writeNode(node, stream, mOptions);
-            std::string result;
-            for (std::string line; std::getline(stream, line);)
+            ASSERT_NE(root.asGroup(), nullptr);
+            EXPECT_EQ(root.getDataVariance(), osg::Object::STATIC);
+            std::string hash;
+            ASSERT_TRUE(root.getUserValue("fileHash", hash));
+            EXPECT_TRUE(hash.empty());
+            ASSERT_EQ(root.asGroup()->getNumChildren(), 1u);
+            const auto* child = root.asGroup()->getChild(0)->asGroup();
+            ASSERT_NE(child, nullptr);
+            EXPECT_EQ(child->getNumChildren(), 0u);
+            EXPECT_EQ(child->getDataVariance(), osg::Object::STATIC);
+            unsigned record = 0;
+            ASSERT_TRUE(child->getUserValue("recordIndex", record));
+            EXPECT_EQ(record, std::numeric_limits<unsigned>::max());
+            const auto* state = child->getStateSet();
+            if (prefix.empty())
             {
-                if (line.starts_with('#'))
-                    continue;
-                line.erase(line.find_last_not_of(" \t\n\r\f\v") + 1);
-                result += line;
-                result += '\n';
+                EXPECT_EQ(state, nullptr);
+                return;
             }
-            return result;
+            std::string actual;
+            ASSERT_TRUE(child->getUserValue("shaderPrefix", actual));
+            EXPECT_EQ(actual, prefix);
+            ASSERT_NE(state, nullptr);
+            EXPECT_EQ(state->getModeList().size(), lighting ? 1u : 0u);
+            EXPECT_EQ(state->getAttributeList().size(), lighting ? 1u : 0u);
+            if (lighting)
+            {
+                EXPECT_EQ(state->getMode(GL_DEPTH_TEST), osg::StateAttribute::ON);
+                const auto* depth = dynamic_cast<const osg::Depth*>(state->getAttribute(osg::StateAttribute::DEPTH));
+                ASSERT_NE(depth, nullptr);
+                EXPECT_EQ(depth->getFunction(), osg::Depth::LEQUAL);
+            }
         }
     };
 
@@ -81,155 +88,8 @@ namespace
         Nif::NIFFile file(testNif);
         file.mRoots.push_back(&node);
         auto result = Loader::load(file, &mImageManager, &mMaterialManager);
-        EXPECT_EQ(serialize(*result), R"(
-osg::Group {
-  UniqueID 1
-  DataVariance STATIC
-  UserDataContainer TRUE {
-    osg::DefaultUserDataContainer {
-      UniqueID 2
-      UDC_UserObjects 1 {
-        osg::StringValueObject {
-          UniqueID 3
-          Name "fileHash"
-        }
-      }
-    }
-  }
-  Children 1 {
-    osg::Group {
-      UniqueID 4
-      DataVariance STATIC
-      UserDataContainer TRUE {
-        osg::DefaultUserDataContainer {
-          UniqueID 5
-          UDC_UserObjects 1 {
-            osg::UIntValueObject {
-              UniqueID 6
-              Name "recordIndex"
-              Value 4294967295
-            }
-          }
-        }
-      }
-    }
-  }
-}
-)");
-    }
-
-    std::string formatOsgNodeForBSShaderProperty(std::string_view shaderPrefix)
-    {
-        std::ostringstream oss;
-        oss << R"(
-osg::Group {
-  UniqueID 1
-  DataVariance STATIC
-  UserDataContainer TRUE {
-    osg::DefaultUserDataContainer {
-      UniqueID 2
-      UDC_UserObjects 1 {
-        osg::StringValueObject {
-          UniqueID 3
-          Name "fileHash"
-        }
-      }
-    }
-  }
-  Children 1 {
-    osg::Group {
-      UniqueID 4
-      DataVariance STATIC
-      UserDataContainer TRUE {
-        osg::DefaultUserDataContainer {
-          UniqueID 5
-          UDC_UserObjects 2 {
-            osg::UIntValueObject {
-              UniqueID 6
-              Name "recordIndex"
-              Value 4294967295
-            }
-            osg::StringValueObject {
-              UniqueID 7
-              Name "shaderPrefix"
-              Value ")"
-            << shaderPrefix << R"("
-            }
-          }
-        }
-      }
-      StateSet TRUE {
-        osg::StateSet {
-          UniqueID 8
-        }
-      }
-    }
-  }
-}
-)";
-        return oss.str();
-    }
-
-    std::string formatOsgNodeForBSLightingShaderProperty(std::string_view shaderPrefix)
-    {
-        std::ostringstream oss;
-        oss << R"(
-osg::Group {
-  UniqueID 1
-  DataVariance STATIC
-  UserDataContainer TRUE {
-    osg::DefaultUserDataContainer {
-      UniqueID 2
-      UDC_UserObjects 1 {
-        osg::StringValueObject {
-          UniqueID 3
-          Name "fileHash"
-        }
-      }
-    }
-  }
-  Children 1 {
-    osg::Group {
-      UniqueID 4
-      DataVariance STATIC
-      UserDataContainer TRUE {
-        osg::DefaultUserDataContainer {
-          UniqueID 5
-          UDC_UserObjects 2 {
-            osg::UIntValueObject {
-              UniqueID 6
-              Name "recordIndex"
-              Value 4294967295
-            }
-            osg::StringValueObject {
-              UniqueID 7
-              Name "shaderPrefix"
-              Value ")"
-            << shaderPrefix << R"("
-            }
-          }
-        }
-      }
-      StateSet TRUE {
-        osg::StateSet {
-          UniqueID 8
-          ModeList 1 {
-            GL_DEPTH_TEST ON
-          }
-          AttributeList 1 {
-            osg::Depth {
-              UniqueID 9
-              Function LEQUAL
-            }
-            Value OFF
-          }
-        }
-      }
-    }
-  }
-}
-)";
-        return oss.str();
+        ASSERT_TRUE(result);
+        checkNode(*result);
     }
 
     struct ShaderPrefixParams
@@ -261,7 +121,8 @@ osg::Group {
         Nif::NIFFile file(testNif);
         file.mRoots.push_back(&node);
         auto result = Loader::load(file, &mImageManager, &mMaterialManager);
-        EXPECT_EQ(serialize(*result), formatOsgNodeForBSShaderProperty(GetParam().mExpectedShaderPrefix));
+        ASSERT_TRUE(result);
+        checkNode(*result, GetParam().mExpectedShaderPrefix);
     }
 
     INSTANTIATE_TEST_SUITE_P(Params, NifOsgLoaderBSShaderPrefixTest, ValuesIn(NifOsgLoaderBSShaderPrefixTest::sParams));
@@ -291,7 +152,8 @@ osg::Group {
         Nif::NIFFile file(testNif);
         file.mRoots.push_back(&node);
         auto result = Loader::load(file, &mImageManager, &mMaterialManager);
-        EXPECT_EQ(serialize(*result), formatOsgNodeForBSLightingShaderProperty(GetParam().mExpectedShaderPrefix));
+        ASSERT_TRUE(result);
+        checkNode(*result, GetParam().mExpectedShaderPrefix, true);
     }
 
     INSTANTIATE_TEST_SUITE_P(
@@ -322,7 +184,7 @@ osg::Group {
         data.mNumParticles = 2;
         data.mActiveCount = 2;
         data.mVertices = { osg::Vec3f(0.f, 0.f, 0.f), osg::Vec3f(10.f, 0.f, 0.f) };
-        data.mBoundingSphere = osg::BoundingSpheref(osg::Vec3f(), 10.f);
+        data.mBoundingSphere = { glm::vec3(0.f), 10.f };
 
         for (const bool emits : { true, false })
         {

@@ -1,4 +1,4 @@
-#include <components/misc/convert.hpp>
+#include <components/sceneutil/editorconvert.hpp>
 
 #include <osg/Matrixf>
 #include <osg/Quat>

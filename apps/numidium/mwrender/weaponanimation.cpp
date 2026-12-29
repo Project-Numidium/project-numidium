@@ -1,4 +1,6 @@
 #include "weaponanimation.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 
 #include <components/misc/convert.hpp>
 #include <components/sceneutil/actorbindings.hpp>
@@ -101,12 +103,12 @@ namespace MWRender
         mAmmunition.reset();
     }
 
-    std::optional<osg::Vec3f> WeaponAnimation::attachmentPosition(bool ammunition)
+    std::optional<Misc::Vec3f> WeaponAnimation::attachmentPosition(bool ammunition)
     {
         const auto* part = ammunition ? mAmmunition.get() : weaponPart();
         if (!part || !mOwner.bindings()->scene().contains(part->index()))
             return std::nullopt;
-        return Misc::Convert::toOsg(glm::vec3(mOwner.nodeWorld(part->index())[3]));
+        return Misc::Convert::fromGlm(glm::vec3(mOwner.nodeWorld(part->index())[3]));
     }
 
     void WeaponAnimation::releaseArrow(MWWorld::Ptr actor, float attackStrength, float attackWindUp)
@@ -120,8 +122,8 @@ namespace MWRender
 
         // The orientation of the launched projectile. Always the same as the actor orientation, even if the ArrowBone's
         // orientation dictates otherwise.
-        osg::Quat orient = osg::Quat(actor.getRefData().getPosition().rot[0], osg::Vec3f(-1, 0, 0))
-            * osg::Quat(actor.getRefData().getPosition().rot[2], osg::Vec3f(0, 0, -1));
+        Misc::Rotation orient = Misc::Rotation(actor.getRefData().getPosition().rot[0], Misc::Vec3f(-1, 0, 0))
+            * Misc::Rotation(actor.getRefData().getPosition().rot[2], Misc::Vec3f(0, 0, -1));
 
         const MWWorld::Store<ESM::GameSetting>& gmst
             = MWBase::Environment::get().getESMStore()->get<ESM::GameSetting>();
@@ -194,12 +196,12 @@ namespace MWRender
         }
 
         float pitch = characterPitchRadians * mPitchFactor;
-        osg::Quat rotate(pitch / 2, osg::Vec3f(-1, 0, 0));
+        Misc::Rotation rotate(pitch / 2, Misc::Vec3f(-1, 0, 0));
         setControllerRotate(rotate);
         setControllerEnabled(true);
     }
 
-    void WeaponAnimation::setControllerRotate(const osg::Quat& rotate)
+    void WeaponAnimation::setControllerRotate(const Misc::Rotation& rotate)
     {
         for (int i = 0; i < 2; ++i)
             if (mSpineControllers[i])

@@ -1,4 +1,5 @@
 #include "scenecontrollers.hpp"
+#include <components/misc/vector.hpp>
 
 #include "imagemanager.hpp"
 
@@ -381,7 +382,7 @@ namespace Resource
                     if (!c.mInterpolator.empty() && c.mInterpolator->mRecordType == RC_NiPoint3Interpolator)
                         keys = static_cast<const NiPoint3Interpolator*>(c.mInterpolator.getPtr());
                     else if (!c.mData.empty())
-                        keys = Vec3Interpolator(c.mData->mKeyList, osg::Vec3f(1, 1, 1));
+                        keys = Vec3Interpolator(c.mData->mKeyList, Misc::Vec3f(1, 1, 1));
                     else
                         break;
                     node.mSurface->mColors->mDynamic = true;

@@ -1,9 +1,10 @@
 #include "matrixtransform.hpp"
+#include <components/sceneutil/editorconvert.hpp>
 
 namespace NifOsg
 {
     MatrixTransform::MatrixTransform(const Nif::NiTransform& transform)
-        : osg::MatrixTransform(transform.toMatrix())
+        : osg::MatrixTransform(Misc::Convert::toOsg(transform.matrix()))
         , mScale(transform.mScale)
         , mRotationScale(transform.mRotation)
     {

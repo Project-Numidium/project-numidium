@@ -3,15 +3,11 @@
 
 #include "../mwworld/ptr.hpp"
 #include "interiorscene.hpp"
+#include <components/misc/vector.hpp>
 
 #include <map>
-#include <osg/Vec4f>
 #include <set>
 
-namespace osg
-{
-    class Group;
-}
 
 namespace SceneUtil
 {
@@ -46,7 +42,7 @@ namespace MWRender
         bool active() const { return !mCells.empty(); }
         /// True when the presenter is supplying the water surface.
         void update(const Render::CameraView& view, const Render::Perspective& projection, const Render::Color& ambient,
-            const Render::Color& sun, const osg::Vec4f& direction, const Render::Color& fog, float fogStart,
+            const Render::Color& sun, const Misc::Vec4f& direction, const Render::Color& fog, float fogStart,
             float fogEnd, const std::shared_ptr<SceneUtil::Placement>& player, ExteriorFrame exterior, unsigned mask);
     };
 }

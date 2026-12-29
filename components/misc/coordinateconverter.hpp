@@ -6,6 +6,7 @@
 #include <components/esm3/loadpgrd.hpp>
 #include <components/esm4/loadcell.hpp>
 #include <components/misc/constants.hpp>
+#include <components/misc/vector.hpp>
 
 namespace Misc
 {
@@ -46,29 +47,29 @@ namespace Misc
         }
 
         /// in-place conversion from local to world
-        void toWorld(osg::Vec3f& point) const
+        void toWorld(Misc::Vec3f& point) const
         {
             point.x() += static_cast<float>(mCellX);
             point.y() += static_cast<float>(mCellY);
         }
 
         /// in-place conversion from world to local
-        void toLocal(osg::Vec3f& point) const
+        void toLocal(Misc::Vec3f& point) const
         {
             point.x() -= static_cast<float>(mCellX);
             point.y() -= static_cast<float>(mCellY);
         }
 
-        osg::Vec3f toWorldVec3(const osg::Vec3f& point) const
+        Misc::Vec3f toWorldVec3(const Misc::Vec3f& point) const
         {
-            osg::Vec3f result = point;
+            Misc::Vec3f result = point;
             toWorld(result);
             return result;
         }
 
-        osg::Vec3f toLocalVec3(const osg::Vec3f& point) const
+        Misc::Vec3f toLocalVec3(const Misc::Vec3f& point) const
         {
-            osg::Vec3f result = point;
+            Misc::Vec3f result = point;
             toLocal(result);
             return result;
         }

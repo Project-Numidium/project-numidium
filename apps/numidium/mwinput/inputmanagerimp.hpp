@@ -1,8 +1,8 @@
 #ifndef MWINPUT_MWINPUTMANAGERIMP_H
 #define MWINPUT_MWINPUTMANAGERIMP_H
 
+#include <components/misc/vector.hpp>
 #include <functional>
-#include <osg/Vec2f>
 #include <memory>
 
 #include <components/sdlutil/events.hpp>
@@ -65,8 +65,8 @@ namespace MWInput
 
         void setCursorMode(MWBase::CursorMode mode) override;
         MWBase::CursorMode getCursorMode() const override;
-        void setCursorPosition(const osg::Vec2f& position) override;
-        osg::Vec2f getCursorPosition() const override;
+        void setCursorPosition(const Misc::Vec2f& position) override;
+        Misc::Vec2f getCursorPosition() const override;
 
         void processChangedSettings(const Settings::CategorySettingVector& changed) override;
 
@@ -117,17 +117,17 @@ namespace MWInput
         std::vector<int> takeActions();
         void setWorldSessionActive(bool active) { mHasWorldSession = active; }
         void useScriptedControls() { mScriptedControls = true; }
-        osg::Vec2f frameLook() const { return mFrameLook; }
-        using LookHandler = std::function<osg::Vec2f(osg::Vec2f, osg::Vec2f)>;
+        Misc::Vec2f frameLook() const { return mFrameLook; }
+        using LookHandler = std::function<Misc::Vec2f(Misc::Vec2f, Misc::Vec2f)>;
         void setLookHandler(LookHandler handler) { mLookHandler = std::move(handler); }
 
         bool controlsDisabled() override { return mControlsDisabled; }
 
     private:
-        void applyLook(osg::Vec2f delta, osg::Vec2f gyro);
+        void applyLook(Misc::Vec2f delta, Misc::Vec2f gyro);
         bool mHasWorldSession = false;
         bool mScriptedControls = false;
-        osg::Vec2f mFrameLook;
+        Misc::Vec2f mFrameLook;
         std::vector<int> mActions;
         LookHandler mLookHandler;
         bool mControlsDisabled;

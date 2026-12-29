@@ -1,4 +1,5 @@
 #include "physicsparity/prediction.hpp"
+#include <components/misc/vector.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -479,7 +480,7 @@ namespace
                 for (int i = 0; i < 2 * rate; ++i)
                 {
                     const bool before = actor.mIsOnGround;
-                    const osg::Vec3f input(0, i < rate ? 150.f : 0.f, 0);
+                    const Misc::Vec3f input(0, i < rate ? 150.f : 0.f, 0);
                     moveCharacter(world, settings, actor, characterVelocity(actor, input, 0, 0), 1.f / rate);
                     if (actor.mPosition.y() < 64)
                         require(actor.mIsOnGround && !actor.mIsOnSlope, "Walking along the rim triggered a fall");
@@ -494,7 +495,7 @@ namespace
         }
     }
 
-    osg::Vec3f verifyPrediction(WorldSession world, int fps, unsigned latency, float forward)
+    Misc::Vec3f verifyPrediction(WorldSession world, int fps, unsigned latency, float forward)
     {
         return PhysicsParity::verifyPrediction(std::move(world), fps, latency, forward, [](WorldSession&, bool) {});
     }
@@ -924,18 +925,18 @@ namespace
         Physics::Scene scene({}, grid);
         const auto navigator = scene.navigation();
         const auto path = navigator->findRoute({}, { 200, 120, 0 });
-        require(path.size() >= 3 && path[1] == osg::Vec3f(0, 120, 0), "Missing pathgrid fallback");
+        require(path.size() >= 3 && path[1] == Misc::Vec3f(0, 120, 0), "Missing pathgrid fallback");
         const auto unreachable = navigator->findRoute({}, { 200, 0, 0 });
-        require(!unreachable.empty() && unreachable.back() == osg::Vec3f(200, 120, 0),
+        require(!unreachable.empty() && unreachable.back() == Misc::Vec3f(200, 120, 0),
             "Path crossed disconnected pathgrid components");
-        require(navigator->wanderPoint({}, {}, 210, 0.99f) == osg::Vec3f(0, 120, 0),
+        require(navigator->wanderPoint({}, {}, 210, 0.99f) == Misc::Vec3f(0, 120, 0),
             "Wandering ignored connectivity or radius");
 
         // A directed link can bridge two otherwise disconnected mesh islands.
         const Physics::Geometry islands{ box(1, { -200, 0, -4 }, { 120, 120, 4 }),
             box(2, { 200, 0, -4 }, { 120, 120, 4 }) };
-        const osg::Vec3f start(-220, 0, 1);
-        const osg::Vec3f goal(220, 0, 1);
+        const Misc::Vec3f start(-220, 0, 1);
+        const Misc::Vec3f goal(220, 0, 1);
         Physics::Scene disconnected(islands);
         require(disconnected.navigation()->findRoute(start, goal).empty(), "Ignored disconnected mesh");
         auto bridge = std::make_shared<ESM::Pathgrid>();
@@ -977,7 +978,8 @@ namespace
         Navigation::Agent agent;
         const auto turn = navigator->nextPoint(agent, {}, { 200, 120, 0 }, 100, 0.05f, false);
         require(turn && *turn == path[1], "Did not advance past start of path");
-        const auto steering = navigator->steer(agent, {}, osg::PIf, { 200, 120, 0 }, 100, 0.05f, false);
+        const auto steering
+            = navigator->steer(agent, {}, std::numbers::pi_v<float>, { 200, 120, 0 }, 100, 0.05f, false);
         require(steering && steering->mVelocity.length2() == 0 && std::abs(steering->mYaw) > 2.5f,
             "Actor moved backward while turning to face a path");
         Navigation::Agent turning;
@@ -986,7 +988,7 @@ namespace
         require(initial && initial->mVelocity.length() <= 15.01f, "Path movement skipped the acceleration limit");
         turning.mSmoothedVelocity = { 0, 1 };
         const auto bend = navigator->steer(turning, {}, 0, { 200, 120, 0 }, 100, 0.05f, false, nullptr, policy);
-        require(bend && (bend->mVelocity - osg::Vec3f(0, 100, 0)).length() <= 30.01f,
+        require(bend && (bend->mVelocity - Misc::Vec3f(0, 100, 0)).length() <= 30.01f,
             "Path velocity snapped to the next segment");
         require(scene.navigation() == navigator && scene.navigation({ .mRadius = 30 }) != navigator,
             "Navigation cache ignored actor size");
@@ -1025,7 +1027,7 @@ namespace
         for (int i = 0; i < 35; ++i)
             obstacle.update(start, goal, 100, 0.05f);
         require(obstacle.isEvading() && obstacle.evasion().x() != 0, "Blocked actor never attempted evasion");
-        require(Navigation::turnDelta(osg::PIf, 100, 0.05f, true) < 0.5f, "Instant 180-degree turn");
+        require(Navigation::turnDelta(std::numbers::pi_v<float>, 100, 0.05f, true) < 0.5f, "Instant 180-degree turn");
     }
 
     // These fixtures advance a fixed number of 50 ms ticks as fast as possible.

@@ -2,17 +2,12 @@
 #define NUMIDIUM_MWRENDER_AGENTSPATHS_H
 
 #include "apps/numidium/mwworld/ptr.hpp"
-
-#include <osg/ref_ptr>
+#include <components/misc/vector.hpp>
+#include <components/render/debuggeometry.hpp>
 
 #include <deque>
 #include <map>
 
-namespace osg
-{
-    class Group;
-    class StateSet;
-}
 
 namespace DetourNavigator
 {
@@ -25,13 +20,13 @@ namespace MWRender
     class ActorsPaths
     {
     public:
-        ActorsPaths(const osg::ref_ptr<osg::Group>& root, bool enabled);
+        ActorsPaths(std::shared_ptr<Render::DebugOverlay> root, bool enabled);
         ~ActorsPaths();
 
         bool toggle();
 
-        void update(const MWWorld::ConstPtr& actor, const std::deque<osg::Vec3f>& path,
-            const DetourNavigator::AgentBounds& agentBounds, const osg::Vec3f& start, const osg::Vec3f& end,
+        void update(const MWWorld::ConstPtr& actor, const std::deque<Misc::Vec3f>& path,
+            const DetourNavigator::AgentBounds& agentBounds, const Misc::Vec3f& start, const Misc::Vec3f& end,
             const DetourNavigator::Settings& settings);
 
         void remove(const MWWorld::ConstPtr& actor);
@@ -48,16 +43,14 @@ namespace MWRender
         struct Group
         {
             const MWWorld::CellStore* mCell;
-            osg::ref_ptr<osg::Group> mNode;
+            std::shared_ptr<const Render::DebugGeometry> mNode;
         };
 
         using Groups = std::map<const MWWorld::LiveCellRefBase*, Group>;
 
-        osg::ref_ptr<osg::Group> mRootNode;
+        std::shared_ptr<Render::DebugOverlay> mOverlay;
         Groups mGroups;
         bool mEnabled;
-        osg::ref_ptr<osg::StateSet> mGroupStateSet;
-        osg::ref_ptr<osg::StateSet> mDebugDrawStateSet;
     };
 }
 

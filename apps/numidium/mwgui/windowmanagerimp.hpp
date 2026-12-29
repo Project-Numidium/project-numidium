@@ -72,10 +72,6 @@ namespace Translation
     class Storage;
 }
 
-namespace osg
-{
-    class Group;
-}
 namespace SceneUtil
 {
     class FrameLoop;

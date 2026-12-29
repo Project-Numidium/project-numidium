@@ -1,8 +1,9 @@
 #ifndef NUMIDIUM_MWRENDER_ROTATECONTROLLER_H
 #define NUMIDIUM_MWRENDER_ROTATECONTROLLER_H
 
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 #include <glm/gtc/quaternion.hpp>
-#include <osg/Quat>
 
 namespace MWRender
 {
@@ -11,8 +12,8 @@ namespace MWRender
     {
     public:
         void setEnabled(bool enabled) { mEnabled = enabled; }
-        void setOffset(const osg::Vec3f& offset);
-        void setRotate(const osg::Quat& rotate);
+        void setOffset(const Misc::Vec3f& offset);
+        void setRotate(const Misc::Rotation& rotate);
         void apply(glm::dmat4& local, const glm::dmat4& parent) const;
 
     private:

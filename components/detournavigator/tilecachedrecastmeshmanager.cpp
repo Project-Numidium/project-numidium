@@ -1,4 +1,6 @@
 #include "tilecachedrecastmeshmanager.hpp"
+#include <components/misc/vector.hpp>
+#include <glm/mat4x4.hpp>
 #include <memory>
 
 #include "changetype.hpp"
@@ -26,7 +28,7 @@ namespace DetourNavigator
 
         struct AddHeightfield
         {
-            osg::Vec2i mCellPosition;
+            Misc::Vec2i mCellPosition;
             int mCellSize;
             RecastMeshBuilder& mBuilder;
 
@@ -158,7 +160,7 @@ namespace DetourNavigator
         mCache.clear();
     }
 
-    bool TileCachedRecastMeshManager::addObject(ObjectId id, const CollisionShape& shape, const osg::Matrixd& transform,
+    bool TileCachedRecastMeshManager::addObject(ObjectId id, const CollisionShape& shape, const glm::dmat4& transform,
         const AreaType areaType, const UpdateGuard* guard)
     {
         const TilesPositionsRange range = makeTilesPositionsRange(shape.getShape(), transform, mSettings);
@@ -174,7 +176,7 @@ namespace DetourNavigator
                           std::unique_ptr<ObjectData>(new ObjectData{
                               .mObject = RecastMeshObject(shape, transform, areaType),
                               .mRange = range,
-                              .mAabb = CommulativeAabb(revision, shape.getShape().mBounds(Misc::Convert::toGlmDouble(transform))),
+                              .mAabb = CommulativeAabb(revision, shape.getShape().mBounds(transform)),
                               .mGeneration = mGeneration,
                               .mRevision = revision,
                               .mLastNavMeshReportedChange = {},
@@ -190,7 +192,7 @@ namespace DetourNavigator
     }
 
     bool TileCachedRecastMeshManager::updateObject(
-        ObjectId id, const osg::Matrixd& transform, const AreaType areaType, const UpdateGuard* guard)
+        ObjectId id, const glm::dmat4& transform, const AreaType areaType, const UpdateGuard* guard)
     {
         TilesPositionsRange newRange;
         TilesPositionsRange oldRange;
@@ -205,7 +207,7 @@ namespace DetourNavigator
                 ? it->second->mLastNavMeshReportedChange->mRevision
                 : mRevision;
             const Physics::NavigationShape& shape = it->second->mObject.getShape();
-            if (!it->second->mAabb.update(lastChangeRevision, shape.mBounds(Misc::Convert::toGlmDouble(transform))))
+            if (!it->second->mAabb.update(lastChangeRevision, shape.mBounds(transform)))
                 return false;
             newRange = makeTilesPositionsRange(shape, transform, mSettings);
             oldRange = it->second->mRange;
@@ -250,7 +252,7 @@ namespace DetourNavigator
     }
 
     void TileCachedRecastMeshManager::addWater(
-        const osg::Vec2i& cellPosition, const int cellSize, const float level, const UpdateGuard* guard)
+        const Misc::Vec2i& cellPosition, const int cellSize, const float level, const UpdateGuard* guard)
     {
         const auto shift = getWaterShift3d(cellPosition, cellSize, level);
         const std::optional<TilesPositionsRange> range = cellSize == std::numeric_limits<int>::max()
@@ -277,7 +279,7 @@ namespace DetourNavigator
         addChangedTiles(range);
     }
 
-    void TileCachedRecastMeshManager::removeWater(const osg::Vec2i& cellPosition, const UpdateGuard* guard)
+    void TileCachedRecastMeshManager::removeWater(const Misc::Vec2i& cellPosition, const UpdateGuard* guard)
     {
         std::optional<TilesPositionsRange> range;
         {
@@ -297,7 +299,7 @@ namespace DetourNavigator
     }
 
     void TileCachedRecastMeshManager::addHeightfield(
-        const osg::Vec2i& cellPosition, const int cellSize, const HeightfieldShape& shape, const UpdateGuard* guard)
+        const Misc::Vec2i& cellPosition, const int cellSize, const HeightfieldShape& shape, const UpdateGuard* guard)
     {
         const auto shift = getHeightfieldShift(shape, cellPosition, cellSize);
         const std::optional<TilesPositionsRange> range = cellSize == std::numeric_limits<int>::max()
@@ -325,7 +327,7 @@ namespace DetourNavigator
         addChangedTiles(range);
     }
 
-    void TileCachedRecastMeshManager::removeHeightfield(const osg::Vec2i& cellPosition, const UpdateGuard* guard)
+    void TileCachedRecastMeshManager::removeHeightfield(const Misc::Vec2i& cellPosition, const UpdateGuard* guard)
     {
         std::optional<TilesPositionsRange> range;
         {
@@ -418,9 +420,9 @@ namespace DetourNavigator
         mChangedTiles.push_back(tilePosition);
     }
 
-    std::map<osg::Vec2i, ChangeType> TileCachedRecastMeshManager::takeChangedTiles(const UpdateGuard* guard)
+    std::map<Misc::Vec2i, ChangeType> TileCachedRecastMeshManager::takeChangedTiles(const UpdateGuard* guard)
     {
-        std::map<osg::Vec2i, ChangeType> result;
+        std::map<Misc::Vec2i, ChangeType> result;
         {
             const MaybeLockGuard lock(mMutex, guard);
             std::sort(mChangedTiles.begin(), mChangedTiles.end());
@@ -494,13 +496,13 @@ namespace DetourNavigator
     }
 
     TileCachedRecastMeshManager::WaterIndexValue TileCachedRecastMeshManager::makeWaterIndexValue(
-        const TilesPositionsRange& range, std::map<osg::Vec2i, WaterData>::const_iterator it)
+        const TilesPositionsRange& range, std::map<Misc::Vec2i, WaterData>::const_iterator it)
     {
         return { makeIndexBox(range), it };
     }
 
     TileCachedRecastMeshManager::HeightfieldIndexValue TileCachedRecastMeshManager::makeHeightfieldIndexValue(
-        const TilesPositionsRange& range, std::map<osg::Vec2i, HeightfieldData>::const_iterator it)
+        const TilesPositionsRange& range, std::map<Misc::Vec2i, HeightfieldData>::const_iterator it)
     {
         return { makeIndexBox(range), it };
     }
@@ -515,7 +517,7 @@ namespace DetourNavigator
     std::shared_ptr<RecastMesh> TileCachedRecastMeshManager::makeMesh(const TilePosition& tilePosition) const
     {
         RecastMeshBuilder builder(makeRealTileBoundsWithBorder(mSettings, tilePosition));
-        using Object = std::tuple<ObjectTransform, Physics::NavigationShape, osg::Matrixd, AreaType>;
+        using Object = std::tuple<ObjectTransform, Physics::NavigationShape, glm::dmat4, AreaType>;
         std::vector<Object> objects;
         Version version;
         bool hasInput = false;

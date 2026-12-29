@@ -3,7 +3,6 @@
 
 #include "agentbounds.hpp"
 
-#include <osg/Vec3f>
 
 #include <algorithm>
 #include <cassert>

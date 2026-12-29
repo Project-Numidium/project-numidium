@@ -1,4 +1,5 @@
 #include "renderservice.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/lua/binding.hpp>
 #include <components/luav2/datatypes/math.hpp>
@@ -56,7 +57,8 @@ namespace LuaV2
             const auto direction = [&](const char* name) {
                 lua_getfield(lua, 2, name);
                 const auto& value = Math::read<Math::Vector3>(lua, -1);
-                osg::Vec3f vector(static_cast<float>(value.x), static_cast<float>(value.y), static_cast<float>(value.z));
+                Misc::Vec3f vector(
+                    static_cast<float>(value.x), static_cast<float>(value.y), static_cast<float>(value.z));
                 if (!(vector.normalize() > 0.f) || !vector.valid())
                     throw std::invalid_argument("Expected a nonzero wind direction");
                 return vector;

@@ -2,10 +2,9 @@
 #define NUMIDIUM_MWRENDER_RIPPLESIMULATION_H
 
 #include <array>
+#include <components/misc/vector.hpp>
 #include <span>
 #include <vector>
-
-#include <osg/Vec3f>
 
 #include "../mwworld/ptr.hpp"
 
@@ -15,7 +14,7 @@ namespace MWRender
     struct Emitter
     {
         MWWorld::ConstPtr mPtr;
-        osg::Vec3f mLastEmitPosition;
+        Misc::Vec3f mLastEmitPosition;
         float mScale;
         float mForce;
         float mTimer;
@@ -33,7 +32,7 @@ namespace MWRender
         void updateEmitterPtr(const MWWorld::ConstPtr& old, const MWWorld::ConstPtr& ptr);
         void removeCell(const MWWorld::CellStore* store);
 
-        void emitRipple(const osg::Vec3f& pos);
+        void emitRipple(const Misc::Vec3f& pos);
 
         /// Change the height of the water surface, thus moving all ripples with it
         void setWaterHeight(float height);

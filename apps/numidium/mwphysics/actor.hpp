@@ -1,6 +1,8 @@
 #ifndef NUMIDIUM_MWPHYSICS_ACTOR_H
 #define NUMIDIUM_MWPHYSICS_ACTOR_H
 
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 #include <memory>
 #include <mutex>
 
@@ -11,8 +13,6 @@
 
 #include <components/detournavigator/collisionshapetype.hpp>
 
-#include <osg/Quat>
-#include <osg/Vec3f>
 
 
 namespace Resource
@@ -51,7 +51,7 @@ namespace MWPhysics
         void enableCollisionBody(bool collision);
 
         void updateScale();
-        void setRotation(osg::Quat quat);
+        void setRotation(Misc::Rotation quat);
 
         /**
          * Return true if the collision shape looks the same no matter how its Z rotated.
@@ -62,44 +62,44 @@ namespace MWPhysics
          * Used by the physics simulation to store the simulation result. Used in conjunction with mWorldPosition
          * to account for e.g. scripted movements
          */
-        void setSimulationPosition(const osg::Vec3f& position);
+        void setSimulationPosition(const Misc::Vec3f& position);
 
         void updateCollisionObjectPosition();
         int getCollisionMask() const;
-        bool occupies(const osg::Vec3f& point, float radius) const;
+        bool occupies(const Misc::Vec3f& point, float radius) const;
         std::pair<Physics::Transform, Physics::Point> queryState() const;
 
         /**
          * Returns the half extents of the collision body (scaled according to collision scale)
          */
-        osg::Vec3f getHalfExtents() const;
+        Misc::Vec3f getHalfExtents() const;
 
         /**
          * Returns the half extents of the collision body (not scaled)
          */
-        osg::Vec3f getOriginalHalfExtents() const;
+        Misc::Vec3f getOriginalHalfExtents() const;
 
         /**
          * Returns the position of the collision body
          * @note The collision shape's origin is in its center, so the position returned can be described as center of
          * the actor collision box in world space.
          */
-        osg::Vec3f getCollisionObjectPosition() const;
+        Misc::Vec3f getCollisionObjectPosition() const;
 
         /**
          * Store the current position into mPreviousPosition, then move to this position.
          * Returns true if the new position is different.
          */
-        bool setPosition(const osg::Vec3f& position);
+        bool setPosition(const Misc::Vec3f& position);
 
         // force set actor position to be as in Ptr::RefData
         void updatePosition();
 
         // register a position offset that will be applied during simulation.
-        void adjustPosition(const osg::Vec3f& offset);
+        void adjustPosition(const Misc::Vec3f& offset);
 
         // apply position offset. Can't be called during simulation
-        osg::Vec3f applyOffsetChange();
+        Misc::Vec3f applyOffsetChange();
 
         /**
          * Returns the half extents of the collision body (scaled according to rendering scale)
@@ -107,17 +107,17 @@ namespace MWPhysics
          * applied to the collision shape, most likely to make environment collision testing easier. However in some
          * cases (swimming level) we want the actual scale.
          */
-        osg::Vec3f getRenderingHalfExtents() const;
+        Misc::Vec3f getRenderingHalfExtents() const;
 
         /**
          * Sets the current amount of inertial force (incl. gravity) affecting this physic actor
          */
-        void setInertialForce(const osg::Vec3f& force);
+        void setInertialForce(const Misc::Vec3f& force);
 
         /**
          * Gets the current amount of inertial force (incl. gravity) affecting this physic actor
          */
-        const osg::Vec3f& getInertialForce() const { return mForce; }
+        const Misc::Vec3f& getInertialForce() const { return mForce; }
 
         void setOnGround(bool grounded);
 
@@ -140,9 +140,8 @@ namespace MWPhysics
         unsigned int getStuckFrames() const { return mStuckFrames; }
         void setStuckFrames(unsigned int frames) { mStuckFrames = frames; }
 
-        const osg::Vec3f& getLastStuckPosition() const { return mLastStuckPosition; }
-        void setLastStuckPosition(osg::Vec3f position) { mLastStuckPosition = position; }
-
+        const Misc::Vec3f& getLastStuckPosition() const { return mLastStuckPosition; }
+        void setLastStuckPosition(Misc::Vec3f position) { mLastStuckPosition = position; }
 
         bool isActive() const { return mActive; }
 
@@ -156,7 +155,7 @@ namespace MWPhysics
         void updateCollisionMask();
 
         /// Returns the mesh translation, scaled and rotated as necessary
-        osg::Vec3f getScaledMeshTranslation() const;
+        Misc::Vec3f getScaledMeshTranslation() const;
 
         bool mCanWaterWalk;
         bool mWalkingOnWater;
@@ -165,15 +164,14 @@ namespace MWPhysics
 
         DetourNavigator::CollisionShapeType mCollisionShapeType;
 
+        Misc::Vec3f mMeshTranslation;
+        Misc::Vec3f mOriginalHalfExtents;
+        Misc::Vec3f mHalfExtents;
+        Misc::Vec3f mRenderingHalfExtents;
+        Misc::Rotation mRotation;
 
-        osg::Vec3f mMeshTranslation;
-        osg::Vec3f mOriginalHalfExtents;
-        osg::Vec3f mHalfExtents;
-        osg::Vec3f mRenderingHalfExtents;
-        osg::Quat mRotation;
-
-        osg::Vec3f mScale;
-        osg::Vec3f mPositionOffset;
+        Misc::Vec3f mScale;
+        Misc::Vec3f mPositionOffset;
         bool mSkipSimulation = true;
         mutable std::mutex mPositionMutex;
         Physics::Transform mQueryPose;
@@ -181,9 +179,9 @@ namespace MWPhysics
         Occupancy mOccupancy;
 
         unsigned int mStuckFrames;
-        osg::Vec3f mLastStuckPosition;
+        Misc::Vec3f mLastStuckPosition;
 
-        osg::Vec3f mForce;
+        Misc::Vec3f mForce;
         bool mOnGround;
         bool mOnSlope;
         bool mInternalCollisionMode;

@@ -1,6 +1,7 @@
 #ifndef GAME_MWBASE_SOUNDMANAGER_H
 #define GAME_MWBASE_SOUNDMANAGER_H
 
+#include <components/misc/vector.hpp>
 #include <memory>
 #include <set>
 #include <string>
@@ -186,7 +187,7 @@ namespace MWBase
         ///< Play_NoTrack is specified.
         ///< @param offset Number of seconds into the sound to start playback.
 
-        virtual Sound* playSound3D(const osg::Vec3f& initialPos, const ESM::RefId& soundId, float volume, float pitch,
+        virtual Sound* playSound3D(const Misc::Vec3f& initialPos, const ESM::RefId& soundId, float volume, float pitch,
             Type type = Type::Sfx, PlayMode mode = PlayMode::Normal, float offset = 0)
             = 0;
         ///< Play a 3D sound at \a initialPos. If the sound should be moving, it must be updated using
@@ -231,10 +232,10 @@ namespace MWBase
         virtual void resumePlayback() = 0;
 
         virtual void setListenerPosDir(
-            const osg::Vec3f& pos, const osg::Vec3f& dir, const osg::Vec3f& up, bool underwater)
+            const Misc::Vec3f& pos, const Misc::Vec3f& dir, const Misc::Vec3f& up, bool underwater)
             = 0;
 
-        virtual void setListenerVel(const osg::Vec3f& vel) = 0;
+        virtual void setListenerVel(const Misc::Vec3f& vel) = 0;
 
         virtual void updatePtr(const MWWorld::ConstPtr& old, const MWWorld::ConstPtr& updated) = 0;
 

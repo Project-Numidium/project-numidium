@@ -1,4 +1,5 @@
 #include "spellcasting.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/esm3/loadench.hpp>
 #include <components/esm3/loadmgef.hpp>
@@ -126,8 +127,8 @@ namespace MWMechanics
 
     void CastSpell::launchMagicBolt() const
     {
-        osg::Vec3f fallbackDirection(0, 1, 0);
-        osg::Vec3f offset(0, 0, 0);
+        Misc::Vec3f fallbackDirection(0, 1, 0);
+        Misc::Vec3f offset(0, 0, 0);
         if (!mTarget.isEmpty() && mTarget.getClass().isActor())
             offset.z() = MWBase::Environment::get().getWorld()->getHalfExtents(mTarget).z();
 
@@ -462,10 +463,10 @@ namespace MWMechanics
                 // If the caster has no animation, add the effect directly to the effectManager
                 // We must scale and position it manually
                 float scale = mCaster.getCellRef().getScale();
-                osg::Vec3f pos(mCaster.getRefData().getPosition().asVec3());
+                Misc::Vec3f pos(mCaster.getRefData().getPosition().asVec3());
                 if (!mCaster.getClass().isNpc())
                 {
-                    osg::Vec3f bounds(MWBase::Environment::get().getWorld()->getHalfExtents(mCaster) * 2.f);
+                    Misc::Vec3f bounds(MWBase::Environment::get().getWorld()->getHalfExtents(mCaster) * 2.f);
                     scale *= std::max({ bounds.x(), bounds.y(), bounds.z() / 2.f }) / 64.f;
                     float offset = 0.f;
                     if (bounds.z() < 128.f)
@@ -479,7 +480,7 @@ namespace MWMechanics
                 else
                 {
                     // Additionally use the NPC's height
-                    osg::Vec3f npcScaleVec(1.f, 1.f, 1.f);
+                    Misc::Vec3f npcScaleVec(1.f, 1.f, 1.f);
                     mCaster.getClass().adjustScale(mCaster, npcScaleVec, true);
                     scale *= npcScaleVec.z();
                 }

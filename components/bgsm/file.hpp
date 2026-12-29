@@ -1,14 +1,12 @@
 #ifndef NUMIDIUM_COMPONENTS_BGSM_FILE_HPP
 #define NUMIDIUM_COMPONENTS_BGSM_FILE_HPP
 
+#include <components/misc/vector.hpp>
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
 
-#include <osg/Vec2f>
-#include <osg/Vec3f>
-#include <osg/Vec4f>
 
 #include <components/files/istreamptr.hpp>
 
@@ -27,7 +25,7 @@ namespace Bgsm
         ShaderType mShaderType;
         std::uint32_t mVersion;
         std::uint32_t mClamp;
-        osg::Vec2f mUVOffset, mUVScale;
+        Misc::Vec2f mUVOffset, mUVScale;
         float mTransparency;
         bool mAlphaBlend;
         std::uint32_t mSourceBlendMode;
@@ -77,7 +75,7 @@ namespace Bgsm
         bool mTranslucency;
         bool mTranslucencyThickObject;
         bool mTranslucencyMixAlbedoWithSubsurfaceColor;
-        osg::Vec3f mTranslucencySubsurfaceColor;
+        Misc::Vec3f mTranslucencySubsurfaceColor;
         float mTranslucencyTransmissiveScale;
         float mTranslucencyTurbulence;
         bool mRimLighting;
@@ -86,7 +84,7 @@ namespace Bgsm
         bool mSubsurfaceLighting;
         float mSubsurfaceLightingRolloff;
         bool mSpecularEnabled;
-        osg::Vec3f mSpecularColor;
+        Misc::Vec3f mSpecularColor;
         float mSpecularMult;
         float mSmoothness;
         float mFresnelPower;
@@ -102,13 +100,13 @@ namespace Bgsm
         std::string mRootMaterialPath;
         bool mAnisoLighting;
         bool mEmitEnabled;
-        osg::Vec3f mEmittanceColor;
+        Misc::Vec3f mEmittanceColor;
         float mEmittanceMult;
         bool mModelSpaceNormals;
         bool mExternalEmittance;
         float mLumEmittance;
         bool mUseAdaptiveEmissive;
-        osg::Vec3f mAdaptiveEmissiveExposureParams;
+        Misc::Vec3f mAdaptiveEmissiveExposureParams;
         bool mBackLighting;
         bool mReceiveShadows;
         bool mHideSecret;
@@ -119,17 +117,17 @@ namespace Bgsm
         bool mEnvMapWindow;
         bool mEnvMapEye;
         bool mHair;
-        osg::Vec3f mHairTintColor;
+        Misc::Vec3f mHairTintColor;
         bool mTree;
         bool mFacegen;
         bool mSkinTint;
         bool mTessellate;
-        osg::Vec2f mDisplacementMapParams;
-        osg::Vec3f mTessellationParams;
+        Misc::Vec2f mDisplacementMapParams;
+        Misc::Vec3f mTessellationParams;
         float mGrayscaleToPaletteScale;
         bool mSkewSpecularAlpha;
         bool mTerrain;
-        osg::Vec3f mTerrainParams;
+        Misc::Vec3f mTerrainParams;
 
         void read(BGSMStream& stream) override;
     };
@@ -147,7 +145,7 @@ namespace Bgsm
         std::string mGlassRoughnessScratchMap;
         std::string mGlassDirtOverlayMap;
         bool mGlassEnabled{ false };
-        osg::Vec3f mGlassFresnelColor;
+        Misc::Vec3f mGlassFresnelColor;
         float mGlassBlurScaleBase{ 0.f };
         float mGlassBlurScaleFactor{ 1.f };
         float mGlassRefractionScaleBase{ 0.f };
@@ -157,14 +155,14 @@ namespace Bgsm
         bool mFalloffColor;
         bool mGrayscaleToPaletteAlpha;
         bool mSoft;
-        osg::Vec3f mBaseColor;
+        Misc::Vec3f mBaseColor;
         float mBaseColorScale;
-        osg::Vec4f mFalloffParams;
+        Misc::Vec4f mFalloffParams;
         float mLightingInfluence;
         std::uint8_t mEnvmapMinLOD;
         float mSoftDepth;
-        osg::Vec3f mEmittanceColor;
-        osg::Vec3f mAdaptiveEmissiveExposureParams;
+        Misc::Vec3f mEmittanceColor;
+        Misc::Vec3f mAdaptiveEmissiveExposureParams;
         bool mGlowMapEnabled;
         bool mEffectPbrSpecular;
 

@@ -1,10 +1,7 @@
 #ifndef NUMIDIUM_COMPONENTS_DETOURNAVIGATOR_TILEBOUNDS_H
 #define NUMIDIUM_COMPONENTS_DETOURNAVIGATOR_TILEBOUNDS_H
 
-
-#include <osg/Vec2f>
-#include <osg/Vec2i>
-
+#include <components/misc/vector.hpp>
 #include <components/physics/navigation.hpp>
 
 #include <algorithm>
@@ -15,8 +12,8 @@ namespace DetourNavigator
 {
     struct TileBounds
     {
-        osg::Vec2f mMin;
-        osg::Vec2f mMax;
+        Misc::Vec2f mMin;
+        Misc::Vec2f mMax;
     };
 
     inline auto tie(const TileBounds& value) noexcept
@@ -49,14 +46,14 @@ namespace DetourNavigator
         const float maxY = std::min(a.mMax.y(), b.mMax.y());
         if (minY > maxY)
             return std::nullopt;
-        return TileBounds{ osg::Vec2f(minX, minY), osg::Vec2f(maxX, maxY) };
+        return TileBounds{ Misc::Vec2f(minX, minY), Misc::Vec2f(maxX, maxY) };
     }
 
-    inline TileBounds maxCellTileBounds(const osg::Vec2i& position, int size)
+    inline TileBounds maxCellTileBounds(const Misc::Vec2i& position, int size)
     {
-        return TileBounds{ osg::Vec2f(static_cast<float>(position.x()), static_cast<float>(position.y()))
+        return TileBounds{ Misc::Vec2f(static_cast<float>(position.x()), static_cast<float>(position.y()))
                 * static_cast<float>(size),
-            osg::Vec2f(static_cast<float>(position.x() + 1), static_cast<float>(position.y() + 1))
+            Misc::Vec2f(static_cast<float>(position.x() + 1), static_cast<float>(position.y() + 1))
                 * static_cast<float>(size) };
     }
 

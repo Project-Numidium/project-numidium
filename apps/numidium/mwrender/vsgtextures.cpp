@@ -1,8 +1,6 @@
 #include "vsgtextures.hpp"
 
 #include <components/misc/resourcehelpers.hpp>
-#include <components/sceneutil/renderdata.hpp>
-#include <components/sceneutil/textureimage.hpp>
 #include <components/vfs/manager.hpp>
 
 #include <vsg/core/Array.h>
@@ -73,15 +71,6 @@ namespace MWRender
             throw std::runtime_error("Truncated texture mip chain");
         std::memcpy(data->dataPointer(), source.mPixels.data(), source.mPixels.size());
         return data;
-    }
-
-    // Procedural scene images and old material bindings can still arrive through the graph.
-    vsg::ref_ptr<vsg::Data> copyVsgPixels(const osg::Image& source)
-    {
-        const auto pixels = SceneUtil::retainTexture(source);
-        if (!pixels)
-            throw std::runtime_error("Invalid 2D texture");
-        return copyVsgPixels(*pixels);
     }
 
     VsgTextures::VsgTextures(const VFS::Manager& vfs)

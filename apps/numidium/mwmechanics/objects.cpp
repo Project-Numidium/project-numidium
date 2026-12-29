@@ -1,4 +1,5 @@
 #include "objects.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/debug/debuglog.hpp>
 #include <components/esm3/loadcont.hpp>
@@ -142,7 +143,7 @@ namespace MWMechanics
             iter->second->clearAnimQueue(clearScripted);
     }
 
-    void Objects::getObjectsInRange(const osg::Vec3f& position, float radius, std::vector<MWWorld::Ptr>& out) const
+    void Objects::getObjectsInRange(const Misc::Vec3f& position, float radius, std::vector<MWWorld::Ptr>& out) const
     {
         for (const CharacterController& object : mObjects)
             if ((position - object.getPtr().getRefData().getPosition().asVec3()).length2() <= radius * radius)

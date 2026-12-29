@@ -1,4 +1,6 @@
 #include "effectmanager.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 
 #include <cmath>
 
@@ -59,7 +61,7 @@ namespace MWRender
         }
     }
 
-    void EffectModel::glow(const osg::Vec4f& color)
+    void EffectModel::glow(const Misc::Vec4f& color)
     {
         if (!mFrames)
             mFrames = loadEnchantTextures(mResources);
@@ -67,7 +69,7 @@ namespace MWRender
         sample(mTime, static_cast<float>(mTime));
     }
 
-    void EffectModel::light(const osg::Vec4f& color, float radius)
+    void EffectModel::light(const Misc::Vec4f& color, float radius)
     {
         if (!mLight)
         {
@@ -95,7 +97,7 @@ namespace MWRender
     {
         mTime = time;
         if (mSpin)
-            mModel->setAttitude(osg::Quat(time * 2. * osg::PI, osg::Vec3f(0, -1, 0)));
+            mModel->setAttitude(Misc::Rotation(time * 2. * std::numbers::pi, Misc::Vec3f(0, -1, 0)));
         mPose->update(time, glm::vec3(0), clipTime);
         Render::TexturePtr glow;
         if (mFrames)
@@ -110,7 +112,7 @@ namespace MWRender
     EffectManager::~EffectManager() = default;
 
     void EffectManager::addEffect(VFS::Path::NormalizedView model, std::string_view textureOverride,
-        const osg::Vec3f& worldPosition, float scale, bool isMagicVFX, bool useAmbientLight, std::string_view effectId,
+        const Misc::Vec3f& worldPosition, float scale, bool isMagicVFX, bool useAmbientLight, std::string_view effectId,
         bool loop)
     {
         auto instance = std::make_shared<EffectModel>(

@@ -5,6 +5,7 @@
 #include "aitimer.hpp"
 #include "pathfinding.hpp"
 #include "typedaipackage.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/esm3/loadpgrd.hpp>
 
@@ -55,9 +56,9 @@ namespace MWMechanics
         bool mPopulateAvailablePositions;
 
         // allowed destination positions based on mDistance from the spawn point
-        std::vector<osg::Vec3f> mAllowedPositions;
+        std::vector<Misc::Vec3f> mAllowedPositions;
 
-        osg::Vec3f mCurrentPosition;
+        Misc::Vec3f mCurrentPosition;
         bool mTrimCurrentPosition;
 
         float mCheckIdlePositionTimer;
@@ -104,12 +105,12 @@ namespace MWMechanics
 
         void fastForward(const MWWorld::Ptr& actor, AiState& state) override;
 
-        osg::Vec3f getDestination(const MWWorld::Ptr& actor) const override;
+        Misc::Vec3f getDestination(const MWWorld::Ptr& actor) const override;
 
-        osg::Vec3f getDestination() const override
+        Misc::Vec3f getDestination() const override
         {
             if (!mHasDestination)
-                return osg::Vec3f(0, 0, 0);
+                return Misc::Vec3f(0, 0, 0);
 
             return mDestination;
         }
@@ -146,7 +147,7 @@ namespace MWMechanics
         bool reactionTimeActions(const MWWorld::Ptr& actor, AiWanderStorage& storage, ESM::Position& pos);
         inline bool isPackageCompleted() const;
         void wanderNearStart(const MWWorld::Ptr& actor, AiWanderStorage& storage, int wanderDistance);
-        bool destinationIsAtWater(const MWWorld::Ptr& actor, const osg::Vec3f& destination);
+        bool destinationIsAtWater(const MWWorld::Ptr& actor, const Misc::Vec3f& destination);
         void completeManualWalking(const MWWorld::Ptr& actor, AiWanderStorage& storage);
         bool isNearAllowedPosition(const MWWorld::Ptr& actor, const AiWanderStorage& storage, float distance) const;
 
@@ -159,14 +160,14 @@ namespace MWMechanics
 
         bool mStoredInitialActorPosition;
         // Note: an original engine does not reset coordinates even when actor changes a cell
-        osg::Vec3f mInitialActorPosition;
+        Misc::Vec3f mInitialActorPosition;
 
         bool mHasDestination;
-        osg::Vec3f mDestination;
+        Misc::Vec3f mDestination;
         bool mUsePathgrid;
 
         void getNeighbouringNodes(
-            const osg::Vec3f& dest, const MWWorld::CellStore* currentCell, ESM::Pathgrid::PointList& points);
+            const Misc::Vec3f& dest, const MWWorld::CellStore* currentCell, ESM::Pathgrid::PointList& points);
 
         void fillAllowedPositions(const MWWorld::Ptr& actor, AiWanderStorage& storage);
 

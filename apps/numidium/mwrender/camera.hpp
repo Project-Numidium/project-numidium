@@ -1,14 +1,12 @@
 #ifndef GAME_MWRENDER_CAMERA_H
 #define GAME_MWRENDER_CAMERA_H
 
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 #include <optional>
 #include <string>
 
 #include <glm/mat4x4.hpp>
-#include <osg/Quat>
-#include <osg/Vec2d>
-#include <osg/Vec3>
-#include <osg/Vec3d>
 
 #include "../mwworld/ptr.hpp"
 
@@ -59,8 +57,8 @@ namespace MWRender
 
         void setFocalPointTransitionSpeed(float v) { mFocalPointTransitionSpeedCoef = v; }
         float getFocalPointTransitionSpeed() const { return mFocalPointTransitionSpeedCoef; }
-        void setFocalPointTargetOffset(const osg::Vec2d& v);
-        osg::Vec2d getFocalPointTargetOffset() const { return mFocalPointTargetOffset; }
+        void setFocalPointTargetOffset(const Misc::Vec2d& v);
+        Misc::Vec2d getFocalPointTargetOffset() const { return mFocalPointTargetOffset; }
         void instantTransition();
         void showCrosshair(bool v) { mShowCrosshair = v; }
 
@@ -89,7 +87,7 @@ namespace MWRender
         void setExtraYaw(float angle) { mExtraYaw = angle; }
         void setExtraRoll(float angle) { mExtraRoll = angle; }
 
-        osg::Quat getOrient() const;
+        Misc::Rotation getOrient() const;
 
         /// @param Force view mode switch, even if currently not allowed by the animation.
         void toggleViewMode(bool force = false);
@@ -110,9 +108,9 @@ namespace MWRender
 
         void setAnimation(NpcAnimation* anim);
 
-        osg::Vec3d getTrackedPosition() const { return mTrackedPosition; }
-        const osg::Vec3d& getPosition() const { return mPosition; }
-        void setStaticPosition(const osg::Vec3d& pos);
+        Misc::Vec3d getTrackedPosition() const { return mTrackedPosition; }
+        const Misc::Vec3d& getPosition() const { return mPosition; }
+        void setStaticPosition(const Misc::Vec3d& pos);
 
         bool isVanityOrPreviewModeEnabled() const { return mMode == Mode::Vanity || mMode == Mode::Preview; }
         Mode getMode() const { return mMode; }
@@ -121,8 +119,8 @@ namespace MWRender
 
         void allowCharacterDeferredRotation(bool v) { mDeferredRotationAllowed = v; }
         void calculateDeferredRotation();
-        void setFirstPersonOffset(const osg::Vec3f& v) { mFirstPersonOffset = v; }
-        osg::Vec3f getFirstPersonOffset() const { return mFirstPersonOffset; }
+        void setFirstPersonOffset(const Misc::Vec3f& v) { mFirstPersonOffset = v; }
+        Misc::Vec3f getFirstPersonOffset() const { return mFirstPersonOffset; }
 
         int getCollisionType() const { return mCollisionType; }
         void setCollisionType(int collisionType) { mCollisionType = collisionType; }
@@ -132,7 +130,7 @@ namespace MWRender
 
     private:
         MWWorld::Ptr mTrackingPtr;
-        osg::Vec3d mTrackedPosition;
+        Misc::Vec3d mTrackedPosition;
         float mHeightScale;
         int mCollisionType;
 
@@ -154,36 +152,36 @@ namespace MWRender
         float mPitch, mYaw, mRoll;
         float mExtraPitch = 0, mExtraYaw = 0, mExtraRoll = 0;
         bool mLockPitch = false, mLockYaw = false;
-        osg::Vec3d mPosition;
+        Misc::Vec3d mPosition;
         glm::dmat4 mViewMatrix{ 1.0 };
         glm::dmat4 mProjectionMatrix{ 1.0 };
 
         float mCameraDistance, mPreferredCameraDistance;
 
-        osg::Vec3f mFirstPersonOffset{ 0, 0, 0 };
+        Misc::Vec3f mFirstPersonOffset{ 0, 0, 0 };
 
-        osg::Vec2d mFocalPointCurrentOffset;
-        osg::Vec2d mFocalPointTargetOffset;
+        Misc::Vec2d mFocalPointCurrentOffset;
+        Misc::Vec2d mFocalPointTargetOffset;
         float mFocalPointTransitionSpeedCoef;
         bool mSkipFocalPointTransition;
 
         // This fields are used to make focal point transition smooth if previous transition was not finished.
         float mPreviousTransitionInfluence;
-        osg::Vec2d mFocalPointTransitionSpeed;
-        osg::Vec2d mPreviousTransitionSpeed;
-        osg::Vec2d mPreviousExtraOffset;
+        Misc::Vec2d mFocalPointTransitionSpeed;
+        Misc::Vec2d mPreviousTransitionSpeed;
+        Misc::Vec2d mPreviousExtraOffset;
 
         bool mShowCrosshair;
 
-        osg::Vec3d calculateTrackedPosition() const;
-        osg::Vec3d calculateFirstPersonPosition(const osg::Vec3d& trackedPosition) const;
-        osg::Vec3d getFocalPointOffset() const;
+        Misc::Vec3d calculateTrackedPosition() const;
+        Misc::Vec3d calculateFirstPersonPosition(const Misc::Vec3d& trackedPosition) const;
+        Misc::Vec3d getFocalPointOffset() const;
         void updateFocalPointOffset(float duration);
         void updatePosition();
 
 
         // Used to rotate player to the direction of view after exiting preview or vanity mode.
-        osg::Vec3f mDeferredRotation;
+        Misc::Vec3f mDeferredRotation;
         bool mDeferredRotationDisabled;
     };
 }

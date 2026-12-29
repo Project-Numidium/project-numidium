@@ -188,7 +188,7 @@ void CSVRender::WorldspaceWidget::centerOrbitCameraOnSelection()
     {
         if (CSVRender::ObjectTag* objectTag = static_cast<CSVRender::ObjectTag*>(selectedTag.get()))
         {
-            mOrbitCamControl->setCenter(objectTag->mObject->getPosition().asVec3());
+            mOrbitCamControl->setCenter(static_cast<osg::Vec3f>(objectTag->mObject->getPosition().asVec3()));
         }
     }
 }

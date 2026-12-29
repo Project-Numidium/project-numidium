@@ -1,6 +1,8 @@
 #include "physicssystem.hpp"
 #include "clientqueries.hpp"
 #include "workerqueries.hpp"
+#include <components/misc/bounds.hpp>
+#include <components/misc/rotation.hpp>
 
 #include "../mwrender/collisiondebugdraw.hpp"
 #include <components/physics/worldqueries.hpp>
@@ -79,11 +81,11 @@ namespace
 
 namespace MWPhysics
 {
-    PhysicsSystem::PhysicsSystem(Resource::ResourceSystem* resourceSystem, osg::Group* debugRoot,
-        GetNodeTransformRelativeToBase getNodeTransformRelativeToBase)
+    PhysicsSystem::PhysicsSystem(Resource::ResourceSystem* resourceSystem,
+        std::shared_ptr<Render::DebugOverlay> debugRoot, GetNodeTransformRelativeToBase getNodeTransformRelativeToBase)
         : mPhysicsDt(1.f / 60.f)
-        , mShapeManager(std::make_unique<Resource::CollisionShapeManager>(resourceSystem->getVFS(),
-              *resourceSystem->getNifFileManager(), Settings::cells().mCacheExpiryDelay))
+        , mShapeManager(std::make_unique<Resource::CollisionShapeManager>(
+              resourceSystem->getVFS(), *resourceSystem->getNifFileManager(), Settings::cells().mCacheExpiryDelay))
         , mResourceSystem(resourceSystem)
         , mDebugDrawEnabled(false)
         , mTimeAccum(0.0f)
@@ -166,7 +168,7 @@ namespace MWPhysics
 
     namespace
     {
-        Physics::Point clientPoint(const osg::Vec3f& p)
+        Physics::Point clientPoint(const Misc::Vec3f& p)
         {
             return { p.x(), p.y(), p.z() };
         }
@@ -215,7 +217,7 @@ namespace MWPhysics
         }
     }
 
-    RayCastingResult PhysicsSystem::castRay(const osg::Vec3f& from, const osg::Vec3f& to,
+    RayCastingResult PhysicsSystem::castRay(const Misc::Vec3f& from, const Misc::Vec3f& to,
         const std::vector<MWWorld::ConstPtr>& ignore, const std::vector<MWWorld::Ptr>& targets, int mask,
         int group) const
     {
@@ -282,7 +284,7 @@ namespace MWPhysics
     }
 
     RayCastingResult PhysicsSystem::castSphere(
-        const osg::Vec3f& from, const osg::Vec3f& to, float radius, int mask, int group) const
+        const Misc::Vec3f& from, const Misc::Vec3f& to, float radius, int mask, int group) const
     {
         {
             syncQueryBodies(mask);
@@ -320,50 +322,50 @@ namespace MWPhysics
         return MovementSolver::canReachWater(*physactor, waterlevel, *queryStep());
     }
 
-    osg::Vec3f PhysicsSystem::getHalfExtents(const MWWorld::ConstPtr& actor) const
+    Misc::Vec3f PhysicsSystem::getHalfExtents(const MWWorld::ConstPtr& actor) const
     {
         const Actor* physactor = getActor(actor);
         if (physactor)
             return physactor->getHalfExtents();
         else
-            return osg::Vec3f();
+            return Misc::Vec3f();
     }
 
-    osg::Vec3f PhysicsSystem::getOriginalHalfExtents(const MWWorld::ConstPtr& actor) const
+    Misc::Vec3f PhysicsSystem::getOriginalHalfExtents(const MWWorld::ConstPtr& actor) const
     {
         if (const Actor* physactor = getActor(actor))
             return physactor->getOriginalHalfExtents();
         else
-            return osg::Vec3f();
+            return Misc::Vec3f();
     }
 
-    osg::Vec3f PhysicsSystem::getRenderingHalfExtents(const MWWorld::ConstPtr& actor) const
+    Misc::Vec3f PhysicsSystem::getRenderingHalfExtents(const MWWorld::ConstPtr& actor) const
     {
         const Actor* physactor = getActor(actor);
         if (physactor)
             return physactor->getRenderingHalfExtents();
         else
-            return osg::Vec3f();
+            return Misc::Vec3f();
     }
 
-    osg::BoundingBox PhysicsSystem::getBoundingBox(const MWWorld::ConstPtr& object) const
+    Misc::Boundsf PhysicsSystem::getBoundingBox(const MWWorld::ConstPtr& object) const
     {
         const Object* physobject = getObject(object);
         if (!physobject)
-            return osg::BoundingBox();
+            return Misc::Boundsf();
         {
             const auto [low, high] = mQueries->bounds(*physobject);
-            return osg::BoundingBox(low.mX, low.mY, low.mZ, high.mX, high.mY, high.mZ);
+            return Misc::Boundsf(low.mX, low.mY, low.mZ, high.mX, high.mY, high.mZ);
         }
     }
 
-    osg::Vec3f PhysicsSystem::getCollisionObjectPosition(const MWWorld::ConstPtr& actor) const
+    Misc::Vec3f PhysicsSystem::getCollisionObjectPosition(const MWWorld::ConstPtr& actor) const
     {
         const Actor* physactor = getActor(actor);
         if (physactor)
             return physactor->getCollisionObjectPosition();
         else
-            return osg::Vec3f();
+            return Misc::Vec3f();
     }
 
     std::vector<ContactPoint> PhysicsSystem::getCollisionsPoints(
@@ -394,7 +396,7 @@ namespace MWPhysics
         return actors;
     }
 
-    osg::Vec3f PhysicsSystem::traceDown(const MWWorld::Ptr& ptr, const osg::Vec3f& position, float maxHeight)
+    Misc::Vec3f PhysicsSystem::traceDown(const MWWorld::Ptr& ptr, const Misc::Vec3f& position, float maxHeight)
     {
         ActorMap::iterator found = mActors.find(ptr.mRef);
         if (found == mActors.end())
@@ -439,7 +441,7 @@ namespace MWPhysics
     }
 
     void PhysicsSystem::addObject(
-        const MWWorld::Ptr& ptr, VFS::Path::NormalizedView mesh, osg::Quat rotation, int collisionType)
+        const MWWorld::Ptr& ptr, VFS::Path::NormalizedView mesh, Misc::Rotation rotation, int collisionType)
     {
         if (ptr.mRef->mData.mPhysicsPostponed)
             return;
@@ -585,7 +587,7 @@ namespace MWPhysics
         }
     }
 
-    void PhysicsSystem::updateRotation(const MWWorld::Ptr& ptr, osg::Quat rotate, bool immediate)
+    void PhysicsSystem::updateRotation(const MWWorld::Ptr& ptr, Misc::Rotation rotate, bool immediate)
     {
         if (auto foundObject = mObjects.find(ptr.mRef); foundObject != mObjects.end())
         {
@@ -647,7 +649,7 @@ namespace MWPhysics
     }
 
     int PhysicsSystem::addProjectile(
-        const MWWorld::Ptr& caster, const osg::Vec3f& position, VFS::Path::NormalizedView mesh, bool computeRadius)
+        const MWWorld::Ptr& caster, const Misc::Vec3f& position, VFS::Path::NormalizedView mesh, bool computeRadius)
     {
         const auto shape = mShapeManager->getShape(mesh);
         const float radius = computeRadius && shape ? shape->mCollisionBox.mExtents.length() / 2.f : 1.f;
@@ -684,7 +686,7 @@ namespace MWPhysics
         return false;
     }
 
-    void PhysicsSystem::queueObjectMovement(const MWWorld::Ptr& ptr, const osg::Vec3f& velocity)
+    void PhysicsSystem::queueObjectMovement(const MWWorld::Ptr& ptr, const Misc::Vec3f& velocity)
     {
         ActorMap::iterator found = mActors.find(ptr.mRef);
         if (found != mActors.end())
@@ -695,8 +697,8 @@ namespace MWPhysics
     {
         for (const auto& [_, actor] : mActors)
         {
-            actor->setVelocity(osg::Vec3f());
-            actor->setInertialForce(osg::Vec3f());
+            actor->setVelocity(Misc::Vec3f());
+            actor->setInertialForce(Misc::Vec3f());
         }
     }
 
@@ -888,7 +890,7 @@ namespace MWPhysics
     }
 
     bool PhysicsSystem::isAreaOccupiedByOtherActor(
-        const MWWorld::LiveCellRefBase* actor, const osg::Vec3f& position, const float radius) const
+        const MWWorld::LiveCellRefBase* actor, const Misc::Vec3f& position, const float radius) const
     {
         {
             for (const auto& [ref, other] : mActors)
@@ -907,7 +909,7 @@ namespace MWPhysics
         stats.setAttribute(frameNumber, "Physics HeightFields", static_cast<double>(mHeightFields.size()));
     }
 
-    void PhysicsSystem::reportCollision(const osg::Vec3f& position, const osg::Vec3f& normal)
+    void PhysicsSystem::reportCollision(const Misc::Vec3f& position, const Misc::Vec3f& normal)
     {
         if (mDebugDrawEnabled)
             mDebugDrawer->contact(position, normal);

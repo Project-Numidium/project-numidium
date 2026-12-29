@@ -1,10 +1,10 @@
 #ifndef NUMIDIUM_COMPONENTS_SCENEUTIL_UTIL_H
 #define NUMIDIUM_COMPONENTS_SCENEUTIL_UTIL_H
 
+#include "packedcolor.hpp"
 #include <osg/BoundingSphere>
 #include <osg/Matrixf>
 #include <osg/Texture>
-#include <osg/Vec4f>
 
 namespace SceneUtil
 {
@@ -44,12 +44,6 @@ namespace SceneUtil
             bsphere._radius = sqrlenZdash;
         bsphere._radius = sqrtf(bsphere._radius);
     }
-
-    osg::Vec4f colourFromRGB(unsigned int clr);
-
-    osg::Vec4f colourFromRGBA(unsigned int value);
-
-    float makeOsgColorComponent(unsigned int value, unsigned int shift);
 
     // Compute the unsized format equivalent to the given pixel format
     // Unlike osg::Image::computePixelFormat, this also covers compressed formats

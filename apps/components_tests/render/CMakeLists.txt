@@ -1,5 +1,9 @@
 numidium_add_executable(numidium-render-test testrenderdata.cpp)
 target_link_libraries(numidium-render-test PRIVATE components)
+if(NUMIDIUM_EDITOR_GRAPH)
+    target_link_libraries(numidium-render-test PRIVATE numidium-editor-graphics)
+    target_compile_definitions(numidium-render-test PRIVATE NUMIDIUM_TEST_EDITOR)
+endif()
 add_test(NAME numidium-render-data COMMAND numidium-render-test)
 add_test(NAME numidium-bundled-markers COMMAND numidium-render-test "${CMAKE_SOURCE_DIR}/files/opencs/selectionmarker.nif")
 

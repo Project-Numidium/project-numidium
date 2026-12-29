@@ -5,6 +5,7 @@
 #include "data.hpp"
 #include "niffile.hpp"
 #include "nifkey.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/render/actor.hpp>
 #include <components/sceneutil/textkeymap.hpp>
@@ -67,8 +68,8 @@ namespace Nif
 
         template <class T,
             typename = std::enable_if_t<
-                std::conjunction_v<std::disjunction<std::is_same<ValueT, float>, std::is_same<ValueT, osg::Vec3f>,
-                                       std::is_same<ValueT, bool>, std::is_same<ValueT, osg::Vec4f>>,
+                std::conjunction_v<std::disjunction<std::is_same<ValueT, float>, std::is_same<ValueT, Misc::Vec3f>,
+                                       std::is_same<ValueT, bool>, std::is_same<ValueT, Misc::Vec4f>>,
                     std::is_same<decltype(T::mDefaultValue), ValueT>>,
                 T>>
         ValueInterpolator(const T* interpolator)
@@ -195,7 +196,7 @@ namespace Nif
         TransformTrack() = default;
         explicit TransformTrack(const NiKeyframeController* controller);
         explicit TransformTrack(const NiKeyframeData& data);
-        osg::Vec3f getTranslation(float time) const;
+        Misc::Vec3f getTranslation(float time) const;
         Render::KeyTransform sample(float time) const;
 
     private:

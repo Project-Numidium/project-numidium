@@ -5,6 +5,7 @@
 #include "niftypes.hpp" // NiTransform
 #include "node.hpp"
 #include "recordptr.hpp"
+#include <components/misc/vector.hpp>
 
 namespace Nif
 {
@@ -24,13 +25,13 @@ namespace Nif
         uint16_t mNumVertices;
         uint8_t mKeepFlags{ 0 };
         uint8_t mCompressFlags{ 0 };
-        std::vector<osg::Vec3f> mVertices;
+        std::vector<Misc::Vec3f> mVertices;
         uint16_t mDataFlags{ 0 };
         uint32_t mMaterialHash;
-        std::vector<osg::Vec3f> mNormals, mTangents, mBitangents;
+        std::vector<Misc::Vec3f> mNormals, mTangents, mBitangents;
         Misc::BoundingSphere mBoundingSphere;
-        std::vector<osg::Vec4f> mColors;
-        std::vector<std::vector<osg::Vec2f>> mUVList;
+        std::vector<Misc::Vec4f> mColors;
+        std::vector<std::vector<Misc::Vec2f>> mUVList;
         uint16_t mConsistencyType;
 
         void read(NIFStream* nif) override;
@@ -235,7 +236,7 @@ namespace Nif
         NiAVObjectPtr mRoot;
         BSSkinBoneDataPtr mData;
         NiAVObjectList mBones;
-        std::vector<osg::Vec3f> mScales;
+        std::vector<Misc::Vec3f> mScales;
 
         void read(NIFStream* nif) override;
         void post(Reader& nif) override;
@@ -308,7 +309,7 @@ namespace Nif
         struct MorphData
         {
             FloatKeyMapPtr mKeyFrames;
-            std::vector<osg::Vec3f> mVertices;
+            std::vector<Misc::Vec3f> mVertices;
         };
 
         uint8_t mRelativeTargets;
@@ -432,16 +433,16 @@ namespace Nif
 
     struct BSMultiBoundAABB : public BSMultiBoundData
     {
-        osg::Vec3f mPosition;
-        osg::Vec3f mExtents;
+        Misc::Vec3f mPosition;
+        Misc::Vec3f mExtents;
 
         void read(NIFStream* nif) override;
     };
 
     struct BSMultiBoundOBB : public BSMultiBoundData
     {
-        osg::Vec3f mCenter;
-        osg::Vec3f mSize;
+        Misc::Vec3f mCenter;
+        Misc::Vec3f mSize;
         Nif::Matrix3 mRotation;
 
         void read(NIFStream* nif) override;

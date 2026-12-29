@@ -1,13 +1,7 @@
 #ifndef NUMIDIUM_COMPONENTS_SCENEUTIL_RECASTMESH_H
 #define NUMIDIUM_COMPONENTS_SCENEUTIL_RECASTMESH_H
 
-#include <osg/ref_ptr>
-
-namespace osg
-{
-    class Group;
-    class StateSet;
-}
+#include <components/render/debuggeometry.hpp>
 
 namespace DetourNavigator
 {
@@ -17,8 +11,8 @@ namespace DetourNavigator
 
 namespace SceneUtil
 {
-    osg::ref_ptr<osg::Group> createRecastMeshGroup(const DetourNavigator::RecastMesh& recastMesh,
-        const DetourNavigator::RecastSettings& settings, const osg::ref_ptr<osg::StateSet>& debugDrawStateSet);
+    std::shared_ptr<const Render::DebugGeometry> createRecastMeshGroup(
+        const DetourNavigator::RecastMesh& recastMesh, const DetourNavigator::RecastSettings& settings);
 }
 
 #endif

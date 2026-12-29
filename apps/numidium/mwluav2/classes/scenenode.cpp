@@ -1,6 +1,7 @@
 #include "scenenode.hpp"
 #include "../bindingcontext.hpp"
 #include "viewport.hpp"
+#include <components/misc/vector.hpp>
 #include <components/resource/scenemodel.hpp>
 #include <components/sceneutil/actorbindings.hpp>
 
@@ -73,13 +74,13 @@ namespace LuaV2
         }
     }
 
-    osg::Vec3f readVector(lua_State* lua, int index)
+    Misc::Vec3f readVector(lua_State* lua, int index)
     {
         const auto point = Math::readPoint(lua, index, 1e7);
         return { point.mX, point.mY, point.mZ };
     }
 
-    void pushVector(lua_State* lua, const osg::Vec3f& value)
+    void pushVector(lua_State* lua, const Misc::Vec3f& value)
     {
         Math::push(lua, Math::Vector3(value.x(), value.y(), value.z()));
     }

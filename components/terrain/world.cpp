@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include <components/misc/vector.hpp>
 
 #include "storage.hpp"
 
@@ -22,7 +23,7 @@ namespace Terrain
         mLoadedCells.erase({ x, y });
     }
 
-    float World::getHeightAt(const osg::Vec3f& worldPos)
+    float World::getHeightAt(const Misc::Vec3f& worldPos)
     {
         return mStorage->getHeightAt(worldPos, mWorldspace);
     }

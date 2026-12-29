@@ -1,4 +1,5 @@
 #include "miscextensions.hpp"
+#include <components/misc/vector.hpp>
 
 #include <chrono>
 #include <cstdlib>
@@ -1432,7 +1433,7 @@ namespace MWScript
                     if (cell->getCell()->isExterior())
                         msg << "Grid: " << cell->getCell()->getGridX() << " " << cell->getCell()->getGridY()
                             << std::endl;
-                    osg::Vec3f pos(ptr.getRefData().getPosition().asVec3());
+                    const auto pos = ptr.getRefData().getPosition().asVec3();
                     msg << "Coordinates: " << pos.x() << " " << pos.y() << " " << pos.z() << std::endl;
                     auto vfs = MWBase::Environment::get().getResourceSystem()->getVFS();
                     const VFS::Path::Normalized model

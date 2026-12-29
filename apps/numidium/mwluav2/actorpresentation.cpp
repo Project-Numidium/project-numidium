@@ -1,5 +1,7 @@
 #include "actorpresentation.hpp"
 #include "classes/animator.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/soundmanager.hpp"
@@ -73,8 +75,8 @@ namespace LuaV2
                 return false;
             // Native mechanics are paused, so its cached LOS results can be stale.
             auto& world = *MWBase::Environment::get().getWorld();
-            const osg::Vec3f from = world.getActorHeadTransform(actor.mPtr).getTrans();
-            const osg::Vec3f delta = world.getActorHeadTransform(other.mPtr).getTrans() - from;
+            const Misc::Vec3f from = Misc::translation(world.getActorHeadTransform(actor.mPtr));
+            const Misc::Vec3f delta = Misc::translation(world.getActorHeadTransform(other.mPtr)) - from;
             return world.getDistToNearestRayHit(from, delta, delta.length(), false) >= delta.length();
         }
 
@@ -92,7 +94,7 @@ namespace LuaV2
                 if (const auto* mult = settings.search("fInteriorHeadTrackMult"))
                     range *= mult->mValue.getFloat();
 
-            const osg::Vec3f forward(std::sin(actor.mYaw), std::cos(actor.mYaw), 0);
+            const Misc::Vec3f forward(std::sin(actor.mYaw), std::cos(actor.mYaw), 0);
             float closest = range * range;
             std::string result;
             for (const auto& [id, other] : actors)
@@ -179,8 +181,8 @@ namespace LuaV2
         if (mSeconds > 0)
         {
             const float blend = 1.f - std::exp(-mSeconds * 14);
-            actor.mVelocity = delta.length2() > 65536 ? osg::Vec3f()
-                : actor.mVelocity * (1 - blend) + delta * (blend / mSeconds);
+            actor.mVelocity
+                = delta.length2() > 65536 ? Misc::Vec3f() : actor.mVelocity * (1 - blend) + delta * (blend / mSeconds);
             actor.mTurn = std::remainder(yaw - actor.mYaw, 2 * std::numbers::pi_v<float>) / mSeconds;
         }
         actor.mPosition = position;

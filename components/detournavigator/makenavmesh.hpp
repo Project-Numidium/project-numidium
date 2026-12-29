@@ -3,6 +3,7 @@
 
 #include "recastmesh.hpp"
 #include "tileposition.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/esm/refid.hpp>
 
@@ -21,9 +22,9 @@ namespace DetourNavigator
     struct AgentBounds;
     struct RecastSettings;
 
-    inline float getLength(const osg::Vec2i& value)
+    inline float getLength(const Misc::Vec2i& value)
     {
-        return std::sqrt(float(osg::square(value.x()) + osg::square(value.y())));
+        return std::sqrt(float(Misc::square(value.x()) + Misc::square(value.y())));
     }
 
     inline float getDistance(const TilePosition& lhs, const TilePosition& rhs)
@@ -33,7 +34,8 @@ namespace DetourNavigator
 
     inline bool shouldAddTile(const TilePosition& changedTile, const TilePosition& playerTile, int maxTiles)
     {
-        const auto expectedTilesCount = std::ceil(osg::PI * osg::square(getDistance(changedTile, playerTile)));
+        const auto expectedTilesCount
+            = std::ceil(std::numbers::pi * Misc::square(getDistance(changedTile, playerTile)));
         return expectedTilesCount <= maxTiles;
     }
 

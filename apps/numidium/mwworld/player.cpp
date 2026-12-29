@@ -1,4 +1,5 @@
 #include "player.hpp"
+#include <components/misc/vector.hpp>
 
 #include <stdexcept>
 
@@ -264,7 +265,7 @@ namespace MWWorld
         mCurrentCrimeId = -1;
         mPaidCrimeId = -1;
         mPreviousItems.clear();
-        mLastKnownExteriorPosition = osg::Vec3f(0, 0, 0);
+        mLastKnownExteriorPosition = Misc::Vec3f(0, 0, 0);
 
         mSaveSkills.clear();
         mSaveAttributes.clear();

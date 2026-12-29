@@ -1,4 +1,5 @@
 #include "objects.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/algorithm.hpp>
@@ -42,10 +43,10 @@ namespace MWRender
         auto insert = std::make_shared<SceneUtil::Placement>();
         const float* f = ptr.getRefData().getPosition().pos;
 
-        insert->setPosition(osg::Vec3(f[0], f[1], f[2]));
+        insert->setPosition(Misc::Vec3f(f[0], f[1], f[2]));
 
         const float scale = ptr.getCellRef().getScale();
-        osg::Vec3f scaleVec(scale, scale, scale);
+        Misc::Vec3f scaleVec(scale, scale, scale);
         ptr.getClass().adjustScale(ptr, scaleVec, true);
         insert->setScale(scaleVec);
 

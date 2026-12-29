@@ -1,4 +1,5 @@
 #include "fogmanager.hpp"
+#include <components/misc/vector.hpp>
 
 #include <algorithm>
 
@@ -6,7 +7,7 @@
 #include <components/esm3/loadcell.hpp>
 #include <components/esm4/loadcell.hpp>
 #include <components/fallback/fallback.hpp>
-#include <components/sceneutil/util.hpp>
+#include <components/sceneutil/packedcolor.hpp>
 #include <components/settings/values.hpp>
 
 #include "apps/numidium/mwworld/cell.hpp"
@@ -18,7 +19,7 @@ namespace MWRender
         , mLandFogEnd(std::numeric_limits<float>::max())
         , mUnderwaterFogStart(0.f)
         , mUnderwaterFogEnd(std::numeric_limits<float>::max())
-        , mFogColor(osg::Vec4f())
+        , mFogColor(Misc::Vec4f())
         , mUnderwaterColor(Fallback::Map::getColour("Water_UnderwaterColor"))
         , mUnderwaterWeight(Fallback::Map::getFloat("Water_UnderwaterColorWeight"))
         , mUnderwaterIndoorFog(Fallback::Map::getFloat("Water_UnderwaterIndoorFog"))
@@ -27,7 +28,7 @@ namespace MWRender
 
     void FogManager::configure(float viewDistance, const MWWorld::Cell& cell)
     {
-        osg::Vec4f color = SceneUtil::colourFromRGB(cell.getMood().mFogColor);
+        Misc::Vec4f color = SceneUtil::colourFromRGB(cell.getMood().mFogColor);
 
         const float fogDensity = cell.getMood().mFogDensity;
         if (Settings::fog().mUseDistantFog)
@@ -45,7 +46,7 @@ namespace MWRender
     }
 
     void FogManager::configure(float viewDistance, float fogDepth, float underwaterFog, float dlFactor, float dlOffset,
-        const osg::Vec4f& color)
+        const Misc::Vec4f& color)
     {
         if (Settings::fog().mUseDistantFog)
         {
@@ -83,7 +84,7 @@ namespace MWRender
         return isUnderwater ? mUnderwaterFogEnd : mLandFogEnd;
     }
 
-    osg::Vec4f FogManager::getFogColor(bool isUnderwater) const
+    Misc::Vec4f FogManager::getFogColor(bool isUnderwater) const
     {
         if (isUnderwater)
         {

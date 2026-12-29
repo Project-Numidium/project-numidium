@@ -64,7 +64,7 @@ namespace MWRender
 
     struct VsgPreviews::Target
     {
-        osg::ref_ptr<osg::Texture2D> mTexture;
+        Render::UiTexturePtr mTexture;
         vsg::ref_ptr<vsg::ImageView> mColor;
         vsg::ref_ptr<vsg::RenderGraph> mRender = vsg::RenderGraph::create();
         vsg::ref_ptr<vsg::vec4Array> mLights = vsg::vec4Array::create(261U, vsg::vec4{});
@@ -76,7 +76,7 @@ namespace MWRender
         vsg::ref_ptr<vsg::Switch> mOnce;
         vsg::ref_ptr<vsg::Group> mWorld;
 
-        Target(osg::Texture2D* texture, vsg::Device* device, unsigned w, unsigned h)
+        Target(Render::UiTexturePtr texture, vsg::Device* device, unsigned w, unsigned h)
             : mTexture(texture)
         {
             mColor = attachment(device, w, h, false);
@@ -88,8 +88,8 @@ namespace MWRender
             mRender->clearValues.resize(2);
         }
 
-        Target(osg::Texture2D* texture, vsg::Device* device, const MapView& map, const VsgScene& scene)
-            : Target(texture, device, map.mSize, map.mSize)
+        Target(Render::UiTexturePtr texture, vsg::Device* device, const MapView& map, const VsgScene& scene)
+            : Target(texture, device, map.mWidth, map.mWidth)
         {
             mWorld = scene.root();
             mOnce = vsg::Switch::create();
@@ -100,12 +100,12 @@ namespace MWRender
             view.mClear = { 0, 0, 0, 1 };
             setCamera(view);
             auto camera
-                = vsg::Camera::create(mProjection, mLook, vsg::ViewportState::create(0, 0, map.mSize, map.mSize));
+                = vsg::Camera::create(mProjection, mLook, vsg::ViewportState::create(0, 0, map.mWidth, map.mWidth));
             mRender->addChild(sceneView(camera, scene.mapRoot(), ScenePass::Map));
-            Log(Debug::Verbose) << "VSG local map tile: " << map.mSize;
+            Log(Debug::Verbose) << "VSG local map tile: " << map.mWidth;
         }
 
-        Target(osg::Texture2D* texture, vsg::Device* device, const PreviewView& view)
+        Target(Render::UiTexturePtr texture, vsg::Device* device, const PreviewView& view)
             : Target(texture, device, view.mWidth, view.mHeight)
         {
             const auto w = view.mWidth, h = view.mHeight;
@@ -170,16 +170,16 @@ namespace MWRender
         }
         for (const auto& batch : batches)
         {
-            if (!batch.mTexture || batch.mTexture->getImage())
+            if (!batch.mTexture || batch.mTexture->mImage)
                 continue;
-            if (auto* map = dynamic_cast<MapView*>(batch.mTexture->getUserData()))
+            if (auto* map = dynamic_cast<const MapView*>(batch.mTexture.get()))
             {
                 if (!scene)
                     continue;
                 auto& tile = mTargets[batch.mTexture.get()];
                 if (!tile || tile->mWorld != scene->root())
                 {
-                    tile = std::make_shared<Target>(batch.mTexture.get(), window.getDevice().get(), *map, *scene);
+                    tile = std::make_shared<Target>(batch.mTexture, window.getDevice().get(), *map, *scene);
                     changed = true;
                 }
                 tile->mSeen = true;
@@ -191,7 +191,7 @@ namespace MWRender
             auto& target = mTargets[batch.mTexture.get()];
             if (!target)
             {
-                target = std::make_shared<Target>(batch.mTexture.get(), window.getDevice().get(), *view);
+                target = std::make_shared<Target>(batch.mTexture, window.getDevice().get(), *view);
                 changed = true;
             }
             if (!target->mSeen)
@@ -209,7 +209,7 @@ namespace MWRender
                 graph.addChild(target->mRender);
     }
 
-    vsg::ref_ptr<vsg::ImageView> VsgPreviews::find(osg::Texture2D* texture) const
+    vsg::ref_ptr<vsg::ImageView> VsgPreviews::find(const Render::UiTexture* texture) const
     {
         if (auto it = mTargets.find(texture); it != mTargets.end())
             return it->second->mColor;

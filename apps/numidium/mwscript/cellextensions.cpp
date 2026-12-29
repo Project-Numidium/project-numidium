@@ -1,4 +1,5 @@
 #include "cellextensions.hpp"
+#include <components/misc/vector.hpp>
 
 #include <limits>
 
@@ -111,7 +112,7 @@ namespace MWScript
                 MWBase::World* world = MWBase::Environment::get().getWorld();
                 MWWorld::Ptr playerPtr = world->getPlayerPtr();
 
-                const osg::Vec2f posFromIndex
+                const Misc::Vec2f posFromIndex
                     = ESM::indexToPosition(ESM::ExteriorCellLocation(x, y, ESM::Cell::sDefaultWorldspaceId), true);
                 pos.pos[0] = posFromIndex.x();
                 pos.pos[1] = posFromIndex.y();

@@ -1,4 +1,6 @@
 #include "navmeshmanager.hpp"
+#include <components/misc/vector.hpp>
+#include <glm/mat4x4.hpp>
 
 #include "debug.hpp"
 #include "gettilespositions.hpp"
@@ -11,7 +13,6 @@
 #include <components/debug/debuglog.hpp>
 #include <components/esm/util.hpp>
 
-#include <osg/io_utils>
 
 #include <DetourNavMesh.h>
 
@@ -39,7 +40,7 @@ namespace DetourNavigator
     {
         int getMaxRadius(int maxTiles)
         {
-            return static_cast<int>(std::ceil(std::sqrt(static_cast<float>(maxTiles) / osg::PIf) + 1));
+            return static_cast<int>(std::ceil(std::sqrt(static_cast<float>(maxTiles) / std::numbers::pi_v<float>) + 1));
         }
 
         TilesPositionsRange makeRange(const TilePosition& center, int radius)
@@ -50,18 +51,18 @@ namespace DetourNavigator
             };
         }
 
-        osg::Vec2f getMinCellGridPosition(const osg::Vec2i& center, int offset, float cellSize)
+        Misc::Vec2f getMinCellGridPosition(const Misc::Vec2i& center, int offset, float cellSize)
         {
-            const osg::Vec2i cell = center + osg::Vec2i(offset, offset);
-            return osg::Vec2f(static_cast<float>(cell.x()) * cellSize, static_cast<float>(cell.y()) * cellSize);
+            const Misc::Vec2i cell = center + Misc::Vec2i(offset, offset);
+            return Misc::Vec2f(static_cast<float>(cell.x()) * cellSize, static_cast<float>(cell.y()) * cellSize);
         }
 
         TilesPositionsRange makeCellGridRange(
             const RecastSettings& settings, ESM::RefId worldspace, const CellGridBounds& bounds)
         {
             const float floatCellSize = static_cast<float>(ESM::getCellSize(worldspace));
-            const osg::Vec2f min = getMinCellGridPosition(bounds.mCenter, -bounds.mHalfSize, floatCellSize);
-            const osg::Vec2f max = getMinCellGridPosition(bounds.mCenter, bounds.mHalfSize + 1, floatCellSize);
+            const Misc::Vec2f min = getMinCellGridPosition(bounds.mCenter, -bounds.mHalfSize, floatCellSize);
+            const Misc::Vec2f max = getMinCellGridPosition(bounds.mCenter, bounds.mHalfSize + 1, floatCellSize);
             return TilesPositionsRange{
                 .mBegin = getTilePosition(settings, toNavMeshCoordinates(settings, min)),
                 .mEnd = getTilePosition(settings, toNavMeshCoordinates(settings, max)),
@@ -77,7 +78,7 @@ namespace DetourNavigator
             return result;
         }
 
-        TilePosition toNavMeshTilePosition(const RecastSettings& settings, const osg::Vec3f& position)
+        TilePosition toNavMeshTilePosition(const RecastSettings& settings, const Misc::Vec3f& position)
         {
             return getTilePosition(settings, toNavMeshCoordinates(settings, position));
         }
@@ -93,7 +94,7 @@ namespace DetourNavigator
     }
 
     void NavMeshManager::updateBounds(ESM::RefId worldspace, const std::optional<CellGridBounds>& cellGridBounds,
-        const osg::Vec3f& playerPosition, const UpdateGuard* guard)
+        const Misc::Vec3f& playerPosition, const UpdateGuard* guard)
     {
         if (worldspace != mWorldspace)
         {
@@ -109,14 +110,14 @@ namespace DetourNavigator
         mCellGridBounds = cellGridBounds;
     }
 
-    bool NavMeshManager::addObject(const ObjectId id, const CollisionShape& shape, const osg::Matrixd& transform,
+    bool NavMeshManager::addObject(const ObjectId id, const CollisionShape& shape, const glm::dmat4& transform,
         const AreaType areaType, const UpdateGuard* guard)
     {
         return mRecastMeshManager.addObject(id, shape, transform, areaType, guard);
     }
 
     bool NavMeshManager::updateObject(
-        const ObjectId id, const osg::Matrixd& transform, const AreaType areaType, const UpdateGuard* guard)
+        const ObjectId id, const glm::dmat4& transform, const AreaType areaType, const UpdateGuard* guard)
     {
         return mRecastMeshManager.updateObject(id, transform, areaType, guard);
     }
@@ -126,23 +127,23 @@ namespace DetourNavigator
         mRecastMeshManager.removeObject(id, guard);
     }
 
-    void NavMeshManager::addWater(const osg::Vec2i& cellPosition, int cellSize, float level, const UpdateGuard* guard)
+    void NavMeshManager::addWater(const Misc::Vec2i& cellPosition, int cellSize, float level, const UpdateGuard* guard)
     {
         mRecastMeshManager.addWater(cellPosition, cellSize, level, guard);
     }
 
-    void NavMeshManager::removeWater(const osg::Vec2i& cellPosition, const UpdateGuard* guard)
+    void NavMeshManager::removeWater(const Misc::Vec2i& cellPosition, const UpdateGuard* guard)
     {
         mRecastMeshManager.removeWater(cellPosition, guard);
     }
 
     void NavMeshManager::addHeightfield(
-        const osg::Vec2i& cellPosition, int cellSize, const HeightfieldShape& shape, const UpdateGuard* guard)
+        const Misc::Vec2i& cellPosition, int cellSize, const HeightfieldShape& shape, const UpdateGuard* guard)
     {
         mRecastMeshManager.addHeightfield(cellPosition, cellSize, shape, guard);
     }
 
-    void NavMeshManager::removeHeightfield(const osg::Vec2i& cellPosition, const UpdateGuard* guard)
+    void NavMeshManager::removeHeightfield(const Misc::Vec2i& cellPosition, const UpdateGuard* guard)
     {
         mRecastMeshManager.removeHeightfield(cellPosition, guard);
     }
@@ -170,7 +171,7 @@ namespace DetourNavigator
     }
 
     void NavMeshManager::addOffMeshConnection(
-        const ObjectId id, const osg::Vec3f& start, const osg::Vec3f& end, const AreaType areaType)
+        const ObjectId id, const Misc::Vec3f& start, const Misc::Vec3f& end, const AreaType areaType)
     {
         mOffMeshConnectionsManager.add(id, OffMeshConnection{ start, end, areaType });
 
@@ -190,7 +191,7 @@ namespace DetourNavigator
             mRecastMeshManager.addChangedTile(tile);
     }
 
-    void NavMeshManager::update(const osg::Vec3f& playerPosition, const UpdateGuard* guard)
+    void NavMeshManager::update(const Misc::Vec3f& playerPosition, const UpdateGuard* guard)
     {
         const TilePosition playerTile = toNavMeshTilePosition(mSettings.mRecast, playerPosition);
         if (mLastRecastMeshManagerRevision == mRecastMeshManager.getRevision() && mPlayerTile.has_value()
@@ -207,9 +208,9 @@ namespace DetourNavigator
 
     void NavMeshManager::update(const AgentBounds& agentBounds, const TilePosition& playerTile,
         const TilesPositionsRange& range, const SharedNavMeshCacheItem& cached,
-        const std::map<osg::Vec2i, ChangeType>& changedTiles)
+        const std::map<Misc::Vec2i, ChangeType>& changedTiles)
     {
-        std::map<osg::Vec2i, ChangeType> tilesToPost;
+        std::map<Misc::Vec2i, ChangeType> tilesToPost;
         const int maxTiles = mSettings.mMaxTilesNumber;
         for (const auto& [k, v] : changedTiles)
             if (shouldAddTile(k, playerTile, maxTiles))

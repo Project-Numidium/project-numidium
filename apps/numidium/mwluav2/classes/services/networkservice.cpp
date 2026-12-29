@@ -1,4 +1,5 @@
 #include "networkservice.hpp"
+#include <components/misc/vector.hpp>
 #include <components/sceneutil/frameloop.hpp>
 
 #include "../../../mwbase/environment.hpp"
@@ -134,7 +135,7 @@ namespace LuaV2
         return Phase::Title;
     }
 
-    void NetworkService::advanceScene(Client& client, float dt, std::span<const int> presses, osg::Vec2f look)
+    void NetworkService::advanceScene(Client& client, float dt, std::span<const int> presses, Misc::Vec2f look)
     {
         mImpl->mPaused = pauseRequested(client.ui());
         if (phase() != Phase::Playing || mImpl->mPaused || !mImpl->mScene)

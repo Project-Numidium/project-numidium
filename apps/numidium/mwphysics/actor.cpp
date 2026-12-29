@@ -1,5 +1,6 @@
 #include "actor.hpp"
-
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 
 #include <components/debug/debuglog.hpp>
 #include <components/misc/convert.hpp>
@@ -45,7 +46,7 @@ namespace MWPhysics
                 const auto bounds = Resource::CollisionShapeInstance::localBounds(shape);
                 mOriginalHalfExtents = (bounds.corner(7) - bounds.corner(0)) * 0.5;
 
-                mMeshTranslation = osg::Vec3f(0.f, 0.f, mOriginalHalfExtents.z());
+                mMeshTranslation = Misc::Vec3f(0.f, 0.f, mOriginalHalfExtents.z());
             }
 
             if (mOriginalHalfExtents.length2() == 0.f)
@@ -134,20 +135,20 @@ namespace MWPhysics
         mPreviousPosition = worldPosition;
         mPosition = worldPosition;
         mSimulationPosition = worldPosition;
-        mPositionOffset = osg::Vec3f();
+        mPositionOffset = Misc::Vec3f();
         mStandingOnPtr = nullptr;
         mSkipSimulation = true;
     }
 
-    void Actor::setSimulationPosition(const osg::Vec3f& position)
+    void Actor::setSimulationPosition(const Misc::Vec3f& position)
     {
         if (!std::exchange(mSkipSimulation, false))
             mSimulationPosition = position;
     }
 
-    osg::Vec3f Actor::getScaledMeshTranslation() const
+    Misc::Vec3f Actor::getScaledMeshTranslation() const
     {
-        return mRotation * osg::componentMultiply(mMeshTranslation, mScale);
+        return mRotation * Misc::componentMultiply(mMeshTranslation, mScale);
     }
 
     void Actor::updateCollisionObjectPosition()
@@ -155,11 +156,11 @@ namespace MWPhysics
         std::scoped_lock lock(mPositionMutex);
         updateCollisionObjectPositionUnsafe();
         const auto& p = mQueryPose.mPosition;
-        const auto half = osg::componentMultiply(osg::Vec3d(mOriginalHalfExtents), osg::Vec3d(mScale));
+        const auto half = Misc::componentMultiply(Misc::Vec3d(mOriginalHalfExtents), Misc::Vec3d(mScale));
         mOccupancy.update({ p.mX, p.mY, p.mZ }, mRotation, half);
     }
 
-    bool Actor::occupies(const osg::Vec3f& point, float radius) const
+    bool Actor::occupies(const Misc::Vec3f& point, float radius) const
     {
         std::scoped_lock lock(mPositionMutex);
         return mOccupancy.intersects(point, radius);
@@ -167,7 +168,7 @@ namespace MWPhysics
 
     void Actor::updateCollisionObjectPositionUnsafe()
     {
-        osg::Vec3f newPosition = getScaledMeshTranslation() + mPosition;
+        Misc::Vec3f newPosition = getScaledMeshTranslation() + mPosition;
 
         // Publish the same simulation pose as the broadphase, never the interpolated render pose.
         mQueryPose = { { newPosition.x(), newPosition.y(), newPosition.z() },
@@ -182,13 +183,13 @@ namespace MWPhysics
         return { mQueryPose, mQueryHalfExtents };
     }
 
-    osg::Vec3f Actor::getCollisionObjectPosition() const
+    Misc::Vec3f Actor::getCollisionObjectPosition() const
     {
         std::scoped_lock lock(mPositionMutex);
         return getScaledMeshTranslation() + mPosition;
     }
 
-    bool Actor::setPosition(const osg::Vec3f& position)
+    bool Actor::setPosition(const Misc::Vec3f& position)
     {
         std::scoped_lock lock(mPositionMutex);
         const bool worldPositionChanged = mPositionOffset.length2() != 0;
@@ -200,25 +201,25 @@ namespace MWPhysics
         return mPreviousPosition != mPosition;
     }
 
-    void Actor::adjustPosition(const osg::Vec3f& offset)
+    void Actor::adjustPosition(const Misc::Vec3f& offset)
     {
         std::scoped_lock lock(mPositionMutex);
         mPositionOffset += offset;
     }
 
-    osg::Vec3f Actor::applyOffsetChange()
+    Misc::Vec3f Actor::applyOffsetChange()
     {
         if (mPositionOffset.length2() != 0)
         {
             mPosition += mPositionOffset;
             mPreviousPosition += mPositionOffset;
             mSimulationPosition += mPositionOffset;
-            mPositionOffset = osg::Vec3f();
+            mPositionOffset = Misc::Vec3f();
         }
         return mPosition;
     }
 
-    void Actor::setRotation(osg::Quat quat)
+    void Actor::setRotation(Misc::Rotation quat)
     {
         std::scoped_lock lock(mPositionMutex);
         mRotation = quat;
@@ -238,33 +239,33 @@ namespace MWPhysics
     void Actor::updateScaleUnsafe()
     {
         float scale = mPtr.getCellRef().getScale();
-        osg::Vec3f scaleVec(scale, scale, scale);
+        Misc::Vec3f scaleVec(scale, scale, scale);
 
         mPtr.getClass().adjustScale(mPtr, scaleVec, false);
         mScale = scaleVec;
-        mHalfExtents = osg::componentMultiply(mOriginalHalfExtents, scaleVec);
+        mHalfExtents = Misc::componentMultiply(mOriginalHalfExtents, scaleVec);
 
-        scaleVec = osg::Vec3f(scale, scale, scale);
+        scaleVec = Misc::Vec3f(scale, scale, scale);
         mPtr.getClass().adjustScale(mPtr, scaleVec, true);
-        mRenderingHalfExtents = osg::componentMultiply(mOriginalHalfExtents, scaleVec);
+        mRenderingHalfExtents = Misc::componentMultiply(mOriginalHalfExtents, scaleVec);
     }
 
-    osg::Vec3f Actor::getHalfExtents() const
+    Misc::Vec3f Actor::getHalfExtents() const
     {
         return mHalfExtents;
     }
 
-    osg::Vec3f Actor::getOriginalHalfExtents() const
+    Misc::Vec3f Actor::getOriginalHalfExtents() const
     {
         return mOriginalHalfExtents;
     }
 
-    osg::Vec3f Actor::getRenderingHalfExtents() const
+    Misc::Vec3f Actor::getRenderingHalfExtents() const
     {
         return mRenderingHalfExtents;
     }
 
-    void Actor::setInertialForce(const osg::Vec3f& force)
+    void Actor::setInertialForce(const Misc::Vec3f& force)
     {
         mForce = force;
     }

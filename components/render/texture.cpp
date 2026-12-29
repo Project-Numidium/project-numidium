@@ -458,4 +458,72 @@ namespace Render
         result.mPixels = std::move(image.mPixels);
         return result;
     }
+
+    std::vector<std::uint8_t> unpackRgba(const Texture& texture)
+    {
+        const auto width = texture.mWidth, height = texture.mHeight;
+        const auto& pixels = texture.mPixels;
+        if (!width || !height || width > 16384 || height > 16384 || texture.mDepth != 1)
+            throw std::runtime_error("Invalid UI texture dimensions");
+        const std::size_t bytes = std::size_t(width) * height * 4;
+        using F = TextureFormat;
+        const F format = texture.mFormat;
+        if (format == F::RGBA8)
+        {
+            if (pixels.size() < bytes)
+                throw std::runtime_error("Incomplete RGBA texture");
+            return { pixels.begin(), pixels.begin() + bytes };
+        }
+        const bool bc1 = format == F::BC1 || format == F::BC1Alpha;
+        if (!bc1 && format != F::BC2 && format != F::BC3)
+            throw std::runtime_error("Expected an RGBA or DXT UI texture");
+        const unsigned stride = bc1 ? 8 : 16;
+        const unsigned cols = (width + 3) / 4;
+        if (pixels.size() < std::size_t(cols) * ((height + 3) / 4) * stride)
+            throw std::runtime_error("Incomplete DXT texture");
+        std::vector<std::uint8_t> result(bytes);
+        for (unsigned y = 0; y < height; ++y)
+            for (unsigned x = 0; x < width; ++x)
+            {
+                const auto* block = pixels.data() + ((y / 4) * cols + x / 4) * stride;
+                const auto* rgb = block + stride - 8;
+                const unsigned index = (y % 4) * 4 + x % 4;
+                const unsigned code = (rgb[4 + y % 4] >> (2 * (x % 4))) & 3;
+                const unsigned a = rgb[0] + 256 * rgb[1], b = rgb[2] + 256 * rgb[3];
+                auto* target = result.data() + 4 * (y * width + x);
+                const bool shortPalette = bc1 && a <= b;
+                for (unsigned c = 0; c < 3; ++c)
+                {
+                    const auto expand = [c](unsigned v) {
+                        const auto raw = (v >> (c == 0 ? 11 : c == 1 ? 5 : 0)) & (c == 1 ? 63 : 31);
+                        return c == 1 ? (raw << 2 | raw >> 4) : (raw << 3 | raw >> 2);
+                    };
+                    const auto u = expand(a), v = expand(b);
+                    if (code < 2)
+                        target[c] = static_cast<std::uint8_t>(code == 0 ? u : v);
+                    else if (shortPalette)
+                        target[c] = static_cast<std::uint8_t>(code == 2 ? (u + v) / 2 : 0);
+                    else
+                        target[c] = static_cast<std::uint8_t>(code == 2 ? (2 * u + v) / 3 : (u + 2 * v) / 3);
+                }
+                target[3] = static_cast<std::uint8_t>(shortPalette && code == 3 && format == F::BC1Alpha ? 0 : 255);
+                if (format == F::BC2)
+                    target[3] = static_cast<std::uint8_t>(((block[index / 2] >> (4 * (index % 2))) & 15) * 17);
+                if (format == F::BC3)
+                {
+                    const unsigned bit = index * 3;
+                    const unsigned offset = 2 + bit / 8;
+                    const unsigned alpha = ((block[offset] + 256 * block[offset + 1]) >> (bit % 8)) & 7;
+                    const unsigned divisor = block[0] > block[1] ? 7 : 5;
+                    if (alpha < 2)
+                        target[3] = static_cast<std::uint8_t>(block[alpha]);
+                    else if (alpha > divisor)
+                        target[3] = static_cast<std::uint8_t>(alpha == 6 ? 0 : 255);
+                    else
+                        target[3] = static_cast<std::uint8_t>(
+                            ((divisor + 1 - alpha) * block[0] + (alpha - 1) * block[1]) / divisor);
+                }
+            }
+        return result;
+    }
 }

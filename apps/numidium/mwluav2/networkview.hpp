@@ -3,6 +3,7 @@
 
 #include "../mwworld/ptr.hpp"
 #include <components/esm3/loadnpc.hpp>
+#include <components/misc/vector.hpp>
 #include <components/network/prediction.hpp>
 #include <components/network/presentationclock.hpp>
 #include <components/network/session.hpp>
@@ -41,8 +42,8 @@ namespace LuaV2
         };
         struct Remote : Avatar
         {
-            osg::Vec3f mPosition;
-            osg::Vec3f mRotation;
+            Misc::Vec3f mPosition;
+            Misc::Vec3f mRotation;
         };
         struct Resident : Avatar
         {

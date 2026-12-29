@@ -1,7 +1,6 @@
 #ifndef NUMIDIUM_MWRENDER_LANDMANAGER_H
 #define NUMIDIUM_MWRENDER_LANDMANAGER_H
 
-#include <osg/Object>
 
 #include <components/esm/exteriorcelllocation.hpp>
 #include <components/esmterrain/storage.hpp>

@@ -1,7 +1,10 @@
 #include "pagesource.hpp"
+#include <components/misc/vector.hpp>
 
 #include "quadtreeworld.hpp"
 #include "storage.hpp"
+#include "topology.hpp"
+#include <stdexcept>
 
 #include <components/esm/util.hpp>
 #include <components/render/hierarchy.hpp>
@@ -11,6 +14,19 @@
 
 namespace Terrain
 {
+    void buildTerrainTopology(unsigned width, unsigned flags, Render::Mesh& mesh)
+    {
+        if (width < 2)
+            throw std::invalid_argument("Terrain requires at least two vertices per edge");
+        mesh.mIndices.clear();
+        mesh.mUV.clear();
+        stitch(&mesh.mIndices, flags, width);
+        mesh.mUV.reserve(size_t(width) * width);
+        for (unsigned col = 0; col < width; ++col)
+            for (unsigned row = 0; row < width; ++row)
+                mesh.mUV.emplace_back(col / static_cast<float>(width - 1), row / static_cast<float>(width - 1));
+    }
+
     struct PageSource::Impl
     {
         PageView mView;
@@ -42,7 +58,7 @@ namespace Terrain
     bool PageSource::select(QuadTreeWorld& world, const glm::dvec3& eye, double referenceTime)
     {
         auto& state = *mImpl;
-        world.selectPages(state.mView, osg::Vec3f(float(eye.x), float(eye.y), float(eye.z)), referenceTime);
+        world.selectPages(state.mView, Misc::Vec3f(float(eye.x), float(eye.y), float(eye.z)), referenceTime);
         const auto& pages = state.mView.mPages;
         if (pages == state.mRoots)
             return false;
@@ -106,7 +122,7 @@ namespace Terrain
             for (int x = 0; x < tile.mRegions; ++x)
             {
                 const auto center
-                    = page.mCenter + osg::Vec2f(x + .5f - .5f * tile.mRegions, y + .5f - .5f * tile.mRegions) * size;
+                    = page.mCenter + Misc::Vec2f(x + .5f - .5f * tile.mRegions, y + .5f - .5f * tile.mRegions) * size;
                 Storage::ImageVector masks;
                 std::vector<LayerInfo> layers;
                 storage.getBlendmaps(size, center, masks, layers, space);

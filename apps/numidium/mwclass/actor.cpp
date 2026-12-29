@@ -1,4 +1,6 @@
 #include "actor.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 
 #include <components/esm3/loadmgef.hpp>
 
@@ -24,7 +26,7 @@ namespace MWClass
         MWBase::Environment::get().getWorld()->adjustPosition(ptr, force);
     }
 
-    void Actor::insertObject(const MWWorld::Ptr& ptr, const std::string& model, const osg::Quat& rotation,
+    void Actor::insertObject(const MWWorld::Ptr& ptr, const std::string& model, const Misc::Rotation& rotation,
         MWPhysics::PhysicsSystem& physics) const
     {
         physics.addActor(ptr, VFS::Path::toNormalized(model));
@@ -37,10 +39,10 @@ namespace MWClass
         return true;
     }
 
-    osg::Vec3f Actor::getRotationVector(const MWWorld::Ptr& ptr) const
+    Misc::Vec3f Actor::getRotationVector(const MWWorld::Ptr& ptr) const
     {
         MWMechanics::Movement& movement = getMovementSettings(ptr);
-        osg::Vec3f vec(movement.mRotation[0], movement.mRotation[1], movement.mRotation[2]);
+        Misc::Vec3f vec(movement.mRotation[0], movement.mRotation[1], movement.mRotation[2]);
         movement.mRotation[0] = 0.0f;
         movement.mRotation[1] = 0.0f;
         movement.mRotation[2] = 0.0f;

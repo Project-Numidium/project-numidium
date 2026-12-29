@@ -1,6 +1,8 @@
 #ifndef GAME_MWBASE_LUAMANAGER_H
 #define GAME_MWBASE_LUAMANAGER_H
 
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -9,8 +11,6 @@
 #include <vector>
 
 #include <SDL3/SDL_events.h>
-#include <osg/Quat>
-#include <osg/Vec3f>
 
 #include <components/esm3/refnum.hpp>
 #include <components/sdlutil/events.hpp>
@@ -49,10 +49,6 @@ namespace LuaUtil
     }
 }
 
-namespace osg
-{
-    class Vec3f;
-}
 
 namespace MWBase
 {
@@ -78,11 +74,11 @@ namespace MWBase
         virtual void objectRemovedFromScene(const MWWorld::Ptr& ptr) = 0;
         virtual void objectTeleported(const MWWorld::Ptr& ptr) = 0;
         virtual void itemConsumed(const MWWorld::Ptr& consumable, const MWWorld::Ptr& actor) = 0;
-        virtual void objectDropped(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const osg::Vec3f& position,
-            const osg::Quat& rotation)
+        virtual void objectDropped(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const Misc::Vec3f& position,
+            const Misc::Rotation& rotation)
             = 0;
-        virtual void objectPlaced(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const osg::Vec3f& position,
-            const osg::Quat& rotation)
+        virtual void objectPlaced(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const Misc::Vec3f& position,
+            const Misc::Rotation& rotation)
             = 0;
         enum class ActivationSource
         {
@@ -110,7 +106,7 @@ namespace MWBase
         virtual void skillUse(const MWWorld::Ptr& actor, ESM::RefId skillId, int useType, float scale) = 0;
         virtual void onHit(const MWWorld::Ptr& attacker, const MWWorld::Ptr& victim, const MWWorld::Ptr& weapon,
             const MWWorld::Ptr& ammo, int attackType, float attackStrength, float attackWindUp, float damage,
-            bool isHealth, const osg::Vec3f& hitPos, bool successful, MWMechanics::DamageSourceType)
+            bool isHealth, const Misc::Vec3f& hitPos, bool successful, MWMechanics::DamageSourceType)
             = 0;
         virtual void exteriorCreated(MWWorld::CellStore& cell) = 0;
         virtual void actorDied(const MWWorld::Ptr& actor) = 0;
@@ -126,11 +122,11 @@ namespace MWBase
             bool ignoreSpellAbsorption, bool stackable, bool isReflect)
             = 0;
         virtual void magicProjectileHit(ESM::RefId spellId, const MWWorld::Ptr& caster, ESM::RefNum item,
-            const MWWorld::Ptr& victim, const osg::Vec3f& position, const osg::Vec3f& normal)
+            const MWWorld::Ptr& victim, const Misc::Vec3f& position, const Misc::Vec3f& normal)
             = 0;
         // TODO: notify LuaManager about other events
         // virtual void objectOnHit(const MWWorld::Ptr &ptr, float damage, bool ishealth, const MWWorld::Ptr &object,
-        //                          const MWWorld::Ptr &attacker, const osg::Vec3f &hitPosition, bool successful,
+        //                          const MWWorld::Ptr &attacker, const Misc::Vec3f &hitPosition, bool successful,
         //                          DamageSourceType sourceType) = 0;
 
         struct InputEvent

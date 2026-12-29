@@ -1,11 +1,11 @@
 #ifndef NUMIDIUM_COMPONENTS_DETOURNAVIGATOR_TILEPOSITION_H
 #define NUMIDIUM_COMPONENTS_DETOURNAVIGATOR_TILEPOSITION_H
 
-#include <osg/Vec2i>
+#include <components/misc/vector.hpp>
 
 namespace DetourNavigator
 {
-    using TilePosition = osg::Vec2i;
+    using TilePosition = Misc::Vec2i;
 }
 
 #endif

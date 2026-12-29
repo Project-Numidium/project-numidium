@@ -2,6 +2,7 @@
 #define NUMIDIUM_TEST_SUITE_DETOURNAVIGATOR_OPERATORS_H
 
 #include <components/detournavigator/debug.hpp>
+#include <components/misc/vector.hpp>
 
 #include <deque>
 #include <iomanip>
@@ -35,26 +36,26 @@ namespace
 namespace testing
 {
     template <>
-    inline testing::Message& Message::operator<<(const osg::Vec3f& value)
+    inline testing::Message& Message::operator<<(const Misc::Vec3f& value)
     {
         return (*this) << std::setprecision(std::numeric_limits<float>::max_exponent10) << "Vec3fEq(" << value.x()
                        << ", " << value.y() << ", " << value.z() << ')';
     }
 
     template <>
-    inline testing::Message& Message::operator<<(const osg::Vec2i& value)
+    inline testing::Message& Message::operator<<(const Misc::Vec2i& value)
     {
         return (*this) << "{" << value.x() << ", " << value.y() << '}';
     }
 
     template <>
-    inline testing::Message& Message::operator<<(const Wrapper<osg::Vec3f>& value)
+    inline testing::Message& Message::operator<<(const Wrapper<Misc::Vec3f>& value)
     {
         return (*this) << value.mValue;
     }
 
     template <>
-    inline testing::Message& Message::operator<<(const Wrapper<osg::Vec2i>& value)
+    inline testing::Message& Message::operator<<(const Wrapper<Misc::Vec2i>& value)
     {
         return (*this) << value.mValue;
     }
@@ -72,19 +73,19 @@ namespace testing
     }
 
     template <>
-    inline testing::Message& Message::operator<<(const std::deque<osg::Vec3f>& value)
+    inline testing::Message& Message::operator<<(const std::deque<Misc::Vec3f>& value)
     {
         return writeRange(*this, value, 1);
     }
 
     template <>
-    inline testing::Message& Message::operator<<(const std::vector<osg::Vec3f>& value)
+    inline testing::Message& Message::operator<<(const std::vector<Misc::Vec3f>& value)
     {
         return writeRange(*this, value, 1);
     }
 
     template <>
-    inline testing::Message& Message::operator<<(const std::vector<osg::Vec2i>& value)
+    inline testing::Message& Message::operator<<(const std::vector<Misc::Vec2i>& value)
     {
         return writeRange(*this, value, 1);
     }

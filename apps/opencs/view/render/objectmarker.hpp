@@ -6,6 +6,7 @@
 namespace osg
 {
     class Camera;
+    class StateSet;
 }
 
 namespace SceneUtil

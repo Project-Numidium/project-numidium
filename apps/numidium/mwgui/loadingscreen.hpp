@@ -8,7 +8,6 @@
 #include <string>
 
 #include <components/misc/framestats.hpp>
-#include <osg/ref_ptr>
 
 #include <components/loadinglistener/loadinglistener.hpp>
 

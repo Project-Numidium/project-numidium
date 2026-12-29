@@ -2,6 +2,7 @@
 #define NUMIDIUM_COMPONENTS_FILES_BINARYSTREAM_HPP
 
 #include <cerrno>
+#include <components/misc/vector.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -29,14 +30,14 @@ namespace Files
 
         void skip(std::size_t size) { mStream->ignore(size); }
 
-        /// Read a single number, or a fixed-size vector such as osg::Vec3f through its _v array
+        /// Read a single number, or a fixed-size vector such as Misc::Vec3f
         template <class T>
         void read(T& data)
         {
             if constexpr (std::is_arithmetic_v<T>)
                 readArray(std::span(&data, 1));
             else
-                readArray(std::span(data._v));
+                readArray(std::span(data.ptr(), data.num_components));
         }
 
         /// Read numbers into any contiguous storage

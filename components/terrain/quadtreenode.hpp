@@ -1,9 +1,8 @@
 #ifndef NUMIDIUM_COMPONENTS_TERRAIN_QUADTREENODE_H
 #define NUMIDIUM_COMPONENTS_TERRAIN_QUADTREENODE_H
 
+#include <components/misc/bounds.hpp>
 #include <memory>
-#include <osg/BoundingBox>
-#include <osg/Vec2f>
 #include <vector>
 
 #include "defs.hpp"
@@ -37,12 +36,12 @@ namespace Terrain
 
     class ViewData;
 
-    float distance(const osg::BoundingBox&, const osg::Vec3f& v);
+    float distance(const Misc::Boundsf&, const Misc::Vec3f& v);
 
     class QuadTreeNode
     {
     public:
-        QuadTreeNode(QuadTreeNode* parent, ChildDirection dir, float size, const osg::Vec2f& center);
+        QuadTreeNode(QuadTreeNode* parent, ChildDirection dir, float size, const Misc::Vec2f& center);
         ~QuadTreeNode();
 
         inline QuadTreeNode* getParent() { return mParent; }
@@ -55,7 +54,7 @@ namespace Terrain
         }
         void clearChildren() { mChildren.clear(); }
 
-        float distance(const osg::Vec3f& v) const;
+        float distance(const Misc::Vec3f& v) const;
 
         /// Returns our direction relative to the parent node, or Root if we are the root node.
         ChildDirection getDirection() { return mDirection; }
@@ -66,18 +65,18 @@ namespace Terrain
         /// Initialize neighbours - do this after the quadtree is built
         void initNeighbours();
 
-        void setBoundingBox(const osg::BoundingBox& boundingBox);
-        const osg::BoundingBox& getBoundingBox() const;
+        void setBoundingBox(const Misc::Boundsf& boundingBox);
+        const Misc::Boundsf& getBoundingBox() const;
         bool hasValidBounds() const { return mValidBounds; }
 
         /// size in cell coordinates
         float getSize() const;
 
         /// center in cell coordinates
-        const osg::Vec2f& getCenter() const;
+        const Misc::Vec2f& getCenter() const;
 
         /// Traverse nodes according to LOD selection.
-        void traverseNodes(ViewData* vd, const osg::Vec3f& viewPoint, LodCallback* lodCallback);
+        void traverseNodes(ViewData* vd, const Misc::Vec3f& viewPoint, LodCallback* lodCallback);
 
     private:
         std::vector<std::unique_ptr<QuadTreeNode>> mChildren;
@@ -87,10 +86,10 @@ namespace Terrain
 
         ChildDirection mDirection;
 
-        osg::BoundingBox mBoundingBox;
+        Misc::Boundsf mBoundingBox;
         bool mValidBounds;
         float mSize;
-        osg::Vec2f mCenter;
+        Misc::Vec2f mCenter;
     };
 
 }

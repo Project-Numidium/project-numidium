@@ -1,4 +1,6 @@
 #include "mechanicsmanagerimp.hpp"
+#include <components/misc/vector.hpp>
+#include <glm/trigonometric.hpp>
 
 #include <cassert>
 
@@ -1117,7 +1119,7 @@ namespace MWMechanics
         // Find all the actors within the alarm radius
         std::vector<MWWorld::Ptr> neighbors;
 
-        osg::Vec3f from(player.getRefData().getPosition().asVec3());
+        Misc::Vec3f from(player.getRefData().getPosition().asVec3());
         const MWWorld::ESMStore& esmStore = *MWBase::Environment::get().getESMStore();
         float radius = esmStore.get<ESM::GameSetting>().find("fAlarmRadius")->mValue.getFloat();
 
@@ -1242,7 +1244,7 @@ namespace MWMechanics
 
         const MWWorld::ESMStore& esmStore = *MWBase::Environment::get().getESMStore();
 
-        osg::Vec3f from(player.getRefData().getPosition().asVec3());
+        Misc::Vec3f from(player.getRefData().getPosition().asVec3());
         float radius = esmStore.get<ESM::GameSetting>().find("fAlarmRadius")->mValue.getFloat();
 
         mActors.getObjectsInRange(from, radius, neighbors);
@@ -1600,8 +1602,8 @@ namespace MWMechanics
         static float fSneakDistBase = store.find("fSneakDistanceBase")->mValue.getFloat();
         static float fSneakDistMult = store.find("fSneakDistanceMultiplier")->mValue.getFloat();
 
-        osg::Vec3f pos1(ptr.getRefData().getPosition().asVec3());
-        osg::Vec3f pos2(observer.getRefData().getPosition().asVec3());
+        Misc::Vec3f pos1(ptr.getRefData().getPosition().asVec3());
+        Misc::Vec3f pos2(observer.getRefData().getPosition().asVec3());
         float distTerm = fSneakDistBase + fSneakDistMult * (pos1 - pos2).length();
 
         float chameleon = stats.getMagicEffects().getOrDefault(ESM::MagicEffect::Chameleon).getMagnitude();
@@ -1622,13 +1624,13 @@ namespace MWMechanics
         static float fSneakNoViewMult = store.find("fSneakNoViewMult")->mValue.getFloat();
         static float fSneakViewMult = store.find("fSneakViewMult")->mValue.getFloat();
         float y = 0;
-        osg::Vec3f vec = pos1 - pos2;
+        Misc::Vec3f vec = pos1 - pos2;
         if (observer.getRefData().getBaseNode())
         {
-            osg::Vec3f observerDir = (observer.getRefData().getBaseNode()->getAttitude() * osg::Vec3f(0, 1, 0));
+            Misc::Vec3f observerDir = (observer.getRefData().getBaseNode()->getAttitude() * Misc::Vec3f(0, 1, 0));
 
             float angleRadians = std::acos(observerDir * vec / (observerDir.length() * vec.length()));
-            if (angleRadians > osg::DegreesToRadians(90.f))
+            if (angleRadians > glm::radians(90.f))
                 y = obsTerm * observerStats.getFatigueTerm() * fSneakNoViewMult;
             else
                 y = obsTerm * observerStats.getFatigueTerm() * fSneakViewMult;
@@ -1726,19 +1728,19 @@ namespace MWMechanics
     }
 
     void MechanicsManager::getObjectsInRange(
-        const osg::Vec3f& position, float radius, std::vector<MWWorld::Ptr>& objects)
+        const Misc::Vec3f& position, float radius, std::vector<MWWorld::Ptr>& objects)
     {
         mActors.getObjectsInRange(position, radius, objects);
         mObjects.getObjectsInRange(position, radius, objects);
     }
 
     void MechanicsManager::getActorsInRange(
-        const osg::Vec3f& position, float radius, std::vector<MWWorld::Ptr>& objects)
+        const Misc::Vec3f& position, float radius, std::vector<MWWorld::Ptr>& objects)
     {
         mActors.getObjectsInRange(position, radius, objects);
     }
 
-    bool MechanicsManager::isAnyActorInRange(const osg::Vec3f& position, float radius)
+    bool MechanicsManager::isAnyActorInRange(const Misc::Vec3f& position, float radius)
     {
         return mActors.isAnyObjectInRange(position, radius);
     }

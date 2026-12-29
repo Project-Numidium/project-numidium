@@ -1,4 +1,5 @@
 #include "creatureanimation.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/debug/debuglog.hpp>
 #include <components/esm3/loadcrea.hpp>
@@ -243,9 +244,9 @@ namespace MWRender
             WeaponAnimation::addControllers();
     }
 
-    osg::Vec3f CreatureWeaponAnimation::runAnimation(float duration)
+    Misc::Vec3f CreatureWeaponAnimation::runAnimation(float duration)
     {
-        osg::Vec3f ret = Animation::runAnimation(duration);
+        Misc::Vec3f ret = Animation::runAnimation(duration);
 
         WeaponAnimation::configureControllers(mPtr.getRefData().getPosition().rot[0] + getBodyPitchRadians());
 

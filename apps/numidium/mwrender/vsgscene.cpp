@@ -173,7 +173,7 @@ namespace MWRender
         vsg::ref_ptr<vsg::Group> mRoot = vsg::Group::create();
         vsg::ref_ptr<Projection> mProjection = Projection::create();
         bool mDebug = std::getenv("NUMIDIUM_DEBUG_COLLISION") != nullptr;
-        std::vector<vsg::vec3> mLines;
+        Render::DebugGeometry mGeometry;
         vsg::ref_ptr<Projection> mHandsProjection = Projection::create();
         bool mDrawHands = false;
         unsigned mSample = 0;
@@ -407,6 +407,16 @@ namespace MWRender
     void VsgScene::setExterior(unsigned mask, const ExteriorFrame& frame, const EsmLoader::Interior& lighting)
     {
         auto& impl = *mImpl;
+        auto& geometry = impl.mGeometry;
+        geometry.mLines.clear();
+        geometry.mTriangles.clear();
+        if (frame.mDebugOverlay)
+            for (const auto& batch : *frame.mDebugOverlay)
+            {
+                geometry.mLines.insert(geometry.mLines.end(), batch->mLines.begin(), batch->mLines.end());
+                geometry.mTriangles.insert(
+                    geometry.mTriangles.end(), batch->mTriangles.begin(), batch->mTriangles.end());
+            }
         impl.mRoom.mAzimuth = lighting.mAzimuth;
         impl.mRoom.mElevation = lighting.mElevation;
         auto& data = *impl.mLights;
@@ -551,20 +561,20 @@ namespace MWRender
         return actors || pages || grid || weather || effects;
     }
 
-    std::span<const vsg::vec3> VsgScene::lines() const
+    const Render::DebugGeometry& VsgScene::debugGeometry() const
     {
-        return mImpl->mLines;
+        return mImpl->mGeometry;
     }
 
     void VsgScene::drawCollision(const Physics::Scene& scene)
     {
         if (!mImpl->mDebug)
             return;
-        auto& lines = mImpl->mLines;
+        auto& lines = mImpl->mGeometry.mLines;
         lines.clear();
         scene.debugQueries().debugTriangles([&](Physics::Point a, Physics::Point b, Physics::Point c) {
             for (const auto& p : { a, b, b, c, c, a })
-                lines.emplace_back(p.mX, p.mY, p.mZ);
+                lines.push_back({ { p.mX, p.mY, p.mZ } });
         });
     }
 

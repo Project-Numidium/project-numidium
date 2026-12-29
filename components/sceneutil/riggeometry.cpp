@@ -3,8 +3,8 @@
 #include <osg/MatrixTransform>
 
 #include <components/debug/debuglog.hpp>
-#include <components/misc/convert.hpp>
 #include <components/misc/strings/algorithm.hpp>
+#include <components/sceneutil/editorconvert.hpp>
 
 #include "skeleton.hpp"
 #include "util.hpp"

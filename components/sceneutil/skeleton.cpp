@@ -3,7 +3,7 @@
 #include "riggeometry.hpp"
 #include "riggeometryosgaextension.hpp"
 
-#include <components/misc/convert.hpp>
+#include <components/sceneutil/editorconvert.hpp>
 
 #include <osgAnimation/Bone>
 

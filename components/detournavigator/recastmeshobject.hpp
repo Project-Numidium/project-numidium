@@ -3,6 +3,7 @@
 
 #include "areatype.hpp"
 #include "objecttransform.hpp"
+#include <glm/mat4x4.hpp>
 
 #include <components/physics/navigation.hpp>
 
@@ -28,18 +29,18 @@ namespace DetourNavigator
     class RecastMeshObject
     {
     public:
-        RecastMeshObject(const CollisionShape& shape, const osg::Matrixd& transform, AreaType areaType);
+        RecastMeshObject(const CollisionShape& shape, const glm::dmat4& transform, AreaType areaType);
 
-        bool update(const osg::Matrixd& transform, AreaType areaType);
+        bool update(const glm::dmat4& transform, AreaType areaType);
 
         const Physics::NavigationShape& getShape() const { return mShape.getShape(); }
-        const osg::Matrixd& getTransform() const { return mTransform; }
+        const glm::dmat4& getTransform() const { return mTransform; }
         AreaType getAreaType() const { return mAreaType; }
         const ObjectTransform& getObjectTransform() const { return mShape.getObjectTransform(); }
 
     private:
         CollisionShape mShape;
-        osg::Matrixd mTransform;
+        glm::dmat4 mTransform;
         AreaType mAreaType;
         Physics::NavigationShape::Parts mParts;
     };

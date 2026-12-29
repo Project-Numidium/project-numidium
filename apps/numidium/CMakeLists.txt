@@ -254,7 +254,6 @@ include_directories(
 )
 
 target_link_libraries(numidium-lib
-    ${OSG_LIBRARIES}
     Boost::program_options
     OpenAL::OpenAL
     ${FFmpeg_LIBRARIES}
@@ -270,10 +269,7 @@ if (MSVC AND PRECOMPILE_HEADERS_WITH_MSVC)
     target_precompile_headers(numidium-lib PRIVATE
         <boost/program_options/options_description.hpp>
 
-        <osg/StateSet>
-        <osg/Node>
-        <osg/Drawable>
-        <osg/Camera>
+        <glm/gtc/quaternion.hpp>
 
         <MyGUI_Widget.h>
 

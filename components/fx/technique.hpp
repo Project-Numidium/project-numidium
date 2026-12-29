@@ -1,17 +1,13 @@
 #ifndef NUMIDIUM_COMPONENTS_FX_TECHNIQUE_HPP
 #define NUMIDIUM_COMPONENTS_FX_TECHNIQUE_HPP
 
+#include "sampler.hpp"
 #include <filesystem>
 #include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
-#include <osg/BlendEquation>
-#include <osg/BlendFunc>
-#include <osg/FrameBufferObject>
-#include <osg/StateSet>
-#include <osg/Texture2D>
 
 #include <components/vfs/pathutil.hpp>
 
@@ -33,82 +29,11 @@ namespace Fx
 {
     using FlagsType = size_t;
 
-    struct DispatchNode
-    {
-        DispatchNode() = default;
-
-        DispatchNode(const DispatchNode& other, const osg::CopyOp& copyOp = osg::CopyOp::SHALLOW_COPY)
-            : mHandle(other.mHandle)
-            , mFlags(other.mFlags)
-            , mRootStateSet(other.mRootStateSet)
-        {
-            mPasses.reserve(other.mPasses.size());
-
-            for (const auto& subpass : other.mPasses)
-                mPasses.emplace_back(subpass, copyOp);
-        }
-
-        ~DispatchNode() = default;
-
-        DispatchNode& operator=(const DispatchNode&) = default;
-
-        struct SubPass
-        {
-            SubPass() = default;
-
-            osg::ref_ptr<osg::StateSet> mStateSet = new osg::StateSet;
-            osg::ref_ptr<osg::FrameBufferObject> mRenderTarget;
-            osg::ref_ptr<osg::Texture2D> mRenderTexture;
-            bool mResolve = false;
-            Types::SizeProxy mSize;
-            bool mMipMap = false;
-
-            SubPass(const SubPass& other, const osg::CopyOp& copyOp = osg::CopyOp::SHALLOW_COPY)
-                : mStateSet(new osg::StateSet(*other.mStateSet, copyOp))
-                , mResolve(other.mResolve)
-                , mSize(other.mSize)
-                , mMipMap(other.mMipMap)
-            {
-                if (other.mRenderTarget)
-                    mRenderTarget = new osg::FrameBufferObject(*other.mRenderTarget, copyOp);
-                if (other.mRenderTexture)
-                    mRenderTexture = new osg::Texture2D(*other.mRenderTexture, copyOp);
-            }
-
-            ~SubPass() = default;
-
-            SubPass& operator=(const SubPass&) = default;
-        };
-
-        void compile()
-        {
-            for (auto rit = mPasses.rbegin(); rit != mPasses.rend(); ++rit)
-            {
-                if (!rit->mRenderTarget)
-                {
-                    rit->mResolve = true;
-                    break;
-                }
-            }
-        }
-
-        // not safe to read/write in draw thread
-        std::shared_ptr<Fx::Technique> mHandle = nullptr;
-
-        FlagsType mFlags = 0;
-
-        std::vector<SubPass> mPasses;
-
-        osg::ref_ptr<osg::StateSet> mRootStateSet = new osg::StateSet;
-    };
-
-    using DispatchArray = std::vector<DispatchNode>;
-
     class Technique
     {
     public:
         using PassList = std::vector<std::shared_ptr<Pass>>;
-        using TexList = std::vector<osg::ref_ptr<osg::Texture>>;
+        using TexList = std::vector<Sampler>;
 
         using UniformMap = std::vector<std::shared_ptr<Types::UniformBase>>;
         using RenderTargetMap = std::unordered_map<std::string_view, Types::RenderTarget>;
@@ -232,11 +157,11 @@ namespace Fx
 
         int parseInteger();
 
-        int parseInternalFormat();
+        InternalFormat parseInternalFormat();
 
-        int parseSourceType();
+        SourceType parseSourceType();
 
-        int parseSourceFormat();
+        SourceFormat parseSourceFormat();
 
         template <class SrcT, class T>
         void parseWidgetType(Types::Uniform<SrcT>& uniform);
@@ -244,17 +169,17 @@ namespace Fx
         template <class SrcT, class T>
         SrcT getUniformValue();
 
-        osg::BlendEquation::Equation parseBlendEquation();
+        BlendEquation parseBlendEquation();
 
-        osg::BlendFunc::BlendFuncMode parseBlendFuncMode();
+        BlendFunc parseBlendFuncMode();
 
-        osg::Texture::WrapMode parseWrapMode();
+        WrapMode parseWrapMode();
 
-        osg::Texture::InternalFormatMode parseCompression();
+        Compression parseCompression();
 
         FlagsType parseFlags();
 
-        osg::Texture::FilterMode parseFilterMode();
+        FilterMode parseFilterMode();
 
         template <class TDelimeter>
         std::vector<std::string_view> parseLiteralList();

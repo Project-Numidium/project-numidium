@@ -2,6 +2,8 @@
 #include "makenavmesh.hpp"
 #include "settingsutils.hpp"
 #include "stats.hpp"
+#include <components/misc/vector.hpp>
+#include <glm/mat4x4.hpp>
 
 #include <components/esm3/loadpgrd.hpp>
 #include <components/misc/convert.hpp>
@@ -34,19 +36,19 @@ namespace DetourNavigator
     }
 
     void NavigatorImpl::updateBounds(ESM::RefId worldspace, const std::optional<CellGridBounds>& cellGridBounds,
-        const osg::Vec3f& playerPosition, const UpdateGuard* guard)
+        const Misc::Vec3f& playerPosition, const UpdateGuard* guard)
     {
         mNavMeshManager.updateBounds(worldspace, cellGridBounds, playerPosition, guard);
     }
 
     void NavigatorImpl::addObject(
-        const ObjectId id, const ObjectShapes& shapes, const osg::Matrixd& transform, const UpdateGuard* guard)
+        const ObjectId id, const ObjectShapes& shapes, const glm::dmat4& transform, const UpdateGuard* guard)
     {
         addObjectImpl(id, shapes, transform, guard);
     }
 
     bool NavigatorImpl::addObjectImpl(
-        const ObjectId id, const ObjectShapes& shapes, const osg::Matrixd& transform, const UpdateGuard* guard)
+        const ObjectId id, const ObjectShapes& shapes, const glm::dmat4& transform, const UpdateGuard* guard)
     {
         const CollisionShape collisionShape(shapes.mShapeInstance.mSolid, shapes.mTransform);
         bool result = mNavMeshManager.addObject(id, collisionShape, transform, AreaType_ground, guard);
@@ -64,19 +66,19 @@ namespace DetourNavigator
     }
 
     void NavigatorImpl::addObject(
-        const ObjectId id, const DoorShapes& shapes, const osg::Matrixd& transform, const UpdateGuard* guard)
+        const ObjectId id, const DoorShapes& shapes, const glm::dmat4& transform, const UpdateGuard* guard)
     {
         if (addObjectImpl(id, static_cast<const ObjectShapes&>(shapes), transform, guard))
         {
-            const osg::Vec3f start = toNavMeshCoordinates(mSettings.mRecast, shapes.mConnectionStart);
-            const osg::Vec3f end = toNavMeshCoordinates(mSettings.mRecast, shapes.mConnectionEnd);
+            const Misc::Vec3f start = toNavMeshCoordinates(mSettings.mRecast, shapes.mConnectionStart);
+            const Misc::Vec3f end = toNavMeshCoordinates(mSettings.mRecast, shapes.mConnectionEnd);
             mNavMeshManager.addOffMeshConnection(id, start, end, AreaType_door);
             mNavMeshManager.addOffMeshConnection(id, end, start, AreaType_door);
         }
     }
 
     void NavigatorImpl::updateObject(
-        const ObjectId id, const ObjectShapes& shapes, const osg::Matrixd& transform, const UpdateGuard* guard)
+        const ObjectId id, const ObjectShapes& shapes, const glm::dmat4& transform, const UpdateGuard* guard)
     {
         mNavMeshManager.updateObject(id, transform, AreaType_ground, guard);
         if (const auto* avoidShape = shapes.mShapeInstance.mAvoid.mIdentity)
@@ -88,7 +90,7 @@ namespace DetourNavigator
     }
 
     void NavigatorImpl::updateObject(
-        const ObjectId id, const DoorShapes& shapes, const osg::Matrixd& transform, const UpdateGuard* guard)
+        const ObjectId id, const DoorShapes& shapes, const glm::dmat4& transform, const UpdateGuard* guard)
     {
         return updateObject(id, static_cast<const ObjectShapes&>(shapes), transform, guard);
     }
@@ -105,23 +107,23 @@ namespace DetourNavigator
         mNavMeshManager.removeOffMeshConnections(id);
     }
 
-    void NavigatorImpl::addWater(const osg::Vec2i& cellPosition, int cellSize, float level, const UpdateGuard* guard)
+    void NavigatorImpl::addWater(const Misc::Vec2i& cellPosition, int cellSize, float level, const UpdateGuard* guard)
     {
         mNavMeshManager.addWater(cellPosition, cellSize, level, guard);
     }
 
-    void NavigatorImpl::removeWater(const osg::Vec2i& cellPosition, const UpdateGuard* guard)
+    void NavigatorImpl::removeWater(const Misc::Vec2i& cellPosition, const UpdateGuard* guard)
     {
         mNavMeshManager.removeWater(cellPosition, guard);
     }
 
     void NavigatorImpl::addHeightfield(
-        const osg::Vec2i& cellPosition, int cellSize, const HeightfieldShape& shape, const UpdateGuard* guard)
+        const Misc::Vec2i& cellPosition, int cellSize, const HeightfieldShape& shape, const UpdateGuard* guard)
     {
         mNavMeshManager.addHeightfield(cellPosition, cellSize, shape, guard);
     }
 
-    void NavigatorImpl::removeHeightfield(const osg::Vec2i& cellPosition, const UpdateGuard* guard)
+    void NavigatorImpl::removeHeightfield(const Misc::Vec2i& cellPosition, const UpdateGuard* guard)
     {
         mNavMeshManager.removeHeightfield(cellPosition, guard);
     }
@@ -131,8 +133,8 @@ namespace DetourNavigator
         const Misc::CoordinateConverter converter = Misc::makeCoordinateConverter(cell);
         for (const auto& edge : pathgrid.mEdges)
         {
-            const auto src = Misc::Convert::makeOsgVec3f(converter.toWorldPoint(pathgrid.mPoints[edge.mV0]));
-            const auto dst = Misc::Convert::makeOsgVec3f(converter.toWorldPoint(pathgrid.mPoints[edge.mV1]));
+            const auto src = Misc::Convert::makeVec3f(converter.toWorldPoint(pathgrid.mPoints[edge.mV0]));
+            const auto dst = Misc::Convert::makeVec3f(converter.toWorldPoint(pathgrid.mPoints[edge.mV1]));
             mNavMeshManager.addOffMeshConnection(ObjectId(&pathgrid), toNavMeshCoordinates(mSettings.mRecast, src),
                 toNavMeshCoordinates(mSettings.mRecast, dst), AreaType_pathgrid);
         }
@@ -143,7 +145,7 @@ namespace DetourNavigator
         mNavMeshManager.removeOffMeshConnections(ObjectId(&pathgrid));
     }
 
-    void NavigatorImpl::update(const osg::Vec3f& playerPosition, const UpdateGuard* guard)
+    void NavigatorImpl::update(const Misc::Vec3f& playerPosition, const UpdateGuard* guard)
     {
         removeUnusedNavMeshes();
         mNavMeshManager.update(playerPosition, guard);

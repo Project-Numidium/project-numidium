@@ -1,3 +1,4 @@
+#include <components/misc/vector.hpp>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
@@ -217,13 +218,13 @@ namespace
         EXPECT_EQ(rt.mMipMap, true);
         EXPECT_EQ(rt.mSize.mWidthRatio, 0.5f);
         EXPECT_EQ(rt.mSize.mHeightRatio, 0.5f);
-        EXPECT_EQ(texture->getWrap(osg::Texture::WRAP_S), osg::Texture::CLAMP_TO_EDGE);
-        EXPECT_EQ(texture->getWrap(osg::Texture::WRAP_T), osg::Texture::REPEAT);
-        EXPECT_EQ(texture->getFilter(osg::Texture::MIN_FILTER), osg::Texture::LINEAR);
-        EXPECT_EQ(texture->getFilter(osg::Texture::MAG_FILTER), osg::Texture::NEAREST);
-        EXPECT_EQ(texture->getSourceType(), static_cast<GLenum>(GL_FLOAT));
-        EXPECT_EQ(texture->getSourceFormat(), static_cast<GLenum>(GL_RED));
-        EXPECT_EQ(texture->getInternalFormat(), static_cast<GLint>(GL_R16F));
+        EXPECT_EQ(texture.mWrapS, Fx::WrapMode::CLAMP_TO_EDGE);
+        EXPECT_EQ(texture.mWrapT, Fx::WrapMode::REPEAT);
+        EXPECT_EQ(texture.mMinFilter, Fx::FilterMode::LINEAR);
+        EXPECT_EQ(texture.mMagFilter, Fx::FilterMode::NEAREST);
+        EXPECT_EQ(texture.mSourceType, Fx::SourceType::FLOAT);
+        EXPECT_EQ(texture.mSourceFormat, Fx::SourceFormat::RED);
+        EXPECT_EQ(texture.mInternalFormat, Fx::InternalFormat::R16F);
 
         EXPECT_EQ(mTechnique->getPasses().size(), 2);
         EXPECT_EQ(mTechnique->getPasses()[0]->getTarget(), "rendertarget");
@@ -239,9 +240,9 @@ namespace
 
         EXPECT_TRUE(uniform->mStatic);
         EXPECT_DOUBLE_EQ(uniform->mStep, 0.5);
-        EXPECT_EQ(uniform->getDefault<osg::Vec4f>(), osg::Vec4f(0, 0, 0, 0));
-        EXPECT_EQ(uniform->getMin<osg::Vec4f>(), osg::Vec4f(0, 1, 0, 0));
-        EXPECT_EQ(uniform->getMax<osg::Vec4f>(), osg::Vec4f(0, 0, 1, 0));
+        EXPECT_EQ(uniform->getDefault<Misc::Vec4f>(), Misc::Vec4f(0, 0, 0, 0));
+        EXPECT_EQ(uniform->getMin<Misc::Vec4f>(), Misc::Vec4f(0, 1, 0, 0));
+        EXPECT_EQ(uniform->getMax<Misc::Vec4f>(), Misc::Vec4f(0, 0, 1, 0));
         EXPECT_EQ(uniform->mHeader, "header");
         EXPECT_EQ(uniform->mDescription, "description");
         EXPECT_EQ(uniform->mName, "uVec4");

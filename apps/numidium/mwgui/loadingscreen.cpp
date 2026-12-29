@@ -192,7 +192,7 @@ namespace MWGui
         auto stream = std::make_shared<MyGUIPlatform::RgbaStream>();
         stream->mWidth = mViewer->width();
         stream->mHeight = mViewer->height();
-        mGuiTexture = std::make_shared<MyGUIPlatform::OSGTexture>(stream);
+        mGuiTexture = std::make_shared<MyGUIPlatform::GuiTexture>(stream);
         return stream;
     }
 

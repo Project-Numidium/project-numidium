@@ -5,6 +5,7 @@
 #include "aitimer.hpp"
 #include "movement.hpp"
 #include "typedaipackage.hpp"
+#include <components/misc/vector.hpp>
 
 #include "../mwworld/cellstore.hpp" // for Doors
 
@@ -56,7 +57,7 @@ namespace MWMechanics
         ESM::Pathgrid::Point mFleeDest;
 
         bool mUseCustomDestination;
-        osg::Vec3f mCustomDestination;
+        Misc::Vec3f mCustomDestination;
 
         AiCombatStorage();
 

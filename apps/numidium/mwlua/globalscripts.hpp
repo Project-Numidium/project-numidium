@@ -5,7 +5,6 @@
 #include <components/lua/scriptscontainer.hpp>
 #include <components/lua/utilpackage.hpp>
 
-#include <osg/Vec3f>
 
 #include "object.hpp"
 

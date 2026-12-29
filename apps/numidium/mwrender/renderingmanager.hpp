@@ -4,12 +4,14 @@
 #include "objects.hpp"
 #include "renderinginterface.hpp"
 #include "rendermode.hpp"
+#include <components/misc/bounds.hpp>
+#include <components/misc/rotation.hpp>
+#include <components/render/debuggeometry.hpp>
 
 #include <components/render/scene.hpp>
 #include <components/settings/settings.hpp>
 #include <components/vfs/pathutil.hpp>
 
-#include <osg/ref_ptr>
 
 #include <deque>
 #include <map>
@@ -18,10 +20,6 @@
 #include <unordered_map>
 #include <vector>
 
-namespace osg
-{
-    class Group;
-}
 
 namespace Resource
 {
@@ -107,7 +105,7 @@ namespace MWRender
     class RenderingManager : public MWRender::RenderingInterface
     {
     public:
-        RenderingManager(SceneUtil::FrameLoop* viewer, osg::ref_ptr<osg::Group> rootNode,
+        RenderingManager(SceneUtil::FrameLoop* viewer, std::shared_ptr<Render::DebugOverlay> rootNode,
             Resource::ResourceSystem* resourceSystem, const std::shared_ptr<SceneUtil::WorkQueue>& workQueue,
             DetourNavigator::Navigator& navigator, const MWWorld::GroundcoverStore& groundcoverStore,
             SceneUtil::UnrefQueue& unrefQueue);
@@ -136,20 +134,20 @@ namespace MWRender
 
         void setNightEyeFactor(float factor);
 
-        void setAmbientColour(const osg::Vec4f& colour);
+        void setAmbientColour(const Misc::Vec4f& colour);
 
         int skyGetMasserPhase() const;
         int skyGetSecundaPhase() const;
         void skySetMoonColour(bool red);
 
-        const osg::Vec4f& getSunLightPosition() const;
-        void setSunDirection(const osg::Vec3f& direction);
-        void setSunColour(const osg::Vec4f& diffuse, const osg::Vec4f& specular, float sunVis);
+        const Misc::Vec4f& getSunLightPosition() const;
+        void setSunDirection(const Misc::Vec3f& direction);
+        void setSunColour(const Misc::Vec4f& diffuse, const Misc::Vec4f& specular, float sunVis);
 
         void configureAmbient(const MWWorld::Cell& cell);
         void configureFog(const MWWorld::Cell& cell);
         void configureFog(
-            float fogDepth, float underwaterFog, float dlFactor, float dlOffset, const osg::Vec4f& colour);
+            float fogDepth, float underwaterFog, float dlFactor, float dlOffset, const Misc::Vec4f& colour);
 
         void addCell(const MWWorld::CellStore* store);
         void removeCell(const MWWorld::CellStore* store);
@@ -158,9 +156,9 @@ namespace MWRender
 
         void updatePtr(const MWWorld::Ptr& old, const MWWorld::Ptr& updated);
 
-        void rotateObject(const MWWorld::Ptr& ptr, const osg::Quat& rot);
-        void moveObject(const MWWorld::Ptr& ptr, const osg::Vec3f& pos);
-        void scaleObject(const MWWorld::Ptr& ptr, const osg::Vec3f& scale);
+        void rotateObject(const MWWorld::Ptr& ptr, const Misc::Rotation& rot);
+        void moveObject(const MWWorld::Ptr& ptr, const Misc::Vec3f& pos);
+        void scaleObject(const MWWorld::Ptr& ptr, const Misc::Vec3f& scale);
 
         void removeObject(const MWWorld::Ptr& ptr);
 
@@ -173,15 +171,15 @@ namespace MWRender
         struct RayResult
         {
             bool mHit;
-            osg::Vec3f mHitNormalWorld;
-            osg::Vec3f mHitPointWorld;
+            Misc::Vec3f mHitNormalWorld;
+            Misc::Vec3f mHitPointWorld;
             MWWorld::Ptr mHitObject;
             ESM::RefNum mHitRefnum;
             float mRatio;
         };
 
         using RayFilter = std::function<bool(const MWWorld::Ptr&)>;
-        RayResult castRay(const osg::Vec3f& origin, const osg::Vec3f& dest, bool ignorePlayer,
+        RayResult castRay(const Misc::Vec3f& origin, const Misc::Vec3f& dest, bool ignorePlayer,
             bool ignoreActors = false, bool ignoreTerrain = false, std::span<const MWWorld::Ptr> ignoreList = {},
             const RayFilter& filter = {});
 
@@ -192,7 +190,7 @@ namespace MWRender
 
         /// Get the bounding box of the object's scene graph, leaving out nodes in ignoreMask. Invalid if the object
         /// is not in the scene.
-        osg::BoundingBox getObjectBounds(const MWWorld::Ptr& ptr, unsigned int ignoreMask) const;
+        Misc::Boundsf getObjectBounds(const MWWorld::Ptr& ptr, unsigned int ignoreMask) const;
 
         void setSkyEnabled(bool enabled);
 
@@ -202,7 +200,7 @@ namespace MWRender
 
         std::shared_ptr<EffectModel> createEffectModel(
             VFS::Path::NormalizedView path, std::string_view texture, bool spin);
-        void spawnEffect(VFS::Path::NormalizedView model, std::string_view texture, const osg::Vec3f& worldPosition,
+        void spawnEffect(VFS::Path::NormalizedView model, std::string_view texture, const Misc::Vec3f& worldPosition,
             float scale = 1.f, bool isMagicVFX = true, bool useAmbientLight = true, std::string_view effectId = {},
             bool loop = false);
 
@@ -223,7 +221,7 @@ namespace MWRender
 
         void addWaterRippleEmitter(const MWWorld::Ptr& ptr);
         void removeWaterRippleEmitter(const MWWorld::Ptr& ptr);
-        void emitWaterRipple(const osg::Vec3f& pos);
+        void emitWaterRipple(const Misc::Vec3f& pos);
 
         void updatePlayerPtr(const MWWorld::Ptr& ptr);
 
@@ -240,7 +238,7 @@ namespace MWRender
 
         void setViewDistance(float distance, bool delay = false);
 
-        float getTerrainHeightAt(const osg::Vec3f& pos, ESM::RefId worldspace);
+        float getTerrainHeightAt(const Misc::Vec3f& pos, ESM::RefId worldspace);
 
         // camera stuff
         Camera* getCamera() { return mCamera.get(); }
@@ -252,10 +250,10 @@ namespace MWRender
         /// reset a previous overrideFieldOfView() call, i.e. revert to field of view specified in the settings file.
         void resetFieldOfView();
 
-        osg::Vec3f getHalfExtents(const MWWorld::ConstPtr& object) const;
+        Misc::Vec3f getHalfExtents(const MWWorld::ConstPtr& object) const;
 
         // Return local bounding box. Safe to be called in parallel with cull thread.
-        osg::BoundingBox getCullSafeBoundingBox(const MWWorld::Ptr& ptr) const;
+        Misc::Boundsf getCullSafeBoundingBox(const MWWorld::Ptr& ptr) const;
 
         void exportSceneGraph(const MWWorld::Ptr& ptr, const std::filesystem::path& filename);
 
@@ -263,30 +261,30 @@ namespace MWRender
 
         bool toggleBorders();
 
-        void updateActorPath(const MWWorld::ConstPtr& actor, const std::deque<osg::Vec3f>& path,
-            const DetourNavigator::AgentBounds& agentBounds, const osg::Vec3f& start, const osg::Vec3f& end) const;
+        void updateActorPath(const MWWorld::ConstPtr& actor, const std::deque<Misc::Vec3f>& path,
+            const DetourNavigator::AgentBounds& agentBounds, const Misc::Vec3f& start, const Misc::Vec3f& end) const;
 
         void removeActorPath(const MWWorld::ConstPtr& actor) const;
 
         void setNavMeshNumber(const std::size_t value);
 
-        void setActiveGrid(const osg::Vec4i& grid);
+        void setActiveGrid(const Misc::Vec4i& grid);
 
         bool pagingEnableObject(int type, const MWWorld::ConstPtr& ptr, bool enabled);
         void pagingBlacklistObject(int type, const MWWorld::ConstPtr& ptr);
         bool pagingUnlockCache();
-        void getPagedRefnums(const osg::Vec4i& activeGrid, std::vector<ESM::RefNum>& out);
+        void getPagedRefnums(const Misc::Vec4i& activeGrid, std::vector<ESM::RefNum>& out);
 
         void updateProjectionMatrix();
 
         void setNavMeshMode(Settings::NavMeshRenderMode value);
 
-        void setProjectionOffset(const osg::Vec2f& offset)
+        void setProjectionOffset(const Misc::Vec2f& offset)
         {
             mProjectionOffset = offset;
             mUpdateProjectionMatrix = true;
         }
-        osg::Vec2f getProjectionOffset() const { return mProjectionOffset; }
+        Misc::Vec2f getProjectionOffset() const { return mProjectionOffset; }
         Render::Perspective getPerspective() const;
 
     private:
@@ -312,13 +310,13 @@ namespace MWRender
         std::unique_ptr<Terrain::PageView> mQueryPages;
 
         SceneUtil::FrameLoop* mViewer;
-        osg::ref_ptr<osg::Group> mRootNode;
+        std::shared_ptr<Render::DebugOverlay> mDebugOverlay;
         Resource::ResourceSystem* mResourceSystem;
 
         std::shared_ptr<SceneUtil::WorkQueue> mWorkQueue;
 
-        osg::Vec4f mSunDirection{ 0, 0, 1, 0 };
-        osg::Vec4f mSunDiffuse{ 0, 0, 0, 1 };
+        Misc::Vec4f mSunDirection{ 0, 0, 1, 0 };
+        Misc::Vec4f mSunDiffuse{ 0, 0, 0, 1 };
         Render::Color mSunSpecular{};
         Render::Color mSceneAmbient{};
 
@@ -351,7 +349,7 @@ namespace MWRender
 
         bool mWireframe = false;
 
-        osg::Vec4f mAmbientColor;
+        Misc::Vec4f mAmbientColor;
         float mNightEyeFactor;
 
         float mNearClip;
@@ -360,7 +358,7 @@ namespace MWRender
         float mFieldOfViewOverride;
         float mFieldOfView;
         bool mUpdateProjectionMatrix = false;
-        osg::Vec2f mProjectionOffset;
+        Misc::Vec2f mProjectionOffset;
         const MWWorld::GroundcoverStore& mGroundCoverStore;
 
         void operator=(const RenderingManager&);

@@ -15,7 +15,6 @@
 
 #include <DetourNavMesh.h>
 
-#include <osg/io_utils>
 
 #include <boost/geometry.hpp>
 

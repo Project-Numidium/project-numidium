@@ -2,6 +2,7 @@
 #define GAME_MWMECHANICS_AIESCORT_H
 
 #include "typedaipackage.hpp"
+#include <components/misc/vector.hpp>
 
 #include <string>
 #include <string_view>
@@ -46,7 +47,7 @@ namespace MWMechanics
 
         void fastForward(const MWWorld::Ptr& actor, AiState& state) override;
 
-        osg::Vec3f getDestination() const override { return osg::Vec3f(mX, mY, mZ); }
+        Misc::Vec3f getDestination() const override { return Misc::Vec3f(mX, mY, mZ); }
 
         std::optional<float> getDuration() const override { return mDuration; }
 

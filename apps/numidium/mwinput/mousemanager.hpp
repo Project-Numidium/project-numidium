@@ -1,9 +1,9 @@
 #ifndef MWINPUT_MWMOUSEMANAGER_H
 #define MWINPUT_MWMOUSEMANAGER_H
 
+#include <components/misc/vector.hpp>
 #include <components/sdlutil/events.hpp>
 #include <components/settings/settings.hpp>
-#include <osg/Vec2f>
 
 #include "../mwbase/inputmanager.hpp"
 
@@ -28,8 +28,8 @@ namespace MWInput
 
         void setCursorMode(MWBase::CursorMode mode) { mCursorMode = mode; }
         MWBase::CursorMode getCursorMode() const { return mCursorMode; }
-        void setCursorPosition(const osg::Vec2f& position);
-        osg::Vec2f getCursorPosition() const { return { mGuiCursorX, mGuiCursorY }; }
+        void setCursorPosition(const Misc::Vec2f& position);
+        Misc::Vec2f getCursorPosition() const { return { mGuiCursorX, mGuiCursorY }; }
 
         void mouseMoved(const SDLUtil::MouseMotionEvent& arg) override;
         void mousePressed(const SDL_MouseButtonEvent& arg, Uint8 id) override;
@@ -45,7 +45,7 @@ namespace MWInput
         void setMouseLookEnabled(bool enabled) { mMouseLookEnabled = enabled; }
         void setGuiCursorEnabled(bool enabled) { mGuiCursorEnabled = enabled; }
 
-        osg::Vec2f takeLookDelta()
+        Misc::Vec2f takeLookDelta()
         {
             const auto delta = mLookDelta;
             mLookDelta.set(0, 0);
@@ -68,7 +68,7 @@ namespace MWInput
         float mLastWarpX;
         float mLastWarpY;
 
-        osg::Vec2f mLookDelta;
+        Misc::Vec2f mLookDelta;
         float mMouseMoveX;
         float mMouseMoveY;
     };

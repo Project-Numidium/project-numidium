@@ -1,6 +1,7 @@
 #ifndef GAME_MWMECHANICS_MECHANICSMANAGERIMP_H
 #define GAME_MWMECHANICS_MECHANICSMANAGERIMP_H
 
+#include <components/misc/vector.hpp>
 #include <components/settings/settings.hpp>
 
 #include "../mwbase/mechanicsmanager.hpp"
@@ -146,11 +147,11 @@ namespace MWMechanics
         /// paused we may want to do it manually (after equipping permanent enchantment)
         void updateMagicEffects(const MWWorld::Ptr& ptr) override;
 
-        void getObjectsInRange(const osg::Vec3f& position, float radius, std::vector<MWWorld::Ptr>& objects) override;
-        void getActorsInRange(const osg::Vec3f& position, float radius, std::vector<MWWorld::Ptr>& objects) override;
+        void getObjectsInRange(const Misc::Vec3f& position, float radius, std::vector<MWWorld::Ptr>& objects) override;
+        void getActorsInRange(const Misc::Vec3f& position, float radius, std::vector<MWWorld::Ptr>& objects) override;
 
         /// Check if there are actors in selected range
-        bool isAnyActorInRange(const osg::Vec3f& position, float radius) override;
+        bool isAnyActorInRange(const Misc::Vec3f& position, float radius) override;
 
         std::vector<MWWorld::Ptr> getActorsSidingWith(const MWWorld::Ptr& actor) override;
         std::vector<MWWorld::Ptr> getActorsFollowing(const MWWorld::Ptr& actor) override;

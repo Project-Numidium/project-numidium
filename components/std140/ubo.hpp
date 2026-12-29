@@ -1,9 +1,10 @@
 #ifndef COMPONENTS_STD140_UBO_H
 #define COMPONENTS_STD140_UBO_H
 
-#include <osg/Matrixf>
-#include <osg/Vec2f>
-#include <osg/Vec4f>
+#include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 #include <array>
 #include <cstdint>
@@ -16,7 +17,7 @@ namespace Std140
 {
     struct Mat4
     {
-        using Value = osg::Matrixf;
+        using Value = glm::mat4;
         Value mValue;
         static constexpr size_t sAlign = sizeof(Value);
         static constexpr std::string_view sTypeName = "mat4";
@@ -24,7 +25,7 @@ namespace Std140
 
     struct Vec4
     {
-        using Value = osg::Vec4f;
+        using Value = glm::vec4;
         Value mValue;
         static constexpr size_t sAlign = sizeof(Value);
         static constexpr std::string_view sTypeName = "vec4";
@@ -32,15 +33,15 @@ namespace Std140
 
     struct Vec3
     {
-        using Value = osg::Vec3f;
+        using Value = glm::vec3;
         Value mValue;
-        static constexpr std::size_t sAlign = 4 * sizeof(osg::Vec3f::value_type);
+        static constexpr std::size_t sAlign = 4 * sizeof(glm::vec3::value_type);
         static constexpr std::string_view sTypeName = "vec3";
     };
 
     struct Vec2
     {
-        using Value = osg::Vec2f;
+        using Value = glm::vec2;
         Value mValue;
         static constexpr std::size_t sAlign = sizeof(Value);
         static constexpr std::string_view sTypeName = "vec2";

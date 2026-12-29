@@ -4,9 +4,7 @@
 #include "settings.hpp"
 #include "tilebounds.hpp"
 #include "tileposition.hpp"
-
-#include <osg/Vec2f>
-#include <osg/Vec3f>
+#include <components/misc/vector.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -18,12 +16,12 @@ namespace DetourNavigator
         return value * settings.mRecastScaleFactor;
     }
 
-    inline osg::Vec2f toNavMeshCoordinates(const RecastSettings& settings, osg::Vec2f position)
+    inline Misc::Vec2f toNavMeshCoordinates(const RecastSettings& settings, Misc::Vec2f position)
     {
         return position * settings.mRecastScaleFactor;
     }
 
-    inline osg::Vec3f toNavMeshCoordinates(const RecastSettings& settings, osg::Vec3f position)
+    inline Misc::Vec3f toNavMeshCoordinates(const RecastSettings& settings, Misc::Vec3f position)
     {
         std::swap(position.y(), position.z());
         return position * settings.mRecastScaleFactor;
@@ -39,7 +37,7 @@ namespace DetourNavigator
         return value / settings.mRecastScaleFactor;
     }
 
-    inline osg::Vec3f fromNavMeshCoordinates(const RecastSettings& settings, osg::Vec3f position)
+    inline Misc::Vec3f fromNavMeshCoordinates(const RecastSettings& settings, Misc::Vec3f position)
     {
         const auto factor = 1.0f / settings.mRecastScaleFactor;
         position *= factor;
@@ -64,24 +62,24 @@ namespace DetourNavigator
     }
 
     // Returns integer tile position for position in navmesh coordinates
-    inline TilePosition getTilePosition(const RecastSettings& settings, const osg::Vec2f& position)
+    inline TilePosition getTilePosition(const RecastSettings& settings, const Misc::Vec2f& position)
     {
         return TilePosition(getTilePosition(settings, position.x()), getTilePosition(settings, position.y()));
     }
 
     // Returns integer tile position for position in navmesh coordinates
-    inline TilePosition getTilePosition(const RecastSettings& settings, const osg::Vec3f& position)
+    inline TilePosition getTilePosition(const RecastSettings& settings, const Misc::Vec3f& position)
     {
-        return getTilePosition(settings, osg::Vec2f(position.x(), position.z()));
+        return getTilePosition(settings, Misc::Vec2f(position.x(), position.z()));
     }
 
     // Returns tile bounds in navmesh coordinates
     inline TileBounds makeTileBounds(const RecastSettings& settings, const TilePosition& tilePosition)
     {
         return TileBounds{
-            osg::Vec2f(static_cast<float>(tilePosition.x()), static_cast<float>(tilePosition.y()))
+            Misc::Vec2f(static_cast<float>(tilePosition.x()), static_cast<float>(tilePosition.y()))
                 * getTileSize(settings),
-            osg::Vec2f(static_cast<float>(tilePosition.x() + 1), static_cast<float>(tilePosition.y() + 1))
+            Misc::Vec2f(static_cast<float>(tilePosition.x() + 1), static_cast<float>(tilePosition.y() + 1))
                 * getTileSize(settings),
         };
     }
@@ -99,7 +97,7 @@ namespace DetourNavigator
 
     inline float getMaxNavmeshAreaRadius(const Settings& settings)
     {
-        return std::floor(std::sqrt(settings.mMaxTilesNumber / osg::PIf)) - 1;
+        return std::floor(std::sqrt(settings.mMaxTilesNumber / std::numbers::pi_v<float>)) - 1;
     }
 
     // Returns tile bounds in real coordinates
@@ -107,8 +105,8 @@ namespace DetourNavigator
     {
         TileBounds result = makeTileBounds(settings, tilePosition);
         const float border = getBorderSize(settings);
-        result.mMin -= osg::Vec2f(border, border);
-        result.mMax += osg::Vec2f(border, border);
+        result.mMin -= Misc::Vec2f(border, border);
+        result.mMax += Misc::Vec2f(border, border);
         result.mMin /= settings.mRecastScaleFactor;
         result.mMax /= settings.mRecastScaleFactor;
         return result;

@@ -1,4 +1,6 @@
 #include "npcanimation.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 #include <components/sceneutil/placement.hpp>
 
 #include <components/debug/debuglog.hpp>
@@ -466,7 +468,7 @@ namespace MWRender
 
             int prio = 1;
             bool enchantedGlow = !store->getClass().getEnchantment(*store).empty();
-            osg::Vec4f glowColor = store->getClass().getEnchantmentColor(*store);
+            Misc::Vec4f glowColor = store->getClass().getEnchantmentColor(*store);
             if (store->getType() == ESM::Clothing::sRecordId)
             {
                 prio = ((slotlist[i].mBasePriority + 1) << 1) + 0;
@@ -549,7 +551,7 @@ namespace MWRender
     }
 
     PartHolderPtr NpcAnimation::insertBoundedPart(VFS::Path::NormalizedView model, std::string_view bonename,
-        std::string_view bonefilter, bool enchantedGlow, osg::Vec4f* glowColor, bool isLight)
+        std::string_view bonefilter, bool enchantedGlow, Misc::Vec4f* glowColor, bool isLight)
     {
         auto attached = attach(model, bonename, bonefilter, isLight);
         if (enchantedGlow)
@@ -558,9 +560,9 @@ namespace MWRender
         return attached;
     }
 
-    osg::Vec3f NpcAnimation::runAnimation(float timepassed)
+    Misc::Vec3f NpcAnimation::runAnimation(float timepassed)
     {
-        osg::Vec3f ret = Animation::runAnimation(timepassed);
+        Misc::Vec3f ret = Animation::runAnimation(timepassed);
 
         mHeadAnimationTime->update(timepassed);
 
@@ -584,7 +586,7 @@ namespace MWRender
 
         const float rotateFactor = 0.75f + 0.25f * mAimingFactor;
         mFirstPersonNeckController->setRotate(
-            osg::Quat(mPtr.getRefData().getPosition().rot[0] * rotateFactor, osg::Vec3f(-1, 0, 0)));
+            Misc::Rotation(mPtr.getRefData().getPosition().rot[0] * rotateFactor, Misc::Vec3f(-1, 0, 0)));
         mFirstPersonNeckController->setOffset(mFirstPersonOffset);
     }
 
@@ -626,7 +628,7 @@ namespace MWRender
     }
 
     bool NpcAnimation::addOrReplaceIndividualPart(ESM::PartReferenceType type, int group, int priority,
-        VFS::Path::NormalizedView mesh, bool enchantedGlow, osg::Vec4f* glowColor, bool isLight)
+        VFS::Path::NormalizedView mesh, bool enchantedGlow, Misc::Vec4f* glowColor, bool isLight)
     {
         if (priority <= mPartPriorities[type])
             return false;
@@ -715,7 +717,7 @@ namespace MWRender
     }
 
     void NpcAnimation::addPartGroup(int group, int priority, const std::vector<ESM::PartReference>& parts,
-        bool enchantedGlow, osg::Vec4f* glowColor)
+        bool enchantedGlow, Misc::Vec4f* glowColor)
     {
         const MWWorld::ESMStore& store = *MWBase::Environment::get().getESMStore();
         const MWWorld::Store<ESM::BodyPart>& partStore = store.get<ESM::BodyPart>();
@@ -793,7 +795,7 @@ namespace MWRender
             MWWorld::ConstContainerStoreIterator weapon = inv.getSlot(MWWorld::InventoryStore::Slot_CarriedRight);
             if (weapon != inv.end())
             {
-                osg::Vec4f glowColor = weapon->getClass().getEnchantmentColor(*weapon);
+                Misc::Vec4f glowColor = weapon->getClass().getEnchantmentColor(*weapon);
                 const VFS::Path::Normalized mesh = weapon->getClass().getCorrectedModel(*weapon);
                 addOrReplaceIndividualPart(ESM::PRT_Weapon, MWWorld::InventoryStore::Slot_CarriedRight, 1, mesh,
                     !weapon->getClass().getEnchantment(*weapon).empty(), &glowColor);
@@ -852,7 +854,7 @@ namespace MWRender
         MWWorld::ConstContainerStoreIterator iter = inv.getSlot(MWWorld::InventoryStore::Slot_CarriedLeft);
         if (show && iter != inv.end())
         {
-            osg::Vec4f glowColor = iter->getClass().getEnchantmentColor(*iter);
+            Misc::Vec4f glowColor = iter->getClass().getEnchantmentColor(*iter);
             VFS::Path::Normalized mesh = iter->getClass().getCorrectedModel(*iter);
             // For shields we must try to use the body part model
             if (iter->getType() == ESM::Armor::sRecordId)
@@ -965,7 +967,7 @@ namespace MWRender
         }
     }
 
-    void NpcAnimation::setFirstPersonOffset(const osg::Vec3f& offset)
+    void NpcAnimation::setFirstPersonOffset(const Misc::Vec3f& offset)
     {
         mFirstPersonOffset = offset;
     }

@@ -5,6 +5,8 @@
 #include "animblendcontroller.hpp"
 #include "blendmask.hpp"
 #include "bonegroup.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 
 #include "../mwworld/movementdirection.hpp"
 #include "../mwworld/ptr.hpp"
@@ -16,8 +18,6 @@
 #include <components/sceneutil/controllersource.hpp>
 #include <components/sceneutil/textkeymap.hpp>
 #include <components/vfs/pathutil.hpp>
-#include <osg/Matrix>
-#include <osg/Vec4f>
 
 #include <map>
 #include <optional>
@@ -222,7 +222,7 @@ namespace MWRender
 
         Resource::ResourceSystem* mResourceSystem;
 
-        osg::Vec3f mAccumulate;
+        Misc::Vec3f mAccumulate;
 
         TextKeyListener* mTextKeyListener;
 
@@ -275,7 +275,7 @@ namespace MWRender
 
         /* Updates the position of the accum root node for the given time, and
          * returns the wanted movement vector from the previous time. */
-        void updatePosition(float oldtime, float newtime, osg::Vec3f& position);
+        void updatePosition(float oldtime, float newtime, Misc::Vec3f& position);
 
         /* Resets the animation to the time of the specified start marker, without
          * moving anything, and set the end time to the specified stop marker. If
@@ -310,7 +310,7 @@ namespace MWRender
         std::shared_ptr<AnimSource> addSingleAnimSource(VFS::Path::NormalizedView kfname, const std::string& baseModel);
 
         /** Adds an additional light to the given node using the specified ESM record. */
-        void enchant(Render::SceneIndex part, const osg::Vec4f& color);
+        void enchant(Render::SceneIndex part, const Misc::Vec4f& color);
         void addExtraLight(const PartHolder& part, const SceneUtil::LightCommon& light);
 
         void clearAnimSources();
@@ -354,7 +354,7 @@ namespace MWRender
          */
         void addEffect(std::string_view model, std::string_view effectId, bool loop = false,
             std::string_view bonename = {}, std::string_view texture = {}, bool useAmbientLight = true,
-            bool autoTransform = true, const std::optional<osg::Matrix>& transform = std::nullopt);
+            bool autoTransform = true, const std::optional<glm::dmat4>& transform = std::nullopt);
 
         void removeEffect(std::string_view effectId);
         void removeEffects();
@@ -362,7 +362,7 @@ namespace MWRender
 
         // Add a spell casting glow to an object. From measuring video taken from the original engine,
         // the glow seems to be about 1.5 seconds except for telekinesis, which is 1 second.
-        void addSpellCastGlow(const osg::Vec4f& color, float glowDuration = 1.5);
+        void addSpellCastGlow(const Misc::Vec4f& color, float glowDuration = 1.5);
 
         virtual void updatePtr(const MWWorld::Ptr& ptr);
 
@@ -373,7 +373,7 @@ namespace MWRender
         // Specifies the axis' to accumulate on. Non-accumulated axis will just
         // move visually, but not affect the actual movement. Each x/y/z value
         // should be on the scale of 0 to 1.
-        void setAccumulation(const osg::Vec3f& accum);
+        void setAccumulation(const Misc::Vec3f& accum);
 
         /** Plays an animation.
          * Creates or updates AnimationStates to represent and manage animation playback.
@@ -442,17 +442,17 @@ namespace MWRender
         /** Retrieves the velocity (in units per second) that the animation will move. */
         float getVelocity(std::string_view groupname) const;
 
-        virtual osg::Vec3f runAnimation(float duration);
+        virtual Misc::Vec3f runAnimation(float duration);
 
         void setLoopingEnabled(std::string_view groupname, bool enabled);
 
         bool hasNode(std::string_view name) const { return bool(jointIndex(name)); }
 
         /// Return the world transform of the node with the specified name, or nothing if not existing.
-        std::optional<osg::Matrixf> getNodeWorldTransform(std::string_view name) const;
+        std::optional<glm::mat4> getNodeWorldTransform(std::string_view name) const;
 
         /// Return the world transform of the head: the "Head" node if there is one, otherwise "Bip01 Head".
-        std::optional<osg::Matrixf> getHeadWorldTransform() const;
+        std::optional<glm::mat4> getHeadWorldTransform() const;
 
         MWWorld::MovementDirectionFlags getSupportedMovementDirections(
             std::span<const std::string_view> prefixes) const;
@@ -496,7 +496,7 @@ namespace MWRender
 
         virtual void removeFromScene();
 
-        std::optional<osg::Matrixf> getNodeTransformRelativeToBase(int nifRecordIndex);
+        std::optional<glm::mat4> getNodeTransformRelativeToBase(int nifRecordIndex);
 
     private:
         Animation(const Animation&);

@@ -1,4 +1,5 @@
 #include "viewdata.hpp"
+#include <components/misc/vector.hpp>
 
 #include "quadtreenode.hpp"
 
@@ -45,7 +46,7 @@ namespace Terrain
         }
     }
 
-    void ViewData::setViewPoint(const osg::Vec3f& viewPoint)
+    void ViewData::setViewPoint(const Misc::Vec3f& viewPoint)
     {
         mViewPoint = viewPoint;
         mHasViewPoint = true;
@@ -76,7 +77,7 @@ namespace Terrain
         mNodes.clear();
     }
 
-    bool ViewData::suitableToUse(const osg::Vec4i& activeGrid) const
+    bool ViewData::suitableToUse(const Misc::Vec4i& activeGrid) const
     {
         return hasViewPoint() && activeGrid == mActiveGrid && getNumEntries();
     }
@@ -126,8 +127,8 @@ namespace Terrain
         }
     }
 
-    ViewData* ViewDataMap::getViewData(const std::shared_ptr<ViewKey>& viewer, const osg::Vec3f& viewPoint,
-        const osg::Vec4i& activeGrid, bool& needsUpdate)
+    ViewData* ViewDataMap::getViewData(const std::shared_ptr<ViewKey>& viewer, const Misc::Vec3f& viewPoint,
+        const Misc::Vec4i& activeGrid, bool& needsUpdate)
     {
         ViewerMap::const_iterator found = mViewers.find(viewer);
         ViewData* vd = nullptr;

@@ -1,6 +1,9 @@
 #ifndef GAME_RENDER_LOCALMAP_H
 #define GAME_RENDER_LOCALMAP_H
 
+#include <components/misc/bounds.hpp>
+#include <components/misc/rotation.hpp>
+#include <components/render/uitexture.hpp>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -14,9 +17,6 @@
 
 #include <MyGUI_Types.h>
 #include <glm/mat4x4.hpp>
-#include <osg/BoundingBox>
-#include <osg/Quat>
-#include <osg/ref_ptr>
 
 namespace MyGUIPlatform
 {
@@ -38,22 +38,17 @@ namespace ESM
     struct FogTexture;
 }
 
-namespace osg
-{
-    class Texture2D;
-    class Image;
-    class Camera;
-    class Group;
-    class Node;
-}
 
 namespace MWRender
 {
     // The map tile outlives the one-shot camera that described it.
-    struct MapView final : osg::Referenced
+    struct MapView final : Render::UiTexture
     {
         glm::mat4 mProjection, mView;
-        unsigned mSize;
+        explicit MapView(unsigned size)
+            : UiTexture(size, size)
+        {
+        }
     };
 
     class MapCapture
@@ -61,7 +56,7 @@ namespace MWRender
     public:
         using Receive = std::function<void(const Render::Image&)>;
         virtual ~MapCapture() = default;
-        virtual void captureTile(osg::Texture2D& texture, Receive receive) = 0;
+        virtual void captureTile(Render::UiTexturePtr texture, Receive receive) = 0;
     };
 
     class Atlas;
@@ -72,7 +67,7 @@ namespace MWRender
     class LocalMap
     {
     public:
-        using BoundsProvider = std::function<osg::BoundingBox(const MWWorld::CellStore*)>;
+        using BoundsProvider = std::function<Misc::Boundsf(const MWWorld::CellStore*)>;
         LocalMap(BoundsProvider bounds, MapCapture& capture);
         MapCapture& capture() const { return mCapture; }
         ~LocalMap();
@@ -93,7 +88,7 @@ namespace MWRender
 
         void removeCell(MWWorld::CellStore* cell);
 
-        osg::ref_ptr<osg::Texture2D> getMapTexture(int x, int y);
+        Render::UiTexturePtr getMapTexture(int x, int y);
 
         /// Return nullptr if the segment has no map texture yet.
         std::unique_ptr<MyGUI::ITexture> makeMapGuiTexture(int x, int y);
@@ -111,8 +106,8 @@ namespace MWRender
         float fogOpacity(float mapX, float mapY) const;
         int tileWorldSize() const { return mMapWorldSize; }
 
-        void updatePlayer(const osg::Vec3f& position, const osg::Quat& orientation, float& u, float& v, int& x, int& y,
-            osg::Vec3f& direction);
+        void updatePlayer(const Misc::Vec3f& position, const Misc::Rotation& orientation, float& u, float& v, int& x,
+            int& y, Misc::Vec3f& direction);
 
         /**
          * Save the fog of war for this cell to its CellStore.
@@ -123,10 +118,9 @@ namespace MWRender
         /**
          * Get the interior map texture index and normalized position on this texture, given a world position
          */
-        void worldToInteriorMapPosition(osg::Vec2f pos, float& nX, float& nY, int& x, int& y) const;
+        void worldToInteriorMapPosition(Misc::Vec2f pos, float& nX, float& nY, int& x, int& y) const;
 
-        osg::Vec2f interiorMapToWorldPosition(float nX, float nY, int x, int y) const;
-
+        Misc::Vec2f interiorMapToWorldPosition(float nX, float nY, int x, int y) const;
 
         MyGUI::IntRect getInteriorGrid() const;
         void setAtlas(Atlas* atlas, std::string_view interior);
@@ -157,7 +151,7 @@ namespace MWRender
             std::uint8_t mLastRenderNeighbourFlags = 0;
             std::string mTileKey;
             bool mHasFogState = false;
-            osg::ref_ptr<osg::Texture2D> mMapTexture;
+            Render::UiTexturePtr mMapTexture;
             std::shared_ptr<MyGUIPlatform::RgbaStream> mFogOfWarTexture;
             std::shared_ptr<Render::Image> mFogOfWarImage;
         };
@@ -179,16 +173,16 @@ namespace MWRender
 
 
         float mAngle;
-        const osg::Vec2f rotatePoint(const osg::Vec2f& point, const osg::Vec2f& center, const float angle) const;
+        const Misc::Vec2f rotatePoint(const Misc::Vec2f& point, const Misc::Vec2f& center, const float angle) const;
 
         void requestExteriorMap(const MWWorld::CellStore* cell, MapSegment& segment);
         void requestInteriorMap(const MWWorld::CellStore* cell);
 
         void setupRenderToTexture(
-            int segmentX, int segmentY, float left, float top, const osg::Vec3d& upVector, float zmin, float zmax);
+            int segmentX, int segmentY, float left, float top, const Misc::Vec3d& upVector, float zmin, float zmax);
 
-        osg::BoundingBox mBounds;
-        osg::Vec2f mCenter;
+        Misc::Boundsf mBounds;
+        Misc::Vec2f mCenter;
         bool mInterior;
 
         std::uint8_t getExteriorNeighbourFlags(int cellX, int cellY) const;

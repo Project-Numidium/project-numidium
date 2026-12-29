@@ -1,4 +1,6 @@
 #include "aiavoiddoor.hpp"
+#include <components/misc/vector.hpp>
+#include <glm/trigonometric.hpp>
 
 #include <components/misc/rng.hpp>
 
@@ -53,7 +55,7 @@ bool MWMechanics::AiAvoidDoor::execute(
     actor.getClass().getCreatureStats(actor).setMovementFlag(CreatureStats::Flag_Run, true);
 
     // Turn away from the door and move when turn completed
-    if (zTurn(actor, std::atan2(y, x) + getAdjustedAngle(), osg::DegreesToRadians(5.f)))
+    if (zTurn(actor, std::atan2(y, x) + getAdjustedAngle(), glm::radians(5.f)))
         actor.getClass().getMovementSettings(actor).mPosition[1] = 1;
     else
         actor.getClass().getMovementSettings(actor).mPosition[1] = 0;
@@ -75,7 +77,7 @@ bool MWMechanics::AiAvoidDoor::execute(
     return false;
 }
 
-bool MWMechanics::AiAvoidDoor::isStuck(const osg::Vec3f& actorPos) const
+bool MWMechanics::AiAvoidDoor::isStuck(const Misc::Vec3f& actorPos) const
 {
     return (actorPos - mLastPos).length2() < 10 * 10;
 }
@@ -88,5 +90,5 @@ void MWMechanics::AiAvoidDoor::adjustDirection()
 
 float MWMechanics::AiAvoidDoor::getAdjustedAngle() const
 {
-    return 2 * osg::PIf / MAX_DIRECTIONS * mDirection;
+    return 2 * std::numbers::pi_v<float> / MAX_DIRECTIONS * mDirection;
 }

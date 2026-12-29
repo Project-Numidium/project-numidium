@@ -1,9 +1,6 @@
 #include "globalmap.hpp"
+#include <components/misc/vector.hpp>
 
-#include <osg/Image>
-#include <osg/Texture2D>
-
-#include <components/sceneutil/textureimage.hpp>
 #include <components/myguiplatform/myguitexture.hpp>
 #include <components/settings/values.hpp>
 
@@ -52,7 +49,7 @@ namespace MWRender
     {
     public:
         CreateMapWorkItem(int width, int height, int minX, int minY, int maxX, int maxY, int cellSize,
-            const MWWorld::Store<ESM::Land>& landStore, const osg::Image& colorLut)
+            const MWWorld::Store<ESM::Land>& landStore, const std::vector<std::uint8_t>& colorLut)
             : mWidth(width)
             , mHeight(height)
             , mMinX(minX)
@@ -64,9 +61,7 @@ namespace MWRender
         {
             for (unsigned i = 0; i < mColorLut.size(); ++i)
             {
-                const auto color = colorLut.getColor(i, 0);
-                for (int c = 0; c < 3; ++c)
-                    mColorLut[i][c] = static_cast<std::uint8_t>(std::lround(std::clamp(color[c], 0.f, 1.f) * 255.f));
+                std::copy_n(colorLut.data() + i * 4, 3, mColorLut[i].begin());
                 mColorLut[i][3] = 255;
             }
         }
@@ -201,19 +196,21 @@ namespace MWRender
         // Load color LUT texture
         const VFS::Path::Normalized colorLutPath(palette);
         auto resourceSystem = MWBase::Environment::get().getResourceSystem();
-        osg::ref_ptr<osg::Image> colorLut = SceneUtil::textureImage(resourceSystem->getImageManager()->getImage(colorLutPath));
+        auto colorLut = resourceSystem->getImageManager()->getImage(colorLutPath);
 
         // Validate LUT dimensions
-        if (!colorLut || colorLut->s() != 256 || colorLut->t() != 1)
+        if (!colorLut || colorLut->mWidth != 256 || colorLut->mHeight != 1)
         {
             throw std::runtime_error("Global map color LUT must be 256x1 pixels, got "
-                + std::to_string(colorLut ? colorLut->s() : 0) + "x" + std::to_string(colorLut ? colorLut->t() : 0));
+                + std::to_string(colorLut ? colorLut->mWidth : 0) + "x"
+                + std::to_string(colorLut ? colorLut->mHeight : 0));
         }
 
         // Tiles without height data use palette entry zero.
-        mBackgroundColor = colorLut->getColor(0);
+        const auto colors = Render::unpackRgba(*colorLut);
+        mBackgroundColor = Misc::Vec4f(colors[0], colors[1], colors[2], colors[3]) / 255.f;
         mWorkItem = std::make_shared<CreateMapWorkItem>(
-            mWidth, mHeight, mMinX, mMinY, mMaxX, mMaxY, cellSize, esmStore.get<ESM::Land>(), *colorLut);
+            mWidth, mHeight, mMinX, mMinY, mMaxX, mMaxY, cellSize, esmStore.get<ESM::Land>(), colors);
         mWorkQueue->addWorkItem(mWorkItem);
     }
 
@@ -269,7 +266,7 @@ namespace MWRender
     {
         ensureLoaded();
 
-        osg::ref_ptr<osg::Texture2D> localMapTexture = localMap.getMapTexture(cellX, cellY);
+        Render::UiTexturePtr localMapTexture = localMap.getMapTexture(cellX, cellY);
         if (!localMapTexture)
             return;
 
@@ -282,14 +279,15 @@ namespace MWRender
             return;
 
         ++*mPendingTiles;
-        mCapture.captureTile(*localMapTexture, [this, token = std::weak_ptr(mPendingTiles), originX,
-                                                  y = mHeight - originY, cellSize](const Render::Image& tile) {
-            if (auto pending = token.lock())
-            {
-                --*pending;
-                paint(tile, originX, y, cellSize, cellSize, 0, 0, tile.mWidth, tile.mHeight);
-            }
-        });
+        mCapture.captureTile(localMapTexture,
+            [this, token = std::weak_ptr(mPendingTiles), originX, y = mHeight - originY, cellSize](
+                const Render::Image& tile) {
+                if (auto pending = token.lock())
+                {
+                    --*pending;
+                    paint(tile, originX, y, cellSize, cellSize, 0, 0, tile.mWidth, tile.mHeight);
+                }
+            });
     }
 
     void GlobalMap::clear()
@@ -414,13 +412,13 @@ namespace MWRender
     std::unique_ptr<MyGUI::ITexture> GlobalMap::makeBaseGuiTexture()
     {
         ensureLoaded();
-        return std::make_unique<MyGUIPlatform::OSGTexture>(mBaseTexture);
+        return std::make_unique<MyGUIPlatform::GuiTexture>(mBaseTexture);
     }
 
     std::unique_ptr<MyGUI::ITexture> GlobalMap::makeOverlayGuiTexture()
     {
         ensureLoaded();
-        return std::make_unique<MyGUIPlatform::OSGTexture>(mOverlayTexture);
+        return std::make_unique<MyGUIPlatform::GuiTexture>(mOverlayTexture);
     }
 
     void GlobalMap::ensureLoaded()

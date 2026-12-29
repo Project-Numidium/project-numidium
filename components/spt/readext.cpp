@@ -1,4 +1,5 @@
 #include "file.hpp"
+#include <components/misc/vector.hpp>
 
 #include <format>
 #include <stdexcept>
@@ -413,7 +414,7 @@ namespace Spt
                 return;
             if (section != 73002)
                 throw std::runtime_error(std::format("Expected section 73002, got {}", section));
-            osg::Vec3f& object = mObjects.emplace_back();
+            Misc::Vec3f& object = mObjects.emplace_back();
             while ((section = stream.readSection()) != 73003)
             {
                 if (section < 73004 || section > 73006)

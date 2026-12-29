@@ -1,6 +1,10 @@
 #include "geometry.hpp"
 #include "operators.hpp"
 #include "settings.hpp"
+#include <components/misc/convert.hpp>
+#include <components/misc/vector.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <numbers>
 
 #include <components/detournavigator/navigatorimpl.hpp>
 #include <components/detournavigator/navigatorutils.hpp>
@@ -9,8 +13,6 @@
 #include <components/loadinglistener/loadinglistener.hpp>
 #include <components/misc/rng.hpp>
 
-#include <osg/io_utils>
-#include <osg/ref_ptr>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -46,18 +48,18 @@ namespace
         Settings mSettings = makeSettings();
         std::unique_ptr<Navigator> mNavigator = std::make_unique<NavigatorImpl>(
             mSettings, std::make_unique<NavMeshDb>(":memory:", std::numeric_limits<std::uint64_t>::max()));
-        const osg::Vec3f mPlayerPosition{ 256, 256, 0 };
+        const Misc::Vec3f mPlayerPosition{ 256, 256, 0 };
         const ESM::RefId mWorldspace = ESM::RefId::stringRefId("sys::default");
         const AgentBounds mAgentBounds{ CollisionShapeType::Aabb, { 29, 29, 66 } };
-        osg::Vec3f mStart{ 52, 460, 1 };
-        osg::Vec3f mEnd{ 460, 52, 1 };
-        std::deque<osg::Vec3f> mPath;
-        std::back_insert_iterator<std::deque<osg::Vec3f>> mOut{ mPath };
+        Misc::Vec3f mStart{ 52, 460, 1 };
+        Misc::Vec3f mEnd{ 460, 52, 1 };
+        std::deque<Misc::Vec3f> mPath;
+        std::back_insert_iterator<std::deque<Misc::Vec3f>> mOut{ mPath };
         AreaCosts mAreaCosts;
         Loading::Listener mListener;
-        const osg::Vec2i mCellPosition{ 0, 0 };
+        const Misc::Vec2i mCellPosition{ 0, 0 };
         const float mEndTolerance = 0;
-        const osg::Matrixd mTransform{ osg::Matrixd::translate(osg::Vec3d(256, 256, 0)) };
+        const glm::dmat4 mTransform{ glm::translate(glm::dmat4(1.), glm::dvec3(256, 256, 0)) };
         const ObjectTransform mObjectTransform{ ESM::Position{ { 256, 256, 0 }, { 0, 0, 0 } }, 0.0f };
     };
 
@@ -158,9 +160,9 @@ namespace
         Physics::NavigationInstance instance() const { return shape().instance(); }
     };
 
-    osg::Vec3d getHeightfieldShift(const osg::Vec2i& cellPosition, int cellSize, float minHeight, float maxHeight)
+    Misc::Vec3d getHeightfieldShift(const Misc::Vec2i& cellPosition, int cellSize, float minHeight, float maxHeight)
     {
-        return osg::Vec3d(
+        return Misc::Vec3d(
             (cellPosition.x() + 0.5) * cellSize, (cellPosition.y() + 0.5) * cellSize, (maxHeight + minHeight) * 0.5);
     }
 
@@ -168,7 +170,7 @@ namespace
     {
         EXPECT_EQ(findPath(*mNavigator, mAgentBounds, mStart, mEnd, Flag_walk, mAreaCosts, mEndTolerance, {}, mOut),
             Status::NavMeshNotFound);
-        EXPECT_EQ(mPath, std::deque<osg::Vec3f>());
+        EXPECT_EQ(mPath, std::deque<Misc::Vec3f>());
     }
 
     TEST_F(DetourNavigatorNavigatorTest, find_path_for_existing_agent_with_no_navmesh_should_throw_exception)
@@ -237,7 +239,8 @@ namespace
         const int cellSize = heightfieldTileSize * static_cast<int>(surface.mSize - 1);
 
         CollisionShapeInstance compound(std::make_unique<GeometryFixture>());
-        compound.shape().add(osg::Matrixd::translate(osg::Vec3d(0, 0, 0)), GeometryFixture(osg::Vec3d(20, 20, 100)));
+        compound.shape().add(
+            glm::translate(glm::dmat4(1.), glm::dvec3(0, 0, 0)), GeometryFixture(Misc::Vec3d(20, 20, 100)));
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addHeightfield(mCellPosition, cellSize, surface, nullptr);
@@ -281,7 +284,8 @@ namespace
         const int cellSize = heightfieldTileSize * static_cast<int>(surface.mSize - 1);
 
         CollisionShapeInstance compound(std::make_unique<GeometryFixture>());
-        compound.shape().add(osg::Matrixd::translate(osg::Vec3d(0, 0, 0)), GeometryFixture(osg::Vec3d(20, 20, 100)));
+        compound.shape().add(
+            glm::translate(glm::dmat4(1.), glm::dvec3(0, 0, 0)), GeometryFixture(Misc::Vec3d(20, 20, 100)));
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addHeightfield(mCellPosition, cellSize, surface, nullptr);
@@ -301,7 +305,7 @@ namespace
                 Vec3fEq(460, 56.66664886474609375, 1.99999392032623291015625)))
             << mPath;
 
-        compound.shape().mSource->mChildren.at(0).mTransform = (osg::Matrixd::translate(osg::Vec3d(1000, 0, 0)));
+        compound.shape().mSource->mChildren.at(0).mTransform = (glm::translate(glm::dmat4(1.), glm::dvec3(1000, 0, 0)));
 
         mNavigator->updateObject(
             ObjectId(&compound.shape()), ObjectShapes(compound.instance(), mObjectTransform), mTransform, nullptr);
@@ -323,7 +327,7 @@ namespace
     TEST_F(DetourNavigatorNavigatorTest, for_overlapping_heightfields_objects_should_use_higher)
     {
         CollisionShapeInstance heightfield1(makeSquareHeightfieldTerrainShape(defaultHeightfieldDataScalar));
-        heightfield1.shape().setScale(osg::Vec3d(128, 128, 1));
+        heightfield1.shape().setScale(Misc::Vec3d(128, 128, 1));
 
         const std::array<double, 5 * 5> heightfieldData2{ {
             -25,
@@ -353,10 +357,10 @@ namespace
             -25, // row 4
         } };
         CollisionShapeInstance heightfield2(makeSquareHeightfieldTerrainShape(heightfieldData2));
-        heightfield2.shape().setScale(osg::Vec3d(128, 128, 1));
+        heightfield2.shape().setScale(Misc::Vec3d(128, 128, 1));
 
         const ObjectTransform objectTransform{ ESM::Position{ { 256, 256, -50 }, { 0, 0, 0 } }, 0.0f };
-        const osg::Matrixd transform{ osg::Matrixd::translate(osg::Vec3d(256, 256, -50)) };
+        const glm::dmat4 transform{ glm::translate(glm::dmat4(1.), glm::dvec3(256, 256, -50)) };
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addObject(ObjectId(&heightfield1.shape()), ObjectShapes(heightfield1.instance(), objectTransform),
@@ -429,7 +433,7 @@ namespace
     {
 
         std::unique_ptr<GeometryFixture> shapePtr = makeSquareHeightfieldTerrainShape(defaultHeightfieldDataScalar);
-        shapePtr->setScale(osg::Vec3d(128, 128, 1));
+        shapePtr->setScale(Misc::Vec3d(128, 128, 1));
 
         std::array<double, 5 * 5> heightfieldDataAvoid{ {
             -25,
@@ -459,7 +463,7 @@ namespace
             -25, // row 4
         } };
         std::unique_ptr<GeometryFixture> shapeAvoidPtr = makeSquareHeightfieldTerrainShape(heightfieldDataAvoid);
-        shapeAvoidPtr->setScale(osg::Vec3d(128, 128, 1));
+        shapeAvoidPtr->setScale(Misc::Vec3d(128, 128, 1));
         shapePtr->mSource->mAvoid = shapeAvoidPtr->mSource->mChildren;
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
@@ -760,10 +764,10 @@ namespace
     TEST_F(DetourNavigatorNavigatorTest, update_object_remove_and_update_then_find_path_should_return_path)
     {
         CollisionShapeInstance heightfield(makeSquareHeightfieldTerrainShape(defaultHeightfieldDataScalar));
-        heightfield.shape().setScale(osg::Vec3d(128, 128, 1));
+        heightfield.shape().setScale(Misc::Vec3d(128, 128, 1));
 
         const ObjectTransform objectTransform{ ESM::Position{ { 256, 256, -50 }, { 0, 0, 0 } }, 0.0f };
-        const osg::Matrixd transform{ osg::Matrixd::translate(osg::Vec3d(256, 256, -50)) };
+        const glm::dmat4 transform{ glm::translate(glm::dmat4(1.), glm::dvec3(256, 256, -50)) };
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addObject(
@@ -888,11 +892,11 @@ namespace
 
         const HeightfieldSurface surface = makeSquareHeightfieldSurface(defaultHeightfieldData);
         const int cellSize = heightfieldTileSize * static_cast<int>(surface.mSize - 1);
-        const osg::Vec3d shift = getHeightfieldShift(mCellPosition, cellSize, surface.mMinHeight, surface.mMaxHeight);
+        const Misc::Vec3d shift = getHeightfieldShift(mCellPosition, cellSize, surface.mMinHeight, surface.mMaxHeight);
 
         std::vector<CollisionShapeInstance> boxes;
         std::generate_n(
-            std::back_inserter(boxes), 100, [] { return std::make_unique<GeometryFixture>(osg::Vec3d(20, 20, 100)); });
+            std::back_inserter(boxes), 100, [] { return std::make_unique<GeometryFixture>(Misc::Vec3d(20, 20, 100)); });
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
 
@@ -901,8 +905,8 @@ namespace
         for (std::size_t i = 0; i < boxes.size(); ++i)
         {
             const double diameter = static_cast<double>(i) * 10;
-            const osg::Matrixd transform
-                = osg::Matrixd::translate(osg::Vec3d(shift.x() + diameter, shift.y() + diameter, diameter));
+            const glm::dmat4 transform
+                = glm::translate(glm::dmat4(1.), glm::dvec3(shift.x() + diameter, shift.y() + diameter, diameter));
             mNavigator->addObject(
                 ObjectId(&boxes[i].shape()), ObjectShapes(boxes[i].instance(), mObjectTransform), transform, nullptr);
         }
@@ -912,8 +916,8 @@ namespace
         for (std::size_t i = 0; i < boxes.size(); ++i)
         {
             const double diameter = static_cast<double>(i) * 10 + 1;
-            const osg::Matrixd transform
-                = osg::Matrixd::translate(osg::Vec3d(shift.x() + diameter, shift.y() + diameter, diameter));
+            const glm::dmat4 transform
+                = glm::translate(glm::dmat4(1.), glm::dvec3(shift.x() + diameter, shift.y() + diameter, diameter));
             mNavigator->updateObject(
                 ObjectId(&boxes[i].shape()), ObjectShapes(boxes[i].instance(), mObjectTransform), transform, nullptr);
         }
@@ -937,14 +941,14 @@ namespace
     {
         std::vector<CollisionShapeInstance> shapes;
         std::generate_n(
-            std::back_inserter(shapes), 100, [] { return std::make_unique<GeometryFixture>(osg::Vec3d(64, 64, 64)); });
+            std::back_inserter(shapes), 100, [] { return std::make_unique<GeometryFixture>(Misc::Vec3d(64, 64, 64)); });
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
 
         for (std::size_t i = 0; i < shapes.size(); ++i)
         {
             const double diameter = static_cast<double>(i) * 32;
-            const osg::Matrixd transform = osg::Matrixd::translate(osg::Vec3d(diameter, diameter, diameter));
+            const glm::dmat4 transform = glm::translate(glm::dmat4(1.), glm::dvec3(diameter, diameter, diameter));
             mNavigator->addObject(
                 ObjectId(&shapes[i].shape()), ObjectShapes(shapes[i].instance(), mObjectTransform), transform, nullptr);
         }
@@ -955,7 +959,7 @@ namespace
         for (std::size_t i = 0; i < shapes.size(); ++i)
         {
             const double diameter = static_cast<double>(i) * 32 + 1;
-            const osg::Matrixd transform = osg::Matrixd::translate(osg::Vec3d(diameter, diameter, diameter));
+            const glm::dmat4 transform = glm::translate(glm::dmat4(1.), glm::dvec3(diameter, diameter, diameter));
             mNavigator->updateObject(
                 ObjectId(&shapes[i].shape()), ObjectShapes(shapes[i].instance(), mObjectTransform), transform, nullptr);
         }
@@ -965,7 +969,7 @@ namespace
         for (std::size_t i = 0; i < shapes.size(); ++i)
         {
             const double diameter = static_cast<double>(i) * 32 + 2;
-            const osg::Matrixd transform = osg::Matrixd::translate(osg::Vec3d(diameter, diameter, diameter));
+            const glm::dmat4 transform = glm::translate(glm::dmat4(1.), glm::dvec3(diameter, diameter, diameter));
             mNavigator->updateObject(
                 ObjectId(&shapes[i].shape()), ObjectShapes(shapes[i].instance(), mObjectTransform), transform, nullptr);
         }
@@ -988,12 +992,12 @@ namespace
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
-        const osg::Vec3f start(57, 460, 1);
-        const osg::Vec3f end(460, 57, 1);
+        const Misc::Vec3f start(57, 460, 1);
+        const Misc::Vec3f end(460, 57, 1);
         const auto result = raycast(*mNavigator, mAgentBounds, start, end, Flag_walk);
 
         ASSERT_THAT(result, Optional(Vec3fEq(end.x(), end.y(), 1.95257937908172607421875)))
-            << (result ? *result : osg::Vec3f());
+            << (result ? *result : Misc::Vec3f());
     }
 
     TEST_F(DetourNavigatorNavigatorTest,
@@ -1002,18 +1006,20 @@ namespace
         const HeightfieldSurface surface = makeSquareHeightfieldSurface(defaultHeightfieldData);
         const int cellSize = heightfieldTileSize * static_cast<int>(surface.mSize - 1);
 
-        CollisionShapeInstance oscillatingBox(std::make_unique<GeometryFixture>(osg::Vec3d(20, 20, 20)));
-        const osg::Vec3d oscillatingBoxShapePosition(288, 288, 400);
-        CollisionShapeInstance borderBox(std::make_unique<GeometryFixture>(osg::Vec3d(50, 50, 50)));
+        CollisionShapeInstance oscillatingBox(std::make_unique<GeometryFixture>(Misc::Vec3d(20, 20, 20)));
+        const Misc::Vec3d oscillatingBoxShapePosition(288, 288, 400);
+        CollisionShapeInstance borderBox(std::make_unique<GeometryFixture>(Misc::Vec3d(50, 50, 50)));
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addHeightfield(mCellPosition, cellSize, surface, nullptr);
         mNavigator->addObject(ObjectId(&oscillatingBox.shape()),
             ObjectShapes(oscillatingBox.instance(), mObjectTransform),
-            (osg::Matrixd::translate(oscillatingBoxShapePosition)), nullptr);
+            (glm::translate(glm::dmat4(1.), Misc::Convert::toGlmDouble(oscillatingBoxShapePosition))), nullptr);
         // add this box to make navmesh bound box independent from oscillatingBoxShape rotations
         mNavigator->addObject(ObjectId(&borderBox.shape()), ObjectShapes(borderBox.instance(), mObjectTransform),
-            (osg::Matrixd::translate(oscillatingBoxShapePosition + osg::Vec3d(0, 0, 200))), nullptr);
+            (glm::translate(
+                glm::dmat4(1.), Misc::Convert::toGlmDouble(oscillatingBoxShapePosition) + glm::dvec3(0, 0, 200))),
+            nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -1025,8 +1031,9 @@ namespace
 
         for (int n = 0; n < 10; ++n)
         {
-            const osg::Matrixd transform = osg::Matrixd::rotate(n * 2 * osg::PI / 10, osg::Vec3d(0, 0, 1))
-                * osg::Matrixd::translate(oscillatingBoxShapePosition);
+            const glm::dmat4 transform
+                = glm::translate(glm::dmat4(1.), Misc::Convert::toGlmDouble(oscillatingBoxShapePosition))
+                * glm::rotate(glm::dmat4(1), n * 2 * std::numbers::pi / 10, glm::dvec3(0, 0, 1));
             mNavigator->updateObject(ObjectId(&oscillatingBox.shape()),
                 ObjectShapes(oscillatingBox.instance(), mObjectTransform), transform, nullptr);
             mNavigator->update(mPlayerPosition, nullptr);
@@ -1063,7 +1070,7 @@ namespace
 
         CollisionShapeInstance compound(std::make_unique<GeometryFixture>());
         compound.shape().add(
-            osg::Matrixd::translate(osg::Vec3d(204, -204, 0)), GeometryFixture(osg::Vec3d(200, 200, 1000)));
+            glm::translate(glm::dmat4(1.), glm::dvec3(204, -204, 0)), GeometryFixture(Misc::Vec3d(200, 200, 1000)));
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addHeightfield(mCellPosition, cellSize, surface, nullptr);
@@ -1089,7 +1096,7 @@ namespace
 
         CollisionShapeInstance compound(std::make_unique<GeometryFixture>());
         compound.shape().add(
-            osg::Matrixd::translate(osg::Vec3d(204, -204, 0)), GeometryFixture(osg::Vec3d(100, 100, 1000)));
+            glm::translate(glm::dmat4(1.), glm::dvec3(204, -204, 0)), GeometryFixture(Misc::Vec3d(100, 100, 1000)));
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addHeightfield(mCellPosition, cellSize, surface, nullptr);
@@ -1145,18 +1152,18 @@ namespace
     TEST_F(DetourNavigatorNavigatorTest, update_for_very_big_object_should_be_limited)
     {
         const float size = static_cast<float>((1 << 22) - 1);
-        CollisionShapeInstance bigBox(std::make_unique<GeometryFixture>(osg::Vec3d(size, size, 1)));
+        CollisionShapeInstance bigBox(std::make_unique<GeometryFixture>(Misc::Vec3d(size, size, 1)));
         const ObjectTransform objectTransform{
             .mPosition = ESM::Position{ .pos = { 0, 0, 0 }, .rot{ 0, 0, 0 } },
             .mScale = 1.0f,
         };
         const std::optional<CellGridBounds> cellGridBounds = std::nullopt;
-        const osg::Vec3f playerPosition(32, 1024, 0);
+        const Misc::Vec3f playerPosition(32, 1024, 0);
 
         mNavigator->updateBounds(mWorldspace, cellGridBounds, playerPosition, nullptr);
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
-        mNavigator->addObject(ObjectId(&bigBox.shape()), ObjectShapes(bigBox.instance(), objectTransform),
-            (osg::Matrixd::identity()), nullptr);
+        mNavigator->addObject(
+            ObjectId(&bigBox.shape()), ObjectShapes(bigBox.instance(), objectTransform), (glm::dmat4(1.)), nullptr);
 
         bool updated = false;
         std::condition_variable updateFinished;
@@ -1195,21 +1202,21 @@ namespace
     TEST_F(DetourNavigatorNavigatorTest, update_should_be_limited_by_cell_grid_bounds)
     {
         const float size = static_cast<float>((1 << 22) - 1);
-        CollisionShapeInstance bigBox(std::make_unique<GeometryFixture>(osg::Vec3d(size, size, 1)));
+        CollisionShapeInstance bigBox(std::make_unique<GeometryFixture>(Misc::Vec3d(size, size, 1)));
         const ObjectTransform objectTransform{
             .mPosition = ESM::Position{ .pos = { 0, 0, 0 }, .rot{ 0, 0, 0 } },
             .mScale = 1.0f,
         };
         const CellGridBounds cellGridBounds{
-            .mCenter = osg::Vec2i(0, 0),
+            .mCenter = Misc::Vec2i(0, 0),
             .mHalfSize = 1,
         };
-        const osg::Vec3f playerPosition(32, 1024, 0);
+        const Misc::Vec3f playerPosition(32, 1024, 0);
 
         mNavigator->updateBounds(mWorldspace, cellGridBounds, playerPosition, nullptr);
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
-        mNavigator->addObject(ObjectId(&bigBox.shape()), ObjectShapes(bigBox.instance(), objectTransform),
-            (osg::Matrixd::identity()), nullptr);
+        mNavigator->addObject(
+            ObjectId(&bigBox.shape()), ObjectShapes(bigBox.instance(), objectTransform), (glm::dmat4(1.)), nullptr);
 
         bool updated = false;
         std::condition_variable updateFinished;
@@ -1282,8 +1289,8 @@ namespace
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
-        const osg::Vec3f start(56, 56, 12);
-        const osg::Vec3f end(464, 464, 12);
+        const Misc::Vec3f start(56, 56, 12);
+        const Misc::Vec3f end(464, 464, 12);
 
         EXPECT_EQ(findPath(*mNavigator, mAgentBounds, start, end, Flag_walk, mAreaCosts, mEndTolerance, {}, mOut),
             Status::Success);
@@ -1334,8 +1341,8 @@ namespace
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
-        const osg::Vec3f start(56, 56, 12);
-        const osg::Vec3f end(464, 464, 12);
+        const Misc::Vec3f start(56, 56, 12);
+        const Misc::Vec3f end(464, 464, 12);
 
         EXPECT_EQ(findPath(*mNavigator, mAgentBounds, start, end, Flag_walk, mAreaCosts, mEndTolerance, {}, mOut),
             Status::Success);
@@ -1386,12 +1393,12 @@ namespace
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
-        const std::vector<osg::Vec3f> checkpoints = {
-            osg::Vec3f(400, 70, 12),
+        const std::vector<Misc::Vec3f> checkpoints = {
+            Misc::Vec3f(400, 70, 12),
         };
 
-        const osg::Vec3f start(56, 56, 12);
-        const osg::Vec3f end(464, 464, 12);
+        const Misc::Vec3f start(56, 56, 12);
+        const Misc::Vec3f end(464, 464, 12);
 
         EXPECT_EQ(
             findPath(*mNavigator, mAgentBounds, start, end, Flag_walk, mAreaCosts, mEndTolerance, checkpoints, mOut),
@@ -1443,14 +1450,14 @@ namespace
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
-        const std::vector<osg::Vec3f> checkpoints = {
-            osg::Vec3f(400, 70, 10000),
-            osg::Vec3f(256, 256, 1000),
-            osg::Vec3f(-1000, -1000, 0),
+        const std::vector<Misc::Vec3f> checkpoints = {
+            Misc::Vec3f(400, 70, 10000),
+            Misc::Vec3f(256, 256, 1000),
+            Misc::Vec3f(-1000, -1000, 0),
         };
 
-        const osg::Vec3f start(56, 56, 12);
-        const osg::Vec3f end(464, 464, 12);
+        const Misc::Vec3f start(56, 56, 12);
+        const Misc::Vec3f end(464, 464, 12);
 
         EXPECT_EQ(
             findPath(*mNavigator, mAgentBounds, start, end, Flag_walk, mAreaCosts, mEndTolerance, checkpoints, mOut),
@@ -1477,21 +1484,21 @@ namespace
     }
 
     const std::array notSupportedAgentBounds = {
-        AgentBounds{ .mShapeType = CollisionShapeType::Aabb, .mHalfExtents = osg::Vec3f(0, 0, 0) },
-        AgentBounds{ .mShapeType = CollisionShapeType::RotatingBox, .mHalfExtents = osg::Vec3f(0, 0, 0) },
-        AgentBounds{ .mShapeType = CollisionShapeType::Cylinder, .mHalfExtents = osg::Vec3f(0, 0, 0) },
-        AgentBounds{ .mShapeType = CollisionShapeType::Aabb, .mHalfExtents = osg::Vec3f(0, 0, 11.34f) },
-        AgentBounds{ .mShapeType = CollisionShapeType::RotatingBox, .mHalfExtents = osg::Vec3f(0, 11.34f, 11.34f) },
-        AgentBounds{ .mShapeType = CollisionShapeType::Cylinder, .mHalfExtents = osg::Vec3f(0, 0, 11.34f) },
-        AgentBounds{ .mShapeType = CollisionShapeType::Aabb, .mHalfExtents = osg::Vec3f(1, 1, 0) },
-        AgentBounds{ .mShapeType = CollisionShapeType::RotatingBox, .mHalfExtents = osg::Vec3f(1, 1, 0) },
-        AgentBounds{ .mShapeType = CollisionShapeType::Cylinder, .mHalfExtents = osg::Vec3f(1, 1, 0) },
-        AgentBounds{ .mShapeType = CollisionShapeType::Aabb, .mHalfExtents = osg::Vec3f(1, 1, 11.33f) },
-        AgentBounds{ .mShapeType = CollisionShapeType::RotatingBox, .mHalfExtents = osg::Vec3f(1, 1, 11.33f) },
-        AgentBounds{ .mShapeType = CollisionShapeType::Cylinder, .mHalfExtents = osg::Vec3f(1, 1, 11.33f) },
-        AgentBounds{ .mShapeType = CollisionShapeType::Aabb, .mHalfExtents = osg::Vec3f(2043.54f, 2043.54f, 11.34f) },
-        AgentBounds{ .mShapeType = CollisionShapeType::RotatingBox, .mHalfExtents = osg::Vec3f(2890, 1, 11.34f) },
-        AgentBounds{ .mShapeType = CollisionShapeType::Cylinder, .mHalfExtents = osg::Vec3f(2890, 2890, 11.34f) },
+        AgentBounds{ .mShapeType = CollisionShapeType::Aabb, .mHalfExtents = Misc::Vec3f(0, 0, 0) },
+        AgentBounds{ .mShapeType = CollisionShapeType::RotatingBox, .mHalfExtents = Misc::Vec3f(0, 0, 0) },
+        AgentBounds{ .mShapeType = CollisionShapeType::Cylinder, .mHalfExtents = Misc::Vec3f(0, 0, 0) },
+        AgentBounds{ .mShapeType = CollisionShapeType::Aabb, .mHalfExtents = Misc::Vec3f(0, 0, 11.34f) },
+        AgentBounds{ .mShapeType = CollisionShapeType::RotatingBox, .mHalfExtents = Misc::Vec3f(0, 11.34f, 11.34f) },
+        AgentBounds{ .mShapeType = CollisionShapeType::Cylinder, .mHalfExtents = Misc::Vec3f(0, 0, 11.34f) },
+        AgentBounds{ .mShapeType = CollisionShapeType::Aabb, .mHalfExtents = Misc::Vec3f(1, 1, 0) },
+        AgentBounds{ .mShapeType = CollisionShapeType::RotatingBox, .mHalfExtents = Misc::Vec3f(1, 1, 0) },
+        AgentBounds{ .mShapeType = CollisionShapeType::Cylinder, .mHalfExtents = Misc::Vec3f(1, 1, 0) },
+        AgentBounds{ .mShapeType = CollisionShapeType::Aabb, .mHalfExtents = Misc::Vec3f(1, 1, 11.33f) },
+        AgentBounds{ .mShapeType = CollisionShapeType::RotatingBox, .mHalfExtents = Misc::Vec3f(1, 1, 11.33f) },
+        AgentBounds{ .mShapeType = CollisionShapeType::Cylinder, .mHalfExtents = Misc::Vec3f(1, 1, 11.33f) },
+        AgentBounds{ .mShapeType = CollisionShapeType::Aabb, .mHalfExtents = Misc::Vec3f(2043.54f, 2043.54f, 11.34f) },
+        AgentBounds{ .mShapeType = CollisionShapeType::RotatingBox, .mHalfExtents = Misc::Vec3f(2890, 1, 11.34f) },
+        AgentBounds{ .mShapeType = CollisionShapeType::Cylinder, .mHalfExtents = Misc::Vec3f(2890, 2890, 11.34f) },
     };
 
     INSTANTIATE_TEST_SUITE_P(NotSupportedAgentBounds, DetourNavigatorNavigatorNotSupportedAgentBoundsTest,
@@ -1509,8 +1516,8 @@ namespace
         updateGuard.reset();
         mNavigator->wait(WaitConditionType::requiredTilesPresent, &mListener);
 
-        const osg::Vec3f position(250, 250, 0);
-        const osg::Vec3f searchAreaHalfExtents(1000, 1000, 1000);
+        const Misc::Vec3f position(250, 250, 0);
+        const Misc::Vec3f searchAreaHalfExtents(1000, 1000, 1000);
         EXPECT_THAT(findNearestNavMeshPosition(*mNavigator, mAgentBounds, position, searchAreaHalfExtents, Flag_walk),
             Optional(Vec3fEq(250, 250, -62.5186)));
     }
@@ -1527,8 +1534,8 @@ namespace
         updateGuard.reset();
         mNavigator->wait(WaitConditionType::requiredTilesPresent, &mListener);
 
-        const osg::Vec3f position(250, 250, 250);
-        const osg::Vec3f searchAreaHalfExtents(100, 100, 100);
+        const Misc::Vec3f position(250, 250, 250);
+        const Misc::Vec3f searchAreaHalfExtents(100, 100, 100);
         EXPECT_EQ(findNearestNavMeshPosition(*mNavigator, mAgentBounds, position, searchAreaHalfExtents, Flag_walk),
             std::nullopt);
     }
@@ -1545,8 +1552,8 @@ namespace
         updateGuard.reset();
         mNavigator->wait(WaitConditionType::requiredTilesPresent, &mListener);
 
-        const osg::Vec3f position(250, 250, 0);
-        const osg::Vec3f searchAreaHalfExtents(1000, 1000, 1000);
+        const Misc::Vec3f position(250, 250, 0);
+        const Misc::Vec3f searchAreaHalfExtents(1000, 1000, 1000);
         EXPECT_EQ(findNearestNavMeshPosition(*mNavigator, mAgentBounds, position, searchAreaHalfExtents, Flag_swim),
             std::nullopt);
     }
@@ -1554,9 +1561,10 @@ namespace
     TEST_F(DetourNavigatorNavigatorTest, should_not_post_jobs_for_tiles_outside_processing_range)
     {
         CollisionShapeInstance compound(std::make_unique<GeometryFixture>());
-        compound.shape().add(osg::Matrixd::translate(osg::Vec3d(0, 0, 0)), GeometryFixture(osg::Vec3d(20, 20, 100)));
+        compound.shape().add(
+            glm::translate(glm::dmat4(1.), glm::dvec3(0, 0, 0)), GeometryFixture(Misc::Vec3d(20, 20, 100)));
 
-        const osg::Matrixd transform{ osg::Matrixd::translate(osg::Vec3d(100512, 256, 0)) };
+        const glm::dmat4 transform{ glm::translate(glm::dmat4(1.), glm::dvec3(100512, 256, 0)) };
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addObject(
@@ -1570,9 +1578,10 @@ namespace
     TEST_F(DetourNavigatorNavigatorTest, should_add_jobs_for_tiles_when_they_get_in_range)
     {
         CollisionShapeInstance compound(std::make_unique<GeometryFixture>());
-        compound.shape().add(osg::Matrixd::translate(osg::Vec3d(0, 0, 0)), GeometryFixture(osg::Vec3d(20, 20, 100)));
+        compound.shape().add(
+            glm::translate(glm::dmat4(1.), glm::dvec3(0, 0, 0)), GeometryFixture(Misc::Vec3d(20, 20, 100)));
 
-        const osg::Matrixd transform{ osg::Matrixd::translate(osg::Vec3d(100512, 256, 0)) };
+        const glm::dmat4 transform{ glm::translate(glm::dmat4(1.), glm::dvec3(100512, 256, 0)) };
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addObject(
@@ -1582,7 +1591,7 @@ namespace
 
         EXPECT_EQ(mNavigator->getStats().mUpdater.mPosted, 0);
 
-        mNavigator->update(osg::Vec3f(100512, 256, 0), nullptr);
+        mNavigator->update(Misc::Vec3f(100512, 256, 0), nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
         EXPECT_EQ(mNavigator->getStats().mUpdater.mPosted, 1);
@@ -1628,8 +1637,8 @@ namespace
         updateGuard.reset();
         mNavigator->wait(WaitConditionType::requiredTilesPresent, &mListener);
 
-        const osg::Vec3f start{ 52, 460, 1001 };
-        const osg::Vec3f end{ 460, 52, 1001 };
+        const Misc::Vec3f start{ 52, 460, 1001 };
+        const Misc::Vec3f end{ 460, 52, 1001 };
 
         EXPECT_EQ(findPath(*mNavigator, mAgentBounds, start, end, Flag_walk, mAreaCosts, mEndTolerance, {}, mOut),
             Status::Success);
@@ -1665,7 +1674,7 @@ namespace
 
         {
             auto updateGuard = navigator.makeUpdateGuard();
-            navigator.update(osg::Vec3f(3000, 3000, 0), updateGuard.get());
+            navigator.update(Misc::Vec3f(3000, 3000, 0), updateGuard.get());
         }
 
         navigator.wait(WaitConditionType::allJobsDone, &listener);
@@ -1681,7 +1690,7 @@ namespace
 
         {
             auto updateGuard = navigator.makeUpdateGuard();
-            navigator.update(osg::Vec3f(4000, 3000, 0), updateGuard.get());
+            navigator.update(Misc::Vec3f(4000, 3000, 0), updateGuard.get());
         }
 
         navigator.wait(WaitConditionType::allJobsDone, &listener);
@@ -1710,7 +1719,7 @@ namespace
 
         {
             auto updateGuard = navigator.makeUpdateGuard();
-            navigator.update(osg::Vec3f(3000, 3000, 0), updateGuard.get());
+            navigator.update(Misc::Vec3f(3000, 3000, 0), updateGuard.get());
         }
 
         navigator.wait(WaitConditionType::requiredTilesPresent, &listener);
@@ -1726,7 +1735,7 @@ namespace
 
         {
             auto updateGuard = navigator.makeUpdateGuard();
-            navigator.update(osg::Vec3f(6000, 3000, 0), updateGuard.get());
+            navigator.update(Misc::Vec3f(6000, 3000, 0), updateGuard.get());
         }
 
         navigator.wait(WaitConditionType::requiredTilesPresent, &listener);
@@ -1755,7 +1764,7 @@ namespace
 
         {
             auto updateGuard = navigator.makeUpdateGuard();
-            navigator.update(osg::Vec3f(3000, 3000, 0), updateGuard.get());
+            navigator.update(Misc::Vec3f(3000, 3000, 0), updateGuard.get());
         }
 
         navigator.wait(WaitConditionType::requiredTilesPresent, &listener);
@@ -1771,7 +1780,7 @@ namespace
 
         {
             auto updateGuard = navigator.makeUpdateGuard();
-            navigator.update(osg::Vec3f(6000, 3000, 0), updateGuard.get());
+            navigator.update(Misc::Vec3f(6000, 3000, 0), updateGuard.get());
         }
 
         navigator.wait(WaitConditionType::requiredTilesPresent, &listener);
@@ -1793,7 +1802,7 @@ namespace
 
         void operator()(Navigator& navigator) const
         {
-            const osg::Vec2i cellPosition(0, 0);
+            const Misc::Vec2i cellPosition(0, 0);
             const HeightfieldSurface surface{
                 .mHeights = sHeights,
                 .mSize = sSize,
@@ -1809,7 +1818,7 @@ namespace
     {
         void operator()(Navigator& navigator) const
         {
-            const osg::Vec2i cellPosition(0, 0);
+            const Misc::Vec2i cellPosition(0, 0);
             const HeightfieldPlane plane{ .mHeight = 0 };
             const int cellSize = 8192;
             navigator.addHeightfield(cellPosition, cellSize, plane, nullptr);
@@ -1820,7 +1829,7 @@ namespace
     {
         void operator()(Navigator& navigator) const
         {
-            const osg::Vec2i cellPosition(0, 0);
+            const Misc::Vec2i cellPosition(0, 0);
             const float level = 0;
             const int cellSize = 8192;
             navigator.addWater(cellPosition, cellSize, level, nullptr);
@@ -1830,7 +1839,7 @@ namespace
     struct AddObject
     {
         const float mSize = 8192;
-        CollisionShapeInstance mBox{ std::make_unique<GeometryFixture>(osg::Vec3d(mSize, mSize, 1)) };
+        CollisionShapeInstance mBox{ std::make_unique<GeometryFixture>(Misc::Vec3d(mSize, mSize, 1)) };
         const ObjectTransform mTransform{
             .mPosition = ESM::Position{ .pos = { 0, 0, 0 }, .rot{ 0, 0, 0 } },
             .mScale = 1.0f,
@@ -1838,8 +1847,8 @@ namespace
 
         void operator()(Navigator& navigator) const
         {
-            navigator.addObject(ObjectId(&mBox.shape()), ObjectShapes(mBox.instance(), mTransform),
-                (osg::Matrixd::identity()), nullptr);
+            navigator.addObject(
+                ObjectId(&mBox.shape()), ObjectShapes(mBox.instance(), mTransform), (glm::dmat4(1.)), nullptr);
         }
     };
 

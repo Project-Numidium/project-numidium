@@ -1,4 +1,5 @@
 #include "gyromanager.hpp"
+#include <components/misc/vector.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/inputmanager.hpp"
@@ -35,7 +36,7 @@ namespace MWInput
         }
     }
 
-    osg::Vec2f GyroManager::update(float dt, std::array<float, 3> values) const
+    Misc::Vec2f GyroManager::update(float dt, std::array<float, 3> values) const
     {
         if (mGuiCursorEnabled)
             return {};

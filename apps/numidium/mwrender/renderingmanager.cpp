@@ -1,14 +1,15 @@
 #include "renderingmanager.hpp"
 #include "../mwworld/worldmodel.hpp"
 #include "worldscene.hpp"
+#include <components/misc/bounds.hpp>
+#include <components/misc/rotation.hpp>
 #include <components/render/hierarchy.hpp>
 #include <components/sceneutil/frameloop.hpp>
+#include <glm/trigonometric.hpp>
 
 #include <cstdlib>
 #include <sstream>
 
-#include <osg/Group>
-#include <osg/Matrix>
 
 #include <components/misc/convert.hpp>
 #include <glm/matrix.hpp>
@@ -26,8 +27,8 @@
 
 #include <components/settings/values.hpp>
 
+#include <components/sceneutil/packedcolor.hpp>
 #include <components/sceneutil/placement.hpp>
-#include <components/sceneutil/util.hpp>
 #include <components/sceneutil/workqueue.hpp>
 
 #include <components/misc/constants.hpp>
@@ -110,12 +111,12 @@ namespace MWRender
         Resource::ResourceSystem* mResourceSystem;
     };
 
-    RenderingManager::RenderingManager(SceneUtil::FrameLoop* viewer, osg::ref_ptr<osg::Group> rootNode,
+    RenderingManager::RenderingManager(SceneUtil::FrameLoop* viewer, std::shared_ptr<Render::DebugOverlay> rootNode,
         Resource::ResourceSystem* resourceSystem, const std::shared_ptr<SceneUtil::WorkQueue>& workQueue,
         DetourNavigator::Navigator& navigator, const MWWorld::GroundcoverStore& groundcoverStore,
         SceneUtil::UnrefQueue& unrefQueue)
         : mViewer(viewer)
-        , mRootNode(rootNode)
+        , mDebugOverlay(rootNode)
         , mResourceSystem(resourceSystem)
         , mWorkQueue(workQueue)
         , mNavigator(navigator)
@@ -132,11 +133,11 @@ namespace MWRender
         , mFieldOfView(Settings::camera().mFieldOfView)
         , mGroundCoverStore(groundcoverStore)
     {
-        mNavMesh = std::make_unique<NavMesh>(mRootNode, mWorkQueue, Settings::navigator().mEnableNavMeshRender,
+        mNavMesh = std::make_unique<NavMesh>(mDebugOverlay, mWorkQueue, Settings::navigator().mEnableNavMeshRender,
             Settings::navigator().mNavMeshRenderMode);
-        mActorsPaths = std::make_unique<ActorsPaths>(mRootNode, Settings::navigator().mEnableAgentsPathsRender);
-        mRecastMesh = std::make_unique<RecastMesh>(mRootNode, Settings::navigator().mEnableRecastMeshRender);
-        mPathgrid = std::make_unique<Pathgrid>(mRootNode);
+        mActorsPaths = std::make_unique<ActorsPaths>(mDebugOverlay, Settings::navigator().mEnableAgentsPathsRender);
+        mRecastMesh = std::make_unique<RecastMesh>(mDebugOverlay, Settings::navigator().mEnableRecastMeshRender);
+        mPathgrid = std::make_unique<Pathgrid>(mDebugOverlay);
 
         mObjects = std::make_unique<Objects>(mResourceSystem, unrefQueue);
         if (auto* presenter = dynamic_cast<InteriorPresenter*>(mViewer->presenter()))
@@ -223,7 +224,7 @@ namespace MWRender
     {
         auto* presenter = mViewer->presenter();
         auto bounds = [this](const MWWorld::CellStore* cell) {
-            osg::BoundingBox result;
+            Misc::Boundsf result;
             constexpr unsigned mask = Mask_Scene | Mask_Terrain | Mask_Object | Mask_Static | Mask_Billboard;
             mObjects->visit([&](const MWWorld::Ptr& ptr) {
                 if (ptr.getCell() == cell)
@@ -233,11 +234,11 @@ namespace MWRender
             if (cell->isExterior())
             {
                 const auto record = cell->getCell();
-                const osg::Vec2f center(record->getGridX() + .5f, record->getGridY() + .5f);
+                const Misc::Vec2f center(record->getGridX() + .5f, record->getGridY() + .5f);
                 float low = 0, high = 0;
                 mTerrainStorage->getMinMaxHeights(1.f, center, record->getWorldSpace(), low, high);
-                result.expandBy(osg::Vec3f(0, 0, low));
-                result.expandBy(osg::Vec3f(0, 0, high));
+                result.expandBy(Misc::Vec3f(0, 0, low));
+                result.expandBy(Misc::Vec3f(0, 0, high));
             }
             return result;
         };
@@ -294,7 +295,7 @@ namespace MWRender
         }
     }
 
-    void RenderingManager::setAmbientColour(const osg::Vec4f& colour)
+    void RenderingManager::setAmbientColour(const Misc::Vec4f& colour)
     {
         mAmbientColor = colour;
         updateAmbient();
@@ -321,7 +322,7 @@ namespace MWRender
         const bool needsAdjusting
             = isInterior && (!Settings::shaders().mClassicFalloff || Settings::shaders().mClusteredLighting);
 
-        osg::Vec4f ambient = SceneUtil::colourFromRGB(cell.getMood().mAmbiantColor);
+        Misc::Vec4f ambient = SceneUtil::colourFromRGB(cell.getMood().mAmbiantColor);
 
         if (needsAdjusting)
         {
@@ -337,7 +338,7 @@ namespace MWRender
                 // brighten ambient so it reaches the minimum threshold but no more, we want to mess with content data
                 // as least we can
                 if (ambient.r() == 0.f && ambient.g() == 0.f && ambient.b() == 0.f)
-                    ambient = osg::Vec4(
+                    ambient = Misc::Vec4f(
                         minimumAmbientLuminance, minimumAmbientLuminance, minimumAmbientLuminance, ambient.a());
                 else
                     ambient *= minimumAmbientLuminance / relativeLuminance;
@@ -346,36 +347,35 @@ namespace MWRender
 
         setAmbientColour(ambient);
 
-        osg::Vec4f diffuse = SceneUtil::colourFromRGB(cell.getMood().mDirectionalColor);
+        Misc::Vec4f diffuse = SceneUtil::colourFromRGB(cell.getMood().mDirectionalColor);
 
         setSunColour(diffuse, diffuse, 0.f);
         // This is total nonsense but it's what Morrowind uses
-        static const osg::Vec4f interiorSunPos
-            = osg::Vec4f(-1.f, osg::DegreesToRadians(45.f), osg::DegreesToRadians(45.f), 0.f);
+        static const Misc::Vec4f interiorSunPos = Misc::Vec4f(-1.f, glm::radians(45.f), glm::radians(45.f), 0.f);
         mSunDirection = interiorSunPos;
     }
 
-    void RenderingManager::setSunColour(const osg::Vec4f& diffuse, const osg::Vec4f& specular, float sunVis)
+    void RenderingManager::setSunColour(const Misc::Vec4f& diffuse, const Misc::Vec4f& specular, float sunVis)
     {
         mSunDiffuse = diffuse;
         mSunSpecular = { specular.x(), specular.y(), specular.z(), specular.w() * sunVis };
     }
 
-    const osg::Vec4f& RenderingManager::getSunLightPosition() const
+    const Misc::Vec4f& RenderingManager::getSunLightPosition() const
     {
         return mSunDirection;
     }
 
-    void RenderingManager::setSunDirection(const osg::Vec3f& direction)
+    void RenderingManager::setSunDirection(const Misc::Vec3f& direction)
     {
-        osg::Vec3f position = -direction;
+        Misc::Vec3f position = -direction;
 
         // This is based on the exterior sun orbit and won't make sense for interiors, see WeatherManager::update
         position.z() = 400.f - std::abs(position.x());
 
         // The sun is not always synchronized with the sunlight because reasons
-        const osg::Vec3f sunlightPos = Settings::shaders().mMatchSunlightToSun ? position : -direction;
-        mSunDirection = osg::Vec4f(sunlightPos, 0.f);
+        const Misc::Vec3f sunlightPos = Settings::shaders().mMatchSunlightToSun ? position : -direction;
+        mSunDirection = Misc::Vec4f(sunlightPos, 0.f);
 
         mSky->setSunDirection(position);
     }
@@ -481,7 +481,7 @@ namespace MWRender
     }
 
     void RenderingManager::configureFog(
-        float fogDepth, float underwaterFog, float dlFactor, float dlOffset, const osg::Vec4f& color)
+        float fogDepth, float underwaterFog, float dlFactor, float dlOffset, const Misc::Vec4f& color)
     {
         mFog->configure(mViewDistance, fogDepth, underwaterFog, dlFactor, dlOffset, color);
     }
@@ -520,19 +520,21 @@ namespace MWRender
             mSky->update(dt, mCamera->getPosition());
         float fogStart = mFog->getFogStart(false);
         float fogEnd = mFog->getFogEnd(false);
-        osg::Vec4f fogColor = mFog->getFogColor(false);
+        Misc::Vec4f fogColor = mFog->getFogColor(false);
 
         float fogUnderwaterStart = mFog->getFogStart(true);
         float fogUnderwaterEnd = mFog->getFogEnd(true);
-        osg::Vec4f fogUnderwaterColor = mFog->getFogColor(true);
+        Misc::Vec4f fogUnderwaterColor = mFog->getFogColor(true);
 
         bool isUnderwater = mWater->isUnderwater(mCamera->getPosition());
 
         mPostProcessor->update(mViewer->width(), mViewer->height());
         if (auto* scene = mObjects->worldScene(); scene && scene->active())
         {
-            const auto color = [](const osg::Vec4f& c) { return Render::Color{ c.r(), c.g(), c.b(), c.a() }; };
+            const auto color = [](const Misc::Vec4f& c) { return Render::Color{ c.r(), c.g(), c.b(), c.a() }; };
             ExteriorFrame exterior;
+            if (mViewer->getCullMask() & Mask_Debug)
+                exterior.mDebugOverlay = mDebugOverlay;
             exterior.mTerrain = dynamic_cast<Terrain::QuadTreeWorld*>(mTerrain);
             exterior.mTime = mViewer->time().mSimulation;
             mWater->describeSurface(exterior);
@@ -576,7 +578,7 @@ namespace MWRender
         mWater->removeEmitter(player);
     }
 
-    void RenderingManager::rotateObject(const MWWorld::Ptr& ptr, const osg::Quat& rot)
+    void RenderingManager::rotateObject(const MWWorld::Ptr& ptr, const Misc::Rotation& rot)
     {
         if (ptr == mCamera->getTrackingPtr() && !mCamera->isVanityOrPreviewModeEnabled())
         {
@@ -586,12 +588,12 @@ namespace MWRender
         ptr.getRefData().getBaseNode()->setAttitude(rot);
     }
 
-    void RenderingManager::moveObject(const MWWorld::Ptr& ptr, const osg::Vec3f& pos)
+    void RenderingManager::moveObject(const MWWorld::Ptr& ptr, const Misc::Vec3f& pos)
     {
         ptr.getRefData().getBaseNode()->setPosition(pos);
     }
 
-    void RenderingManager::scaleObject(const MWWorld::Ptr& ptr, const osg::Vec3f& scale)
+    void RenderingManager::scaleObject(const MWWorld::Ptr& ptr, const Misc::Vec3f& scale)
     {
         ptr.getRefData().getBaseNode()->setScale(scale);
 
@@ -631,7 +633,7 @@ namespace MWRender
         }
     }
 
-    osg::BoundingBox RenderingManager::getObjectBounds(const MWWorld::Ptr& ptr, unsigned int ignoreMask) const
+    Misc::Boundsf RenderingManager::getObjectBounds(const MWWorld::Ptr& ptr, unsigned int ignoreMask) const
     {
         SceneUtil::Placement* baseNode = ptr.getRefData().getBaseNode();
         if (baseNode == nullptr)
@@ -639,7 +641,7 @@ namespace MWRender
         return baseNode->bounds(~ignoreMask);
     }
 
-    RenderingManager::RayResult RenderingManager::castRay(const osg::Vec3f& origin, const osg::Vec3f& dest,
+    RenderingManager::RayResult RenderingManager::castRay(const Misc::Vec3f& origin, const Misc::Vec3f& dest,
         bool ignorePlayer, bool ignoreActors, bool ignoreTerrain, std::span<const MWWorld::Ptr> ignoreList,
         const RayFilter& filter)
     {
@@ -654,13 +656,13 @@ namespace MWRender
 
         const auto& frameTime = mViewer->time();
         using namespace Misc::Convert;
-        const auto from = toGlmDouble(osg::Vec3d(origin));
-        const auto to = toGlmDouble(osg::Vec3d(dest));
+        const auto from = toGlmDouble(Misc::Vec3d(origin));
+        const auto to = toGlmDouble(Misc::Vec3d(dest));
         std::vector<RayResult> candidates;
         const auto add = [&](RayResult result, const auto& hit) {
             result.mHit = true;
-            result.mHitPointWorld = toOsg(glm::vec3(hit.mPosition));
-            result.mHitNormalWorld = toOsg(glm::vec3(hit.mNormal));
+            result.mHitPointWorld = fromGlm(glm::vec3(hit.mPosition));
+            result.mHitNormalWorld = fromGlm(glm::vec3(hit.mNormal));
             result.mRatio = static_cast<float>(hit.mFraction);
             candidates.push_back(std::move(result));
         };
@@ -730,7 +732,7 @@ namespace MWRender
         const auto inverse = glm::inverse(projection * mCamera->getViewMatrix());
         const auto unproject = [&](double z) {
             const auto p = inverse * glm::dvec4(nX * 2. - 1., 1. - nY * 2., z, 1.);
-            return Misc::Convert::toOsg(glm::vec3(p / p.w));
+            return Misc::Convert::fromGlm(glm::vec3(p / p.w));
         };
         const auto clip = projection * glm::dvec4(0., 0., -maxDistance, 1.);
         return castRay(unproject(-1.), unproject(clip.z / clip.w), ignorePlayer, ignoreActors, ignoreTerrain);
@@ -751,7 +753,7 @@ namespace MWRender
     }
 
     void RenderingManager::spawnEffect(VFS::Path::NormalizedView model, std::string_view texture,
-        const osg::Vec3f& worldPosition, float scale, bool isMagicVFX, bool useAmbientLight, std::string_view effectId,
+        const Misc::Vec3f& worldPosition, float scale, bool isMagicVFX, bool useAmbientLight, std::string_view effectId,
         bool loop)
     {
         mEffectManager->addEffect(model, texture, worldPosition, scale, isMagicVFX, useAmbientLight, effectId, loop);
@@ -847,7 +849,7 @@ namespace MWRender
         mWater->removeEmitter(ptr);
     }
 
-    void RenderingManager::emitWaterRipple(const osg::Vec3f& pos)
+    void RenderingManager::emitWaterRipple(const Misc::Vec3f& pos)
     {
         mWater->emitRipple(pos);
     }
@@ -886,10 +888,10 @@ namespace MWRender
 
     void RenderingManager::updateAmbient()
     {
-        osg::Vec4f color = mAmbientColor;
+        Misc::Vec4f color = mAmbientColor;
 
         if (mNightEyeFactor > 0.f)
-            color += osg::Vec4f(0.7f, 0.7f, 0.7f, 0.0f) * mNightEyeFactor;
+            color += Misc::Vec4f(0.7f, 0.7f, 0.7f, 0.0f) * mNightEyeFactor;
 
         mSceneAmbient = { color.r(), color.g(), color.b(), color.a() };
     }
@@ -901,7 +903,7 @@ namespace MWRender
 
         // Fog is not radial. Keep terrain visible at the edges of the field of view.
         const float fov = mFieldOfViewOverridden ? mFieldOfViewOverride : mFieldOfView;
-        return mViewDistance / std::cos(osg::DegreesToRadians(std::min(fov, 140.f)) / 2.f);
+        return mViewDistance / std::cos(glm::radians(std::min(fov, 140.f)) / 2.f);
     }
 
     void RenderingManager::configureTerrain(WorldspaceChunkMgr& chunks)
@@ -1044,7 +1046,7 @@ namespace MWRender
         updateProjectionMatrix();
     }
 
-    float RenderingManager::getTerrainHeightAt(const osg::Vec3f& pos, ESM::RefId worldspace)
+    float RenderingManager::getTerrainHeightAt(const Misc::Vec3f& pos, ESM::RefId worldspace)
     {
         return getWorldspaceChunkMgr(worldspace).mTerrain->getHeightAt(pos);
     }
@@ -1089,18 +1091,18 @@ namespace MWRender
         }
     }
 
-    osg::Vec3f RenderingManager::getHalfExtents(const MWWorld::ConstPtr& object) const
+    Misc::Vec3f RenderingManager::getHalfExtents(const MWWorld::ConstPtr& object) const
     {
-        osg::Vec3f halfExtents(0, 0, 0);
+        Misc::Vec3f halfExtents(0, 0, 0);
         VFS::Path::Normalized modelName(object.getClass().getCorrectedModel(object));
         if (modelName.empty())
             return halfExtents;
 
         const auto model = modelForBounds(*mResourceSystem, modelName);
-        return Misc::Convert::toOsg(glm::vec3((model->mMax - model->mMin) * .5));
+        return Misc::Convert::fromGlm(glm::vec3((model->mMax - model->mMin) * .5));
     }
 
-    osg::BoundingBox RenderingManager::getCullSafeBoundingBox(const MWWorld::Ptr& ptr) const
+    Misc::Boundsf RenderingManager::getCullSafeBoundingBox(const MWWorld::Ptr& ptr) const
     {
         if (ptr.isEmpty())
             return {};
@@ -1126,13 +1128,13 @@ namespace MWRender
                         * glm::angleAxis(-double(angles[1]), glm::dvec3(0, 1, 0))
                         * glm::angleAxis(-double(angles[0]), glm::dvec3(1, 0, 0));
                     const auto center = glm::dvec3(Misc::Convert::toGlm(position.asVec3()));
-                    osg::BoundingBox result;
+                    Misc::Boundsf result;
                     for (unsigned i = 0; i < 8; ++i)
                     {
                         glm::dvec3 p;
                         for (unsigned axis = 0; axis < 3; ++axis)
                             p[axis] = (i & (1u << axis) ? data->mMax : data->mMin)[axis];
-                        result.expandBy(Misc::Convert::toOsg(
+                        result.expandBy(Misc::Convert::fromGlm(
                             glm::vec3(center + rotation * (p * double(ptr.getCellRef().getScale())))));
                     }
                     return result;
@@ -1146,8 +1148,9 @@ namespace MWRender
             rootNode->setScale({ refScale, refScale, refScale });
             const auto& rotation = ptr.getCellRef().getPosition().rot;
             if (!ptr.getClass().isActor())
-                rootNode->setAttitude(osg::Quat(rotation[0], osg::Vec3(-1, 0, 0))
-                    * osg::Quat(rotation[1], osg::Vec3(0, -1, 0)) * osg::Quat(rotation[2], osg::Vec3(0, 0, -1)));
+                rootNode->setAttitude(Misc::Rotation(rotation[0], Misc::Vec3f(-1, 0, 0))
+                    * Misc::Rotation(rotation[1], Misc::Vec3f(0, -1, 0))
+                    * Misc::Rotation(rotation[2], Misc::Vec3f(0, 0, -1)));
             rootNode->setPosition(ptr.getCellRef().getPosition().asVec3());
 
             std::unique_ptr<Animation> animation;
@@ -1201,8 +1204,8 @@ namespace MWRender
         return mTerrainStorage->getLandManager();
     }
 
-    void RenderingManager::updateActorPath(const MWWorld::ConstPtr& actor, const std::deque<osg::Vec3f>& path,
-        const DetourNavigator::AgentBounds& agentBounds, const osg::Vec3f& start, const osg::Vec3f& end) const
+    void RenderingManager::updateActorPath(const MWWorld::ConstPtr& actor, const std::deque<Misc::Vec3f>& path,
+        const DetourNavigator::AgentBounds& agentBounds, const Misc::Vec3f& start, const Misc::Vec3f& end) const
     {
         mActorsPaths->update(actor, path, agentBounds, start, end, mNavigator.getSettings());
     }
@@ -1252,7 +1255,7 @@ namespace MWRender
         mRecastMesh->update(mNavigator.getRecastMeshTiles(), mNavigator.getSettings());
     }
 
-    void RenderingManager::setActiveGrid(const osg::Vec4i& grid)
+    void RenderingManager::setActiveGrid(const Misc::Vec4i& grid)
     {
         mTerrain->setActiveGrid(grid);
     }
@@ -1261,7 +1264,7 @@ namespace MWRender
         if (!ptr.isInCell() || !ptr.getCell()->isExterior() || !mObjectPaging)
             return false;
         if (mObjectPaging->enableObject(type, ptr.getCellRef().getRefNum(), ptr.getCellRef().getPosition().asVec3(),
-                osg::Vec2i(ptr.getCell()->getCell()->getGridX(), ptr.getCell()->getCell()->getGridY()), enabled))
+                Misc::Vec2i(ptr.getCell()->getCell()->getGridX(), ptr.getCell()->getCell()->getGridY()), enabled))
         {
             mTerrain->rebuildViews();
             return true;
@@ -1276,7 +1279,7 @@ namespace MWRender
         if (!refnum.hasContentFile())
             return;
         if (mObjectPaging->blacklistObject(type, refnum, ptr.getCellRef().getPosition().asVec3(),
-                osg::Vec2i(ptr.getCell()->getCell()->getGridX(), ptr.getCell()->getCell()->getGridY())))
+                Misc::Vec2i(ptr.getCell()->getCell()->getGridX(), ptr.getCell()->getCell()->getGridY())))
             mTerrain->rebuildViews();
     }
     bool RenderingManager::pagingUnlockCache()
@@ -1288,7 +1291,7 @@ namespace MWRender
         }
         return false;
     }
-    void RenderingManager::getPagedRefnums(const osg::Vec4i& activeGrid, std::vector<ESM::RefNum>& out)
+    void RenderingManager::getPagedRefnums(const Misc::Vec4i& activeGrid, std::vector<ESM::RefNum>& out)
     {
         if (mObjectPaging)
             mObjectPaging->getPagedRefnums(activeGrid, out);

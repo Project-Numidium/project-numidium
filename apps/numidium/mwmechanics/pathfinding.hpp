@@ -2,11 +2,10 @@
 #define GAME_MWMECHANICS_PATHFINDING_H
 
 #include <cassert>
+#include <components/misc/vector.hpp>
 #include <deque>
 #include <iterator>
 #include <span>
-
-#include <osg/Vec3f>
 
 #include <components/detournavigator/areatype.hpp>
 #include <components/detournavigator/flags.hpp>
@@ -36,34 +35,35 @@ namespace MWMechanics
     template <class T>
     inline float distance(const T& lhs, const T& rhs)
     {
-        static_assert(std::is_same<T, osg::Vec2f>::value || std::is_same<T, osg::Vec3f>::value, "T is not a position");
+        static_assert(
+            std::is_same<T, Misc::Vec2f>::value || std::is_same<T, Misc::Vec3f>::value, "T is not a position");
         return (lhs - rhs).length();
     }
 
-    inline float distanceIgnoreZ(const osg::Vec3f& lhs, const osg::Vec3f& rhs)
+    inline float distanceIgnoreZ(const Misc::Vec3f& lhs, const Misc::Vec3f& rhs)
     {
-        return distance(osg::Vec2f(lhs.x(), lhs.y()), osg::Vec2f(rhs.x(), rhs.y()));
+        return distance(Misc::Vec2f(lhs.x(), lhs.y()), Misc::Vec2f(rhs.x(), rhs.y()));
     }
 
-    float getPathDistance(const MWWorld::Ptr& actor, const osg::Vec3f& lhs, const osg::Vec3f& rhs);
+    float getPathDistance(const MWWorld::Ptr& actor, const Misc::Vec3f& lhs, const Misc::Vec3f& rhs);
 
-    inline float getZAngleToDir(const osg::Vec3f& dir)
+    inline float getZAngleToDir(const Misc::Vec3f& dir)
     {
         return std::atan2(dir.x(), dir.y());
     }
 
-    inline float getXAngleToDir(const osg::Vec3f& dir)
+    inline float getXAngleToDir(const Misc::Vec3f& dir)
     {
         float dirLen = dir.length();
         return (dirLen != 0) ? -std::asin(dir.z() / dirLen) : 0;
     }
 
-    inline float getZAngleToPoint(const osg::Vec3f& origin, const osg::Vec3f& dest)
+    inline float getZAngleToPoint(const Misc::Vec3f& origin, const Misc::Vec3f& dest)
     {
         return getZAngleToDir(dest - origin);
     }
 
-    inline float getXAngleToPoint(const osg::Vec3f& origin, const osg::Vec3f& dest)
+    inline float getXAngleToPoint(const Misc::Vec3f& origin, const Misc::Vec3f& dest)
     {
         return getXAngleToDir(dest - origin);
     }
@@ -77,7 +77,7 @@ namespace MWMechanics
 
     // cast up-down ray with some offset from actor position to check for pits/obstacles on the way to target;
     // magnitude of pits/obstacles is defined by PATHFIND_Z_REACH
-    bool checkWayIsClear(const osg::Vec3f& from, const osg::Vec3f& to, float offsetXY);
+    bool checkWayIsClear(const Misc::Vec3f& from, const Misc::Vec3f& to, float offsetXY);
 
     enum class PathType
     {
@@ -106,25 +106,25 @@ namespace MWMechanics
             mCell = nullptr;
         }
 
-        void buildStraightPath(const osg::Vec3f& endPoint);
+        void buildStraightPath(const Misc::Vec3f& endPoint);
 
-        void buildPathByNavMesh(const MWWorld::ConstPtr& actor, const osg::Vec3f& startPoint,
-            const osg::Vec3f& endPoint, const DetourNavigator::AgentBounds& agentBounds,
+        void buildPathByNavMesh(const MWWorld::ConstPtr& actor, const Misc::Vec3f& startPoint,
+            const Misc::Vec3f& endPoint, const DetourNavigator::AgentBounds& agentBounds,
             const DetourNavigator::Flags flags, const DetourNavigator::AreaCosts& areaCosts, float endTolerance,
-            PathType pathType, std::span<const osg::Vec3f> checkpoints = {});
+            PathType pathType, std::span<const Misc::Vec3f> checkpoints = {});
 
-        void buildPath(const MWWorld::ConstPtr& actor, const osg::Vec3f& startPoint, const osg::Vec3f& endPoint,
+        void buildPath(const MWWorld::ConstPtr& actor, const Misc::Vec3f& startPoint, const Misc::Vec3f& endPoint,
             const PathgridGraph& pathgridGraph, const DetourNavigator::AgentBounds& agentBounds,
             const DetourNavigator::Flags flags, const DetourNavigator::AreaCosts& areaCosts, float endTolerance,
-            PathType pathType, std::span<const osg::Vec3f> checkpoints = {});
+            PathType pathType, std::span<const Misc::Vec3f> checkpoints = {});
 
-        void buildLimitedPath(const MWWorld::ConstPtr& actor, const osg::Vec3f& startPoint, const osg::Vec3f& endPoint,
-            const PathgridGraph& pathgridGraph, const DetourNavigator::AgentBounds& agentBounds,
-            const DetourNavigator::Flags flags, const DetourNavigator::AreaCosts& areaCosts, float endTolerance,
-            PathType pathType);
+        void buildLimitedPath(const MWWorld::ConstPtr& actor, const Misc::Vec3f& startPoint,
+            const Misc::Vec3f& endPoint, const PathgridGraph& pathgridGraph,
+            const DetourNavigator::AgentBounds& agentBounds, const DetourNavigator::Flags flags,
+            const DetourNavigator::AreaCosts& areaCosts, float endTolerance, PathType pathType);
 
         /// Remove front point if exist and within tolerance
-        void update(const osg::Vec3f& position, float pointTolerance, float destinationTolerance,
+        void update(const Misc::Vec3f& position, float pointTolerance, float destinationTolerance,
             UpdateFlags updateFlags, const DetourNavigator::AgentBounds& agentBounds, DetourNavigator::Flags pathFlags);
 
         bool checkPathCompleted() const { return mConstructed && mPath.empty(); }
@@ -138,11 +138,11 @@ namespace MWMechanics
 
         std::size_t getPathSize() const { return mPath.size(); }
 
-        const std::deque<osg::Vec3f>& getPath() const { return mPath; }
+        const std::deque<Misc::Vec3f>& getPath() const { return mPath; }
 
         const MWWorld::CellStore* getPathCell() const { return mCell; }
 
-        void addPointToPath(const osg::Vec3f& point)
+        void addPointToPath(const Misc::Vec3f& point)
         {
             mConstructed = true;
             mPath.push_back(point);
@@ -150,17 +150,17 @@ namespace MWMechanics
 
     private:
         bool mConstructed = false;
-        std::deque<osg::Vec3f> mPath;
+        std::deque<Misc::Vec3f> mPath;
         const MWWorld::CellStore* mCell = nullptr;
 
-        void buildPathByPathgridImpl(const osg::Vec3f& startPoint, const osg::Vec3f& endPoint,
-            const PathgridGraph& pathgridGraph, std::back_insert_iterator<std::deque<osg::Vec3f>> out);
+        void buildPathByPathgridImpl(const Misc::Vec3f& startPoint, const Misc::Vec3f& endPoint,
+            const PathgridGraph& pathgridGraph, std::back_insert_iterator<std::deque<Misc::Vec3f>> out);
 
         [[nodiscard]] DetourNavigator::Status buildPathByNavigatorImpl(const MWWorld::ConstPtr& actor,
-            const osg::Vec3f& startPoint, const osg::Vec3f& endPoint, const DetourNavigator::AgentBounds& agentBounds,
+            const Misc::Vec3f& startPoint, const Misc::Vec3f& endPoint, const DetourNavigator::AgentBounds& agentBounds,
             const DetourNavigator::Flags flags, const DetourNavigator::AreaCosts& areaCosts, float endTolerance,
-            PathType pathType, std::span<const osg::Vec3f> checkpoints,
-            std::back_insert_iterator<std::deque<osg::Vec3f>> out);
+            PathType pathType, std::span<const Misc::Vec3f> checkpoints,
+            std::back_insert_iterator<std::deque<Misc::Vec3f>> out);
     };
 }
 

@@ -1,4 +1,5 @@
 #include "obstacle.hpp"
+#include <components/misc/vector.hpp>
 
 #include <array>
 #include <span>
@@ -30,7 +31,7 @@ namespace MWMechanics
 
         GetNearbyDoorVisitor(const MWWorld::Ptr& actor, const float minDist)
             : mPos(actor.getRefData().getPosition().asVec3())
-            , mDir(actor.getRefData().getBaseNode()->getAttitude() * osg::Vec3f(0, 1, 0))
+            , mDir(actor.getRefData().getBaseNode()->getAttitude() * Misc::Vec3f(0, 1, 0))
             , mMinDist(minDist)
         {
             mPos.z() = 0;
@@ -50,10 +51,10 @@ namespace MWMechanics
             if (doorRot != 0)
                 return true;
 
-            osg::Vec3f doorPos(ref.mData.getPosition().asVec3());
+            Misc::Vec3f doorPos(ref.mData.getPosition().asVec3());
             doorPos.z() = 0;
 
-            osg::Vec3f actorToDoor = doorPos - mPos;
+            Misc::Vec3f actorToDoor = doorPos - mPos;
             // Door is not close enough
             if (actorToDoor.length2() > mMinDist * mMinDist)
                 return true;
@@ -62,7 +63,7 @@ namespace MWMechanics
             const float angle = std::acos(mDir * actorToDoor);
 
             // Allow 60 degrees angle between actor and door
-            if (angle < -osg::PI / 3 || angle > osg::PI / 3)
+            if (angle < -std::numbers::pi / 3 || angle > std::numbers::pi / 3)
                 return true;
 
             mResult = ptr;
@@ -70,7 +71,7 @@ namespace MWMechanics
         }
 
     private:
-        osg::Vec3f mPos, mDir;
+        Misc::Vec3f mPos, mDir;
         float mMinDist;
     };
 
@@ -81,8 +82,8 @@ namespace MWMechanics
         return visitor.mResult;
     }
 
-    void ObstacleCheck::update(
-        const MWWorld::Ptr& actor, const osg::Vec3f& destination, float duration, MWWorld::MovementDirectionFlags flags)
+    void ObstacleCheck::update(const MWWorld::Ptr& actor, const Misc::Vec3f& destination, float duration,
+        MWWorld::MovementDirectionFlags flags)
     {
         Navigation::Obstacle::update(actor.getRefData().getPosition().asVec3(), destination,
             actor.getClass().getCurrentSpeed(actor), duration,

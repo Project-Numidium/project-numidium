@@ -1,6 +1,8 @@
 #ifndef MWLUA_LUAMANAGERIMP_H
 #define MWLUA_LUAMANAGERIMP_H
 
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -62,15 +64,8 @@ namespace MWLua
         void loadPermanentStorage(const std::filesystem::path& userConfigPath);
         void savePermanentStorage(const std::filesystem::path& userConfigPath) override;
 
-        // \brief Executes lua handlers. Defaults to running in parallel with OSG Cull.
-        //
-        // The OSG Cull is expensive enough that we have "free" time to
-        // execute Lua by running it in parallel. The Cull also does
-        // not modify the game state, meaning we can safely read state from Lua
-        // despite the concurrency. Only modifying the parts of the game state
-        // that affect the scene graph is forbidden. Such modifications must
-        // be queued for execution in synchronizedUpdate().
-        // The parallelism can be turned off in the settings.
+        // Execute script handlers. Queue scene changes for synchronizedUpdate()
+        // so that rendering and scripting can safely share the current frame.
         void update();
 
         // \brief Performs one incremental garbage collection step.
@@ -107,10 +102,10 @@ namespace MWLua
         bool objectActivated(const MWWorld::Ptr& object, const MWWorld::Ptr& actor,
             ActivationSource source = ActivationSource::Simulation) override;
         void useItem(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, bool force) override;
-        void objectDropped(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const osg::Vec3f& position,
-            const osg::Quat& rotation) override;
-        void objectPlaced(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const osg::Vec3f& position,
-            const osg::Quat& rotation) override;
+        void objectDropped(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const Misc::Vec3f& position,
+            const Misc::Rotation& rotation) override;
+        void objectPlaced(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const Misc::Vec3f& position,
+            const Misc::Rotation& rotation) override;
         void animationTextKey(const MWWorld::Ptr& actor, const std::string& key) override;
         void playAnimation(const MWWorld::Ptr& actor, const std::string& groupname,
             const MWRender::AnimPriority& priority, int blendMask, bool autodisable, float speedmult,
@@ -123,7 +118,7 @@ namespace MWLua
         void jailTimeServed(const MWWorld::Ptr& actor, int days) override;
         void onHit(const MWWorld::Ptr& attacker, const MWWorld::Ptr& victim, const MWWorld::Ptr& weapon,
             const MWWorld::Ptr& ammo, int attackType, float attackStrength, float attackWindUp, float damage,
-            bool isHealth, const osg::Vec3f& hitPos, bool successful,
+            bool isHealth, const Misc::Vec3f& hitPos, bool successful,
             MWMechanics::DamageSourceType sourceType) override;
         void exteriorCreated(MWWorld::CellStore& cell) override
         {
@@ -139,7 +134,7 @@ namespace MWLua
             const std::vector<ESM::IndexedENAMstruct>& effects, bool ignoreReflect, bool ignoreSpellAbsorption,
             bool stackable, bool isReflect) override;
         void magicProjectileHit(ESM::RefId spellId, const MWWorld::Ptr& caster, ESM::RefNum item,
-            const MWWorld::Ptr& victim, const osg::Vec3f& position, const osg::Vec3f& normal) override;
+            const MWWorld::Ptr& victim, const Misc::Vec3f& position, const Misc::Vec3f& normal) override;
 
         MWBase::LuaManager::ActorControls* getActorControls(const MWWorld::Ptr&) const override;
 
@@ -153,8 +148,7 @@ namespace MWLua
         {
             mUIMessages.emplace_back(message, mode);
         }
-        // Some changes to the game world can not be done from the scripting thread (because it runs in parallel with
-        // OSG Cull), so we need to queue it and apply from the main thread.
+        // Apply world mutations on the main thread.
         void addAction(std::function<void()> action, std::string_view name = {});
         void addTeleportPlayerAction(std::function<void()> action);
 

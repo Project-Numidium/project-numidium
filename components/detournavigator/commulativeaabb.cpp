@@ -1,15 +1,15 @@
 #include "commulativeaabb.hpp"
-
+#include <components/misc/bounds.hpp>
 
 namespace DetourNavigator
 {
-    CommulativeAabb::CommulativeAabb(std::size_t lastChangeRevision, const osg::BoundingBoxd& aabb)
+    CommulativeAabb::CommulativeAabb(std::size_t lastChangeRevision, const Misc::Boundsd& aabb)
         : mLastChangeRevision(lastChangeRevision)
         , mAabb(aabb)
     {
     }
 
-    bool CommulativeAabb::update(std::size_t lastChangeRevision, const osg::BoundingBoxd& aabb)
+    bool CommulativeAabb::update(std::size_t lastChangeRevision, const Misc::Boundsd& aabb)
     {
         if (mLastChangeRevision != lastChangeRevision)
         {
@@ -17,7 +17,7 @@ namespace DetourNavigator
             mAabb = aabb;
             return true;
         }
-        const osg::BoundingBoxd currentAabb = mAabb;
+        const Misc::Boundsd currentAabb = mAabb;
         mAabb.expandBy(aabb);
         return currentAabb != mAabb;
     }

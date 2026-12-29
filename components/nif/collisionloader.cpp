@@ -1,6 +1,8 @@
 #include "collisionloader.hpp"
 #include "havokcollision.hpp"
+#include <components/misc/vector.hpp>
 #include <memory>
+#include <span>
 
 #include <cassert>
 #include <sstream>
@@ -30,9 +32,9 @@ namespace
 
 namespace Nif
 {
-    osg::Vec3f extractCollisionScale(glm::mat4& matrix)
+    Misc::Vec3f extractCollisionScale(glm::mat4& matrix)
     {
-        osg::Vec3f scale;
+        Misc::Vec3f scale;
         for (int row = 0; row < 3; ++row)
         {
             const double length = glm::length(glm::dvec3(matrix[0][row], matrix[1][row], matrix[2][row]));
@@ -121,7 +123,8 @@ namespace Nif
         if (Misc::StringUtils::ciEqual(node.mName, "Bounding Box"))
         {
             if (node.mBounds.mType == Nif::BoundingVolume::Type::BOX_BV
-                && std::ranges::all_of(node.mBounds.mBox.mExtents._v, [](float extent) { return extent > 0.f; }))
+                && std::ranges::all_of(
+                    std::span(node.mBounds.mBox.mExtents.ptr(), 3), [](float extent) { return extent > 0.f; }))
             {
                 mShape->mCollisionBox.mExtents = node.mBounds.mBox.mExtents;
                 mShape->mCollisionBox.mCenter = node.mBounds.mBox.mCenter;

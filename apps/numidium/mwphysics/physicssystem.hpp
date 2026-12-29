@@ -3,18 +3,16 @@
 
 #include <algorithm>
 #include <array>
+#include <components/misc/bounds.hpp>
+#include <components/misc/rotation.hpp>
+#include <components/render/debuggeometry.hpp>
 #include <functional>
-#include <array>
 #include <map>
 #include <memory>
 #include <optional>
 #include <span>
 #include <unordered_map>
 #include <variant>
-
-#include <osg/BoundingBox>
-#include <osg/Group>
-#include <osg/Quat>
 
 #include <components/misc/framestats.hpp>
 #include <components/vfs/pathutil.hpp>
@@ -58,8 +56,8 @@ namespace MWPhysics
     struct ContactPoint
     {
         MWWorld::Ptr mObject;
-        osg::Vec3f mPoint;
-        osg::Vec3f mNormal;
+        Misc::Vec3f mPoint;
+        Misc::Vec3f mNormal;
     };
 
     struct LOSRequest
@@ -77,8 +75,8 @@ namespace MWPhysics
     {
         ActorFrameData(bool grounded, bool flying, float swimLevel);
         ActorFrameData(Actor& actor, bool inert, bool waterCollision, float slowFall, float waterlevel, bool isPlayer);
-        osg::Vec3f mPosition;
-        osg::Vec3f mInertia;
+        Misc::Vec3f mPosition;
+        Misc::Vec3f mInertia;
         const PtrHolder* mOwner = nullptr;
         const WorkerQueries<PtrHolder>* mStep = nullptr;
         Physics::BodyHandle mStandingPlacement{};
@@ -88,9 +86,9 @@ namespace MWPhysics
         const bool mInert;
         const float mSwimLevel;
         const float mSlowFall;
-        osg::Vec2f mRotation;
-        osg::Vec3f mMovement;
-        osg::Vec3f mLastStuckPosition;
+        Misc::Vec2f mRotation;
+        Misc::Vec3f mMovement;
+        Misc::Vec3f mLastStuckPosition;
         const float mWaterlevel;
         const float mHalfExtentsZ;
         float mOldHeight;
@@ -106,8 +104,8 @@ namespace MWPhysics
     struct ProjectileFrameData
     {
         explicit ProjectileFrameData(Projectile& projectile);
-        osg::Vec3f mPosition;
-        osg::Vec3f mMovement;
+        Misc::Vec3f mPosition;
+        Misc::Vec3f mMovement;
         Projectile* mProjectile;
         const WorkerQueries<PtrHolder>* mStep = nullptr;
     };
@@ -115,9 +113,9 @@ namespace MWPhysics
     struct WorldFrameData
     {
         WorldFrameData();
-        explicit WorldFrameData(osg::Vec3f direction);
+        explicit WorldFrameData(Misc::Vec3f direction);
         bool mIsInStorm;
-        osg::Vec3f mStormDirection;
+        Misc::Vec3f mStormDirection;
     };
 
     template <class Ptr, class FrameData>
@@ -149,7 +147,7 @@ namespace MWPhysics
     class PhysicsSystem : public RayCastingInterface
     {
     public:
-        PhysicsSystem(Resource::ResourceSystem* resourceSystem, osg::Group* debugRoot,
+        PhysicsSystem(Resource::ResourceSystem* resourceSystem, std::shared_ptr<Render::DebugOverlay> debugRoot,
             GetNodeTransformRelativeToBase getNodeTransformRelativeToBase);
         virtual ~PhysicsSystem();
 
@@ -159,12 +157,12 @@ namespace MWPhysics
         void setWaterHeight(float height);
         void disableWater();
 
-        void addObject(const MWWorld::Ptr& ptr, VFS::Path::NormalizedView mesh, osg::Quat rotation,
+        void addObject(const MWWorld::Ptr& ptr, VFS::Path::NormalizedView mesh, Misc::Rotation rotation,
             int collisionType = CollisionType_World);
         void addActor(const MWWorld::Ptr& ptr, VFS::Path::NormalizedView mesh);
 
-        int addProjectile(
-            const MWWorld::Ptr& caster, const osg::Vec3f& position, VFS::Path::NormalizedView mesh, bool computeRadius);
+        int addProjectile(const MWWorld::Ptr& caster, const Misc::Vec3f& position, VFS::Path::NormalizedView mesh,
+            bool computeRadius);
         void setCaster(int projectileId, const MWWorld::Ptr& caster);
         void removeProjectile(const int projectileId);
 
@@ -182,7 +180,7 @@ namespace MWPhysics
         void remove(const MWWorld::Ptr& ptr);
 
         void updateScale(const MWWorld::Ptr& ptr);
-        void updateRotation(const MWWorld::Ptr& ptr, osg::Quat rotate, bool immediate = false);
+        void updateRotation(const MWWorld::Ptr& ptr, Misc::Rotation rotate, bool immediate = false);
         void updatePosition(const MWWorld::Ptr& ptr);
 
         void addHeightField(const float* heights, int x, int y, int size, int verts, float minH, float maxH,
@@ -206,11 +204,11 @@ namespace MWPhysics
             int collisionMask) const; ///< get handles this object collides with
         std::vector<ContactPoint> getCollisionsPoints(
             const MWWorld::ConstPtr& ptr, int collisionGroup, int collisionMask) const;
-        osg::Vec3f traceDown(const MWWorld::Ptr& ptr, const osg::Vec3f& position, float maxHeight);
+        Misc::Vec3f traceDown(const MWWorld::Ptr& ptr, const Misc::Vec3f& position, float maxHeight);
 
         /// @param ignore Optional, a list of Ptr to ignore in the list of results. targets are actors to filter for,
         /// ignoring all other actors.
-        RayCastingResult castRay(const osg::Vec3f& from, const osg::Vec3f& to,
+        RayCastingResult castRay(const Misc::Vec3f& from, const Misc::Vec3f& to,
             const std::vector<MWWorld::ConstPtr>& ignore = {}, const std::vector<MWWorld::Ptr>& targets = {},
             int mask = CollisionType_Default, int group = 0xff) const override;
         std::optional<Physics::Hit> castWorld(const Physics::Query& query) const override;
@@ -218,7 +216,7 @@ namespace MWPhysics
             const Physics::Query& query, int mask, const ObjectFilter& filter, MWWorld::Ptr& object) const override;
         using RayCastingInterface::castRay;
 
-        RayCastingResult castSphere(const osg::Vec3f& from, const osg::Vec3f& to, float radius,
+        RayCastingResult castSphere(const Misc::Vec3f& from, const Misc::Vec3f& to, float radius,
             int mask = CollisionType_Default, int group = 0xff) const override;
 
         /// Return true if actor1 can see actor2.
@@ -229,29 +227,29 @@ namespace MWPhysics
         bool canMoveToWaterSurface(const MWWorld::ConstPtr& actor, const float waterlevel);
 
         /// Get physical half extents (scaled) of the given actor.
-        osg::Vec3f getHalfExtents(const MWWorld::ConstPtr& actor) const;
+        Misc::Vec3f getHalfExtents(const MWWorld::ConstPtr& actor) const;
 
         /// Get physical half extents (not scaled) of the given actor.
-        osg::Vec3f getOriginalHalfExtents(const MWWorld::ConstPtr& actor) const;
+        Misc::Vec3f getOriginalHalfExtents(const MWWorld::ConstPtr& actor) const;
 
         /// @see MWPhysics::Actor::getRenderingHalfExtents
-        osg::Vec3f getRenderingHalfExtents(const MWWorld::ConstPtr& actor) const;
+        Misc::Vec3f getRenderingHalfExtents(const MWWorld::ConstPtr& actor) const;
 
         /// Get the position of the collision shape for the actor. Use together with getHalfExtents() to get the
         /// collision bounds in world space.
         /// @note The collision shape's origin is in its center, so the position returned can be described as center of
         /// the actor collision box in world space.
-        osg::Vec3f getCollisionObjectPosition(const MWWorld::ConstPtr& actor) const;
+        Misc::Vec3f getCollisionObjectPosition(const MWWorld::ConstPtr& actor) const;
 
         /// Get the configured duration of a single physics step in seconds.
         float getPhysicsDt() const { return mPhysicsDt; }
 
         /// Get bounding box in world space of the given object.
-        osg::BoundingBox getBoundingBox(const MWWorld::ConstPtr& object) const;
+        Misc::Boundsf getBoundingBox(const MWWorld::ConstPtr& object) const;
 
         /// Queues velocity movement for a Ptr. If a Ptr is already queued, its velocity will
         /// be overwritten. Valid until the next call to stepSimulation
-        void queueObjectMovement(const MWWorld::Ptr& ptr, const osg::Vec3f& velocity);
+        void queueObjectMovement(const MWWorld::Ptr& ptr, const Misc::Vec3f& velocity);
 
         /// Clear the queued movements list without applying.
         void clearQueuedMovement();
@@ -287,10 +285,10 @@ namespace MWPhysics
         }
 
         bool isAreaOccupiedByOtherActor(
-            const MWWorld::LiveCellRefBase* actor, const osg::Vec3f& position, float radius) const;
+            const MWWorld::LiveCellRefBase* actor, const Misc::Vec3f& position, float radius) const;
 
         void reportStats(unsigned int frameNumber, Misc::FrameStats& stats) const;
-        void reportCollision(const osg::Vec3f& position, const osg::Vec3f& normal);
+        void reportCollision(const Misc::Vec3f& position, const Misc::Vec3f& normal);
 
         float mPhysicsDt;
 
@@ -336,7 +334,7 @@ namespace MWPhysics
 
         std::size_t mSimulationsCounter = 0;
         std::array<std::vector<Simulation>, 2> mSimulations;
-        std::vector<std::pair<MWWorld::Ptr, osg::Vec3f>> mActorsPositions;
+        std::vector<std::pair<MWWorld::Ptr, Misc::Vec3f>> mActorsPositions;
 
         PhysicsSystem(const PhysicsSystem&);
         PhysicsSystem& operator=(const PhysicsSystem&);

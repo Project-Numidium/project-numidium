@@ -13,7 +13,6 @@
 #include <cmath>
 #include <iterator>
 #include <memory>
-#include <osg/Vec4ub>
 #include <stdexcept>
 #include <stdlib.h>
 #include <string>
@@ -161,7 +160,7 @@ namespace CSVRender
             || getHeightDifferenceToDown(col, row, heightData) >= heightWarningLimit;
     }
 
-    void TerrainStorage::adjustColor(int col, int row, const ESM::LandData* heightData, osg::Vec4ub& color) const
+    void TerrainStorage::adjustColor(int col, int row, const ESM::LandData* heightData, Misc::Vec4ub& color) const
     {
         if (!heightData)
             return;

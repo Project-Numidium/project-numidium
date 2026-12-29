@@ -127,7 +127,7 @@ namespace MyGUIPlatform
         Batch batch;
         batch.mVertexCount = count;
         batch.mVertices = static_cast<VertexBuffer*>(buffer)->vertices();
-        if (auto* source = static_cast<OSGTexture*>(texture))
+        if (auto* source = static_cast<GuiTexture*>(texture))
         {
             batch.mTexture = source->getTexture();
             batch.mStream = source->getStream();
@@ -189,7 +189,7 @@ namespace MyGUIPlatform
 
     MyGUI::ITexture* RenderManager::createTexture(const std::string& name)
     {
-        const auto it = mTextures.insert_or_assign(name, OSGTexture(name, mImageManager)).first;
+        const auto it = mTextures.insert_or_assign(name, GuiTexture(name, mImageManager)).first;
         return &it->second;
     }
 

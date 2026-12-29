@@ -1,5 +1,6 @@
 #include "windowmanagerimp.hpp"
-#include <components/sceneutil/textureimage.hpp>
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 #include <components/sceneutil/frameloop.hpp>
 
 #include <algorithm>
@@ -8,8 +9,6 @@
 #include <filesystem>
 #include <thread>
 
-#include <osg/Image>
-#include <osg/ref_ptr>
 
 #include <MyGUI_ClipboardManager.h>
 #include <MyGUI_FactoryManager.h>
@@ -869,10 +868,10 @@ namespace MWGui
 
         MWWorld::ConstPtr player = MWMechanics::getPlayer();
 
-        osg::Vec3f playerPosition = player.getRefData().getPosition().asVec3();
-        osg::Quat playerOrientation(-player.getRefData().getPosition().rot[2], osg::Vec3(0, 0, 1));
+        Misc::Vec3f playerPosition = player.getRefData().getPosition().asVec3();
+        Misc::Rotation playerOrientation(-player.getRefData().getPosition().rot[2], Misc::Vec3f(0, 0, 1));
 
-        osg::Vec3f playerdirection;
+        Misc::Vec3f playerdirection;
         int x, y;
         float u, v;
         mLocalMapRender->updatePlayer(playerPosition, playerOrientation, u, v, x, y, playerdirection);
@@ -1111,7 +1110,7 @@ namespace MWGui
         mLocalMapRender->requestMap(cell);
         auto& world = *MWBase::Environment::get().getWorld();
         const auto* cellCommon = cell->getCell();
-        osg::Vec3f worldPos;
+        Misc::Vec3f worldPos;
         if (!cellCommon->isExterior() && world.findInteriorPositionInWorldSpace(cell, worldPos))
             world.getPlayer().setLastKnownExteriorPosition(worldPos);
         setActiveMap(*cellCommon);
@@ -1765,13 +1764,13 @@ namespace MWGui
     void WindowManager::createLuaCursor(const std::string& name, const std::string& path, int width, int height,
         int hotspotX, int hotspotY, double rotation)
     {
-        osg::ref_ptr<osg::Image> image = SceneUtil::textureImage(mResourceSystem->getImageManager()->getImage(VFS::Path::Normalized(path)));
-        if (!image.valid())
+        auto image = mResourceSystem->getImageManager()->getImage(VFS::Path::Normalized(path));
+        if (!image)
         {
             Log(Debug::Warning) << "Failed to load Lua cursor texture: " << path;
             return;
         }
-        mCursorManager->createCursor(name, rotation, image, hotspotX, hotspotY, width, height);
+        mCursorManager->createCursor(name, rotation, *image, hotspotX, hotspotY, width, height);
     }
 
     void WindowManager::removeLuaCursor(const std::string& name)
@@ -2336,9 +2335,9 @@ namespace MWGui
 
             const VFS::Path::Normalized path(imgSetPointer->getImageSet()->getIndexInfo(0, 0).texture);
 
-            osg::ref_ptr<osg::Image> image = SceneUtil::textureImage(mResourceSystem->getImageManager()->getImage(path));
+            auto image = mResourceSystem->getImageManager()->getImage(path);
 
-            if (image.valid())
+            if (image)
             {
                 // scale the cursor to the interface scaling factor
                 const float guiUiScale = Settings::gui().mScalingFactor;
@@ -2354,7 +2353,7 @@ namespace MWGui
                 int rotation = imgSetPointer->getRotation();
 
                 mCursorManager->createCursor(
-                    imgSetPointer->getResourceName(), rotation, image, hotspotX, hotspotY, width, height);
+                    imgSetPointer->getResourceName(), rotation, *image, hotspotX, hotspotY, width, height);
             }
         }
     }

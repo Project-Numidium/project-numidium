@@ -1,4 +1,6 @@
 #include "renderservice.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 
 #include "../../../mwrender/effectmanager.hpp"
 #include <components/sceneutil/placement.hpp>
@@ -62,7 +64,7 @@ namespace LuaV2
             return path.value().starts_with("meshes/") ? path : Misc::ResourceHelpers::correctMeshPath(path);
         }
 
-        osg::Vec3f vector(lua_State* lua, int index, double limit = 1e8)
+        Misc::Vec3f vector(lua_State* lua, int index, double limit = 1e8)
         {
             const auto point = Math::readPoint(lua, index, limit);
             return { point.mX, point.mY, point.mZ };
@@ -93,10 +95,10 @@ namespace LuaV2
             const double roll = lua_isnoneornil(lua, 5) ? 0 : Math::number(lua, 5);
             if (direction.normalize() > 0)
             {
-                osg::Quat rotation;
-                const osg::Vec3f forward(0, 1, 0);
-                rotation.makeRotate(forward, direction);
-                value.mVisual->mRoot->setAttitude(osg::Quat(roll, forward) * rotation);
+                Misc::Rotation rotation;
+                const Misc::Vec3f forward(0, 1, 0);
+                rotation = Misc::Rotation::between(forward, direction);
+                value.mVisual->mRoot->setAttitude(Misc::Rotation(roll, forward) * rotation);
             }
             value.mVisual->mRoot->setPosition(position);
             value.mVisual->sample(age, static_cast<float>(age));
@@ -108,7 +110,7 @@ namespace LuaV2
         int setGlow(lua_State* lua)
         {
             auto& value = model(lua);
-            value.mVisual->glow(osg::Vec4f(vector(lua, 2, 1), 1.f));
+            value.mVisual->glow(Misc::Vec4f(vector(lua, 2, 1), 1.f));
             return 0;
         }
 
@@ -116,7 +118,7 @@ namespace LuaV2
         {
             auto& value = model(lua);
             const auto radius = std::clamp(Math::number(lua, 3), 0., 1e5);
-            value.mVisual->light(osg::Vec4f(vector(lua, 2, 1), 1.f), static_cast<float>(radius));
+            value.mVisual->light(Misc::Vec4f(vector(lua, 2, 1), 1.f), static_cast<float>(radius));
             return 0;
         }
 
@@ -125,7 +127,7 @@ namespace LuaV2
             auto& value = model(lua);
             const auto id = ESM::RefId::deserializeText(checkString(lua, 2));
             if (auto* sound = MWBase::Environment::get().getSoundManager()->playSound3D(
-                    osg::Vec3f(value.mVisual->mRoot->getPosition()), id, 1, 1, MWSound::Type::Sfx,
+                    Misc::Vec3f(value.mVisual->mRoot->getPosition()), id, 1, 1, MWSound::Type::Sfx,
                     MWSound::PlayMode::Loop))
                 value.mSounds.push_back(sound);
             return 0;

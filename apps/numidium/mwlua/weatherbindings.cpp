@@ -1,9 +1,9 @@
 #include "weatherbindings.hpp"
+#include <components/misc/vector.hpp>
 
 #include <format>
 #include <type_traits>
 
-#include <osg/Vec4f>
 
 #include <components/esm3/loadregn.hpp>
 #include <components/lua/util.hpp>
@@ -262,7 +262,7 @@ namespace MWLua
                 LuaUtil::pushMathValue(lua, Misc::Convert::toGlm(weather.*Member));
             },
                 [](lua_State* lua, auto& value, int index) {
-                    const auto vector = Misc::Convert::toOsg(readVector(lua, index));
+                    const auto vector = Misc::Convert::fromGlm(readVector(lua, index));
                     if constexpr (Writable)
                         value.find().*Member = vector;
                     else
@@ -372,7 +372,7 @@ namespace MWLua
             addInterpolator<&Weather::mLandFogDepth>(record, "landFogDepth");
             record.finish();
             addInterpolatorType<float, Writable>(lua, "TimeOfDayInterpolatorFloat");
-            addInterpolatorType<osg::Vec4f, Writable>(lua, "TimeOfDayInterpolatorColor");
+            addInterpolatorType<Misc::Vec4f, Writable>(lua, "TimeOfDayInterpolatorColor");
         }
     }
 
@@ -423,7 +423,7 @@ namespace MWLua
         Native::bind(lua, "getCurrentSunLightDirection",
             overloadForActiveCell(
                 []() -> std::optional<glm::vec4> {
-                    osg::Vec4f sunPos = MWBase::Environment::get().getWorld()->getSunLightPosition();
+                    Misc::Vec4f sunPos = MWBase::Environment::get().getWorld()->getSunLightPosition();
                     sunPos.normalize();
                     return Misc::Convert::toGlm(-sunPos);
                 },
@@ -481,7 +481,7 @@ namespace MWLua
             throw std::runtime_error("cloudsMaximumPercent must be greater than 0");
         draft.assign("isStorm", weather.mIsStorm);
         draft.withField("stormDirection", [&](lua_State* state, int field) {
-            weather.mStormDirection = Misc::Convert::toOsg(readVector(state, field));
+            weather.mStormDirection = Misc::Convert::fromGlm(readVector(state, field));
         });
         draft.assign("glareView", weather.mGlareView);
         draft.assign("rainSpeed", weather.mRainSpeed);
@@ -519,7 +519,7 @@ namespace MWLua
         draft.assign("thunderThreshold", weather.mThunderThreshold);
         draft.assign("flashDecrement", weather.mFlashDecrement);
         draft.withField("stormParticleRotation", [&](lua_State* state, int field) {
-            weather.mStormParticleRotation = Misc::Convert::toOsg(readVector(state, field));
+            weather.mStormParticleRotation = Misc::Convert::fromGlm(readVector(state, field));
         });
         draft.assign("hasRipples", weather.mRipplesEnabled);
         draft.assign("canUseTorches", weather.mUseTorches);

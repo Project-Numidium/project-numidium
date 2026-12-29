@@ -10,10 +10,7 @@
 struct SDL_Cursor;
 struct SDL_Surface;
 
-namespace osg
-{
-    class Image;
-}
+#include <components/render/texture.hpp>
 
 namespace SDLUtil
 {
@@ -30,13 +27,13 @@ namespace SDLUtil
         ///        name of the cursor we changed to ("arrow", "ibeam", etc)
         virtual void cursorChanged(std::string_view name);
 
-        virtual void createCursor(std::string_view name, double rotDegrees, osg::Image* image, int hotspotX,
+        virtual void createCursor(std::string_view name, double rotDegrees, const Render::Texture& image, int hotspotX,
             int hotspotY, int cursorWidth, int cursorHeight);
         virtual void removeCursor(std::string_view name);
 
     private:
-        void _createCursorFromResource(std::string_view name, double rotDegrees, osg::Image* image, int hotspotX,
-            int hotspotY, int cursorWidth, int cursorHeight);
+        void _createCursorFromResource(std::string_view name, double rotDegrees, const Render::Texture& image,
+            int hotspotX, int hotspotY, int cursorWidth, int cursorHeight);
         void _putPixel(SDL_Surface* surface, int x, int y, Uint32 pixel);
 
         void _setGUICursor(std::string_view name);

@@ -4,10 +4,8 @@
 #include <string>
 #include <unordered_set>
 
-#include <components/sceneutil/depth.hpp>
 #include <components/settings/values.hpp>
 #include <components/version/version.hpp>
-#include <osg/Shader>
 
 #include "technique.hpp"
 #include "uniforms.hpp"
@@ -256,8 +254,7 @@ float omw_EstimateFogCoverageFromUV(vec2 uv)
                   { "@builtinSampler", "sampler2D" }, { "@profile", technique.getGLSLProfile() },
                   { "@extensions", extBlock.str() }, { "@uboStruct", Uniforms::definition() },
                   { "@ubo", mUBO ? "1" : "0" }, { "@normals", technique.getNormals() ? "1" : "0" },
-                  { "@reverseZ", SceneUtil::AutoDepth::isReversed() ? "1" : "0" },
-                  { "@radialFog", Settings::fog().mRadialFog ? "1" : "0" },
+                  { "@reverseZ", "1" }, { "@radialFog", Settings::fog().mRadialFog ? "1" : "0" },
                   { "@exponentialFog", Settings::fog().mExponentialFog ? "1" : "0" },
                   { "@hdr", technique.getHDR() ? "1" : "0" }, { "@in", mLegacyGLSL ? "varying" : "in" },
                   { "@out", mLegacyGLSL ? "varying" : "out" }, { "@position", "gl_Position" },
@@ -290,9 +287,9 @@ float omw_EstimateFogCoverageFromUV(vec2 uv)
 
     void Pass::dirty()
     {
-        mVertex = nullptr;
-        mFragment = nullptr;
-        mCompute = nullptr;
+        mVertex.reset();
+        mFragment.reset();
+        mCompute.reset();
         mCompiled = false;
     }
 
@@ -306,18 +303,14 @@ float omw_EstimateFogCoverageFromUV(vec2 uv)
         if (mType == Type::Pixel)
         {
             if (!mVertex)
-                mVertex = new osg::Shader(osg::Shader::VERTEX, s_DefaultVertex);
+                mVertex = s_DefaultVertex;
 
-            mVertex->setShaderSource(getPassHeader(technique, preamble).append(mVertex->getShaderSource()));
-            mFragment->setShaderSource(getPassHeader(technique, preamble, true).append(mFragment->getShaderSource()));
-
-            mVertex->setName(mName);
-            mFragment->setName(mName);
+            mVertex = getPassHeader(technique, preamble).append(*mVertex);
+            mFragment = getPassHeader(technique, preamble, true).append(*mFragment);
         }
         else if (mType == Type::Compute)
         {
-            mCompute->setShaderSource(getPassHeader(technique, preamble).append(mCompute->getShaderSource()));
-            mCompute->setName(mName);
+            mCompute = getPassHeader(technique, preamble).append(*mCompute);
         }
 
         mCompiled = true;

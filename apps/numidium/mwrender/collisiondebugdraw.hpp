@@ -2,19 +2,12 @@
 #define NUMIDIUM_MWRENDER_COLLISIONDEBUGDRAW_H
 
 #include <chrono>
+#include <components/misc/vector.hpp>
 #include <vector>
 
-#include <osg/Array>
-#include <osg/PrimitiveSet>
-#include <osg/ref_ptr>
-
-#include <optional>
 #include <components/physics/worldqueries.hpp>
-namespace osg
-{
-    class Group;
-    class Geometry;
-}
+#include <components/render/debuggeometry.hpp>
+#include <optional>
 
 namespace MWRender
 {
@@ -24,10 +17,10 @@ namespace MWRender
     private:
         struct CollisionView
         {
-            osg::Vec3f mOrig;
-            osg::Vec3f mEnd;
+            Misc::Vec3f mOrig;
+            Misc::Vec3f mEnd;
             std::chrono::time_point<std::chrono::steady_clock> mCreated;
-            CollisionView(osg::Vec3f orig, osg::Vec3f normal)
+            CollisionView(Misc::Vec3f orig, Misc::Vec3f normal)
                 : mOrig(orig)
                 , mEnd(orig + normal * 20)
                 , mCreated(std::chrono::steady_clock::now())
@@ -36,25 +29,16 @@ namespace MWRender
         };
         std::vector<CollisionView> mCollisionViews;
 
-        osg::ref_ptr<osg::Group> mParentNode;
-        osg::ref_ptr<osg::Geometry> mLinesGeometry;
-        osg::ref_ptr<osg::Geometry> mTrisGeometry;
-        osg::ref_ptr<osg::Vec3Array> mLinesVertices;
-        osg::ref_ptr<osg::Vec3Array> mTrisVertices;
-        osg::ref_ptr<osg::Vec4Array> mLinesColors;
-        osg::ref_ptr<osg::DrawArrays> mLinesDrawArrays;
-        osg::ref_ptr<osg::DrawArrays> mTrisDrawArrays;
-        bool mDebugOn = false;
-        void createGeometry();
-        void destroyGeometry();
+        std::shared_ptr<Render::DebugOverlay> mOverlay;
+        std::shared_ptr<Render::DebugGeometry> mBatch;
         void showCollisions();
 
     public:
-        explicit DebugDrawer(osg::ref_ptr<osg::Group> parentNode);
+        explicit DebugDrawer(std::shared_ptr<Render::DebugOverlay> overlay);
         ~DebugDrawer();
         void setDebugMode(bool enabled);
         void draw(const Physics::WorldQueries& world, std::optional<float> water);
-        void contact(osg::Vec3f point, osg::Vec3f normal) { mCollisionViews.emplace_back(point, normal); }
+        void contact(Misc::Vec3f point, Misc::Vec3f normal) { mCollisionViews.emplace_back(point, normal); }
     };
 }
 #endif

@@ -4,6 +4,7 @@
 #include "base.hpp"
 #include "niftypes.hpp"
 #include "property.hpp"
+#include <components/misc/vector.hpp>
 
 namespace Nif
 {
@@ -97,8 +98,8 @@ namespace Nif
 
     struct NiParticleInfo
     {
-        osg::Vec3f mVelocity;
-        osg::Vec3f mRotationAxis;
+        Misc::Vec3f mVelocity;
+        Misc::Vec3f mRotationAxis;
         float mAge;
         float mLifespan;
         float mLastUpdate;
@@ -129,8 +130,8 @@ namespace Nif
         float mDeclinationVariation;
         float mPlanarAngle;
         float mPlanarAngleVariation;
-        osg::Vec3f mInitialNormal;
-        osg::Vec4f mInitialColor;
+        Misc::Vec3f mInitialNormal;
+        Misc::Vec4f mInitialColor;
         float mInitialSize;
         float mEmitStartTime;
         float mEmitStopTime;
@@ -139,7 +140,7 @@ namespace Nif
         float mLifetime;
         float mLifetimeVariation;
         uint16_t mEmitFlags{ 0 };
-        osg::Vec3f mEmitterDimensions;
+        Misc::Vec3f mEmitterDimensions;
         NiAVObjectPtr mEmitter;
         uint16_t mNumSpawnGenerations;
         float mPercentageSpawned;
@@ -462,11 +463,11 @@ namespace Nif
         void post(Reader& nif) override { mData.post(nif); }
     };
 
-    using NiPoint3Interpolator = TypedNiInterpolator<osg::Vec3f, NiPosDataPtr>;
+    using NiPoint3Interpolator = TypedNiInterpolator<Misc::Vec3f, NiPosDataPtr>;
     using NiBoolInterpolator = TypedNiInterpolator<bool, NiBoolDataPtr>;
     using NiFloatInterpolator = TypedNiInterpolator<float, NiFloatDataPtr>;
     using NiTransformInterpolator = TypedNiInterpolator<NiQuatTransform, NiKeyframeDataPtr>;
-    using NiColorInterpolator = TypedNiInterpolator<osg::Vec4f, NiColorDataPtr>;
+    using NiColorInterpolator = TypedNiInterpolator<Misc::Vec4f, NiColorDataPtr>;
 
     struct NiPathInterpolator : public NiInterpolator
     {
@@ -563,7 +564,7 @@ namespace Nif
 
     using NiBlendBoolInterpolator = TypedNiBlendInterpolator<uint8_t>;
     using NiBlendFloatInterpolator = TypedNiBlendInterpolator<float>;
-    using NiBlendPoint3Interpolator = TypedNiBlendInterpolator<osg::Vec3f>;
+    using NiBlendPoint3Interpolator = TypedNiBlendInterpolator<Misc::Vec3f>;
     using NiBlendTransformInterpolator = TypedNiBlendInterpolator<NiQuatTransform>;
 
     // Abstract
@@ -598,7 +599,7 @@ namespace Nif
     // Abstract
     struct NiBSplinePoint3Interpolator : public NiBSplineInterpolator
     {
-        osg::Vec3f mValue;
+        Misc::Vec3f mValue;
         uint32_t mHandle;
 
         void read(NIFStream* nif) override;

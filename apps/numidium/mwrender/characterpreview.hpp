@@ -1,11 +1,12 @@
 #ifndef MWRENDER_CHARACTERPREVIEW_H
 #define MWRENDER_CHARACTERPREVIEW_H
 
+#include <components/misc/vector.hpp>
+#include <components/render/uitexture.hpp>
 #include <memory>
 #include <optional>
 
 #include <components/sceneutil/placement.hpp>
-#include <osg/Vec4f>
 
 #include <components/esm3/loadnpc.hpp>
 #include <components/render/rig.hpp>
@@ -16,10 +17,6 @@
 
 #include "../mwworld/ptr.hpp"
 
-namespace osg
-{
-    class Texture2D;
-}
 
 namespace MyGUI
 {
@@ -34,13 +31,13 @@ namespace MWRender
 
     struct ViewSettings
     {
-        osg::Vec3f mPosition{ 0, 100, 0 };
-        osg::Vec3f mTarget{ 0, 0, 0 };
-        osg::Vec3f mUp{ 0, 0, 1 };
-        osg::Vec4f mBackground{ 0, 0, 0, 0 };
-        osg::Vec4f mAmbient{ 0.5f, 0.5f, 0.5f, 1 };
-        osg::Vec4f mDiffuse{ 0.8f, 0.8f, 0.8f, 1 };
-        osg::Vec3f mDirection{ 0, 1, 1 };
+        Misc::Vec3f mPosition{ 0, 100, 0 };
+        Misc::Vec3f mTarget{ 0, 0, 0 };
+        Misc::Vec3f mUp{ 0, 0, 1 };
+        Misc::Vec4f mBackground{ 0, 0, 0, 0 };
+        Misc::Vec4f mAmbient{ 0.5f, 0.5f, 0.5f, 1 };
+        Misc::Vec4f mDiffuse{ 0.8f, 0.8f, 0.8f, 1 };
+        Misc::Vec3f mDirection{ 0, 1, 1 };
         float mFov = 45;
         float mNear = 1;
         float mFar = 10000;
@@ -56,14 +53,14 @@ namespace MWRender
         unsigned mWidth, mHeight;
     };
 
-    std::optional<PreviewView> describePreview(osg::Texture2D& texture);
+    std::optional<PreviewView> describePreview(const Render::UiTexture& texture);
 
     struct SceneHit
     {
         Render::SceneIndex mAttachment;
         std::vector<const SceneUtil::Placement*> mPath;
-        osg::Vec3f mPosition;
-        osg::Vec3f mNormal;
+        Misc::Vec3f mPosition;
+        Misc::Vec3f mNormal;
     };
 
     class PreviewScene
@@ -97,7 +94,7 @@ namespace MWRender
     {
     public:
         CharacterPreview(Resource::ResourceSystem* resourceSystem, const MWWorld::Ptr& character, int sizeX, int sizeY,
-            const osg::Vec3f& position, const osg::Vec3f& lookAt);
+            const Misc::Vec3f& position, const Misc::Vec3f& lookAt);
         ~CharacterPreview() override;
         void rebuild();
         void attachTo(const SceneUtil::PlacementPtr& parent);
@@ -107,8 +104,8 @@ namespace MWRender
         virtual bool renderHeadOnly() { return false; }
         virtual void onSetup() {}
 
-        osg::Vec3f mPosition;
-        osg::Vec3f mLookAt;
+        Misc::Vec3f mPosition;
+        Misc::Vec3f mLookAt;
 
         MWWorld::Ptr mCharacter;
 

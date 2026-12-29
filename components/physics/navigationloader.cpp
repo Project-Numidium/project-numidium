@@ -17,8 +17,7 @@ namespace Physics
 
             auto instance = std::make_shared<Resource::CollisionShapeInstance>(std::move(shape));
             instance->setScale(scale);
-            osg::Matrixd pose(Misc::Convert::makeOsgQuat(position));
-            pose.setTrans(position.asVec3());
+            const auto pose = Misc::Convert::makeRotation(position).pose(position.asVec3());
             return { Resource::CollisionShapeInstance::navigation(instance), pose };
         };
     }

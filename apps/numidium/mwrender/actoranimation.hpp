@@ -1,6 +1,7 @@
 #ifndef GAME_RENDER_ACTORANIMATION_H
 #define GAME_RENDER_ACTORANIMATION_H
 
+#include <components/misc/vector.hpp>
 #include <map>
 
 #include <components/vfs/pathutil.hpp>
@@ -44,7 +45,7 @@ namespace MWRender
         std::string_view getHolsteredWeaponBoneName(const MWWorld::ConstPtr& weapon);
 
         PartHolderPtr attachMesh(
-            VFS::Path::NormalizedView model, std::string_view bonename, const osg::Vec4f* glowColor = nullptr);
+            VFS::Path::NormalizedView model, std::string_view bonename, const Misc::Vec4f* glowColor = nullptr);
 
         PartHolderPtr attach(
             VFS::Path::NormalizedView model, std::string_view bonename, std::string_view bonefilter, bool isLight);

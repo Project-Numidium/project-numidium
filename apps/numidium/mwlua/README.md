@@ -22,7 +22,7 @@ from the engine to the scripts and back.
 
 Lua is executed in a separate [thread](/apps/numidium/mwlua/worker.hpp) by
 [default](https://openmw.readthedocs.io/en/latest/reference/modding/settings/lua.html#lua-num-threads).
-This thread executes `update()` in parallel with rendering logic (specifically with OSG Cull traversal).
+This thread executes `update()` in parallel with rendering logic.
 Because of this, Lua must not synchronously mutate anything that can directly or indirectly affect the scene graph.
 Instead such changes are queued to `mActionQueue`. They are then processed by
 `synchronizedUpdate()`, which is executed by the main thread.
@@ -69,7 +69,7 @@ Here is an example that illustrates action queuing,
 along with the differences between `GObject` and `LObject`:
 
 ```cpp
-// We can always read the value because OSG Cull doesn't modify `RefData`.
+// We can always read the value because rendering doesn't modify `RefData`.
 auto isEnabled = [](const Object& o) { return o.ptr().getRefData().isEnabled(); };
 
 // Changing the value must be queued because `World::enable`/`World::disable` aside of

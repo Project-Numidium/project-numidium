@@ -2,6 +2,7 @@
 #include "actorpresentation.hpp"
 #include <components/luav2/activation.hpp>
 #include <components/luav2/simulation.hpp>
+#include <components/misc/vector.hpp>
 
 #include <MyGUI_RenderManager.h>
 
@@ -114,8 +115,8 @@ namespace LuaV2
             }
             const auto& env = MWBase::Environment::get();
             auto& world = *env.getWorld();
-            const osg::Vec3f from(query.mFrom.mX, query.mFrom.mY, query.mFrom.mZ);
-            const osg::Vec3f to(query.mTo.mX, query.mTo.mY, query.mTo.mZ);
+            const Misc::Vec3f from(query.mFrom.mX, query.mFrom.mY, query.mFrom.mZ);
+            const Misc::Vec3f to(query.mTo.mX, query.mTo.mY, query.mTo.mZ);
             const auto accepts = [&](const MWWorld::Ptr& ptr) {
                 return !filter || filter(network.objectId(ptr));
             };

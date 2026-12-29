@@ -1,4 +1,6 @@
 #include "objectbindings.hpp"
+#include <components/misc/bounds.hpp>
+#include <components/misc/rotation.hpp>
 
 #include <limits>
 
@@ -48,7 +50,7 @@ namespace MWLua
             return std::is_same_v<Obj, LObject> ? "LInventory" : "GInventory";
         }
 
-        MWWorld::CellStore* findCell(lua_State* lua, int index, const osg::Vec3f& pos)
+        MWWorld::CellStore* findCell(lua_State* lua, int index, const Misc::Vec3f& pos)
         {
             MWWorld::WorldModel* wm = MWBase::Environment::get().getWorldModel();
             MWWorld::CellStore* cell;
@@ -69,17 +71,17 @@ namespace MWLua
             return &wm->getExterior(ESM::positionToExteriorCellLocation(pos.x(), pos.y(), worldspace));
         }
 
-        ESM::Position toPos(const osg::Vec3f& pos, const osg::Vec3f& rot)
+        ESM::Position toPos(const Misc::Vec3f& pos, const Misc::Vec3f& rot)
         {
             ESM::Position esmPos;
-            static_assert(sizeof(esmPos) == sizeof(osg::Vec3f) * 2);
-            std::memcpy(esmPos.pos, &pos, sizeof(osg::Vec3f));
-            std::memcpy(esmPos.rot, &rot, sizeof(osg::Vec3f));
+            static_assert(sizeof(esmPos) == sizeof(Misc::Vec3f) * 2);
+            std::memcpy(esmPos.pos, &pos, sizeof(Misc::Vec3f));
+            std::memcpy(esmPos.rot, &rot, sizeof(Misc::Vec3f));
             return esmPos;
         }
 
         void teleportPlayer(
-            MWWorld::CellStore* destCell, const osg::Vec3f& pos, const osg::Vec3f& rot, bool placeOnGround)
+            MWWorld::CellStore* destCell, const Misc::Vec3f& pos, const Misc::Vec3f& rot, bool placeOnGround)
         {
             MWBase::World* world = MWBase::Environment::get().getWorld();
             MWWorld::Ptr ptr = world->getPlayerPtr();
@@ -97,8 +99,8 @@ namespace MWLua
             MWBase::Environment::get().getLuaManager()->objectTeleported(newPtr);
         }
 
-        void teleportNotPlayer(const MWWorld::Ptr& ptr, MWWorld::CellStore* destCell, const osg::Vec3f& pos,
-            const osg::Vec3f& rot, bool placeOnGround)
+        void teleportNotPlayer(const MWWorld::Ptr& ptr, MWWorld::CellStore* destCell, const Misc::Vec3f& pos,
+            const Misc::Vec3f& rot, bool placeOnGround)
         {
             MWBase::World* world = MWBase::Environment::get().getWorld();
             MWWorld::WorldModel* wm = MWBase::Environment::get().getWorldModel();
@@ -148,7 +150,7 @@ namespace MWLua
         template <typename ObjT>
         using Cell = std::conditional_t<std::is_same_v<ObjT, LObject>, LCell, GCell>;
 
-        osg::Vec3f toEulerRotation(lua_State* lua, int index, bool isActor)
+        Misc::Vec3f toEulerRotation(lua_State* lua, int index, bool isActor)
         {
             if (const auto q = LuaUtil::readMathValue<LuaUtil::TransformQ>(lua, index))
                 return isActor ? Misc::toEulerAnglesXZ(q->mQ) : Misc::toEulerAnglesZYX(q->mQ);
@@ -157,12 +159,13 @@ namespace MWLua
             throw std::runtime_error("Expected a transform");
         }
 
-        osg::Quat toQuat(const ESM::Position& pos, bool isActor)
+        Misc::Rotation toQuat(const ESM::Position& pos, bool isActor)
         {
             if (isActor)
-                return osg::Quat(pos.rot[0], osg::Vec3(-1, 0, 0)) * osg::Quat(pos.rot[2], osg::Vec3(0, 0, -1));
+                return Misc::Rotation(pos.rot[0], Misc::Vec3f(-1, 0, 0))
+                    * Misc::Rotation(pos.rot[2], Misc::Vec3f(0, 0, -1));
             else
-                return Misc::Convert::makeOsgQuat(pos.rot);
+                return Misc::Convert::makeRotation(pos.rot);
         }
 
         template <class Obj>
@@ -314,9 +317,9 @@ namespace MWLua
             setFunction<+[](lua_State* state) -> int {
                 const auto& obj = checkObjectOrCell<Obj>(state, 1);
                 auto* rendering = MWBase::Environment::get().getWorld()->getRenderingManager();
-                const osg::BoundingBox bounds = rendering->getCullSafeBoundingBox(obj.ptr());
+                const Misc::Boundsf bounds = rendering->getCullSafeBoundingBox(obj.ptr());
                 const auto center = Misc::Convert::toGlm(bounds.center());
-                LuaUtil::pushMathValue(state, LuaUtil::Box{ center, Misc::Convert::toGlm(bounds._max) - center });
+                LuaUtil::pushMathValue(state, LuaUtil::Box{ center, Misc::Convert::toGlm(bounds.mMax) - center });
                 return 1;
             }>(lua, "getBoundingBox");
             setContextFunction<+[](lua_State* state) -> int {
@@ -463,13 +466,13 @@ namespace MWLua
                     const auto vector = LuaUtil::readMathValue<glm::vec3>(state, 3);
                     if (!vector)
                         throw std::runtime_error("Expected a vector position");
-                    const osg::Vec3f pos = Misc::Convert::toOsg(*vector);
+                    const Misc::Vec3f pos = Misc::Convert::fromGlm(*vector);
                     MWWorld::CellStore* cell = findCell(state, 2, pos);
                     MWWorld::Ptr ptr = object.ptr();
                     int count = ptr.getCellRef().getCount();
                     if (count == 0)
                         throw std::runtime_error("Object is either removed or already in the process of teleporting");
-                    osg::Vec3f rot = ptr.getRefData().getPosition().asRotationVec3();
+                    Misc::Vec3f rot = ptr.getRefData().getPosition().asRotationVec3();
                     bool placeOnGround = false;
                     const bool isActor = ptr.getClass().isActor();
                     if (lua_istable(state, 4))

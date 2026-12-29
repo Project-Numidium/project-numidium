@@ -1,4 +1,5 @@
 #include "travelwindow.hpp"
+#include <components/misc/vector.hpp>
 
 #include <MyGUI_Button.h>
 #include <MyGUI_Gui.h>
@@ -204,7 +205,7 @@ namespace MWGui
         if (mPtr.getCell()->isExterior())
         {
             ESM::Position playerPos = player.getRefData().getPosition();
-            float d = (osg::Vec2f(pos.pos[0], pos.pos[1]) - osg::Vec2f(playerPos.pos[0], playerPos.pos[1])).length();
+            float d = (Misc::Vec2f(pos.pos[0], pos.pos[1]) - Misc::Vec2f(playerPos.pos[0], playerPos.pos[1])).length();
             const float fTravelTimeMult = MWBase::Environment::get()
                                               .getESMStore()
                                               ->get<ESM::GameSetting>()

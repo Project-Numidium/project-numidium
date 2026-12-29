@@ -1,10 +1,12 @@
 #include "worldimp.hpp"
+#include <components/misc/bounds.hpp>
+#include <components/misc/rotation.hpp>
 #include <components/sceneutil/frameloop.hpp>
+#include <glm/trigonometric.hpp>
 
 #include <charconv>
 #include <vector>
 
-#include <osg/Group>
 
 
 
@@ -130,13 +132,13 @@ namespace MWWorld
         }
 
         // Estimate an actor's velocity from its last physics step
-        osg::Vec3f getActorVelocity(const MWPhysics::PhysicsSystem& physics, const ConstPtr& actor)
+        Misc::Vec3f getActorVelocity(const MWPhysics::PhysicsSystem& physics, const ConstPtr& actor)
         {
             const MWPhysics::Actor* physicsActor = physics.getActor(actor);
             if (physicsActor == nullptr)
-                return osg::Vec3f();
+                return Misc::Vec3f();
 
-            const osg::Vec3f displacement = physicsActor->getPosition() - physicsActor->getPreviousPosition();
+            const Misc::Vec3f displacement = physicsActor->getPosition() - physicsActor->getPreviousPosition();
             return displacement / physics.getPhysicsDt();
         }
     }
@@ -255,10 +257,9 @@ namespace MWWorld
     void World::init(Debug::Level maxRecastLogLevel, SceneUtil::FrameLoop* viewer,
         const std::shared_ptr<SceneUtil::WorkQueue>& workQueue, SceneUtil::UnrefQueue& unrefQueue)
     {
-        osg::ref_ptr<osg::Group> rootNode(new osg::Group);
-        mPhysics = std::make_unique<MWPhysics::PhysicsSystem>(mResourceSystem,
-            rootNode.get(),
-            [this](const MWWorld::Ptr& ptr, int nifRecordIndex) -> std::optional<osg::Matrixf> {
+        auto rootNode = std::make_shared<Render::DebugOverlay>();
+        mPhysics = std::make_unique<MWPhysics::PhysicsSystem>(
+            mResourceSystem, rootNode, [this](const MWWorld::Ptr& ptr, int nifRecordIndex) -> std::optional<glm::mat4> {
                 MWRender::Animation* animation = mRendering->getAnimation(ptr);
                 if (animation == nullptr)
                     return std::nullopt;
@@ -865,10 +866,10 @@ namespace MWWorld
         // The crosshair must be able to pick up what the inventory cursor can place.
         // Cast once for both ranges, then enforce the appropriate limit for the hit.
         const auto half = getHalfExtents(player);
-        const auto eyes = player.getRefData().getPosition().asVec3() + osg::Vec3f(0, 0, 2 * half.z());
+        const auto eyes = player.getRefData().getPosition().asVec3() + Misc::Vec3f(0, 0, 2 * half.z());
         const float reach = LuaV2::itemReach(maxDistance, std::max(half.x(), half.y()));
         const auto* camera = mRendering->getCamera();
-        const float offset = static_cast<float>((camera->getPosition() - osg::Vec3d(eyes)).length());
+        const float offset = static_cast<float>((camera->getPosition() - Misc::Vec3d(eyes)).length());
         const float depth = std::max(maxDistance, reach + offset - camera->getCameraDistance());
         MWWorld::Ptr focusObject = getFocusObject(depth + extra, true);
         if (focusObject.isEmpty())
@@ -881,7 +882,8 @@ namespace MWWorld
             mDistanceToFocusObject = (mFocusRay.mHitPos - eyes).length();
         }
         else
-            mDistanceToFocusObject = static_cast<float>((osg::Vec3d(mFocusRay.mHitPos) - camera->getPosition()).length())
+            mDistanceToFocusObject
+                = static_cast<float>((Misc::Vec3d(mFocusRay.mHitPos) - camera->getPosition()).length())
                 - camera->getCameraDistance();
 
         if (extra > 0 && mDistanceToFocusObject > limit)
@@ -899,12 +901,12 @@ namespace MWWorld
         return mDistanceToFocusObject;
     }
 
-    osg::Matrixf World::getActorHeadTransform(const MWWorld::ConstPtr& actor) const
+    glm::mat4 World::getActorHeadTransform(const MWWorld::ConstPtr& actor) const
     {
         if (const MWRender::Animation* anim = mRendering->getAnimation(actor))
-            if (std::optional<osg::Matrixf> transform = anim->getHeadWorldTransform())
+            if (std::optional<glm::mat4> transform = anim->getHeadWorldTransform())
                 return *transform;
-        return osg::Matrixf::translate(actor.getRefData().getPosition().asVec3());
+        return glm::translate(glm::mat4(1.f), Misc::Convert::toGlm(actor.getRefData().getPosition().asVec3()));
     }
 
     void World::deleteObject(const Ptr& ptr)
@@ -953,10 +955,10 @@ namespace MWWorld
     }
 
     MWWorld::Ptr World::moveObject(
-        const Ptr& ptr, CellStore* newCell, const osg::Vec3f& position, bool movePhysics, bool keepActive)
+        const Ptr& ptr, CellStore* newCell, const Misc::Vec3f& position, bool movePhysics, bool keepActive)
     {
         ESM::Position pos = ptr.getRefData().getPosition();
-        std::memcpy(pos.pos, &position, sizeof(osg::Vec3f));
+        std::memcpy(pos.pos, &position, sizeof(Misc::Vec3f));
         ptr.getRefData().setPosition(pos);
 
         CellStore* currCell = ptr.isInCell()
@@ -1070,7 +1072,7 @@ namespace MWWorld
         return newPtr;
     }
 
-    MWWorld::Ptr World::moveObject(const Ptr& ptr, const osg::Vec3f& position, bool movePhysics, bool moveToActive)
+    MWWorld::Ptr World::moveObject(const Ptr& ptr, const Misc::Vec3f& position, bool movePhysics, bool moveToActive)
     {
         CellStore* cell = ptr.getCell();
         ESM::RefId worldspaceId
@@ -1088,10 +1090,10 @@ namespace MWWorld
         return moveObject(ptr, cell, position, movePhysics);
     }
 
-    MWWorld::Ptr World::moveObjectBy(const Ptr& ptr, const osg::Vec3f& vec, bool moveToActive)
+    MWWorld::Ptr World::moveObjectBy(const Ptr& ptr, const Misc::Vec3f& vec, bool moveToActive)
     {
         auto* actor = mPhysics->getActor(ptr);
-        osg::Vec3f newpos = ptr.getRefData().getPosition().asVec3() + vec;
+        Misc::Vec3f newpos = ptr.getRefData().getPosition().asVec3() + vec;
         if (actor)
             actor->adjustPosition(vec);
         if (ptr.getClass().isActor())
@@ -1123,7 +1125,7 @@ namespace MWWorld
             updateNavigatorObject(*object);
     }
 
-    void World::rotateObject(const Ptr& ptr, const osg::Vec3f& rot, MWBase::RotationFlags flags)
+    void World::rotateObject(const Ptr& ptr, const Misc::Vec3f& rot, MWBase::RotationFlags flags)
     {
         ESM::Position pos = ptr.getRefData().getPosition();
         float* objRot = pos.rot;
@@ -1146,7 +1148,7 @@ namespace MWWorld
              * currently it's done so for rotating the camera, which needs
              * clamping.
              */
-            objRot[0] = std::clamp(objRot[0], -osg::PI_2f, osg::PI_2f);
+            objRot[0] = std::clamp(objRot[0], -(std::numbers::pi_v<float> * .5f), (std::numbers::pi_v<float> * .5f));
             objRot[1] = static_cast<float>(Misc::normalizeAngle(objRot[1]));
             objRot[2] = static_cast<float>(Misc::normalizeAngle(objRot[2]));
         }
@@ -1179,7 +1181,7 @@ namespace MWWorld
             return;
         }
 
-        osg::Vec3f pos(ptr.getRefData().getPosition().asVec3());
+        Misc::Vec3f pos(ptr.getRefData().getPosition().asVec3());
 
         if (!ptr.getRefData().getBaseNode())
         {
@@ -1206,7 +1208,7 @@ namespace MWWorld
         if (force || !ptr.getClass().isActor() || (!isFlying(ptr) && !swims && isActorCollisionEnabled(ptr)))
         {
             float height = static_cast<float>(ESM::getCellSize(ptr.getCell()->getCell()->getWorldSpace()));
-            osg::Vec3f traced = mPhysics->traceDown(ptr, pos, height);
+            Misc::Vec3f traced = mPhysics->traceDown(ptr, pos, height);
             pos.z() = std::min(pos.z(), traced.z());
         }
 
@@ -1218,24 +1220,24 @@ namespace MWWorld
         const MWWorld::Ptr actor = getPlayerPtr();
         const float distance = 128.f;
         ESM::Position esmPos = actor.getRefData().getPosition();
-        osg::Quat orientation(esmPos.rot[2], osg::Vec3f(0, 0, -1));
-        osg::Vec3f pos(esmPos.asVec3());
+        Misc::Rotation orientation(esmPos.rot[2], Misc::Vec3f(0, 0, -1));
+        Misc::Vec3f pos(esmPos.asVec3());
 
         int direction = 0;
         int fallbackDirections[4] = { direction, (direction + 3) % 4, (direction + 2) % 4, (direction + 1) % 4 };
 
-        osg::Vec3f targetPos = pos;
+        Misc::Vec3f targetPos = pos;
         for (int i = 0; i < 4; ++i)
         {
             direction = fallbackDirections[i];
             if (direction == 0)
-                targetPos = pos + (orientation * osg::Vec3f(0, 1, 0)) * distance;
+                targetPos = pos + (orientation * Misc::Vec3f(0, 1, 0)) * distance;
             else if (direction == 1)
-                targetPos = pos - (orientation * osg::Vec3f(0, 1, 0)) * distance;
+                targetPos = pos - (orientation * Misc::Vec3f(0, 1, 0)) * distance;
             else if (direction == 2)
-                targetPos = pos - (orientation * osg::Vec3f(1, 0, 0)) * distance;
+                targetPos = pos - (orientation * Misc::Vec3f(1, 0, 0)) * distance;
             else if (direction == 3)
-                targetPos = pos + (orientation * osg::Vec3f(1, 0, 0)) * distance;
+                targetPos = pos + (orientation * Misc::Vec3f(1, 0, 0)) * distance;
 
             // destination is free
             if (!mPhysics->castRay(pos, targetPos, MWPhysics::CollisionType_World | MWPhysics::CollisionType_Door).mHit)
@@ -1243,7 +1245,7 @@ namespace MWWorld
         }
         targetPos.z() += distance / 2.f; // move up a bit to get out from geometry, will snap down later
         float height = static_cast<float>(ESM::getCellSize(actor.getCell()->getCell()->getWorldSpace()));
-        osg::Vec3f traced = mPhysics->traceDown(actor, targetPos, height);
+        Misc::Vec3f traced = mPhysics->traceDown(actor, targetPos, height);
         if (traced != pos)
         {
             esmPos.pos[0] = traced.x();
@@ -1254,7 +1256,7 @@ namespace MWWorld
         }
     }
 
-    void World::rotateWorldObject(const Ptr& ptr, const osg::Quat& rotate)
+    void World::rotateWorldObject(const Ptr& ptr, const Misc::Rotation& rotate)
     {
         if (ptr.getRefData().getBaseNode() != nullptr)
         {
@@ -1278,24 +1280,24 @@ namespace MWWorld
         MWWorld::CellStore* referenceCell, int direction, float distance)
     {
         ESM::Position ipos = referenceObject.getRefData().getPosition();
-        osg::Vec3f pos(ipos.asVec3());
-        osg::Quat orientation(ipos.rot[2], osg::Vec3f(0, 0, -1));
+        Misc::Vec3f pos(ipos.asVec3());
+        Misc::Rotation orientation(ipos.rot[2], Misc::Vec3f(0, 0, -1));
 
         int fallbackDirections[4] = { direction, (direction + 3) % 4, (direction + 2) % 4, (direction + 1) % 4 };
 
-        osg::Vec3f spawnPoint = pos;
+        Misc::Vec3f spawnPoint = pos;
 
         for (int i = 0; i < 4; ++i)
         {
             direction = fallbackDirections[i];
             if (direction == 0)
-                spawnPoint = pos + (orientation * osg::Vec3f(0, 1, 0)) * distance;
+                spawnPoint = pos + (orientation * Misc::Vec3f(0, 1, 0)) * distance;
             else if (direction == 1)
-                spawnPoint = pos - (orientation * osg::Vec3f(0, 1, 0)) * distance;
+                spawnPoint = pos - (orientation * Misc::Vec3f(0, 1, 0)) * distance;
             else if (direction == 2)
-                spawnPoint = pos - (orientation * osg::Vec3f(1, 0, 0)) * distance;
+                spawnPoint = pos - (orientation * Misc::Vec3f(1, 0, 0)) * distance;
             else if (direction == 3)
-                spawnPoint = pos + (orientation * osg::Vec3f(1, 0, 0)) * distance;
+                spawnPoint = pos + (orientation * Misc::Vec3f(1, 0, 0)) * distance;
 
             if (!ptr.getClass().isActor())
                 break;
@@ -1304,7 +1306,7 @@ namespace MWWorld
             spawnPoint.z() += 30; // move up a little to account for slopes, will snap down later
 
             if (!mPhysics
-                     ->castRay(spawnPoint, osg::Vec3f(pos.x(), pos.y(), pos.z() + 20),
+                     ->castRay(spawnPoint, Misc::Vec3f(pos.x(), pos.y(), pos.z() + 20),
                          MWPhysics::CollisionType_World | MWPhysics::CollisionType_Door)
                      .mHit)
             {
@@ -1327,7 +1329,7 @@ namespace MWWorld
         return placed;
     }
 
-    void World::queueMovement(const Ptr& ptr, const osg::Vec3f& velocity)
+    void World::queueMovement(const Ptr& ptr, const Misc::Vec3f& velocity)
     {
         mPhysics->queueObjectMovement(ptr, velocity);
         if (ptr == MWMechanics::getPlayer())
@@ -1380,9 +1382,9 @@ namespace MWWorld
         auto newRot = oldRot;
 
         float minRot = door.getCellRef().getPosition().rot[2];
-        float maxRot = minRot + osg::DegreesToRadians(90.f);
+        float maxRot = minRot + glm::radians(90.f);
 
-        float diff = duration * osg::DegreesToRadians(90.f) * (state == MWWorld::DoorState::Opening ? 1 : -1);
+        float diff = duration * glm::radians(90.f) * (state == MWWorld::DoorState::Opening ? 1 : -1);
         float targetRot = std::clamp(oldRot.z() + diff, minRot, maxRot);
         newRot.z() = targetRot;
         rotateObject(door, newRot, MWBase::RotationFlag_none);
@@ -1398,7 +1400,7 @@ namespace MWWorld
             if (ptr.getClass().isActor())
             {
                 auto localPoint = objPos.asVec3() - point;
-                osg::Vec3f direction = osg::Quat(diff, osg::Vec3f(0, 0, 1)) * localPoint - localPoint;
+                Misc::Vec3f direction = Misc::Rotation(diff, Misc::Vec3f(0, 0, 1)) * localPoint - localPoint;
                 direction.normalize();
                 mPhysics->reportCollision(point, normal);
                 if (direction * normal < 0) // door is turning away from actor
@@ -1565,17 +1567,17 @@ namespace MWWorld
         const MWRender::Camera* camera = mRendering->getCamera();
         const auto& player = getPlayerPtr();
         const ESM::Position& refpos = player.getRefData().getPosition();
-        osg::Vec3f listenerPos, up, forward;
+        Misc::Vec3f listenerPos, up, forward;
 
         if (isFirstPerson() || Settings::sound().mCameraListener)
             listenerPos = camera->getPosition();
         else
-            listenerPos = refpos.asVec3() + osg::Vec3f(0, 0, 1.85f * mPhysics->getHalfExtents(player).z());
+            listenerPos = refpos.asVec3() + Misc::Vec3f(0, 0, 1.85f * mPhysics->getHalfExtents(player).z());
 
         // Free look can turn the view without changing the actor's replicated facing.
         const auto listenerOrient = camera->getOrient();
-        forward = listenerOrient * osg::Vec3f(0, 1, 0);
-        up = listenerOrient * osg::Vec3f(0, 0, 1);
+        forward = listenerOrient * Misc::Vec3f(0, 1, 0);
+        up = listenerOrient * Misc::Vec3f(0, 0, 1);
 
         bool underwater = isUnderwater(player.getCell(), camera->getPosition());
 
@@ -1596,7 +1598,7 @@ namespace MWWorld
         return object;
     }
 
-    osg::BoundingBox World::getObjectBounds(const MWWorld::Ptr& object) const
+    Misc::Boundsf World::getObjectBounds(const MWWorld::Ptr& object) const
     {
         const auto bounds = mPhysics->getBoundingBox(object);
         if (bounds.valid())
@@ -1634,7 +1636,7 @@ namespace MWWorld
         return focusObject;
     }
 
-    bool World::castRenderingRay(MWPhysics::RayCastingResult& res, const osg::Vec3f& from, const osg::Vec3f& to,
+    bool World::castRenderingRay(MWPhysics::RayCastingResult& res, const Misc::Vec3f& from, const Misc::Vec3f& to,
         bool ignorePlayer, bool ignoreActors, bool ignoreTerrain, std::span<const MWWorld::Ptr> ignoreList)
     {
         MWRender::RenderingManager::RayResult rayRes
@@ -1781,7 +1783,7 @@ namespace MWWorld
         PCDropped(dropped);
 
         MWBase::Environment::get().getLuaManager()->objectPlaced(
-            dropped, getPlayerPtr(), pos.asVec3(), Misc::Convert::makeOsgQuat(pos.rot));
+            dropped, getPlayerPtr(), pos.asVec3(), Misc::Convert::makeRotation(pos.rot));
 
         return dropped;
     }
@@ -1795,8 +1797,8 @@ namespace MWWorld
         if (result.mHit)
         {
             // check if the wanted position is on a flat surface, and not e.g. against a vertical wall
-            if (std::acos((result.mHitNormalWorld / result.mHitNormalWorld.length()) * osg::Vec3f(0, 0, 1))
-                >= osg::DegreesToRadians(30.f))
+            if (std::acos((result.mHitNormalWorld / result.mHitNormalWorld.length()) * Misc::Vec3f(0, 0, 1))
+                >= glm::radians(30.f))
                 return false;
 
             return true;
@@ -1860,13 +1862,13 @@ namespace MWWorld
         if (!object.getClass().isActor() && adjustPos && object.getRefData().getBaseNode())
         {
             // Adjust position so the location we wanted ends up in the middle of the object bounding box
-            osg::BoundingBox bounds = mRendering->getObjectBounds(object, MWRender::Mask_ParticleSystem);
+            Misc::Boundsf bounds = mRendering->getObjectBounds(object, MWRender::Mask_ParticleSystem);
             if (bounds.valid())
             {
                 ESM::Position pos = object.getRefData().getPosition();
-                bounds.set(bounds._min - pos.asVec3(), bounds._max - pos.asVec3());
+                bounds.set(bounds.mMin - pos.asVec3(), bounds.mMax - pos.asVec3());
 
-                osg::Vec3f adjust(
+                Misc::Vec3f adjust(
                     (bounds.xMin() + bounds.xMax()) / 2, (bounds.yMin() + bounds.yMax()) / 2, bounds.zMin());
                 pos.pos[0] -= adjust.x();
                 pos.pos[1] -= adjust.y();
@@ -1885,9 +1887,9 @@ namespace MWWorld
         pos.rot[0] = 0;
         pos.rot[1] = 0;
 
-        osg::Vec3f orig = pos.asVec3();
+        Misc::Vec3f orig = pos.asVec3();
         orig.z() += 20;
-        osg::Vec3f dir(0, 0, -1);
+        Misc::Vec3f dir(0, 0, -1);
 
         float len = 1000000.0;
 
@@ -1903,7 +1905,7 @@ namespace MWWorld
             PCDropped(dropped);
 
         MWBase::Environment::get().getLuaManager()->objectDropped(
-            dropped, actor, pos.asVec3(), Misc::Convert::makeOsgQuat(pos.rot));
+            dropped, actor, pos.asVec3(), Misc::Convert::makeRotation(pos.rot));
 
         return dropped;
     }
@@ -1974,7 +1976,7 @@ namespace MWWorld
 
     bool World::isUnderwater(const MWWorld::ConstPtr& object, const float heightRatio) const
     {
-        osg::Vec3f pos(object.getRefData().getPosition().asVec3());
+        Misc::Vec3f pos(object.getRefData().getPosition().asVec3());
 
         pos.z() += heightRatio * 2 * mPhysics->getRenderingHalfExtents(object).z();
 
@@ -1985,7 +1987,7 @@ namespace MWWorld
         return isUnderwater(currCell, pos);
     }
 
-    bool World::isUnderwater(const MWWorld::CellStore* cell, const osg::Vec3f& pos) const
+    bool World::isUnderwater(const MWWorld::CellStore* cell, const Misc::Vec3f& pos) const
     {
         if (!cell)
             return false;
@@ -2110,7 +2112,7 @@ namespace MWWorld
         player.getClass().getInventoryStore(player).setContListener(anim);
 
         scaleObject(player, player.getCellRef().getScale(), true); // apply race height
-        rotateObject(player, osg::Vec3f(), MWBase::RotationFlag_inverseOrder | MWBase::RotationFlag_adjust);
+        rotateObject(player, Misc::Vec3f(), MWBase::RotationFlag_inverseOrder | MWBase::RotationFlag_adjust);
 
         MWBase::Environment::get().getMechanicsManager()->add(getPlayerPtr());
         MWBase::Environment::get().getWindowManager()->watchActor(getPlayerPtr());
@@ -2288,7 +2290,7 @@ namespace MWWorld
             return false;
     }
 
-    osg::Vec3f World::getStormDirection() const
+    Misc::Vec3f World::getStormDirection() const
     {
         if (isCellExterior() || isCellQuasiExterior())
             return mRendering->getSkyManager()->getStormParticleDirection();
@@ -2353,9 +2355,10 @@ namespace MWWorld
         return mPhysics->getLineOfSight(actor, targetActor);
     }
 
-    float World::getDistToNearestRayHit(const osg::Vec3f& from, const osg::Vec3f& dir, float maxDist, bool includeWater)
+    float World::getDistToNearestRayHit(
+        const Misc::Vec3f& from, const Misc::Vec3f& dir, float maxDist, bool includeWater)
     {
-        osg::Vec3f to(dir);
+        Misc::Vec3f to(dir);
         to.normalize();
         to = from + (to * maxDist);
 
@@ -2536,7 +2539,7 @@ namespace MWWorld
 
         int x = ext->getGridX();
         int y = ext->getGridY();
-        const osg::Vec2f posFromIndex = indexToPosition(ESM::ExteriorCellLocation(x, y, ext->getWorldSpace()), true);
+        const Misc::Vec2f posFromIndex = indexToPosition(ESM::ExteriorCellLocation(x, y, ext->getWorldSpace()), true);
         pos.pos[0] = posFromIndex.x();
         pos.pos[1] = posFromIndex.y();
 
@@ -2738,11 +2741,12 @@ namespace MWWorld
                 if (target.isEmpty())
                 {
                     // Get the target using the facing direction from Head node
-                    const osg::Vec3f origin = getActorHeadTransform(actor).getTrans();
-                    const osg::Quat orient = osg::Quat(actor.getRefData().getPosition().rot[0], osg::Vec3f(-1, 0, 0))
-                        * osg::Quat(actor.getRefData().getPosition().rot[2], osg::Vec3f(0, 0, -1));
-                    const osg::Vec3f direction = orient * osg::Vec3f(0, 1, 0);
-                    const osg::Vec3f dest = origin + direction * getMaxActivationDistance();
+                    const Misc::Vec3f origin = Misc::translation(getActorHeadTransform(actor));
+                    const Misc::Rotation orient
+                        = Misc::Rotation(actor.getRefData().getPosition().rot[0], Misc::Vec3f(-1, 0, 0))
+                        * Misc::Rotation(actor.getRefData().getPosition().rot[2], Misc::Vec3f(0, 0, -1));
+                    const Misc::Vec3f direction = orient * Misc::Vec3f(0, 1, 0);
+                    const Misc::Vec3f dest = origin + direction * getMaxActivationDistance();
                     const MWRender::RenderingManager::RayResult result
                         = mRendering->castRay(origin, dest, true, true, false);
                     if (result.mHit)
@@ -2751,7 +2755,7 @@ namespace MWWorld
             }
         }
 
-        osg::Vec3f hitPosition = actor.getRefData().getPosition().asVec3();
+        Misc::Vec3f hitPosition = actor.getRefData().getPosition().asVec3();
         if (!target.isEmpty())
         {
             // Touch explosion placement doesn't depend on where the target was "touched".
@@ -2808,15 +2812,15 @@ namespace MWWorld
         }
     }
 
-    void World::launchProjectile(MWWorld::Ptr& actor, MWWorld::Ptr& projectile, const osg::Vec3f& worldPos,
-        const osg::Quat& orient, MWWorld::Ptr& bow, float speed, float attackStrength, float attackWindUp)
+    void World::launchProjectile(MWWorld::Ptr& actor, MWWorld::Ptr& projectile, const Misc::Vec3f& worldPos,
+        const Misc::Rotation& orient, MWWorld::Ptr& bow, float speed, float attackStrength, float attackWindUp)
     {
         // An initial position of projectile can be outside shooter's collision box, so any object between shooter and
         // launch position will be ignored. To avoid this issue, we should check for impact immediately before launch
         // the projectile. So we cast a 1-yard-length ray from shooter to launch position and check if there are
         // collisions in this area.
         // TODO: as a better solutuon we should handle projectiles during physics update, not during world update.
-        const osg::Vec3f sourcePos = worldPos + orient * osg::Vec3f(0, -1, 0) * 64.f;
+        const Misc::Vec3f sourcePos = worldPos + orient * Misc::Vec3f(0, -1, 0) * 64.f;
 
         // For AI actors, get combat targets to use in the ray cast. Only those targets will return a positive hit
         // result.
@@ -2848,7 +2852,7 @@ namespace MWWorld
     }
 
     void World::launchMagicBolt(const ESM::RefId& spellId, const MWWorld::Ptr& caster,
-        const osg::Vec3f& fallbackDirection, ESM::RefNum item,
+        const Misc::Vec3f& fallbackDirection, ESM::RefNum item,
         const std::optional<MWMechanics::MovingTarget>& movingTarget)
     {
         mProjectileManager->launchMagicBolt(spellId, caster, fallbackDirection, item, movingTarget);
@@ -2913,7 +2917,7 @@ namespace MWWorld
         }
     }
 
-    const osg::Vec4f& World::getSunLightPosition() const
+    const Misc::Vec4f& World::getSunLightPosition() const
     {
         return mRendering->getSunLightPosition();
     }
@@ -2933,7 +2937,7 @@ namespace MWWorld
         return mPhysics->mPhysicsDt;
     }
 
-    bool World::findInteriorPositionInWorldSpace(const MWWorld::CellStore* cell, osg::Vec3f& result)
+    bool World::findInteriorPositionInWorldSpace(const MWWorld::CellStore* cell, Misc::Vec3f& result)
     {
         if (cell->isExterior())
             return false;
@@ -3024,7 +3028,7 @@ namespace MWWorld
 
                     if (ref.mRef.getDestCell().is<ESM::ESM3ExteriorCellRefId>())
                     {
-                        osg::Vec3f worldPos = ref.mRef.getDoorDest().asVec3();
+                        Misc::Vec3f worldPos = ref.mRef.getDoorDest().asVec3();
                         return getClosestMarkerFromExteriorPosition(worldPos, id);
                     }
                     else
@@ -3039,7 +3043,7 @@ namespace MWWorld
         return MWWorld::Ptr();
     }
 
-    MWWorld::ConstPtr World::getClosestMarkerFromExteriorPosition(const osg::Vec3f& worldPos, const ESM::RefId& id)
+    MWWorld::ConstPtr World::getClosestMarkerFromExteriorPosition(const Misc::Vec3f& worldPos, const ESM::RefId& id)
     {
         const ESM::ExteriorCellLocation posIndex = ESM::positionToExteriorCellLocation(worldPos.x(), worldPos.y());
 
@@ -3060,7 +3064,7 @@ namespace MWWorld
         int minGridSize = std::numeric_limits<int>::max();
         for (const Ptr& marker : markers)
         {
-            const osg::Vec3f markerPos = marker.getRefData().getPosition().asVec3();
+            const Misc::Vec3f markerPos = marker.getRefData().getPosition().asVec3();
             const ESM::ExteriorCellLocation index = ESM::positionToExteriorCellLocation(markerPos.x(), markerPos.y());
 
             const int deltaX = index.mX - posIndex.mX;
@@ -3271,12 +3275,12 @@ namespace MWWorld
         return mPlayerTraveling;
     }
 
-    float World::getTerrainHeightAt(const osg::Vec3f& worldPos, ESM::RefId worldspace) const
+    float World::getTerrainHeightAt(const Misc::Vec3f& worldPos, ESM::RefId worldspace) const
     {
         return mRendering->getTerrainHeightAt(worldPos, worldspace);
     }
 
-    osg::Vec3f World::getHalfExtents(const ConstPtr& object, bool rendering) const
+    Misc::Vec3f World::getHalfExtents(const ConstPtr& object, bool rendering) const
     {
         if (!object.getClass().isActor())
             return mRendering->getHalfExtents(object);
@@ -3320,7 +3324,7 @@ namespace MWWorld
     }
 
     void World::spawnEffect(VFS::Path::NormalizedView model, const std::string& textureOverride,
-        const osg::Vec3f& worldPos, float scale, bool isMagicVFX, bool useAmbientLight, std::string_view effectId,
+        const Misc::Vec3f& worldPos, float scale, bool isMagicVFX, bool useAmbientLight, std::string_view effectId,
         bool loop)
     {
         mRendering->spawnEffect(model, textureOverride, worldPos, scale, isMagicVFX, useAmbientLight, effectId, loop);
@@ -3368,12 +3372,12 @@ namespace MWWorld
         return false;
     }
 
-    osg::Vec3f World::aimToTarget(const ConstPtr& actor, const ConstPtr& target, bool isRangedCombat)
+    Misc::Vec3f World::aimToTarget(const ConstPtr& actor, const ConstPtr& target, bool isRangedCombat)
     {
-        osg::Vec3f weaponPos = actor.getRefData().getPosition().asVec3();
+        Misc::Vec3f weaponPos = actor.getRefData().getPosition().asVec3();
         float heightRatio = isRangedCombat ? 2.f * Constants::TorsoHeight : 1.f;
         weaponPos.z() += mPhysics->getHalfExtents(actor).z() * heightRatio;
-        osg::Vec3f targetPos = mPhysics->getCollisionObjectPosition(target);
+        Misc::Vec3f targetPos = mPhysics->getCollisionObjectPosition(target);
         return (targetPos - weaponPos);
     }
 
@@ -3424,8 +3428,8 @@ namespace MWWorld
         return mNavigator.get();
     }
 
-    void World::updateActorPath(const MWWorld::ConstPtr& actor, const std::deque<osg::Vec3f>& path,
-        const DetourNavigator::AgentBounds& agentBounds, const osg::Vec3f& start, const osg::Vec3f& end) const
+    void World::updateActorPath(const MWWorld::ConstPtr& actor, const std::deque<Misc::Vec3f>& path,
+        const DetourNavigator::AgentBounds& agentBounds, const Misc::Vec3f& start, const Misc::Vec3f& end) const
     {
         mRendering->updateActorPath(actor, path, agentBounds, start, end);
     }
@@ -3445,14 +3449,14 @@ namespace MWWorld
         const MWPhysics::Actor* physicsActor = mPhysics->getActor(actor);
         if (physicsActor == nullptr || !actor.isInCell() || actor.getCell()->isExterior())
             return DetourNavigator::AgentBounds{ Settings::game().mActorCollisionShapeType,
-                Misc::Convert::toOsg(Settings::game().mDefaultActorPathfindHalfExtents.get()) };
+                Misc::Convert::fromGlm(Settings::game().mDefaultActorPathfindHalfExtents.get()) };
         else
             return DetourNavigator::AgentBounds{ physicsActor->getCollisionShapeType(),
                 physicsActor->getHalfExtents() };
     }
 
     bool World::hasCollisionWithDoor(
-        const MWWorld::ConstPtr& door, const osg::Vec3f& position, const osg::Vec3f& destination) const
+        const MWWorld::ConstPtr& door, const Misc::Vec3f& position, const Misc::Vec3f& destination) const
     {
         const auto object = mPhysics->getObject(door);
 
@@ -3462,9 +3466,9 @@ namespace MWWorld
         return object->intersectsLocalBounds(position, destination);
     }
 
-    bool World::isAreaOccupiedByOtherActor(const MWWorld::ConstPtr& actor, const osg::Vec3f& position) const
+    bool World::isAreaOccupiedByOtherActor(const MWWorld::ConstPtr& actor, const Misc::Vec3f& position) const
     {
-        const osg::Vec3f halfExtents = getPathfindingAgentBounds(actor).mHalfExtents;
+        const Misc::Vec3f halfExtents = getPathfindingAgentBounds(actor).mHalfExtents;
         const float maxHalfExtent = std::max(halfExtents.x(), std::max(halfExtents.y(), halfExtents.z()));
         return mPhysics->isAreaOccupiedByOtherActor(actor.mRef, position, 2 * maxHalfExtent);
     }

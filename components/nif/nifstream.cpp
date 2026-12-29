@@ -1,4 +1,5 @@
 #include "nifstream.hpp"
+#include <components/misc/vector.hpp>
 
 #include <cerrno>
 #include <format>
@@ -25,7 +26,7 @@ namespace
 
     // Read a range of elements into a dynamic buffer
     // This one should be used if the type can be read contiguously as an array of a different type
-    // (e.g. osg::VecXf can be read as a float array of X elements)
+    // (e.g. Misc::VecXf can be read as a float array of X elements)
     template <class elementType, size_t numElements, class T>
     void readAlignedRange(Files::IStreamPtr& stream, T* dest, size_t size)
     {
@@ -102,15 +103,15 @@ namespace Nif
     }
 
     template <>
-    void NIFStream::read<osg::Vec2f>(osg::Vec2f& vec)
+    void NIFStream::read<Misc::Vec2f>(Misc::Vec2f& vec)
     {
-        readBufferOfType(mStream, vec._v);
+        readBufferOfType<2>(mStream, vec.ptr());
     }
 
     template <>
-    void NIFStream::read<osg::Vec3f>(osg::Vec3f& vec)
+    void NIFStream::read<Misc::Vec3f>(Misc::Vec3f& vec)
     {
-        readBufferOfType(mStream, vec._v);
+        readBufferOfType<3>(mStream, vec.ptr());
     }
 
     template <>
@@ -120,9 +121,9 @@ namespace Nif
     }
 
     template <>
-    void NIFStream::read<osg::Vec4f>(osg::Vec4f& vec)
+    void NIFStream::read<Misc::Vec4f>(Misc::Vec4f& vec)
     {
-        readBufferOfType(mStream, vec._v);
+        readBufferOfType<4>(mStream, vec.ptr());
     }
 
     template <>
@@ -172,7 +173,7 @@ namespace Nif
         if (getVersion() >= generateVersion(10, 1, 0, 110))
             return;
         if (!get<bool>())
-            transform.mTranslation = osg::Vec3f();
+            transform.mTranslation = Misc::Vec3f();
         if (!get<bool>())
             transform.mRotation = glm::dquat();
         if (!get<bool>())
@@ -198,13 +199,13 @@ namespace Nif
     }
 
     template <>
-    void NIFStream::read<osg::Vec2f>(osg::Vec2f* dest, size_t size)
+    void NIFStream::read<Misc::Vec2f>(Misc::Vec2f* dest, size_t size)
     {
         readAlignedRange<float, 2>(mStream, dest, size);
     }
 
     template <>
-    void NIFStream::read<osg::Vec3f>(osg::Vec3f* dest, size_t size)
+    void NIFStream::read<Misc::Vec3f>(Misc::Vec3f* dest, size_t size)
     {
         readAlignedRange<float, 3>(mStream, dest, size);
     }
@@ -216,7 +217,7 @@ namespace Nif
     }
 
     template <>
-    void NIFStream::read<osg::Vec4f>(osg::Vec4f* dest, size_t size)
+    void NIFStream::read<Misc::Vec4f>(Misc::Vec4f* dest, size_t size)
     {
         readAlignedRange<float, 4>(mStream, dest, size);
     }

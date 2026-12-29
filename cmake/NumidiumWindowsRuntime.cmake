@@ -3,19 +3,13 @@
 # their dependencies aren't all in the executables' import tables.
 set(sdk "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}")
 set(bin "${sdk}/$<$<CONFIG:Debug>:debug/>bin")
-set(plugins "osgPlugins-${OPENSCENEGRAPH_VERSION}")
 set(output "${RUNTIME_OUTPUT_DIRECTORY}")
 
 add_custom_target(numidium-windows-runtime
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${output}"
-    COMMAND "${CMAKE_COMMAND}" "-DBIN=${bin}" "-DOUTPUT=${output}" -P "${CMAKE_CURRENT_LIST_DIR}/CopyWindowsLibraries.cmake"
+    COMMAND "${CMAKE_COMMAND}" "-DBIN=${bin}" "-DOUTPUT=${output}" "-DEDITOR_GRAPH=${NUMIDIUM_EDITOR_GRAPH}" -P "${CMAKE_CURRENT_LIST_DIR}/CopyWindowsLibraries.cmake"
     VERBATIM
 )
-if(BUILD_COMPONENTS_TESTS)
-    add_custom_command(TARGET numidium-windows-runtime POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" "-DBIN=${bin}/${plugins}" "-DOUTPUT=${output}/${plugins}"
-            -P "${CMAKE_CURRENT_LIST_DIR}/CopyScenePlugins.cmake" VERBATIM)
-endif()
 add_dependencies(components numidium-windows-runtime)
 
 if(TARGET Qt6::Widgets)

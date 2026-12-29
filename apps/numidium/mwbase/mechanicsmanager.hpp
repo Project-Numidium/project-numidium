@@ -1,6 +1,7 @@
 #ifndef GAME_MWBASE_MECHANICSMANAGER_H
 #define GAME_MWBASE_MECHANICSMANAGER_H
 
+#include <components/misc/vector.hpp>
 #include <cstdint>
 #include <map>
 #include <set>
@@ -10,10 +11,6 @@
 
 #include "../mwworld/ptr.hpp"
 
-namespace osg
-{
-    class Vec3f;
-}
 
 namespace Misc
 {
@@ -218,12 +215,13 @@ namespace MWBase
         virtual bool toggleAI() = 0;
         virtual bool isAIActive() = 0;
 
-        virtual void getObjectsInRange(const osg::Vec3f& position, float radius, std::vector<MWWorld::Ptr>& objects)
+        virtual void getObjectsInRange(const Misc::Vec3f& position, float radius, std::vector<MWWorld::Ptr>& objects)
             = 0;
-        virtual void getActorsInRange(const osg::Vec3f& position, float radius, std::vector<MWWorld::Ptr>& objects) = 0;
+        virtual void getActorsInRange(const Misc::Vec3f& position, float radius, std::vector<MWWorld::Ptr>& objects)
+            = 0;
 
         /// Check if there are actors in selected range
-        virtual bool isAnyActorInRange(const osg::Vec3f& position, float radius) = 0;
+        virtual bool isAnyActorInRange(const Misc::Vec3f& position, float radius) = 0;
 
         /// Returns the list of actors which are siding with the given actor in fights
         /**ie AiFollow or AiEscort is active and the target is the actor **/

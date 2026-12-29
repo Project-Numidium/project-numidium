@@ -2,6 +2,7 @@
 #define NUMIDIUM_COMPONENTS_ESMTERRAIN_STORAGE_H
 
 #include <cassert>
+#include <components/misc/vector.hpp>
 #include <memory>
 #include <mutex>
 
@@ -108,7 +109,7 @@ namespace ESMTerrain
         /// @param max max height will be stored here
         /// @return true if there was data available for this terrain chunk
         bool getMinMaxHeights(
-            float size, const osg::Vec2f& center, ESM::RefId worldspace, float& min, float& max) override;
+            float size, const Misc::Vec2f& center, ESM::RefId worldspace, float& min, float& max) override;
 
         /// Fill vertex buffers for a terrain chunk.
         /// @note May be called from background threads. Make sure to only call thread-safe functions from here!
@@ -120,7 +121,7 @@ namespace ESMTerrain
         /// @param positions buffer to write vertices
         /// @param normals buffer to write vertex normals
         /// @param colours buffer to write vertex colours
-        void fillVertexBuffers(int lodLevel, float size, const osg::Vec2f& center, ESM::RefId worldspace,
+        void fillVertexBuffers(int lodLevel, float size, const Misc::Vec2f& center, ESM::RefId worldspace,
             std::vector<glm::vec3>& positions, std::vector<glm::vec3>& normals,
             std::vector<glm::u8vec4>& colours) override;
 
@@ -132,10 +133,10 @@ namespace ESMTerrain
         /// @param chunkCenter center of the chunk in cell units
         /// @param blendmaps created blendmaps will be written here
         /// @param layerList names of the layer textures used will be written here
-        void getBlendmaps(float chunkSize, const osg::Vec2f& chunkCenter, ImageVector& blendmaps,
+        void getBlendmaps(float chunkSize, const Misc::Vec2f& chunkCenter, ImageVector& blendmaps,
             std::vector<Terrain::LayerInfo>& layerList, ESM::RefId worldspace) override;
 
-        float getHeightAt(const osg::Vec3f& worldPos, ESM::RefId worldspace) override;
+        float getHeightAt(const Misc::Vec3f& worldPos, ESM::RefId worldspace) override;
 
         /// Get the transformation factor for mapping cell units to world units.
         float getCellWorldSize(ESM::RefId worldspace) override;
@@ -157,16 +158,16 @@ namespace ESMTerrain
         const VFS::Manager* mVFS;
 
         inline void fixNormal(
-            osg::Vec3f& normal, ESM::ExteriorCellLocation cellLocation, int col, int row, LandCache& cache);
+            Misc::Vec3f& normal, ESM::ExteriorCellLocation cellLocation, int col, int row, LandCache& cache);
         inline void fixColour(
-            osg::Vec4ub& colour, ESM::ExteriorCellLocation cellLocation, int col, int row, LandCache& cache);
+            Misc::Vec4ub& colour, ESM::ExteriorCellLocation cellLocation, int col, int row, LandCache& cache);
         inline void averageNormal(
-            osg::Vec3f& normal, ESM::ExteriorCellLocation cellLocation, int col, int row, LandCache& cache);
+            Misc::Vec3f& normal, ESM::ExteriorCellLocation cellLocation, int col, int row, LandCache& cache);
 
         inline const LandObject* getLand(ESM::ExteriorCellLocation cellLocation, LandCache& cache);
 
         virtual bool useAlteration() const { return false; }
-        virtual void adjustColor(int col, int row, const ESM::LandData* heightData, osg::Vec4ub& color) const;
+        virtual void adjustColor(int col, int row, const ESM::LandData* heightData, Misc::Vec4ub& color) const;
         virtual float getAlteredHeight(int col, int row) const;
 
         VFS::Path::Normalized getTextureName(UniqueTextureId id);
@@ -185,7 +186,7 @@ namespace ESMTerrain
         Terrain::LayerInfo getTextureSetLayerInfo(const ESM4::TextureSet& txst);
         Terrain::LayerInfo getLandTextureLayerInfo(ESM::FormId id);
 
-        void getEsm4Blendmaps(float chunkSize, const osg::Vec2f& chunkCenter, ImageVector& blendmaps,
+        void getEsm4Blendmaps(float chunkSize, const Misc::Vec2f& chunkCenter, ImageVector& blendmaps,
             std::vector<Terrain::LayerInfo>& layerList, ESM::RefId worldspace);
     };
 

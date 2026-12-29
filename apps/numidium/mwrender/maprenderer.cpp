@@ -1,4 +1,5 @@
 #include "maprenderer.hpp"
+#include <components/misc/vector.hpp>
 
 #include "atlas.hpp"
 #include "globalmap.hpp"
@@ -9,7 +10,6 @@
 #include <components/debug/debuglog.hpp>
 #include <components/network/server.hpp>
 
-#include <osg/Group>
 
 namespace MWRender
 {
@@ -99,7 +99,7 @@ namespace MWRender
         }
     }
 
-    void MapRenderer::update(osg::Vec2f position, osg::Vec2f direction)
+    void MapRenderer::update(Misc::Vec2f position, Misc::Vec2f direction)
     {
         mPosition = position;
         mDirection = direction;

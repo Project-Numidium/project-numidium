@@ -12,10 +12,6 @@ namespace CSMWorld
 {
     class Data;
 }
-namespace osg
-{
-    class Vec4ub;
-}
 
 namespace CSVRender
 {
@@ -59,7 +55,7 @@ namespace CSVRender
         bool rightOrDownIsOverTheLimit(
             int col, int row, int heightWarningLimit, std::span<const float> heightData) const;
 
-        void adjustColor(int col, int row, const ESM::LandData* heightData, osg::Vec4ub& color) const override;
+        void adjustColor(int col, int row, const ESM::LandData* heightData, Misc::Vec4ub& color) const override;
         float getAlteredHeight(int col, int row) const override;
     };
 

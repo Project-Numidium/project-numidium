@@ -1,31 +1,21 @@
 #include "imagetosurface.hpp"
 
 #include <SDL3/SDL_surface.h>
-#include <osg/Image>
+#include <cstring>
+#include <stdexcept>
 
 namespace SDLUtil
 {
-
-    SurfaceUniquePtr imageToSurface(osg::Image* image, bool flip)
+    SurfaceUniquePtr imageToSurface(const Render::Texture& texture)
     {
-        int width = image->s();
-        int height = image->t();
-        SDL_Surface* surface = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA8888);
+        const auto rgba = Render::unpackRgba(texture);
+        SurfaceUniquePtr surface(
+            SDL_CreateSurface(texture.mWidth, texture.mHeight, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
         if (!surface)
-            return SurfaceUniquePtr(nullptr, SDL_DestroySurface);
-
-        for (int x = 0; x < width; ++x)
-            for (int y = 0; y < height; ++y)
-            {
-                osg::Vec4f clr = image->getColor(x, flip ? ((height - 1) - y) : y);
-                int bpp = SDL_BYTESPERPIXEL(surface->format);
-                Uint8* p = (Uint8*)surface->pixels + y * surface->pitch + x * bpp;
-                *(Uint32*)(p)
-                    = SDL_MapSurfaceRGBA(surface, static_cast<Uint8>(clr.r() * 255), static_cast<Uint8>(clr.g() * 255),
-                        static_cast<Uint8>(clr.b() * 255), static_cast<Uint8>(clr.a() * 255));
-            }
-
-        return SurfaceUniquePtr(surface, SDL_DestroySurface);
+            throw std::runtime_error(SDL_GetError());
+        for (unsigned y = 0; y < texture.mHeight; ++y)
+            std::memcpy(static_cast<std::uint8_t*>(surface->pixels) + y * surface->pitch,
+                rgba.data() + y * texture.mWidth * 4, texture.mWidth * 4);
+        return surface;
     }
-
 }

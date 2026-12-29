@@ -4,20 +4,16 @@
 
 #include <components/detournavigator/recastmesh.hpp>
 #include <components/detournavigator/settings.hpp>
-#include <components/sceneutil/detourdebugdraw.hpp>
 #include <components/sceneutil/recastmesh.hpp>
 
-#include <osg/PositionAttitudeTransform>
 
 #include "vismask.hpp"
 
 namespace MWRender
 {
-    RecastMesh::RecastMesh(const osg::ref_ptr<osg::Group>& root, bool enabled)
-        : mRootNode(root)
+    RecastMesh::RecastMesh(std::shared_ptr<Render::DebugOverlay> root, bool enabled)
+        : mOverlay(root)
         , mEnabled(enabled)
-        , mGroupStateSet(SceneUtil::makeDetourGroupStateSet())
-        , mDebugDrawStateSet(new osg::StateSet)
     {
     }
 
@@ -47,20 +43,18 @@ namespace MWRender
             const auto tile = tiles.find(it->first);
             if (tile == tiles.end())
             {
-                mRootNode->removeChild(it->second.mValue);
+                mOverlay->erase(it->second.mValue);
                 it = mGroups.erase(it);
                 continue;
             }
 
             if (it->second.mVersion != tile->second->getVersion())
             {
-                const osg::ref_ptr<osg::Group> group
-                    = SceneUtil::createRecastMeshGroup(*tile->second, settings.mRecast, mDebugDrawStateSet);
-                group->setNodeMask(Mask_Debug);
-                group->setStateSet(mGroupStateSet);
+                const std::shared_ptr<const Render::DebugGeometry> group
+                    = SceneUtil::createRecastMeshGroup(*tile->second, settings.mRecast);
 
-                mRootNode->removeChild(it->second.mValue);
-                mRootNode->addChild(group);
+                mOverlay->erase(it->second.mValue);
+                mOverlay->insert(group);
 
                 it->second.mValue = group;
                 it->second.mVersion = tile->second->getVersion();
@@ -78,34 +72,32 @@ namespace MWRender
                 if (it->second.mVersion == mesh->getVersion())
                     continue;
 
-                mRootNode->removeChild(it->second.mValue);
+                mOverlay->erase(it->second.mValue);
             }
 
-            const osg::ref_ptr<osg::Group> group
-                = SceneUtil::createRecastMeshGroup(*mesh, settings.mRecast, mDebugDrawStateSet);
-            group->setNodeMask(Mask_Debug);
-            group->setStateSet(mGroupStateSet);
+            const std::shared_ptr<const Render::DebugGeometry> group
+                = SceneUtil::createRecastMeshGroup(*mesh, settings.mRecast);
 
             mGroups.insert_or_assign(it, position, Group{ mesh->getVersion(), group });
-            mRootNode->addChild(group);
+            mOverlay->insert(group);
         }
     }
 
     void RecastMesh::reset()
     {
-        std::for_each(mGroups.begin(), mGroups.end(), [&](const auto& v) { mRootNode->removeChild(v.second.mValue); });
+        std::for_each(mGroups.begin(), mGroups.end(), [&](const auto& v) { mOverlay->erase(v.second.mValue); });
         mGroups.clear();
     }
 
     void RecastMesh::enable()
     {
-        std::for_each(mGroups.begin(), mGroups.end(), [&](const auto& v) { mRootNode->addChild(v.second.mValue); });
+        std::for_each(mGroups.begin(), mGroups.end(), [&](const auto& v) { mOverlay->insert(v.second.mValue); });
         mEnabled = true;
     }
 
     void RecastMesh::disable()
     {
-        std::for_each(mGroups.begin(), mGroups.end(), [&](const auto& v) { mRootNode->removeChild(v.second.mValue); });
+        std::for_each(mGroups.begin(), mGroups.end(), [&](const auto& v) { mOverlay->erase(v.second.mValue); });
         mEnabled = false;
     }
 }

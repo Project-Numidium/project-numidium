@@ -1,4 +1,5 @@
 #include "aisequence.hpp"
+#include <components/misc/vector.hpp>
 
 #include <algorithm>
 #include <limits>
@@ -281,7 +282,7 @@ namespace MWMechanics
             auto itActualCombat = mPackages.end();
 
             float nearestDist = std::numeric_limits<float>::max();
-            osg::Vec3f vActorPos = actor.getRefData().getPosition().asVec3();
+            Misc::Vec3f vActorPos = actor.getRefData().getPosition().asVec3();
 
             bool foundFightable = false;
 
@@ -415,7 +416,7 @@ namespace MWMechanics
             && (newTypeId == MWMechanics::AiPackageTypeId::Combat || newTypeId == MWMechanics::AiPackageTypeId::Pursue
                 || newTypeId == MWMechanics::AiPackageTypeId::Cast))
         {
-            osg::Vec3f dest;
+            Misc::Vec3f dest;
             if (currentTypeId == MWMechanics::AiPackageTypeId::Wander)
             {
                 dest = getActivePackage().getDestination(actor);

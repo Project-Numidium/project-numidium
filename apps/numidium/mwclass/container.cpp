@@ -1,4 +1,5 @@
 #include "container.hpp"
+#include <components/misc/rotation.hpp>
 
 #include <MyGUI_TextIterator.h>
 #include <MyGUI_UString.h>
@@ -115,14 +116,14 @@ namespace MWClass
         }
     }
 
-    void Container::insertObject(const MWWorld::Ptr& ptr, const std::string& model, const osg::Quat& rotation,
+    void Container::insertObject(const MWWorld::Ptr& ptr, const std::string& model, const Misc::Rotation& rotation,
         MWPhysics::PhysicsSystem& physics) const
     {
         insertObjectPhysics(ptr, model, rotation, physics);
     }
 
-    void Container::insertObjectPhysics(const MWWorld::Ptr& ptr, const std::string& model, const osg::Quat& rotation,
-        MWPhysics::PhysicsSystem& physics) const
+    void Container::insertObjectPhysics(const MWWorld::Ptr& ptr, const std::string& model,
+        const Misc::Rotation& rotation, MWPhysics::PhysicsSystem& physics) const
     {
         physics.addObject(ptr, VFS::Path::toNormalized(model), rotation, MWPhysics::CollisionType_World);
     }

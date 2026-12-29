@@ -1,5 +1,6 @@
 #include <apps/numidium/mwrender/animblendcontroller.hpp>
 #include <apps/numidium/mwrender/rotatecontroller.hpp>
+#include <components/misc/vector.hpp>
 #include <components/nif/data.hpp>
 #include <components/resource/scenemodel.hpp>
 #include <components/sceneutil/actorbindings.hpp>
@@ -21,7 +22,7 @@ namespace
         Nif::NiKeyframeData data;
         data.mTranslations = std::make_shared<Nif::Vector3KeyMap>();
         data.mTranslations->mInterpolationType = Nif::InterpolationType_Linear;
-        data.mTranslations->mKeys = { { 0.f, { osg::Vec3f(), {}, {} } }, { 1.f, { osg::Vec3f(4, 6, 8), {}, {} } } };
+        data.mTranslations->mKeys = { { 0.f, { Misc::Vec3f(), {}, {} } }, { 1.f, { Misc::Vec3f(4, 6, 8), {}, {} } } };
         return data;
     }
 
@@ -82,7 +83,7 @@ namespace
 
         const auto part = bindings.mount(id, std::make_shared<Resource::SceneModel>(), glm::dmat4(1.));
         const auto presentation = bindings.presentation();
-        pose.rotate(part, false)->setOffset(osg::Vec3f(0, 1, 0));
+        pose.rotate(part, false)->setOffset(Misc::Vec3f(0, 1, 0));
         pose.update(1., accumulate);
         pose.update(1., accumulate);
         check(bindings.presentation() == presentation && presentation->mScene.mNodes.back().mAttachment == part
@@ -91,7 +92,7 @@ namespace
         check(scene.transform(part)[3] == glm::dvec4(4, 7, 16, 1), "Aim offset accumulated between samples");
         pose.clearTracks();
         check(scene.local(part)[3] == glm::dvec4(0, 0, 0, 1), "Stale offset after clearing tracks");
-        pose.rotate(part, false)->setOffset(osg::Vec3f(0, 1, 0));
+        pose.rotate(part, false)->setOffset(Misc::Vec3f(0, 1, 0));
         bindings.unmount(part);
         const auto replacement = bindings.mount(id, std::make_shared<Resource::SceneModel>(), glm::dmat4(1.));
         pose.update(0.5, accumulate);

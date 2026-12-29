@@ -2,7 +2,6 @@
 #define MWRENDER_SCREENSHOTMANAGER_H
 
 #include <components/sceneutil/frameloop.hpp>
-#include <osg/ref_ptr>
 #include <filesystem>
 #include <vector>
 

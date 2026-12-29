@@ -1,4 +1,6 @@
 #include "aicombat.hpp"
+#include <components/misc/vector.hpp>
+#include <glm/trigonometric.hpp>
 
 #include <components/detournavigator/navigatorutils.hpp>
 #include <components/esm3/aisequence.hpp>
@@ -156,7 +158,7 @@ namespace MWMechanics
                 updateLOS(actor, target, duration, storage);
                 const float targetReachedTolerance
                     = storage.mLOS && !storage.mUseCustomDestination ? storage.mAttackRange : 0.0f;
-                const osg::Vec3f destination = storage.mUseCustomDestination
+                const Misc::Vec3f destination = storage.mUseCustomDestination
                     ? storage.mCustomDestination
                     : target.getRefData().getPosition().asVec3();
                 const bool isTargetReached = pathTo(actor, destination, duration,
@@ -185,9 +187,9 @@ namespace MWMechanics
             if (storage.mReadyToAttack)
             {
                 MWBase::World* world = MWBase::Environment::get().getWorld();
-                const osg::Vec3f actorPos(actor.getRefData().getPosition().asVec3());
-                const osg::Vec3f targetPos(target.getRefData().getPosition().asVec3());
-                const osg::Vec3f targetRelativePos = world->aimToTarget(actor, target, isRangedCombat);
+                const Misc::Vec3f actorPos(actor.getRefData().getPosition().asVec3());
+                const Misc::Vec3f targetPos(target.getRefData().getPosition().asVec3());
+                const Misc::Vec3f targetRelativePos = world->aimToTarget(actor, target, isRangedCombat);
                 storage.mMovement.mRotation[0] = getXAngleToDir(targetRelativePos);
                 // using targetRelativePos results in spastic movements since the head is animated
                 storage.mMovement.mRotation[2] = getZAngleToDir(targetPos - actorPos);
@@ -286,8 +288,8 @@ namespace MWMechanics
         const ESM::Weapon* weapon = currentAction->getWeapon();
 
         ESM::Position pos = actor.getRefData().getPosition();
-        const osg::Vec3f vActorPos(pos.asVec3());
-        const osg::Vec3f vTargetPos(target.getRefData().getPosition().asVec3());
+        const Misc::Vec3f vActorPos(pos.asVec3());
+        const Misc::Vec3f vTargetPos(target.getRefData().getPosition().asVec3());
 
         float distToTarget = getDistanceToBounds(actor, target);
 
@@ -406,7 +408,7 @@ namespace MWMechanics
                         const Misc::CoordinateConverter coords
                             = Misc::makeCoordinateConverter(*storage.mCell->getCell());
 
-                        osg::Vec3f localPos = actor.getRefData().getPosition().asVec3();
+                        Misc::Vec3f localPos = actor.getRefData().getPosition().asVec3();
                         coords.toLocal(localPos);
 
                         const std::size_t closestPointIndex = Misc::getClosestPoint(*pathgrid, localPos);
@@ -449,7 +451,7 @@ namespace MWMechanics
                     storage.mFleeBlindRunTimer += duration;
 
                     storage.mMovement.mRotation[0] = -actor.getRefData().getPosition().rot[0];
-                    storage.mMovement.mRotation[2] = osg::PIf
+                    storage.mMovement.mRotation[2] = std::numbers::pi_v<float>
                         + getZAngleToDir(
                             target.getRefData().getPosition().asVec3() - actor.getRefData().getPosition().asVec3());
                     storage.mMovement.mPosition[1] = 1;
@@ -472,7 +474,7 @@ namespace MWMechanics
                     = (actor.getRefData().getPosition().asVec3() - target.getRefData().getPosition().asVec3()).length();
                 if ((dist > fFleeDistance && !storage.mLOS)
                     || pathTo(
-                        actor, Misc::Convert::makeOsgVec3f(storage.mFleeDest), duration, supportedMovementDirections))
+                        actor, Misc::Convert::makeVec3f(storage.mFleeDest), duration, supportedMovementDirections))
                 {
                     state = AiCombatStorage::FleeState_Idle;
                 }
@@ -485,8 +487,8 @@ namespace MWMechanics
     {
         // apply combat movement
         float deltaAngle = storage.mMovement.mRotation[2] - actor.getRefData().getPosition().rot[2];
-        osg::Vec2f movement = Misc::rotateVec2f(
-            osg::Vec2f(storage.mMovement.mPosition[0], storage.mMovement.mPosition[1]), -deltaAngle);
+        Misc::Vec2f movement = Misc::rotateVec2f(
+            Misc::Vec2f(storage.mMovement.mPosition[0], storage.mMovement.mPosition[1]), -deltaAngle);
 
         MWMechanics::Movement& actorMovementSettings = actor.getClass().getMovementSettings(actor);
         actorMovementSettings.mPosition[0] = movement.x();
@@ -503,7 +505,7 @@ namespace MWMechanics
         actorMovementSettings.mRotation[axis] = 0;
         bool isRangedCombat = false;
         storage.mCurrentAction->getCombatRange(isRangedCombat);
-        float eps = isRangedCombat ? osg::DegreesToRadians(0.5f) : osg::DegreesToRadians(3.f);
+        float eps = isRangedCombat ? glm::radians(0.5f) : glm::radians(3.f);
         float targetAngleRadians = storage.mMovement.mRotation[axis];
         storage.mRotateMove = !smoothTurn(actor, targetAngleRadians, axis, eps);
     }
@@ -579,7 +581,7 @@ namespace MWMechanics
             // Apply a big side step if enemy tries to get around and come from behind.
             // Otherwise apply a random side step (kind of dodging) with some probability
             // if actor is within range of target's weapon.
-            if (std::abs(angleToTarget) > osg::PI / 4)
+            if (std::abs(angleToTarget) > std::numbers::pi / 4)
                 moveDuration = 0.2f;
             else if (distToTarget <= rangeAttackOfTarget && Misc::Rng::rollClosedProbability(prng) < 0.25)
                 moveDuration = 0.1f + 0.1f * Misc::Rng::rollClosedProbability(prng);
@@ -613,11 +615,11 @@ namespace MWMechanics
             // Actor can not back up if there is no free space behind
             // Currently we take the 35% of actor's height from the ground as vector height.
             // This approach allows us to detect small obstacles (e.g. crates) and curved walls.
-            osg::Vec3f halfExtents = MWBase::Environment::get().getWorld()->getHalfExtents(actor);
-            osg::Vec3f pos = actor.getRefData().getPosition().asVec3();
-            osg::Vec3f source = pos + osg::Vec3f(0, 0, 0.75f * halfExtents.z());
-            osg::Vec3f fallbackDirection = actor.getRefData().getBaseNode()->getAttitude() * osg::Vec3f(0, -1, 0);
-            osg::Vec3f destination = source + fallbackDirection * (halfExtents.y() + 16);
+            Misc::Vec3f halfExtents = MWBase::Environment::get().getWorld()->getHalfExtents(actor);
+            Misc::Vec3f pos = actor.getRefData().getPosition().asVec3();
+            Misc::Vec3f source = pos + Misc::Vec3f(0, 0, 0.75f * halfExtents.z());
+            Misc::Vec3f fallbackDirection = actor.getRefData().getBaseNode()->getAttitude() * Misc::Vec3f(0, -1, 0);
+            Misc::Vec3f destination = source + fallbackDirection * (halfExtents.y() + 16);
 
             const auto* rayCasting = MWBase::Environment::get().getWorld()->getRayCasting();
             bool isObstacleDetected = rayCasting->castRay(source, destination, mask).mHit;
@@ -627,8 +629,8 @@ namespace MWMechanics
             // Check if there is nothing behind - probably actor is near cliff.
             // A current approach: cast ray 1.5-yard ray down in 1.5 yard behind actor from 35% of actor's height.
             // If we did not hit anything, there is a cliff behind actor.
-            source = pos + osg::Vec3f(0, 0, 0.75f * halfExtents.z()) + fallbackDirection * (halfExtents.y() + 96);
-            destination = source - osg::Vec3f(0, 0, 0.75f * halfExtents.z() + 96);
+            source = pos + Misc::Vec3f(0, 0, 0.75f * halfExtents.z()) + fallbackDirection * (halfExtents.y() + 96);
+            destination = source - Misc::Vec3f(0, 0, 0.75f * halfExtents.z() + 96);
             bool isCliffDetected = !rayCasting->castRay(source, destination, mask).mHit;
             if (isCliffDetected)
                 return;

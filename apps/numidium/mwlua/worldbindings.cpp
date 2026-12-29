@@ -201,7 +201,7 @@ namespace MWLua
         Native::bind(lua, "getObjectsInRange", [](const glm::vec3& position, Misc::FiniteFloat range) -> GObjectList {
             std::vector<MWWorld::Ptr> objects;
             MWBase::Environment::get().getMechanicsManager()->getObjectsInRange(
-                Misc::Convert::toOsg(position), range, objects);
+                Misc::Convert::fromGlm(position), range, objects);
             GObjectList objList;
             objList.mIds = std::make_shared<std::vector<ObjectId>>();
             objList.mIds->reserve(objects.size());

@@ -1,17 +1,13 @@
 #include "technique.hpp"
+#include <components/misc/vector.hpp>
 
 #include <array>
 #include <format>
 #include <string>
 #include <utility>
 
-#include <osg/Texture1D>
-#include <osg/Texture2D>
-#include <osg/Texture3D>
 
-#include <SDL3/SDL_opengl_glext.h>
 
-#include <components/sceneutil/textureimage.hpp>
 #include <components/debug/debuglog.hpp>
 #include <components/files/conversion.hpp>
 #include <components/misc/strings/algorithm.hpp>
@@ -19,22 +15,6 @@
 #include <components/vfs/manager.hpp>
 
 #include "parseconstants.hpp"
-
-namespace
-{
-    struct ProxyTextureData
-    {
-        osg::Texture::WrapMode mWrapS = osg::Texture::CLAMP_TO_EDGE;
-        osg::Texture::WrapMode mWrapT = osg::Texture::CLAMP_TO_EDGE;
-        osg::Texture::WrapMode mWrapR = osg::Texture::CLAMP_TO_EDGE;
-        osg::Texture::FilterMode mMinFilter = osg::Texture::LINEAR_MIPMAP_LINEAR;
-        osg::Texture::FilterMode mMagFilter = osg::Texture::LINEAR;
-        osg::Texture::InternalFormatMode mCompression = osg::Texture::USE_IMAGE_DATA_FORMAT;
-        std::optional<int> mSourceFormat;
-        std::optional<int> mSourceType;
-        std::optional<int> mInternalFormat;
-    };
-}
 
 namespace Fx
 {
@@ -272,13 +252,10 @@ namespace Fx
             error(std::format("redeclaration of render target '{}'", mBlockName));
 
         Fx::Types::RenderTarget rt;
-        rt.mTarget->setTextureSize(mWidth, mHeight);
-        rt.mTarget->setSourceFormat(GL_RGB);
-        rt.mTarget->setInternalFormat(GL_RGB);
-        rt.mTarget->setSourceType(GL_UNSIGNED_BYTE);
-        rt.mTarget->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
-        rt.mTarget->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
-        rt.mTarget->setName(std::string(mBlockName));
+        rt.mTarget.mSourceFormat = SourceFormat::RGB;
+        rt.mTarget.mInternalFormat = InternalFormat::RGB;
+        rt.mTarget.mSourceType = SourceType::UNSIGNED_BYTE;
+        rt.mTarget.mName = std::string(mBlockName);
 
         while (!isNext<Lexer::Close_bracket>() && !isNext<Lexer::Eof>())
         {
@@ -289,13 +266,13 @@ namespace Fx
             expect<Lexer::Equal>();
 
             if (key == "min_filter")
-                rt.mTarget->setFilter(osg::Texture2D::MIN_FILTER, parseFilterMode());
+                rt.mTarget.mMinFilter = parseFilterMode();
             else if (key == "mag_filter")
-                rt.mTarget->setFilter(osg::Texture2D::MAG_FILTER, parseFilterMode());
+                rt.mTarget.mMagFilter = parseFilterMode();
             else if (key == "wrap_s")
-                rt.mTarget->setWrap(osg::Texture2D::WRAP_S, parseWrapMode());
+                rt.mTarget.mWrapS = parseWrapMode();
             else if (key == "wrap_t")
-                rt.mTarget->setWrap(osg::Texture2D::WRAP_T, parseWrapMode());
+                rt.mTarget.mWrapT = parseWrapMode();
             else if (key == "width_ratio")
                 rt.mSize.mWidthRatio = parseFloat();
             else if (key == "height_ratio")
@@ -305,15 +282,15 @@ namespace Fx
             else if (key == "height")
                 rt.mSize.mHeight = parseInteger();
             else if (key == "internal_format")
-                rt.mTarget->setInternalFormat(parseInternalFormat());
+                rt.mTarget.mInternalFormat = parseInternalFormat();
             else if (key == "source_type")
-                rt.mTarget->setSourceType(parseSourceType());
+                rt.mTarget.mSourceType = parseSourceType();
             else if (key == "source_format")
-                rt.mTarget->setSourceFormat(parseSourceFormat());
+                rt.mTarget.mSourceFormat = parseSourceFormat();
             else if (key == "mipmaps")
                 rt.mMipMap = parseBool();
             else if (key == "clear_color")
-                rt.mClearColor = parseVec<osg::Vec4f, Lexer::Vec4>();
+                rt.mClearColor = parseVec<Misc::Vec4f, Lexer::Vec4>();
             else
                 error(std::format("unexpected key '{}'", key));
 
@@ -339,7 +316,7 @@ namespace Fx
         if (pass->mCompute)
             error("'compute' block already defined. Usage is ambiguous.");
         else if (!pass->mVertex)
-            pass->mVertex = new osg::Shader(osg::Shader::VERTEX, getBlockWithLineDirective());
+            pass->mVertex = getBlockWithLineDirective();
         else
             error(std::format("duplicate vertex shader for block '{}'", mBlockName));
 
@@ -363,7 +340,7 @@ namespace Fx
         if (pass->mCompute)
             error("'compute' block already defined. Usage is ambiguous.");
         else if (!pass->mFragment)
-            pass->mFragment = new osg::Shader(osg::Shader::FRAGMENT, getBlockWithLineDirective());
+            pass->mFragment = getBlockWithLineDirective();
         else
             error(std::format("duplicate fragment shader for block '{}'", mBlockName));
 
@@ -388,7 +365,7 @@ namespace Fx
         else if (pass->mVertex)
             error("'vertex' block already defined. Usage is ambiguous.");
         else if (!pass->mFragment)
-            pass->mCompute = new osg::Shader(osg::Shader::COMPUTE, getBlockWithLineDirective());
+            pass->mCompute = getBlockWithLineDirective();
         else
             error(std::format("duplicate compute shader for block '{}'", mBlockName));
 
@@ -401,8 +378,7 @@ namespace Fx
         if (findUniform(mBlockName) != mDefinedUniforms.end())
             error(std::format("redeclaration of uniform '{}'", mBlockName));
 
-        ProxyTextureData proxy;
-        osg::ref_ptr<osg::Texture> sampler;
+        Sampler proxy;
 
         constexpr bool is1D = std::is_same_v<Lexer::Sampler_1D, T>;
         constexpr bool is3D = std::is_same_v<Lexer::Sampler_3D, T>;
@@ -438,52 +414,22 @@ namespace Fx
             else if (key == "source")
             {
                 expect<Lexer::String>();
-                const osg::ref_ptr<osg::Image> image
-                    = SceneUtil::textureImage(mImageManager.getImage(VFS::Path::Normalized(std::get<Lexer::String>(mToken).mValue), is3D));
-                if constexpr (is1D)
-                {
-                    type = Types::SamplerType::Texture_1D;
-                    sampler = new osg::Texture1D(image);
-                }
-                else if constexpr (is3D)
-                {
-                    type = Types::SamplerType::Texture_3D;
-                    sampler = new osg::Texture3D(image);
-                }
-                else
-                {
-                    type = Types::SamplerType::Texture_2D;
-                    sampler = new osg::Texture2D(image);
-                }
+                proxy.mImage
+                    = mImageManager.getImage(VFS::Path::Normalized(std::get<Lexer::String>(mToken).mValue), is3D);
+                type = is1D ? Types::SamplerType::Texture_1D
+                    : is3D  ? Types::SamplerType::Texture_3D
+                            : Types::SamplerType::Texture_2D;
             }
             else
                 error(std::format("unexpected key '{}'", key));
 
             expect<Lexer::SemiColon>();
         }
-        if (!sampler)
+        if (!proxy.mImage)
             error(std::format("{} '{}' requires a filename", T::mRepresentation, mBlockName));
 
-        if (!is1D)
-        {
-            sampler->setFilter(osg::Texture::MIN_FILTER, proxy.mMinFilter);
-            sampler->setFilter(osg::Texture::MAG_FILTER, proxy.mMagFilter);
-        }
-        if (is3D)
-            sampler->setWrap(osg::Texture::WRAP_R, proxy.mWrapR);
-        sampler->setWrap(osg::Texture::WRAP_S, proxy.mWrapS);
-        sampler->setWrap(osg::Texture::WRAP_T, proxy.mWrapT);
-        sampler->setInternalFormatMode(proxy.mCompression);
-        if (proxy.mInternalFormat.has_value())
-            sampler->setInternalFormat(proxy.mInternalFormat.value());
-        if (proxy.mSourceType.has_value())
-            sampler->setSourceType(proxy.mSourceType.value());
-        if (proxy.mInternalFormat.has_value())
-            sampler->setSourceFormat(proxy.mInternalFormat.value());
-        sampler->setName(std::string{ mBlockName });
-        sampler->setResizeNonPowerOfTwoHint(false);
-
-        mTextures.emplace_back(sampler);
+        proxy.mName = mBlockName;
+        mTextures.emplace_back(std::move(proxy));
 
         std::shared_ptr<Types::UniformBase> uniform = std::make_shared<Types::UniformBase>();
         uniform->mSamplerType = type;
@@ -494,8 +440,8 @@ namespace Fx
     template <class SrcT, class T>
     SrcT Technique::getUniformValue()
     {
-        constexpr bool isVec
-            = std::is_same_v<osg::Vec2f, SrcT> || std::is_same_v<osg::Vec3f, SrcT> || std::is_same_v<osg::Vec4f, SrcT>;
+        constexpr bool isVec = std::is_same_v<Misc::Vec2f,
+                                   SrcT> || std::is_same_v<Misc::Vec3f, SrcT> || std::is_same_v<Misc::Vec4f, SrcT>;
         constexpr bool isFloat = std::is_same_v<float, SrcT>;
         constexpr bool isInt = std::is_same_v<int, SrcT>;
         constexpr bool isBool = std::is_same_v<bool, SrcT>;
@@ -648,19 +594,19 @@ namespace Fx
     template <>
     void Technique::parseBlockImp<Lexer::Uniform_Vec2>()
     {
-        parseUniform<osg::Vec2f, Lexer::Vec2>();
+        parseUniform<Misc::Vec2f, Lexer::Vec2>();
     }
 
     template <>
     void Technique::parseBlockImp<Lexer::Uniform_Vec3>()
     {
-        parseUniform<osg::Vec3f, Lexer::Vec3>();
+        parseUniform<Misc::Vec3f, Lexer::Vec3>();
     }
 
     template <>
     void Technique::parseBlockImp<Lexer::Uniform_Vec4>()
     {
-        parseUniform<osg::Vec4f, Lexer::Vec4>();
+        parseUniform<Misc::Vec4f, Lexer::Vec4>();
     }
 
     template <class T>
@@ -832,16 +778,16 @@ namespace Fx
             else if (key == "blend")
             {
                 expect<Lexer::Open_Parenthesis>();
-                osg::BlendEquation::Equation blendEq = parseBlendEquation();
+                BlendEquation blendEq = parseBlendEquation();
                 expect<Lexer::Comma>();
-                osg::BlendFunc::BlendFuncMode blendSrc = parseBlendFuncMode();
+                BlendFunc blendSrc = parseBlendFuncMode();
                 expect<Lexer::Comma>();
-                osg::BlendFunc::BlendFuncMode blendDest = parseBlendFuncMode();
+                BlendFunc blendDest = parseBlendFuncMode();
                 expect<Lexer::Close_Parenthesis>();
 
                 pass->mBlendSource = blendSrc;
                 pass->mBlendDest = blendDest;
-                if (blendEq != osg::BlendEquation::FUNC_ADD)
+                if (blendEq != BlendEquation::FUNC_ADD)
                     pass->mBlendEq = blendEq;
             }
             else
@@ -887,7 +833,7 @@ namespace Fx
         return flag;
     }
 
-    osg::Texture::FilterMode Technique::parseFilterMode()
+    FilterMode Technique::parseFilterMode()
     {
         expect<Lexer::Literal>();
 
@@ -900,7 +846,7 @@ namespace Fx
         error(std::format("unrecognized filter mode '{}'", asLiteral()));
     }
 
-    osg::Texture::WrapMode Technique::parseWrapMode()
+    WrapMode Technique::parseWrapMode()
     {
         expect<Lexer::Literal>();
 
@@ -918,7 +864,7 @@ namespace Fx
         error(std::format("unrecognized wrap mode '{}'", asLiteral()));
     }
 
-    osg::Texture::InternalFormatMode Technique::parseCompression()
+    Compression Technique::parseCompression()
     {
         expect<Lexer::Literal>();
 
@@ -931,7 +877,7 @@ namespace Fx
         error(std::format("unrecognized compression '{}'", asLiteral()));
     }
 
-    int Technique::parseInternalFormat()
+    InternalFormat Technique::parseInternalFormat()
     {
         expect<Lexer::Literal>();
 
@@ -944,7 +890,7 @@ namespace Fx
         error(std::format("unrecognized internal format '{}'", asLiteral()));
     }
 
-    int Technique::parseSourceType()
+    SourceType Technique::parseSourceType()
     {
         expect<Lexer::Literal>();
 
@@ -957,7 +903,7 @@ namespace Fx
         error(std::format("unrecognized source type '{}'", asLiteral()));
     }
 
-    int Technique::parseSourceFormat()
+    SourceFormat Technique::parseSourceFormat()
     {
         expect<Lexer::Literal>();
 
@@ -970,7 +916,7 @@ namespace Fx
         error(std::format("unrecognized source format '{}'", asLiteral()));
     }
 
-    osg::BlendEquation::Equation Technique::parseBlendEquation()
+    BlendEquation Technique::parseBlendEquation()
     {
         expect<Lexer::Literal>();
 
@@ -983,7 +929,7 @@ namespace Fx
         error(std::format("unrecognized blend equation '{}'", asLiteral()));
     }
 
-    osg::BlendFunc::BlendFuncMode Technique::parseBlendFuncMode()
+    BlendFunc Technique::parseBlendFuncMode()
     {
         expect<Lexer::Literal>();
 
@@ -1088,19 +1034,19 @@ namespace Fx
         return std::get<Lexer::Integer>(mToken).mValue;
     }
 
-    template <class OSGVec, class T>
-    OSGVec Technique::parseVec()
+    template <class VectorType, class T>
+    VectorType Technique::parseVec()
     {
         expect<T>();
         expect<Lexer::Open_Parenthesis>();
 
-        OSGVec value;
+        VectorType value;
 
-        for (int i = 0; i < OSGVec::num_components; ++i)
+        for (int i = 0; i < VectorType::num_components; ++i)
         {
             value[i] = parseFloat();
 
-            if (i < OSGVec::num_components - 1)
+            if (i < VectorType::num_components - 1)
                 expect<Lexer::Comma>();
         }
 

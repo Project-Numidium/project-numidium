@@ -1,16 +1,14 @@
 #ifndef NUMIDIUM_COMPONENTS_FX_TYPES_HPP
 #define NUMIDIUM_COMPONENTS_FX_TYPES_HPP
 
+#include "sampler.hpp"
+#include <components/misc/vector.hpp>
 #include <format>
 #include <optional>
 #include <variant>
 
-#include <osg/Texture2D>
-#include <osg/Uniform>
-
 #include <components/debug/debuglog.hpp>
-#include <components/sceneutil/depth.hpp>
-#include <components/serialization/osgyaml.hpp>
+#include <components/serialization/vectoryaml.hpp>
 #include <components/settings/shadermanager.hpp>
 
 namespace Fx
@@ -45,10 +43,10 @@ namespace Fx
 
         struct RenderTarget
         {
-            osg::ref_ptr<osg::Texture2D> mTarget = new osg::Texture2D;
+            Sampler mTarget;
             SizeProxy mSize;
             bool mMipMap = false;
-            osg::Vec4f mClearColor = osg::Vec4f(0.0, 0.0, 0.0, 1.0);
+            Misc::Vec4f mClearColor = Misc::Vec4f(0.0, 0.0, 0.0, 1.0);
         };
 
         template <class T>
@@ -79,7 +77,7 @@ namespace Fx
             T getValue() const { return mValue.value_or(mDefault); }
         };
 
-        using Uniform_t = std::variant<Uniform<osg::Vec2f>, Uniform<osg::Vec3f>, Uniform<osg::Vec4f>, Uniform<bool>,
+        using Uniform_t = std::variant<Uniform<Misc::Vec2f>, Uniform<Misc::Vec3f>, Uniform<Misc::Vec4f>, Uniform<bool>,
             Uniform<float>, Uniform<int>>;
 
         enum SamplerType
@@ -180,51 +178,6 @@ namespace Fx
                     mData);
             }
 
-            void setUniform(osg::Uniform* uniform)
-            {
-                auto type = getType();
-                if (!type || type.value() != uniform->getType())
-                    return;
-
-                std::visit(
-                    [&](auto&& arg) {
-                        if (arg.isArray())
-                        {
-                            for (size_t i = 0; i < arg.getArray().size(); ++i)
-                                uniform->setElement(static_cast<unsigned int>(i), arg.getArray()[i]);
-                            uniform->dirty();
-                        }
-                        else
-                            uniform->set(arg.getValue());
-                    },
-                    mData);
-            }
-
-            std::optional<osg::Uniform::Type> getType() const
-            {
-                return std::visit(
-                    [](auto&& arg) -> std::optional<osg::Uniform::Type> {
-                        using T = typename std::decay_t<decltype(arg)>::value_type;
-
-                        if constexpr (std::is_same_v<T, osg::Vec2f>)
-                            return osg::Uniform::FLOAT_VEC2;
-                        else if constexpr (std::is_same_v<T, osg::Vec3f>)
-                            return osg::Uniform::FLOAT_VEC3;
-                        else if constexpr (std::is_same_v<T, osg::Vec4f>)
-                            return osg::Uniform::FLOAT_VEC4;
-                        else if constexpr (std::is_same_v<T, float>)
-                            return osg::Uniform::FLOAT;
-                        else if constexpr (std::is_same_v<T, int>)
-                            return osg::Uniform::INT;
-                        else
-                        {
-                            static_assert(std::is_same_v<T, bool>, "Non-exhaustive visitor");
-                            return osg::Uniform::BOOL;
-                        }
-                    },
-                    mData);
-            }
-
             std::optional<std::string> getGLSL()
             {
                 if (mSamplerType)
@@ -252,14 +205,14 @@ namespace Fx
                         const std::string uname
                             = arg.isArray() ? std::format("{}[{}]", mName, arg.getArray().size()) : mName;
 
-                        if constexpr (std::is_same_v<T, osg::Vec2f>)
+                        if constexpr (std::is_same_v<T, Misc::Vec2f>)
                         {
                             if (useUniform)
                                 return std::format("uniform vec2 {};", uname);
 
                             return std::format("const vec2 {}=vec2({:f},{:f});", mName, value[0], value[1]);
                         }
-                        else if constexpr (std::is_same_v<T, osg::Vec3f>)
+                        else if constexpr (std::is_same_v<T, Misc::Vec3f>)
                         {
                             if (useUniform)
                                 return std::format("uniform vec3 {};", uname);
@@ -267,7 +220,7 @@ namespace Fx
                             return std::format(
                                 "const vec3 {}=vec3({:f},{:f},{:f});", mName, value[0], value[1], value[2]);
                         }
-                        else if constexpr (std::is_same_v<T, osg::Vec4f>)
+                        else if constexpr (std::is_same_v<T, Misc::Vec4f>)
                         {
                             if (useUniform)
                                 return std::format("uniform vec4 {};", uname);

@@ -1,4 +1,6 @@
 #include "actors.hpp"
+#include <components/misc/vector.hpp>
+#include <glm/trigonometric.hpp>
 
 #include <array>
 #include <optional>
@@ -222,8 +224,8 @@ namespace MWMechanics
             throw std::logic_error("Invalid attack type value: " + std::to_string(static_cast<int>(attackType)));
         }
 
-        float getTimeToDestination(const AiPackage& package, const osg::Vec3f& position, float speed, float duration,
-            const osg::Vec3f& halfExtents)
+        float getTimeToDestination(const AiPackage& package, const Misc::Vec3f& position, float speed, float duration,
+            const Misc::Vec3f& halfExtents)
         {
             const auto distanceToNextPathPoint
                 = (package.getNextPathPoint(package.getDestination()) - position).length();
@@ -261,16 +263,16 @@ namespace MWMechanics
             if (!currentCell->isExterior() && !(currentCell->isQuasiExterior()))
                 maxDistance *= fInteriorHeadTrackMult;
 
-            const osg::Vec3f actor1Pos(actorRefData.getPosition().asVec3());
-            const osg::Vec3f actor2Pos(targetActor.getRefData().getPosition().asVec3());
+            const Misc::Vec3f actor1Pos(actorRefData.getPosition().asVec3());
+            const Misc::Vec3f actor2Pos(targetActor.getRefData().getPosition().asVec3());
             const float sqrDist = (actor1Pos - actor2Pos).length2();
 
             if (sqrDist > std::min(maxDistance * maxDistance, sqrHeadTrackDistance) && !inCombatOrPursue)
                 return;
 
             // stop tracking when target is behind the actor
-            osg::Vec3f actorDirection = actorRefData.getBaseNode()->getAttitude() * osg::Vec3f(0, 1, 0);
-            osg::Vec3f targetDirection(actor2Pos - actor1Pos);
+            Misc::Vec3f actorDirection = actorRefData.getBaseNode()->getAttitude() * Misc::Vec3f(0, 1, 0);
+            Misc::Vec3f targetDirection(actor2Pos - actor1Pos);
             actorDirection.z() = 0;
             targetDirection.z() = 0;
             if ((actorDirection * targetDirection > 0 || inCombatOrPursue)
@@ -330,7 +332,7 @@ namespace MWMechanics
             Movement& mov = ptr.getClass().getMovementSettings(ptr);
             CreatureStats& stats = ptr.getClass().getCreatureStats(ptr);
             const float speedFactor = isPlayer ? 1.f : mov.mSpeedFactor;
-            const osg::Vec2f movement = osg::Vec2f(mov.mPosition[0], mov.mPosition[1]) * speedFactor;
+            const Misc::Vec2f movement = Misc::Vec2f(mov.mPosition[0], mov.mPosition[1]) * speedFactor;
             const float rotationX = mov.mRotation[0];
             const float rotationZ = mov.mRotation[2];
             const bool jump = mov.mPosition[2] == 1;
@@ -346,7 +348,7 @@ namespace MWMechanics
                 mov.mRotation[0] = controls.mPitchChange;
                 mov.mRotation[1] = 0;
                 mov.mRotation[2] = controls.mYawChange;
-                mov.mSpeedFactor = osg::Vec2(controls.mMovement, controls.mSideMovement).length();
+                mov.mSpeedFactor = Misc::Vec2f(controls.mMovement, controls.mSideMovement).length();
                 stats.setMovementFlag(MWMechanics::CreatureStats::Flag_Run, controls.mRun);
                 stats.setMovementFlag(MWMechanics::CreatureStats::Flag_Sneak, controls.mSneak);
 
@@ -418,8 +420,8 @@ namespace MWMechanics
         if (seq.isInCombat() || seq.hasPackage(AiPackageTypeId::Follow) || seq.hasPackage(AiPackageTypeId::Escort))
             return;
 
-        const osg::Vec3f playerPos(getPlayer().getRefData().getPosition().asVec3());
-        const osg::Vec3f actorPos(actor.getRefData().getPosition().asVec3());
+        const Misc::Vec3f playerPos(getPlayer().getRefData().getPosition().asVec3());
+        const Misc::Vec3f actorPos(actor.getRefData().getPosition().asVec3());
         MWBase::World* const world = MWBase::Environment::get().getWorld();
         if (world->isSwimming(actor) || (playerPos - actorPos).length2() >= 3000 * 3000)
             return;
@@ -445,8 +447,8 @@ namespace MWMechanics
 
         if (!seq.isEmpty() && seq.getActivePackage().useVariableSpeed())
         {
-            const osg::Vec3f targetPos = seq.getActivePackage().getDestination();
-            const osg::Vec3f actorPos = actor.getRefData().getPosition().asVec3();
+            const Misc::Vec3f targetPos = seq.getActivePackage().getDestination();
+            const Misc::Vec3f actorPos = actor.getRefData().getPosition().asVec3();
             const float distance = (targetPos - actorPos).length();
 
             constexpr float decelerateDist = 512.f;
@@ -491,7 +493,7 @@ namespace MWMechanics
             // Reduce the turning animation glitch by using a *HUGE* value of
             // epsilon...  TODO: a proper fix might be in either the physics or the
             // animation subsystem
-            if (zTurn(actor, actorState.getAngleToPlayer(), osg::DegreesToRadians(5.f)))
+            if (zTurn(actor, actorState.getAngleToPlayer(), glm::radians(5.f)))
             {
                 actorState.setTurningToPlayer(false);
             }
@@ -510,9 +512,9 @@ namespace MWMechanics
             = static_cast<float>(actorStats.getAiSetting(AiSetting::Hello).getModified() * iGreetDistanceMultiplier);
 
         const MWWorld::Ptr player = getPlayer();
-        const osg::Vec3f playerPos(player.getRefData().getPosition().asVec3());
-        const osg::Vec3f actorPos(actor.getRefData().getPosition().asVec3());
-        const osg::Vec3f dir = playerPos - actorPos;
+        const Misc::Vec3f playerPos(player.getRefData().getPosition().asVec3());
+        const Misc::Vec3f actorPos(actor.getRefData().getPosition().asVec3());
+        const Misc::Vec3f dir = playerPos - actorPos;
         const float distSquared = dir.length2();
 
         int greetingTimer = actorState.getGreetingTimer();
@@ -558,7 +560,7 @@ namespace MWMechanics
         actorState.setGreetingState(greetingState);
     }
 
-    void Actors::turnActorToFacePlayer(const MWWorld::Ptr& actor, Actor& actorState, const osg::Vec3f& dir) const
+    void Actors::turnActorToFacePlayer(const MWWorld::Ptr& actor, Actor& actorState, const Misc::Vec3f& dir) const
     {
         const CreatureStats& stats = actor.getClass().getCreatureStats(actor);
         if (stats.getMovementFlag(CreatureStats::Flag_ForceJump)
@@ -576,7 +578,7 @@ namespace MWMechanics
             float angle = std::atan2(from, to);
             actorState.setAngleToPlayer(angle);
             double deltaAngle = Misc::normalizeAngle(angle - actor.getRefData().getPosition().rot[2]);
-            if (!Settings::game().mSmoothMovement || std::abs(deltaAngle) > osg::DegreesToRadians(60.0))
+            if (!Settings::game().mSmoothMovement || std::abs(deltaAngle) > glm::radians(60.0))
                 actorState.setTurningToPlayer(true);
         }
     }
@@ -608,8 +610,8 @@ namespace MWMechanics
         if (creatureStats2.isDead())
             return;
 
-        const osg::Vec3f actor1Pos(actor1.getRefData().getPosition().asVec3());
-        const osg::Vec3f actor2Pos(actor2.getRefData().getPosition().asVec3());
+        const Misc::Vec3f actor1Pos(actor1.getRefData().getPosition().asVec3());
+        const Misc::Vec3f actor2Pos(actor2.getRefData().getPosition().asVec3());
         const float sqrDist = (actor1Pos - actor2Pos).length2();
         const int actorsProcessingRange = Settings::game().mActorsProcessingRange;
 
@@ -1135,7 +1137,7 @@ namespace MWMechanics
 
         // Otherwise check if any actor in AI processing range sees the target actor
         std::vector<MWWorld::Ptr> neighbors;
-        osg::Vec3f position(actor.getRefData().getPosition().asVec3());
+        Misc::Vec3f position(actor.getRefData().getPosition().asVec3());
         getObjectsInRange(position, static_cast<float>(Settings::game().mActorsProcessingRange), neighbors);
         for (const MWWorld::Ptr& neighbor : neighbors)
         {
@@ -1191,7 +1193,7 @@ namespace MWMechanics
         {
             MWWorld::Ptr mPtr;
             float mMaxSpeed;
-            osg::Vec3f mHalfExtents;
+            Misc::Vec3f mHalfExtents;
             Movement& mMovement;
         };
 
@@ -1217,7 +1219,7 @@ namespace MWMechanics
                 continue; // Can't move, so there is no sense to predict collisions.
 
             Movement& movement = cached.mMovement;
-            const osg::Vec2f origMovement(movement.mPosition[0], movement.mPosition[1]);
+            const Misc::Vec2f origMovement(movement.mPosition[0], movement.mPosition[1]);
             const bool isMoving = origMovement.length2() > 0.01;
             if (movement.mPosition[1] < 0)
                 continue; // Actors can not see others when move backward.
@@ -1254,10 +1256,10 @@ namespace MWMechanics
             if (!shouldAvoidCollision && !shouldGiveWay)
                 continue;
 
-            const osg::Vec2f baseSpeed = origMovement * maxSpeed;
-            const osg::Vec3f basePos = ptr.getRefData().getPosition().asVec3();
+            const Misc::Vec2f baseSpeed = origMovement * maxSpeed;
+            const Misc::Vec3f basePos = ptr.getRefData().getPosition().asVec3();
             const float baseRotZ = ptr.getRefData().getPosition().rot[2];
-            const osg::Vec3f& halfExtents = cached.mHalfExtents;
+            const Misc::Vec3f& halfExtents = cached.mHalfExtents;
             const float maxDistToCheck = isMoving ? maxDistForPartialAvoiding : maxDistForStrictAvoiding;
 
             float timeToCheck = maxTimeToCheck;
@@ -1266,7 +1268,7 @@ namespace MWMechanics
                     timeToCheck, getTimeToDestination(**aiSequence.begin(), basePos, maxSpeed, duration, halfExtents));
 
             float timeToCollision = timeToCheck;
-            osg::Vec2f movementCorrection(0, 0);
+            Misc::Vec2f movementCorrection(0, 0);
             float angleToApproachingActor = 0;
 
             // Iterate through all other actors and predict collisions.
@@ -1276,9 +1278,9 @@ namespace MWMechanics
                 if (otherPtr == ptr || otherPtr == currentTarget)
                     continue;
 
-                const osg::Vec3f& otherHalfExtents = otherCached.mHalfExtents;
-                const osg::Vec3f deltaPos = otherPtr.getRefData().getPosition().asVec3() - basePos;
-                const osg::Vec2f relPos = Misc::rotateVec2f(osg::Vec2f(deltaPos.x(), deltaPos.y()), baseRotZ);
+                const Misc::Vec3f& otherHalfExtents = otherCached.mHalfExtents;
+                const Misc::Vec3f deltaPos = otherPtr.getRefData().getPosition().asVec3() - basePos;
+                const Misc::Vec2f relPos = Misc::rotateVec2f(Misc::Vec2f(deltaPos.x(), deltaPos.y()), baseRotZ);
                 const float dist = deltaPos.length();
 
                 // Ignore actors which are not close enough or come from behind.
@@ -1289,10 +1291,10 @@ namespace MWMechanics
                 if (deltaPos.z() > halfExtents.z() * 2 || deltaPos.z() < -otherHalfExtents.z() * 2)
                     continue;
 
-                const osg::Vec3f speed = otherCached.mMovement.asVec3() * otherCached.mMaxSpeed;
+                const Misc::Vec3f speed = otherCached.mMovement.asVec3() * otherCached.mMaxSpeed;
                 const float rotZ = otherPtr.getRefData().getPosition().rot[2];
-                const osg::Vec2f relSpeed
-                    = Misc::rotateVec2f(osg::Vec2f(speed.x(), speed.y()), baseRotZ - rotZ) - baseSpeed;
+                const Misc::Vec2f relSpeed
+                    = Misc::rotateVec2f(Misc::Vec2f(speed.x(), speed.y()), baseRotZ - rotZ) - baseSpeed;
 
                 float collisionDist = minGap + halfExtents.x() + otherHalfExtents.x();
                 collisionDist = std::min(collisionDist, relPos.length());
@@ -1316,7 +1318,7 @@ namespace MWMechanics
 
                 timeToCollision = t;
                 angleToApproachingActor = std::atan2(deltaPos.x(), deltaPos.y());
-                const osg::Vec2f posAtT = relPos + relSpeed * t;
+                const Misc::Vec2f posAtT = relPos + relSpeed * t;
                 const float coef = (posAtT.x() * relSpeed.x() + posAtT.y() * relSpeed.y())
                     / (collisionDist * collisionDist * maxSpeed)
                     * std::clamp(
@@ -1331,7 +1333,7 @@ namespace MWMechanics
             if (timeToCollision < timeToCheck)
             {
                 // Try to evade the nearest collision.
-                osg::Vec2f newMovement = origMovement + movementCorrection;
+                Misc::Vec2f newMovement = origMovement + movementCorrection;
                 // Step to the side rather than backward. Otherwise player will be able to push the NPC far away from
                 // it's original location.
                 newMovement.y() = std::max(newMovement.y(), 0.f);
@@ -1479,7 +1481,7 @@ namespace MWMechanics
             duration /= timeScale;
 
         const MWWorld::Ptr player = MWBase::Environment::get().getWorld()->getPlayerPtr();
-        const osg::Vec3f playerPos = player.getRefData().getPosition().asVec3();
+        const Misc::Vec3f playerPos = player.getRefData().getPosition().asVec3();
         const int actorsProcessingRange = Settings::game().mActorsProcessingRange;
 
         for (const Actor& actor : mActors)
@@ -1540,7 +1542,7 @@ namespace MWMechanics
         bool detected = false;
 
         std::vector<MWWorld::Ptr> observers;
-        const osg::Vec3f position(player.getRefData().getPosition().asVec3());
+        const Misc::Vec3f position(player.getRefData().getPosition().asVec3());
         const float radius = std::min(fSneakUseDist, static_cast<float>(Settings::game().mActorsProcessingRange));
         getObjectsInRange(position, radius, observers);
 
@@ -1663,7 +1665,7 @@ namespace MWMechanics
             iter->second->getCharacterController().clearAnimQueue(clearScripted);
     }
 
-    void Actors::getObjectsInRange(const osg::Vec3f& position, float radius, std::vector<MWWorld::Ptr>& out) const
+    void Actors::getObjectsInRange(const Misc::Vec3f& position, float radius, std::vector<MWWorld::Ptr>& out) const
     {
         for (const Actor& actor : mActors)
         {
@@ -1674,7 +1676,7 @@ namespace MWMechanics
         }
     }
 
-    bool Actors::isAnyObjectInRange(const osg::Vec3f& position, float radius) const
+    bool Actors::isAnyObjectInRange(const Misc::Vec3f& position, float radius) const
     {
         for (const Actor& actor : mActors)
         {
@@ -1845,7 +1847,7 @@ namespace MWMechanics
     {
         std::vector<MWWorld::Ptr> list;
         std::vector<MWWorld::Ptr> neighbors;
-        const osg::Vec3f position(actor.getRefData().getPosition().asVec3());
+        const Misc::Vec3f position(actor.getRefData().getPosition().asVec3());
         getObjectsInRange(position, static_cast<float>(Settings::game().mActorsProcessingRange), neighbors);
         for (const MWWorld::Ptr& neighbor : neighbors)
         {
@@ -1866,7 +1868,7 @@ namespace MWMechanics
     {
         std::vector<MWWorld::Ptr> list;
         std::vector<MWWorld::Ptr> neighbors;
-        osg::Vec3f position(actor.getRefData().getPosition().asVec3());
+        Misc::Vec3f position(actor.getRefData().getPosition().asVec3());
         getObjectsInRange(position, static_cast<float>(Settings::game().mActorsProcessingRange), neighbors);
 
         std::set<MWWorld::Ptr> followers;

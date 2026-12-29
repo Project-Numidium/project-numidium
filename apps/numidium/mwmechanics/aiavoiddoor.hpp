@@ -2,6 +2,7 @@
 #define GAME_MWMECHANICS_AIAVOIDDOOR_H
 
 #include "typedaipackage.hpp"
+#include <components/misc/vector.hpp>
 
 namespace MWMechanics
 {
@@ -32,10 +33,10 @@ namespace MWMechanics
     private:
         float mDuration;
         const MWWorld::ConstPtr mDoorPtr;
-        osg::Vec3f mLastPos;
+        Misc::Vec3f mLastPos;
         int mDirection;
 
-        bool isStuck(const osg::Vec3f& actorPos) const;
+        bool isStuck(const Misc::Vec3f& actorPos) const;
 
         void adjustDirection();
 

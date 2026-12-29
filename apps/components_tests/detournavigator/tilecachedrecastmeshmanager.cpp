@@ -1,11 +1,13 @@
 #include "geometry.hpp"
+#include <components/misc/convert.hpp>
+#include <components/misc/vector.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <components/detournavigator/debug.hpp>
 #include <components/detournavigator/settingsutils.hpp>
 #include <components/detournavigator/tilecachedrecastmeshmanager.hpp>
 #include <memory>
 
-#include <osg/io_utils>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -46,30 +48,27 @@ namespace
     TEST_F(DetourNavigatorTileCachedRecastMeshManagerTest, add_object_for_new_object_should_return_true)
     {
         TileCachedRecastMeshManager manager(mSettings);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
-        EXPECT_TRUE(manager.addObject(
-            ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
+        EXPECT_TRUE(manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr));
     }
 
     TEST_F(DetourNavigatorTileCachedRecastMeshManagerTest, add_object_for_existing_object_should_return_false)
     {
         TileCachedRecastMeshManager manager(mSettings);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
-        EXPECT_FALSE(manager.addObject(
-            ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
+        manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
+        EXPECT_FALSE(manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr));
     }
 
     TEST_F(DetourNavigatorTileCachedRecastMeshManagerTest, add_object_should_add_tiles)
     {
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
-        ASSERT_TRUE(manager.addObject(
-            ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
+        ASSERT_TRUE(manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr));
         for (int x = -1; x < 1; ++x)
             for (int y = -1; y < 1; ++y)
                 ASSERT_NE(manager.getMesh(mWorldspace, TilePosition(x, y)), nullptr);
@@ -78,23 +77,23 @@ namespace
     TEST_F(DetourNavigatorTileCachedRecastMeshManagerTest, add_object_should_return_add_changed_tiles)
     {
         TileCachedRecastMeshManager manager(mSettings);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
         const TilesPositionsRange range{
             .mBegin = TilePosition(0, 0),
             .mEnd = TilePosition(1, 1),
         };
         manager.setRange(range, nullptr);
-        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
         EXPECT_THAT(manager.takeChangedTiles(nullptr), ElementsAre(std::pair(TilePosition(0, 0), ChangeType::add)));
     }
 
     TEST_F(DetourNavigatorTileCachedRecastMeshManagerTest, update_object_for_changed_object_should_add_changed_tiles)
     {
         TileCachedRecastMeshManager manager(mSettings);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
-        const osg::Matrixd transform
-            = osg::Matrixd::translate(osg::Vec3d(getTileSize(mSettings) / mSettings.mRecastScaleFactor, 0, 0));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
+        const glm::dmat4 transform
+            = glm::translate(glm::dmat4(1.), glm::dvec3(getTileSize(mSettings) / mSettings.mRecastScaleFactor, 0, 0));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
         const TilesPositionsRange range{
             .mBegin = TilePosition(-1, -1),
@@ -103,8 +102,7 @@ namespace
         manager.setRange(range, nullptr);
         manager.addObject(ObjectId(&boxShape), shape, transform, AreaType::AreaType_ground, nullptr);
         manager.takeChangedTiles(nullptr);
-        EXPECT_TRUE(
-            manager.updateObject(ObjectId(&boxShape), osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
+        EXPECT_TRUE(manager.updateObject(ObjectId(&boxShape), glm::dmat4(1.), AreaType::AreaType_ground, nullptr));
         EXPECT_THAT(manager.takeChangedTiles(nullptr),
             ElementsAre(std::pair(TilePosition(-1, -1), ChangeType::add),
                 std::pair(TilePosition(-1, 0), ChangeType::add), std::pair(TilePosition(0, -1), ChangeType::update),
@@ -115,8 +113,8 @@ namespace
     TEST_F(DetourNavigatorTileCachedRecastMeshManagerTest, object_removals_report_types)
     {
         TileCachedRecastMeshManager manager(mSettings);
-        const GeometryFixture boxShape1(osg::Vec3d(20, 20, 100));
-        const GeometryFixture boxShape2(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape1(Misc::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape2(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape1(boxShape1.view(), mObjectTransform);
         const CollisionShape shape2(boxShape2.view(), mObjectTransform);
         const TilesPositionsRange range{
@@ -124,9 +122,9 @@ namespace
             .mEnd = TilePosition(1, 1),
         };
         manager.setRange(range, nullptr);
-        manager.addWater(osg::Vec2i(0, 0), std::numeric_limits<int>::max(), 0.0f, nullptr);
-        manager.addObject(ObjectId(&boxShape1), shape1, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
-        manager.addObject(ObjectId(&boxShape2), shape2, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.addWater(Misc::Vec2i(0, 0), std::numeric_limits<int>::max(), 0.0f, nullptr);
+        manager.addObject(ObjectId(&boxShape1), shape1, glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape2), shape2, glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
         EXPECT_THAT(manager.takeChangedTiles(nullptr), ElementsAre(std::pair(TilePosition(0, 0), ChangeType::add)));
         manager.removeObject(ObjectId(&boxShape1), nullptr);
         EXPECT_THAT(manager.takeChangedTiles(nullptr), ElementsAre(std::pair(TilePosition(0, 0), ChangeType::update)));
@@ -137,8 +135,8 @@ namespace
     TEST_F(DetourNavigatorTileCachedRecastMeshManagerTest, pending_remove_reports_add)
     {
         TileCachedRecastMeshManager manager(mSettings);
-        const GeometryFixture boxShape1(osg::Vec3d(20, 20, 100));
-        const GeometryFixture boxShape2(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape1(Misc::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape2(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape1(boxShape1.view(), mObjectTransform);
         const CollisionShape shape2(boxShape2.view(), mObjectTransform);
         const TilesPositionsRange range{
@@ -146,8 +144,8 @@ namespace
             .mEnd = TilePosition(1, 1),
         };
         manager.setRange(range, nullptr);
-        manager.addObject(ObjectId(&boxShape1), shape1, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
-        manager.addObject(ObjectId(&boxShape2), shape2, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape1), shape1, glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape2), shape2, glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
         manager.removeObject(ObjectId(&boxShape1), nullptr);
         EXPECT_THAT(manager.takeChangedTiles(nullptr), ElementsAre(std::pair(TilePosition(0, 0), ChangeType::add)));
     }
@@ -156,26 +154,25 @@ namespace
         update_object_for_not_changed_object_should_not_add_changed_tiles)
     {
         TileCachedRecastMeshManager manager(mSettings);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
         manager.takeChangedTiles(nullptr);
-        EXPECT_FALSE(
-            manager.updateObject(ObjectId(&boxShape), osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
+        EXPECT_FALSE(manager.updateObject(ObjectId(&boxShape), glm::dmat4(1.), AreaType::AreaType_ground, nullptr));
         EXPECT_THAT(manager.takeChangedTiles(nullptr), IsEmpty());
     }
 
     TEST_F(DetourNavigatorTileCachedRecastMeshManagerTest, remove_object_should_return_add_changed_tiles)
     {
         TileCachedRecastMeshManager manager(mSettings);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
         const TilesPositionsRange range{
             .mBegin = TilePosition(0, 0),
             .mEnd = TilePosition(1, 1),
         };
         manager.setRange(range, nullptr);
-        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
         manager.takeChangedTiles(nullptr);
         manager.removeObject(ObjectId(&boxShape), nullptr);
         EXPECT_THAT(manager.takeChangedTiles(nullptr), ElementsAre(std::pair(TilePosition(0, 0), ChangeType::remove)));
@@ -186,9 +183,9 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(-1, -1)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(-1, 0)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(0, -1)), nullptr);
@@ -200,9 +197,9 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
         EXPECT_EQ(manager.getMesh(mWorldspace, TilePosition(1, 0)), nullptr);
     }
 
@@ -217,9 +214,9 @@ namespace
         manager.setRange(range, nullptr);
         manager.setWorldspace(mWorldspace, nullptr);
 
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
-        const osg::Matrixd transform
-            = osg::Matrixd::translate(osg::Vec3d(getTileSize(mSettings) / mSettings.mRecastScaleFactor, 0, 0));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
+        const glm::dmat4 transform
+            = glm::translate(glm::dmat4(1.), glm::dvec3(getTileSize(mSettings) / mSettings.mRecastScaleFactor, 0, 0));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
 
         manager.addObject(ObjectId(&boxShape), shape, transform, AreaType::AreaType_ground, nullptr);
@@ -228,7 +225,7 @@ namespace
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(1, 0)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(1, -1)), nullptr);
 
-        manager.updateObject(ObjectId(&boxShape), osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.updateObject(ObjectId(&boxShape), glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(-1, -1)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(-1, 0)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(0, -1)), nullptr);
@@ -241,16 +238,16 @@ namespace
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
 
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
-        const osg::Matrixd transform
-            = osg::Matrixd::translate(osg::Vec3d(getTileSize(mSettings) / mSettings.mRecastScaleFactor, 0, 0));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
+        const glm::dmat4 transform
+            = glm::translate(glm::dmat4(1.), glm::dvec3(getTileSize(mSettings) / mSettings.mRecastScaleFactor, 0, 0));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
 
         manager.addObject(ObjectId(&boxShape), shape, transform, AreaType::AreaType_ground, nullptr);
         EXPECT_EQ(manager.getMesh(mWorldspace, TilePosition(-1, -1)), nullptr);
         EXPECT_EQ(manager.getMesh(mWorldspace, TilePosition(-1, 0)), nullptr);
 
-        manager.updateObject(ObjectId(&boxShape), osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.updateObject(ObjectId(&boxShape), glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
         EXPECT_EQ(manager.getMesh(mWorldspace, TilePosition(1, 0)), nullptr);
         EXPECT_EQ(manager.getMesh(mWorldspace, TilePosition(1, -1)), nullptr);
     }
@@ -260,9 +257,9 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
         manager.removeObject(ObjectId(&boxShape), nullptr);
         EXPECT_EQ(manager.getMesh(mWorldspace, TilePosition(-1, -1)), nullptr);
         EXPECT_EQ(manager.getMesh(mWorldspace, TilePosition(-1, 0)), nullptr);
@@ -275,16 +272,16 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
 
-        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(-1, -1)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(-1, 0)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(0, -1)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(0, 0)), nullptr);
 
-        manager.updateObject(ObjectId(&boxShape), osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.updateObject(ObjectId(&boxShape), glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(-1, -1)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(-1, 0)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(0, -1)), nullptr);
@@ -296,9 +293,9 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         const auto initialRevision = manager.getRevision();
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
         EXPECT_EQ(manager.getRevision(), initialRevision + 1);
     }
 
@@ -306,12 +303,11 @@ namespace
         DetourNavigatorTileCachedRecastMeshManagerTest, get_revision_after_add_object_existing_should_return_same_value)
     {
         TileCachedRecastMeshManager manager(mSettings);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
         const auto beforeAddRevision = manager.getRevision();
-        EXPECT_FALSE(manager.addObject(
-            ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
+        EXPECT_FALSE(manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr));
         EXPECT_EQ(manager.getRevision(), beforeAddRevision);
     }
 
@@ -319,13 +315,13 @@ namespace
         get_revision_after_update_moved_object_should_return_incremented_value)
     {
         TileCachedRecastMeshManager manager(mSettings);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
-        const osg::Matrixd transform
-            = osg::Matrixd::translate(osg::Vec3d(getTileSize(mSettings) / mSettings.mRecastScaleFactor, 0, 0));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
+        const glm::dmat4 transform
+            = glm::translate(glm::dmat4(1.), glm::dvec3(getTileSize(mSettings) / mSettings.mRecastScaleFactor, 0, 0));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
         manager.addObject(ObjectId(&boxShape), shape, transform, AreaType::AreaType_ground, nullptr);
         const auto beforeUpdateRevision = manager.getRevision();
-        manager.updateObject(ObjectId(&boxShape), osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.updateObject(ObjectId(&boxShape), glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
         EXPECT_EQ(manager.getRevision(), beforeUpdateRevision + 1);
     }
 
@@ -334,11 +330,11 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
         const auto beforeUpdateRevision = manager.getRevision();
-        manager.updateObject(ObjectId(&boxShape), osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.updateObject(ObjectId(&boxShape), glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
         EXPECT_EQ(manager.getRevision(), beforeUpdateRevision);
     }
 
@@ -346,9 +342,9 @@ namespace
         get_revision_after_remove_existing_object_should_return_incremented_value)
     {
         TileCachedRecastMeshManager manager(mSettings);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
         const auto beforeRemoveRevision = manager.getRevision();
         manager.removeObject(ObjectId(&boxShape), nullptr);
         EXPECT_EQ(manager.getRevision(), beforeRemoveRevision + 1);
@@ -366,7 +362,7 @@ namespace
     TEST_F(DetourNavigatorTileCachedRecastMeshManagerTest, add_water_for_new_water_should_add_changed_tiles)
     {
         TileCachedRecastMeshManager manager(mSettings);
-        const osg::Vec2i cellPosition(0, 0);
+        const Misc::Vec2i cellPosition(0, 0);
         const int cellSize = 8192;
         manager.addWater(cellPosition, cellSize, 0.0f, nullptr);
         const auto changedTiles = manager.takeChangedTiles(nullptr);
@@ -380,7 +376,7 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
-        const osg::Vec2i cellPosition(0, 0);
+        const Misc::Vec2i cellPosition(0, 0);
         const int cellSize = 8192;
         manager.addWater(cellPosition, cellSize, 0.0f, nullptr);
         for (int x = -1; x < 12; ++x)
@@ -392,11 +388,10 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
-        ASSERT_TRUE(manager.addObject(
-            ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
-        const osg::Vec2i cellPosition(0, 0);
+        ASSERT_TRUE(manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr));
+        const Misc::Vec2i cellPosition(0, 0);
         const int cellSize = std::numeric_limits<int>::max();
         manager.addWater(cellPosition, cellSize, 0.0f, nullptr);
         for (int x = -6; x < 6; ++x)
@@ -408,14 +403,14 @@ namespace
     TEST_F(DetourNavigatorTileCachedRecastMeshManagerTest, remove_water_for_absent_cell_should_not_add_changed_tiles)
     {
         TileCachedRecastMeshManager manager(mSettings);
-        manager.removeWater(osg::Vec2i(0, 0), nullptr);
+        manager.removeWater(Misc::Vec2i(0, 0), nullptr);
         EXPECT_THAT(manager.takeChangedTiles(nullptr), ElementsAre());
     }
 
     TEST_F(DetourNavigatorTileCachedRecastMeshManagerTest, remove_water_for_existing_cell_should_add_changed_tiles)
     {
         TileCachedRecastMeshManager manager(mSettings);
-        const osg::Vec2i cellPosition(0, 0);
+        const Misc::Vec2i cellPosition(0, 0);
         const int cellSize = 8192;
         manager.addWater(cellPosition, cellSize, 0.0f, nullptr);
         manager.takeChangedTiles(nullptr);
@@ -430,10 +425,10 @@ namespace
     TEST_F(DetourNavigatorTileCachedRecastMeshManagerTest, water_removal_reports_types)
     {
         TileCachedRecastMeshManager manager(mSettings);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
-        const osg::Vec2i cellPosition(0, 0);
+        manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
+        const Misc::Vec2i cellPosition(0, 0);
         const int cellSize = 8192;
         manager.addWater(cellPosition, cellSize, 0.0f, nullptr);
         manager.takeChangedTiles(nullptr);
@@ -451,7 +446,7 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
-        const osg::Vec2i cellPosition(0, 0);
+        const Misc::Vec2i cellPosition(0, 0);
         const int cellSize = 8192;
         manager.addWater(cellPosition, cellSize, 0.0f, nullptr);
         manager.removeWater(cellPosition, nullptr);
@@ -464,11 +459,10 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
-        ASSERT_TRUE(manager.addObject(
-            ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
-        const osg::Vec2i cellPosition(0, 0);
+        ASSERT_TRUE(manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr));
+        const Misc::Vec2i cellPosition(0, 0);
         const int cellSize = 8192;
         manager.addWater(cellPosition, cellSize, 0.0f, nullptr);
         manager.removeWater(cellPosition, nullptr);
@@ -482,12 +476,11 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
-        const osg::Vec2i cellPosition(0, 0);
+        const Misc::Vec2i cellPosition(0, 0);
         const int cellSize = 8192;
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
-        ASSERT_TRUE(manager.addObject(
-            ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
+        ASSERT_TRUE(manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr));
         manager.addWater(cellPosition, cellSize, 0.0f, nullptr);
         manager.removeObject(ObjectId(&boxShape), nullptr);
         for (int x = -1; x < 12; ++x)
@@ -504,30 +497,28 @@ namespace
             .mEnd = TilePosition(1, 1),
         };
         manager.setRange(range, nullptr);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
-        ASSERT_TRUE(manager.addObject(
-            ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
+        ASSERT_TRUE(manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr));
         EXPECT_THAT(manager.takeChangedTiles(nullptr), ElementsAre(std::pair(TilePosition(0, 0), ChangeType::add)));
         const ESM::RefId otherWorldspace(ESM::FormId::fromUint32(0x1));
         manager.setWorldspace(otherWorldspace, nullptr);
         ASSERT_EQ(manager.getMesh(otherWorldspace, TilePosition(0, 0)), nullptr);
-        ASSERT_TRUE(manager.addObject(
-            ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
+        ASSERT_TRUE(manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr));
         EXPECT_THAT(manager.takeChangedTiles(nullptr), ElementsAre(std::pair(TilePosition(0, 0), ChangeType::add)));
     }
 
     TEST_F(DetourNavigatorTileCachedRecastMeshManagerTest, set_range_should_add_changed_tiles)
     {
         TileCachedRecastMeshManager manager(mSettings);
-        const GeometryFixture boxShape(osg::Vec3d(20, 20, 100));
+        const GeometryFixture boxShape(Misc::Vec3d(20, 20, 100));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
         const TilesPositionsRange range1{
             .mBegin = TilePosition(0, 0),
             .mEnd = TilePosition(1, 1),
         };
         manager.setRange(range1, nullptr);
-        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
         const TilesPositionsRange range2{
             .mBegin = TilePosition(-1, -1),
             .mEnd = TilePosition(0, 0),
@@ -545,14 +536,14 @@ namespace
 
         manager.setWorldspace(mWorldspace, nullptr);
 
-        const GeometryFixture boxShape(osg::Vec3d(100, 100, 20));
+        const GeometryFixture boxShape(Misc::Vec3d(100, 100, 20));
         const CollisionShape shape(boxShape.view(), mObjectTransform);
         const TilesPositionsRange range1{
             .mBegin = TilePosition(0, 0),
             .mEnd = TilePosition(1, 1),
         };
         manager.setRange(range1, nullptr);
-        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, glm::dmat4(1.), AreaType::AreaType_ground, nullptr);
 
         const TilePosition tilePosition(0, 0);
 
@@ -574,7 +565,7 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
-        const osg::Vec2i cellPosition(1, 2);
+        const Misc::Vec2i cellPosition(1, 2);
         const int cellSize = 32;
         const HeightfieldPlane plane{
             .mHeight = 1000,
@@ -596,7 +587,7 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
-        const osg::Vec2i cellPosition(1, 2);
+        const Misc::Vec2i cellPosition(1, 2);
         const int cellSize = 32;
         const std::array<float, 25> heights{ {
             1000,
@@ -648,7 +639,7 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
-        const osg::Vec2i cellPosition(1, 2);
+        const Misc::Vec2i cellPosition(1, 2);
         const int cellSize = 32;
         const float level = 1000;
         manager.addWater(cellPosition, cellSize, level, nullptr);

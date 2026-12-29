@@ -1,9 +1,10 @@
 #include <charconv>
 #include <chrono>
 #include <cmath>
-#include <numbers>
+#include <components/misc/vector.hpp>
 #include <fstream>
 #include <iostream>
+#include <numbers>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
@@ -1924,7 +1925,7 @@ static void verifyPillarJump(const Physics::Cast& cast)
     Physics::RecoveryState recovery;
     for (int tick = 0; tick < 100; ++tick)
     {
-        const osg::Vec3f input(0, tick >= 80 ? 140.f : 0.f, tick == 0 ? 341.261f : 0.f);
+        const Misc::Vec3f input(0, tick >= 80 ? 140.f : 0.f, tick == 0 ? 341.261f : 0.f);
         Physics::recoverCharacter(office, settings, motion, recovery, input, 0, 0);
         Physics::moveCharacter(office, settings, motion, Physics::characterVelocity(motion, input, 0, 0),
             1.f / 60);

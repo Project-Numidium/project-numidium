@@ -3,15 +3,7 @@
 
 #include <components/detournavigator/recastmeshtiles.hpp>
 #include <components/detournavigator/version.hpp>
-
-#include <osg/ref_ptr>
-
-namespace osg
-{
-    class Group;
-    class Geometry;
-    class StateSet;
-}
+#include <components/render/debuggeometry.hpp>
 
 namespace DetourNavigator
 {
@@ -23,7 +15,7 @@ namespace MWRender
     class RecastMesh
     {
     public:
-        RecastMesh(const osg::ref_ptr<osg::Group>& root, bool enabled);
+        RecastMesh(std::shared_ptr<Render::DebugOverlay> root, bool enabled);
         ~RecastMesh();
 
         bool toggle();
@@ -42,14 +34,12 @@ namespace MWRender
         struct Group
         {
             DetourNavigator::Version mVersion;
-            osg::ref_ptr<osg::Group> mValue;
+            std::shared_ptr<const Render::DebugGeometry> mValue;
         };
 
-        osg::ref_ptr<osg::Group> mRootNode;
+        std::shared_ptr<Render::DebugOverlay> mOverlay;
         bool mEnabled;
         std::map<DetourNavigator::TilePosition, Group> mGroups;
-        osg::ref_ptr<osg::StateSet> mGroupStateSet;
-        osg::ref_ptr<osg::StateSet> mDebugDrawStateSet;
     };
 }
 

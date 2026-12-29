@@ -226,7 +226,7 @@ namespace MWLua
                 }
                 else if (auto position
                     = LuaUtil::readMathValue<glm::vec3>(objectOrPosition.lua, objectOrPosition.index))
-                    MWBase::Environment::get().getSoundManager()->playSound3D(Misc::Convert::toOsg(*position), sound,
+                    MWBase::Environment::get().getSoundManager()->playSound3D(Misc::Convert::fromGlm(*position), sound,
                         args.mVolume, args.mPitch, MWSound::Type::Sfx, playMode, args.mTimeOffset);
             });
         Native::bind(lua, "playSoundFile3d",

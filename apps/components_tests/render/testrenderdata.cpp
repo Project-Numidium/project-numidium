@@ -1,17 +1,38 @@
 #include "../nif/node.hpp"
+#include <components/misc/convert.hpp>
+#include <components/sceneutil/detourdebugdraw.hpp>
+#ifdef NUMIDIUM_TEST_EDITOR
+#include <components/nifosg/nifloader.hpp>
+#include <components/sceneutil/colladascene.hpp>
+#include <components/sceneutil/controller.hpp>
+#include <components/sceneutil/depth.hpp>
+#include <components/sceneutil/editorconvert.hpp>
+#include <components/sceneutil/material.hpp>
+#include <components/sceneutil/morphgeometry.hpp>
+#include <components/sceneutil/renderdata.hpp>
+#include <components/sceneutil/riggeometry.hpp>
+#include <components/sceneutil/riggeometryosgaextension.hpp>
+#include <components/sceneutil/sharedstate.hpp>
+#include <components/sceneutil/skeleton.hpp>
+#include <components/sceneutil/visitor.hpp>
+#include <osg/Geometry>
+#include <osg/Image>
+#include <osg/Switch>
+#include <osgUtil/UpdateVisitor>
+#endif
 #include <components/sceneutil/viewportprojection.hpp>
 
 #include <components/asset/collada.hpp>
+#include <components/esm/quaternion.hpp>
 #include <components/esm3/loadligh.hpp>
 #include <components/esm4/loadligh.hpp>
-#include <components/misc/convert.hpp>
 #include <components/misc/framehistory.hpp>
 #include <components/misc/pathhelpers.hpp>
 #include <components/nif/niffile.hpp>
 #include <components/nif/property.hpp>
 #include <components/nif/renderdata.hpp>
 #include <components/nif/texture.hpp>
-#include <components/nifosg/nifloader.hpp>
+#include <components/render/debuggeometry.hpp>
 #include <components/render/hierarchy.hpp>
 #include <components/render/image.hpp>
 #include <components/render/lighting.hpp>
@@ -23,20 +44,10 @@
 #include <components/resource/scenemanager.hpp>
 #include <components/resource/scenemodel.hpp>
 #include <components/sceneutil/actorbindings.hpp>
-#include <components/sceneutil/colladascene.hpp>
-#include <components/sceneutil/controller.hpp>
-#include <components/sceneutil/depth.hpp>
+#include <components/sceneutil/controllersource.hpp>
 #include <components/sceneutil/frameloop.hpp>
 #include <components/sceneutil/lightcommon.hpp>
-#include <components/sceneutil/material.hpp>
-#include <components/sceneutil/morphgeometry.hpp>
 #include <components/sceneutil/placement.hpp>
-#include <components/sceneutil/renderdata.hpp>
-#include <components/sceneutil/riggeometry.hpp>
-#include <components/sceneutil/riggeometryosgaextension.hpp>
-#include <components/sceneutil/sharedstate.hpp>
-#include <components/sceneutil/skeleton.hpp>
-#include <components/sceneutil/visitor.hpp>
 #include <components/settings/sanitizerimpl.hpp>
 #include <components/settings/settings.hpp>
 #include <components/terrain/pagesource.hpp>
@@ -53,10 +64,6 @@
 #include <chrono>
 #endif
 
-#include <osg/Geometry>
-#include <osg/Image>
-#include <osg/Switch>
-#include <osgUtil/UpdateVisitor>
 
 #include <fstream>
 #include <iostream>
@@ -218,6 +225,7 @@ namespace
         check(Render::selectParts(parts, "fOOt", "tri ") == std::vector<size_t>{ 1, 6 }, "Skin group selection");
     }
 
+#ifdef NUMIDIUM_TEST_EDITOR
     void checkSkinBinding()
     {
         osg::ref_ptr<SceneUtil::Skeleton> actor = new SceneUtil::Skeleton;
@@ -296,21 +304,26 @@ namespace
         face->setWeight(1, 0.f);
         check(vertex().z == 3.f, "Morph reset");
     }
+#endif
 
     void checkMarkers(const std::filesystem::path& selection)
     {
         for (const auto* ext : { "osg", "osgt", "osgb", "osgx", "osg2" })
             check(Misc::isLegacySceneExtension(ext), "Legacy scene accepted");
         check(!Misc::isLegacySceneExtension("nif") && !Misc::isLegacySceneExtension("dae"), "Invalid format filter");
+#ifdef NUMIDIUM_TEST_EDITOR
         auto error = NifOsg::Loader::load(*Resource::readEmbeddedErrorMarker(), nullptr, nullptr);
         check(error && error->getBound().valid(), "Missing fallback geometry");
+#endif
 
         constexpr VFS::Path::NormalizedView markerPath("selectionmarker.nif");
         auto data = std::make_shared<Nif::NIFFile>(markerPath);
         auto& file = *data;
         Nif::Reader(file, nullptr).parse(std::make_unique<std::ifstream>(selection, std::ios::binary));
+#ifdef NUMIDIUM_TEST_EDITOR
         auto marker = NifOsg::Loader::load(file, nullptr, nullptr);
         check(marker && marker->getBound().valid(), "Missing editor geometry");
+#endif
 #ifdef NUMIDIUM_TEST_VSG
         const auto id = std::chrono::steady_clock::now().time_since_epoch().count();
         const auto path = std::filesystem::temp_directory_path() / ("numidium-marker-" + std::to_string(id) + ".vsgt");
@@ -332,6 +345,7 @@ namespace
             "VSG export lost marker transforms");
         std::filesystem::remove(path);
 #endif
+#ifdef NUMIDIUM_TEST_EDITOR
         const auto nodes = SceneUtil::mapJoints(SceneUtil::indexJoints(*marker));
         for (const auto* group : { "unitArrows", "moveMarkers", "scaleMarkers", "rotateMarkers" })
             check(nodes.contains(group), "Missing marker group");
@@ -358,6 +372,7 @@ namespace
         for (const std::string color : { "red", "green", "blue" })
             check(materials.mCounts.at(color + "-material") == 5 && materials.mCounts.at(color + "_alpha-material") == 2,
                 "Missing marker surfaces");
+#endif
     }
 
     void checkVectorSettings()
@@ -467,12 +482,14 @@ namespace
         const Resource::AnimationTrack channel(clips, "Triangle");
         check(glm::length(channel.translation(.5f) - glm::vec3(4, 3, 4)) < .001f, "Collada timing or bind translation");
         asset.mDescriptions = std::move(metadata);
+#ifdef NUMIDIUM_TEST_EDITOR
         auto node = SceneUtil::instantiateCollada(asset, path, images);
         SceneUtil::FindByNameVisitor find("Triangle");
         node->accept(find);
         check(find.mFoundNode && find.mFoundNode->getNumDescriptions() == 1, "Collada node metadata");
         const auto& bound = node->getBound();
         check(bound.valid() && std::abs(bound.center().z() - 4.f) < .001f, "Collada transform or hierarchy");
+#endif
 
         // The same triangle as a weighted attachment. The model's skeleton must be stripped
         // while the mesh and its influences survive for binding to the character skeleton.
@@ -514,6 +531,7 @@ namespace
         actor.finishPose(0., 0.f);
         check(mesh->mDeformation->mPose.size() == 1 && mesh->mDeformation->mPose.front()[0].x == 1.f,
             "Native Collada skin palette");
+#ifdef NUMIDIUM_TEST_EDITOR
         auto part = SceneUtil::instantiateCollada(weightedAsset, path, images);
         SceneUtil::FindByClassVisitor rigs("RigGeometryHolder");
         part->accept(rigs);
@@ -526,6 +544,7 @@ namespace
         SceneUtil::FindByNameVisitor root("Bip01");
         part->accept(root);
         check(!root.mFoundNode, "Collada body part retained its source skeleton");
+#endif
     }
 
     void checkSceneControllers()
@@ -817,6 +836,7 @@ namespace
         check(placements.sample({}).mNodes.back().mId == modelId, "Reparented model lost identity");
     }
 
+#ifdef NUMIDIUM_TEST_EDITOR
     void checkSharedState()
     {
         osg::ref_ptr<osg::Group> group = new osg::Group;
@@ -835,6 +855,7 @@ namespace
         shared.prune();
         check(shared.getNumSharedStateSets() == 0, "Unused state was retained");
     }
+#endif
 
     void checkImages()
     {
@@ -908,10 +929,10 @@ namespace
     {
         // The placement and actor paths compose rotations on opposite sides of the vector.
         const float angles[] = { 0.37f, -0.18f, 1.31f };
-        const osg::Vec3d point(3.0, 5.0, -2.0);
-        const auto expected = Misc::Convert::makeOsgQuat(angles) * point;
+        const Misc::Vec3d point(3.0, 5.0, -2.0);
+        const auto expected = Misc::Convert::makeRotation(angles) * point;
         const auto actual = Misc::Convert::placementRotation(angles) * Misc::Convert::toGlmDouble(point);
-        check((Misc::Convert::toOsg(actual) - expected).length() < 1e-8, "Placement axis order changed");
+        check((Misc::Convert::fromGlm(actual) - expected).length() < 1e-8, "Placement axis order changed");
 
         Nif::NiTriShape shape;
         Nif::Testing::init(shape);
@@ -920,13 +941,14 @@ namespace
         shape.mData = &data;
         data.mVertices = { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } };
         data.mTriangles = { 0, 1, 2 };
-        data.mNormals.assign(3, osg::Vec3f(0, 0, 1));
-        data.mColors.assign(3, osg::Vec4f(1, 0, 0, 0.5f));
+        data.mNormals.assign(3, Misc::Vec3f(0, 0, 1));
+        data.mColors.assign(3, Misc::Vec4f(1, 0, 0, 0.5f));
         data.mUVList = { { { 0, 0 }, { 1, 0 }, { 0, 1 } }, { { 1, 1 }, { 0, 1 }, { 1, 0 } } };
         const auto mesh = Nif::describeMesh(shape);
         check(mesh.mPositions.size() == 3 && mesh.mPrimitives.size() == 1, "Triangle data");
         check(mesh.mPrimitives.front().mIndices.data() == data.mTriangles.data(), "Indices must be borrowed");
 
+#ifdef NUMIDIUM_TEST_EDITOR
         osg::ref_ptr<osg::Geometry> geometry = new osg::Geometry;
         SceneUtil::applyMesh(*geometry, mesh, std::array{ 1u, 7u });
         data.mVertices[1].x() = 5;
@@ -939,6 +961,7 @@ namespace
         check(static_cast<osg::Vec2Array*>(geometry->getTexCoordArray(0))->at(0) == osg::Vec2f(1, 1)
                 && static_cast<osg::Vec2Array*>(geometry->getTexCoordArray(1))->at(0) == osg::Vec2f(0, 0),
             "Texture stage selection and UV fallback");
+#endif
 
         Nif::NiSkinInstance skin;
         Nif::Testing::init(skin);
@@ -980,11 +1003,13 @@ namespace
         property.mAlpha = 0.125f;
         property.mEmissiveMult = 2;
         property.mGlossiness = 42;
+#ifdef NUMIDIUM_TEST_EDITOR
         SceneUtil::Material material;
         SceneUtil::applyMaterial(material, Nif::describeMaterial(property));
         check(material.getDiffuse() == osg::Vec4f(0.5f, 0.25f, 1, 0.125f) && material.getShininess() == 42
                 && material.getEmissiveMultiplier() == 2,
             "Material conversion");
+#endif
 
         Nif::NiTexturingProperty textures;
         Nif::Testing::init(textures);
@@ -1015,11 +1040,13 @@ namespace
         check(image.mFormat == Render::PixelFormat::RGBA && image.mLevels.size() == 1
                 && image.mPixels.data() == pixels.mData.data(),
             "Embedded image");
+#ifdef NUMIDIUM_TEST_EDITOR
         auto uploaded = SceneUtil::createImage(image, "pixel");
         check(uploaded && uploaded->s() == 1 && uploaded->data()[2] == 2, "Embedded RGBA upload");
         pixels.mMipmaps[0].mOffset = 1;
         const auto invalid = Nif::describeSource(source);
         check(!SceneUtil::createImage(std::get<Render::ImageView>(invalid), "pixel"), "Reject truncated image");
+#endif
         slot.mEnabled = false;
         Nif::NiTimeController controller;
         textures.mController = &controller;
@@ -1048,6 +1075,82 @@ namespace
         resources.clearCache();
         check(!resources.getEditorSceneManager() && !scenes.checkLoaded(missing, 2.) && !second->mScene.mNodes.empty(),
             "Client cache must be independent of the editor and live instances");
+    }
+
+    void checkDebugGeometry()
+    {
+        Render::DebugGeometry batch;
+        SceneUtil::DebugDraw draw(batch, { 10, 20, 30 }, 2.f);
+        draw.beginStrip();
+        for (int i = 1; i <= 3; ++i)
+            draw.vertex(float(i), 2.f, 3.f, 0x800000ffu);
+        draw.end();
+        check(batch.mLines.size() == 4 && batch.mLines[1].mPosition == batch.mLines[2].mPosition,
+            "Line strip lost shared endpoint");
+        check(batch.mLines[0].mPosition == glm::vec3(12, 26, 34)
+                && batch.mLines[0].mColor == glm::vec4(1, 0, 0, 128.f / 255.f),
+            "Recast position and color conversion");
+        draw.begin(DU_DRAW_QUADS, 1.f);
+        for (int i = 0; i < 5; ++i)
+            draw.vertex(float(i), 0.f, 0.f, ~0u);
+        draw.end();
+        check(batch.mTriangles.size() == 6 && batch.mTriangles[3].mPosition == batch.mTriangles[0].mPosition
+                && batch.mTriangles[5].mPosition.x == 16.f,
+            "Debug quad triangulation or incomplete primitive");
+        draw.begin(DU_DRAW_POINTS, 2.f);
+        draw.vertex(0.f, 0.f, 0.f, ~0u);
+        draw.end();
+        check(batch.mLines.size() == 10 && batch.mLines.back().mPosition.z == 32.f, "Debug point marker");
+    }
+
+    void checkUiTextures()
+    {
+        Render::Texture image;
+        image.mWidth = 3;
+        image.mHeight = 1;
+        image.mPixels = { 255, 0, 3, 128, 11, 12, 13, 14, 21, 22, 23, 24 };
+        check(Render::unpackRgba(image) == image.mPixels, "Cursor RGBA order");
+        image.mFormat = Render::TextureFormat::BC1Alpha;
+        image.mPixels = { 0, 0, 0, 248, 0x34, 0, 0, 0 };
+        const auto bc1 = Render::unpackRgba(image);
+        check(bc1.size() == 12 && bc1[4] == 255 && bc1[7] == 255 && bc1[11] == 0, "BC1 transparent edge");
+        image.mFormat = Render::TextureFormat::BC2;
+        image.mPixels.insert(image.mPixels.begin(), 8, 0xa1);
+        const auto bc2 = Render::unpackRgba(image);
+        check(bc2[3] == 17 && bc2[7] == 170, "BC2 explicit alpha");
+        image.mFormat = Render::TextureFormat::BC3;
+        image.mPixels[0] = 255;
+        image.mPixels[1] = 0;
+        image.mPixels[2] = 0xc8;
+        image.mPixels[3] = 0;
+        const auto bc3 = Render::unpackRgba(image);
+        check(bc3[3] == 255 && bc3[7] == 0 && bc3[11] == 182, "BC3 interpolated alpha");
+        image.mPixels.pop_back();
+        try
+        {
+            Render::unpackRgba(image);
+        }
+        catch (const std::runtime_error&)
+        {
+            return;
+        }
+        throw std::runtime_error("Accepted truncated cursor texture");
+    }
+
+    void checkRotation()
+    {
+        const Misc::Vec3d x(1, 0, 0), y(0, 1, 0), z(0, 0, 1);
+        const Misc::Rotation rotation
+            = Misc::Rotation((std::numbers::pi * .5), z) * Misc::Rotation((std::numbers::pi * .5), x);
+        check((rotation * x - z).length() < 1e-10, "Gameplay rotation order");
+        check((rotation.inverse() * z - x).length() < 1e-10, "Inverse rotation");
+        check((Misc::Rotation::between(y, -y) * y + y).length() < 1e-10, "Antiparallel direction");
+        const auto pose = rotation.pose({ 3, 4, 5 });
+        check(glm::length(glm::dvec3(pose * glm::dvec4(1, 0, 0, 1)) - glm::dvec3(3, 4, 6)) < 1e-10, "Navigation pose");
+        const ESM::Quaternion saved(rotation);
+        const Misc::Rotation restored = saved;
+        check(std::abs(saved.mValues[0] - rotation.w()) < 1e-6 && (restored * x - z).length() < 1e-6,
+            "Saved projectile orientation");
     }
 
     void checkPointLights()
@@ -1222,8 +1325,10 @@ namespace
             {
                 if (const auto* surface = dynamic_cast<const Nif::NiMaterialProperty*>(record.get()))
                 {
+#ifdef NUMIDIUM_TEST_EDITOR
                     SceneUtil::Material target;
                     SceneUtil::applyMaterial(target, Nif::describeMaterial(*surface));
+#endif
                     ++materials;
                     continue;
                 }
@@ -1234,8 +1339,10 @@ namespace
                         const auto binding = Nif::describeTexture(*property, stage);
                         if (!binding)
                             continue;
+#ifdef NUMIDIUM_TEST_EDITOR
                         if (const auto* image = std::get_if<Render::ImageView>(&binding->mSource))
                             SceneUtil::createImage(*image, path.value());
+#endif
                         ++textures;
                     }
                     continue;
@@ -1247,9 +1354,11 @@ namespace
                 if (mesh.mPrimitives.empty())
                     continue;
                 ++meshes;
+#ifdef NUMIDIUM_TEST_EDITOR
                 osg::ref_ptr<osg::Geometry> target = new osg::Geometry;
                 SceneUtil::applyMesh(*target, mesh, {});
                 check(target->getNumPrimitiveSets() == mesh.mPrimitives.size(), "Missing primitive");
+#endif
                 primitives += mesh.mPrimitives.size();
             }
         }
@@ -1276,13 +1385,18 @@ int main(int argc, char** argv)
         checkFrameLoop();
         checkActorScene();
         checkRig();
+#ifdef NUMIDIUM_TEST_EDITOR
         checkSkinBinding();
         checkFaceBinding();
         checkSharedState();
+#endif
         checkFrameHistory();
         checkMesh();
         checkSurface();
         checkSceneFactory();
+        checkRotation();
+        checkDebugGeometry();
+        checkUiTextures();
         checkPointLights();
         checkLightsAndCamera();
         if (argc == 2)

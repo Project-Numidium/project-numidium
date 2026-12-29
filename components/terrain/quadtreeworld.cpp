@@ -1,4 +1,5 @@
 #include "quadtreeworld.hpp"
+#include <components/misc/bounds.hpp>
 
 #include <limits>
 #include <tuple>
@@ -34,8 +35,8 @@ namespace Terrain
     class DefaultLodCallback : public LodCallback
     {
     public:
-        DefaultLodCallback(float factor, float minSize, float viewDistance, const osg::Vec4i& grid, int cellSizeInUnits,
-            float distanceModifier = 0.f)
+        DefaultLodCallback(float factor, float minSize, float viewDistance, const Misc::Vec4i& grid,
+            int cellSizeInUnits, float distanceModifier = 0.f)
             : mFactor(factor)
             , mMinSize(minSize)
             , mViewDistance(viewDistance)
@@ -47,14 +48,14 @@ namespace Terrain
 
         ReturnValue isSufficientDetail(QuadTreeNode* node, float dist) override
         {
-            const osg::Vec2f& center = node->getCenter();
+            const Misc::Vec2f& center = node->getCenter();
             bool activeGrid = (center.x() > mActiveGrid.x() && center.y() > mActiveGrid.y()
                 && center.x() < mActiveGrid.z() && center.y() < mActiveGrid.w());
 
             if (node->getSize() > 1)
             {
                 float halfSize = node->getSize() / 2;
-                osg::Vec4i nodeBounds(static_cast<int>(center.x() - halfSize), static_cast<int>(center.y() - halfSize),
+                Misc::Vec4i nodeBounds(static_cast<int>(center.x() - halfSize), static_cast<int>(center.y() - halfSize),
                     static_cast<int>(center.x() + halfSize), static_cast<int>(center.y() + halfSize));
                 bool intersects = (std::max(nodeBounds.x(), mActiveGrid.x()) < std::min(nodeBounds.z(), mActiveGrid.z())
                     && std::max(nodeBounds.y(), mActiveGrid.y()) < std::min(nodeBounds.w(), mActiveGrid.w()));
@@ -84,7 +85,7 @@ namespace Terrain
         float mFactor;
         float mMinSize;
         float mViewDistance;
-        osg::Vec4i mActiveGrid;
+        Misc::Vec4i mActiveGrid;
         float mDistanceModifier;
         int mCellSizeInUnits;
     };
@@ -116,8 +117,8 @@ namespace Terrain
             float centerX = (mMinX + mMaxX) / 2.f + (size - origSizeX) / 2.f;
             float centerY = (mMinY + mMaxY) / 2.f + (size - origSizeY) / 2.f;
 
-            mRootNode
-                = std::make_unique<QuadTreeNode>(nullptr, Root, static_cast<float>(size), osg::Vec2f(centerX, centerY));
+            mRootNode = std::make_unique<QuadTreeNode>(
+                nullptr, Root, static_cast<float>(size), Misc::Vec2f(centerX, centerY));
             addChildren(mRootNode.get());
             mRootNode->initNeighbours();
         }
@@ -125,7 +126,7 @@ namespace Terrain
         void addChildren(QuadTreeNode* parent)
         {
             float halfSize = parent->getSize() / 2.f;
-            osg::BoundingBox boundingBox;
+            Misc::Boundsf boundingBox;
             for (unsigned int i = 0; i < 4; ++i)
             {
                 std::unique_ptr<QuadTreeNode> child = addChild(parent, static_cast<ChildDirection>(i), halfSize);
@@ -145,20 +146,20 @@ namespace Terrain
         std::unique_ptr<QuadTreeNode> addChild(QuadTreeNode* parent, ChildDirection direction, float size)
         {
             float halfSize = size / 2.f;
-            osg::Vec2f center;
+            Misc::Vec2f center;
             switch (direction)
             {
                 case SW:
-                    center = parent->getCenter() + osg::Vec2f(-halfSize, -halfSize);
+                    center = parent->getCenter() + Misc::Vec2f(-halfSize, -halfSize);
                     break;
                 case SE:
-                    center = parent->getCenter() + osg::Vec2f(halfSize, -halfSize);
+                    center = parent->getCenter() + Misc::Vec2f(halfSize, -halfSize);
                     break;
                 case NW:
-                    center = parent->getCenter() + osg::Vec2f(-halfSize, halfSize);
+                    center = parent->getCenter() + Misc::Vec2f(-halfSize, halfSize);
                     break;
                 case NE:
-                    center = parent->getCenter() + osg::Vec2f(halfSize, halfSize);
+                    center = parent->getCenter() + Misc::Vec2f(halfSize, halfSize);
                     break;
                 default:
                     break;
@@ -191,9 +192,10 @@ namespace Terrain
                 constexpr float minZ = -std::numeric_limits<float>::max();
                 constexpr float maxZ = std::numeric_limits<float>::max();
                 float cellWorldSize = mStorage->getCellWorldSize(mWorldspace);
-                osg::BoundingBox boundingBox(
-                    osg::Vec3f((center.x() - halfSize) * cellWorldSize, (center.y() - halfSize) * cellWorldSize, minZ),
-                    osg::Vec3f((center.x() + halfSize) * cellWorldSize, (center.y() + halfSize) * cellWorldSize, maxZ));
+                Misc::Boundsf boundingBox(
+                    Misc::Vec3f((center.x() - halfSize) * cellWorldSize, (center.y() - halfSize) * cellWorldSize, minZ),
+                    Misc::Vec3f(
+                        (center.x() + halfSize) * cellWorldSize, (center.y() + halfSize) * cellWorldSize, maxZ));
                 node->setBoundingBox(boundingBox);
                 return node;
             }
@@ -216,7 +218,7 @@ namespace Terrain
         ESM::RefId mWorldspace;
     };
 
-    using LandKey = std::tuple<osg::Vec2f, float, unsigned>;
+    using LandKey = std::tuple<Misc::Vec2f, float, unsigned>;
     class LandCache final : public Resource::GenericResourceManager<LandKey, std::shared_ptr<const Land>>
     {
 
@@ -229,7 +231,7 @@ namespace Terrain
         }
 
         std::shared_ptr<const Land> get(
-            Storage& storage, ESM::RefId space, const osg::Vec2f& center, float size, unsigned flags)
+            Storage& storage, ESM::RefId space, const Misc::Vec2f& center, float size, unsigned flags)
         {
             const auto lod = static_cast<unsigned char>(flags >> 16);
             const LandKey key{ center, size, flags };
@@ -254,7 +256,7 @@ namespace Terrain
             model->mScene.mNodes.emplace_back().mMesh = mesh;
             model->mScene.mRoots.push_back(0);
             land->mRoot = std::make_shared<SceneUtil::Placement>();
-            land->mRoot->setPosition(osg::Vec3f(center.x(), center.y(), 0) * storage.getCellWorldSize(space));
+            land->mRoot->setPosition(Misc::Vec3f(center.x(), center.y(), 0) * storage.getCellWorldSize(space));
             land->mRoot->setStaticModel(model, true);
             mCache->addEntryToObjectCache(key, land);
             return land;
@@ -341,7 +343,7 @@ namespace Terrain
         return lodFlags;
     }
 
-    void QuadTreeWorld::loadPage(ViewDataEntry& entry, ViewData* vd, const osg::Vec4i& gridbounds)
+    void QuadTreeWorld::loadPage(ViewDataEntry& entry, ViewData* vd, const Misc::Vec4i& gridbounds)
     {
         if (!vd->hasChanged() && entry.mPage)
             return;
@@ -362,7 +364,7 @@ namespace Terrain
 
         if (!entry.mPage)
         {
-            const osg::Vec2f& center = entry.mNode->getCenter();
+            const Misc::Vec2f& center = entry.mNode->getCenter();
             bool activeGrid = (center.x() > gridbounds.x() && center.y() > gridbounds.y() && center.x() < gridbounds.z()
                 && center.y() < gridbounds.w());
 
@@ -382,7 +384,7 @@ namespace Terrain
         }
     }
 
-    void QuadTreeWorld::selectPages(PageView& pages, const osg::Vec3f& viewPoint, double referenceTime)
+    void QuadTreeWorld::selectPages(PageView& pages, const Misc::Vec3f& viewPoint, double referenceTime)
     {
         ensureQuadTreeBuilt();
         bool needsUpdate = true;
@@ -440,7 +442,7 @@ namespace Terrain
         return mViewDataMap->createIndependentView();
     }
 
-    void QuadTreeWorld::preload(View* view, const osg::Vec3f& viewPoint, const osg::Vec4i& grid,
+    void QuadTreeWorld::preload(View* view, const Misc::Vec3f& viewPoint, const Misc::Vec4i& grid,
         std::atomic<bool>& abort, Loading::Reporter& reporter)
     {
         ensureQuadTreeBuilt();

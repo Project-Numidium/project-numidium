@@ -1,11 +1,10 @@
 #ifndef NUMIDIUM_COMPONENTS_PHYSICS_NAVIGATION_HPP
 #define NUMIDIUM_COMPONENTS_PHYSICS_NAVIGATION_HPP
 
+#include <components/misc/bounds.hpp>
 #include <components/resource/collisionshape.hpp>
 
-#include <osg/BoundingBox>
 #include <glm/mat4x4.hpp>
-#include <osg/Vec2f>
 
 #include <array>
 #include <functional>
@@ -17,14 +16,14 @@ namespace Physics
     struct NavigationPart
     {
         glm::dmat4 mTransform;
-        osg::Vec3d mScale;
+        Misc::Vec3d mScale;
         bool operator==(const NavigationPart&) const = default;
     };
 
     // Scale and animated child poses are captured per placement. The mesh itself is shared.
     struct NavigationShape
     {
-        using Triangle = std::array<osg::Vec3f, 3>;
+        using Triangle = std::array<Misc::Vec3f, 3>;
         using Emit = std::function<void(const Triangle&)>;
         using Parts = std::vector<NavigationPart>;
 
@@ -32,10 +31,10 @@ namespace Physics
         std::shared_ptr<const Resource::CollisionShape> mSource;
         bool mAvoid = false;
         std::shared_ptr<const TriangleMesh> mTerrain;
-        std::function<osg::BoundingBoxd(const glm::dmat4&)> mBounds;
+        std::function<Misc::Boundsd(const glm::dmat4&)> mBounds;
         std::function<Parts()> mParts;
         // Procedural and legacy scene-graph shapes without an indexed source.
-        std::function<void(const glm::dmat4&, osg::Vec2f, osg::Vec2f, const Emit&)> mTriangles;
+        std::function<void(const glm::dmat4&, Misc::Vec2f, Misc::Vec2f, const Emit&)> mTriangles;
     };
 
     struct NavigationInstance

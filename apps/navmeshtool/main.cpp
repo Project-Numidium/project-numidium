@@ -218,7 +218,7 @@ namespace NavMeshTool
 
             const DetourNavigator::AgentBounds agentBounds{
                 Settings::game().mActorCollisionShapeType,
-                Misc::Convert::toOsg(Settings::game().mDefaultActorPathfindHalfExtents.get()),
+                Misc::Convert::fromGlm(Settings::game().mDefaultActorPathfindHalfExtents.get()),
             };
             const std::uint64_t maxDbFileSize = Settings::navigator().mMaxNavmeshdbFileSize;
             const auto dbPath = Files::pathToUnicodeString(config.getUserDataPath() / "navmesh.db");

@@ -1,7 +1,7 @@
 #ifndef GAME_MWMECHANICS_MOVEMENT_H
 #define GAME_MWMECHANICS_MOVEMENT_H
 
-#include <osg/Vec3f>
+#include <components/misc/vector.hpp>
 
 namespace MWMechanics
 {
@@ -27,7 +27,7 @@ namespace MWMechanics
             mIsStrafing = false;
         }
 
-        osg::Vec3f asVec3() { return osg::Vec3f(mPosition[0], mPosition[1], mPosition[2]); }
+        Misc::Vec3f asVec3() { return Misc::Vec3f(mPosition[0], mPosition[1], mPosition[2]); }
     };
 }
 

@@ -1,11 +1,11 @@
 #ifndef NUMIDIUM_COMPONENTS_FALLBACK_H
 #define NUMIDIUM_COMPONENTS_FALLBACK_H
 
+#include <components/misc/vector.hpp>
 #include <map>
 #include <string>
 #include <string_view>
 
-#include <osg/Vec4f>
 
 namespace Fallback
 {
@@ -30,7 +30,7 @@ namespace Fallback
         static float getFloat(std::string_view fall);
         static int getInt(std::string_view fall);
         static bool getBool(std::string_view fall);
-        static osg::Vec4f getColour(std::string_view fall);
+        static Misc::Vec4f getColour(std::string_view fall);
     };
 }
 #endif

@@ -2,6 +2,7 @@
 #define NUMIDIUM_MWPHYSICS_WORKERQUERIES_HPP
 
 #include "clientqueries.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/physics/character.hpp>
 
@@ -22,8 +23,8 @@ namespace MWPhysics
         const std::optional<float> mWater;
         const std::uint64_t mGeneration = Physics::allocateBodyGeneration();
 
-        static Physics::Point point(const osg::Vec3f& p) { return { p.x(), p.y(), p.z() }; }
-        static osg::Vec3f vec(Physics::Point p) { return { p.mX, p.mY, p.mZ }; }
+        static Physics::Point point(const Misc::Vec3f& p) { return { p.x(), p.y(), p.z() }; }
+        static Misc::Vec3f vec(Physics::Point p) { return { p.mX, p.mY, p.mZ }; }
 
         bool accepts(const Placement& self, std::uint32_t id, int mask) const
         {
@@ -78,19 +79,19 @@ namespace MWPhysics
             const Owner* mOwner;
             std::uint32_t mPlacement;
             int mGroup;
-            osg::Vec3f mPoint;
-            osg::Vec3f mNormal;
+            Misc::Vec3f mPoint;
+            Misc::Vec3f mNormal;
         };
 
-        std::optional<Impact> projectile(const Owner& source, const Owner* caster,
-            const osg::Vec3f& from, const osg::Vec3f& to) const
+        std::optional<Impact> projectile(
+            const Owner& source, const Owner* caster, const Misc::Vec3f& from, const Misc::Vec3f& to) const
         {
             return projectileIf(source, [caster](const Owner& owner) { return &owner != caster; }, from, to);
         }
 
         template <class Accept>
-        std::optional<Impact> projectileIf(const Owner& source, Accept accept,
-            const osg::Vec3f& from, const osg::Vec3f& to) const
+        std::optional<Impact> projectileIf(
+            const Owner& source, Accept accept, const Misc::Vec3f& from, const Misc::Vec3f& to) const
         {
             if (from == to)
                 return {};
@@ -120,7 +121,7 @@ namespace MWPhysics
         }
 
         template <class Emit>
-        void penetration(const Owner& actor, const osg::Vec3f& center, Emit emit) const
+        void penetration(const Owner& actor, const Misc::Vec3f& center, Emit emit) const
         {
             const auto& self = get(actor);
             const int mask = self.mMask & ~(CollisionType_Actor | CollisionType_Projectile);
@@ -131,13 +132,13 @@ namespace MWPhysics
             {
                 const float depth = *mWater + self.mExtents.mZ - center.z();
                 if (depth >= 0)
-                    emit(osg::Vec3f(0, 0, 1), depth);
+                    emit(Misc::Vec3f(0, 0, 1), depth);
             }
         }
 
         template <class Notify>
-        Physics::CharacterHit trace(const Owner& actor, const osg::Vec3f& from, const osg::Vec3f& to,
-            bool shortTrace, bool ignoreActors, const Notify& notify) const
+        Physics::CharacterHit trace(const Owner& actor, const Misc::Vec3f& from, const Misc::Vec3f& to, bool shortTrace,
+            bool ignoreActors, const Notify& notify) const
         {
             const auto& self = get(actor);
             const auto motion = to - from;

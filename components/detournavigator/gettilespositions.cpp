@@ -1,4 +1,6 @@
 #include "gettilespositions.hpp"
+#include <components/misc/vector.hpp>
+#include <glm/mat4x4.hpp>
 
 #include <components/misc/convert.hpp>
 
@@ -12,14 +14,14 @@
 namespace DetourNavigator
 {
     TilesPositionsRange makeTilesPositionsRange(
-        const osg::Vec2f& aabbMin, const osg::Vec2f& aabbMax, const RecastSettings& settings)
+        const Misc::Vec2f& aabbMin, const Misc::Vec2f& aabbMax, const RecastSettings& settings)
     {
-        osg::Vec2f min = toNavMeshCoordinates(settings, aabbMin);
-        osg::Vec2f max = toNavMeshCoordinates(settings, aabbMax);
+        Misc::Vec2f min = toNavMeshCoordinates(settings, aabbMin);
+        Misc::Vec2f max = toNavMeshCoordinates(settings, aabbMax);
 
         const float border = getBorderSize(settings);
-        min -= osg::Vec2f(border, border);
-        max += osg::Vec2f(border, border);
+        min -= Misc::Vec2f(border, border);
+        max += Misc::Vec2f(border, border);
 
         TilePosition minTile = getTilePosition(settings, min);
         TilePosition maxTile = getTilePosition(settings, max);
@@ -30,30 +32,30 @@ namespace DetourNavigator
         if (minTile.y() > maxTile.y())
             std::swap(minTile.y(), maxTile.y());
 
-        return { minTile, maxTile + osg::Vec2i(1, 1) };
+        return { minTile, maxTile + Misc::Vec2i(1, 1) };
     }
 
     TilesPositionsRange makeTilesPositionsRange(
-        const Physics::NavigationShape& shape, const osg::Matrixd& transform, const RecastSettings& settings)
+        const Physics::NavigationShape& shape, const glm::dmat4& transform, const RecastSettings& settings)
     {
-        const TileBounds bounds = makeObjectTileBounds(shape, Misc::Convert::toGlmDouble(transform));
+        const TileBounds bounds = makeObjectTileBounds(shape, transform);
         return makeTilesPositionsRange(bounds.mMin, bounds.mMax, settings);
     }
 
-    TilesPositionsRange makeTilesPositionsRange(const Physics::NavigationShape& shape, const osg::Matrixd& transform,
+    TilesPositionsRange makeTilesPositionsRange(const Physics::NavigationShape& shape, const glm::dmat4& transform,
         const TileBounds& bounds, const RecastSettings& settings)
     {
-        if (const auto intersection = getIntersection(bounds, makeObjectTileBounds(shape, Misc::Convert::toGlmDouble(transform))))
+        if (const auto intersection = getIntersection(bounds, makeObjectTileBounds(shape, transform)))
             return makeTilesPositionsRange(intersection->mMin, intersection->mMax, settings);
         return {};
     }
 
     TilesPositionsRange makeTilesPositionsRange(
-        const int cellSize, const osg::Vec3f& shift, const RecastSettings& settings)
+        const int cellSize, const Misc::Vec3f& shift, const RecastSettings& settings)
     {
         const double halfSize = cellSize / 2;
-        const osg::Vec2f min(static_cast<float>(shift.x() - halfSize), static_cast<float>(shift.y() - halfSize));
-        const osg::Vec2f max(static_cast<float>(shift.x() + halfSize), static_cast<float>(shift.y() + halfSize));
+        const Misc::Vec2f min(static_cast<float>(shift.x() - halfSize), static_cast<float>(shift.y() - halfSize));
+        const Misc::Vec2f max(static_cast<float>(shift.x() + halfSize), static_cast<float>(shift.y() + halfSize));
         return makeTilesPositionsRange(min, max, settings);
     }
 

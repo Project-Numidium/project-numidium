@@ -1,6 +1,7 @@
 #ifndef GAME_RENDER_GLOBALMAP_H
 #define GAME_RENDER_GLOBALMAP_H
 
+#include <components/misc/vector.hpp>
 #include <components/render/image.hpp>
 
 #include <memory>
@@ -8,7 +9,6 @@
 #include <string_view>
 #include <vector>
 
-#include <osg/Vec4>
 
 namespace MyGUIPlatform
 {
@@ -46,7 +46,7 @@ namespace MWRender
         void render(std::string_view palette, int pixelsPerCell);
 
         int getPixelsPerCell() const { return mPixelsPerCell; }
-        osg::Vec4 getBackgroundColor() const { return mBackgroundColor; }
+        Misc::Vec4f getBackgroundColor() const { return mBackgroundColor; }
         int getWidth() const { return mWidth; }
         int getHeight() const { return mHeight; }
 
@@ -72,7 +72,7 @@ namespace MWRender
 
     private:
         int mPixelsPerCell = 0;
-        osg::Vec4 mBackgroundColor;
+        Misc::Vec4f mBackgroundColor;
         struct WritePng;
 
         void resetOverlay();

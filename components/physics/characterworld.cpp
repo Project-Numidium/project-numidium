@@ -1,4 +1,5 @@
 #include "characterworld.hpp"
+#include <components/misc/vector.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -9,18 +10,18 @@ namespace Physics
 {
     namespace
     {
-        Point point(const osg::Vec3f& v)
+        Point point(const Misc::Vec3f& v)
         {
             return { v.x(), v.y(), v.z() };
         }
-        osg::Vec3f vector(Point v)
+        Misc::Vec3f vector(Point v)
         {
             return { v.mX, v.mY, v.mZ };
         }
 
         // Intersect the time intervals where both the discs and the vertical spans overlap.
-        void sweepActor(CharacterHit& hit, const osg::Vec3f& from, const osg::Vec3f& motion, const osg::Vec3f& center,
-            float radius, float height)
+        void sweepActor(CharacterHit& hit, const Misc::Vec3f& from, const Misc::Vec3f& motion,
+            const Misc::Vec3f& center, float radius, float height)
         {
             const auto offset = from - center;
             const float a = motion.x() * motion.x() + motion.y() * motion.y();
@@ -57,7 +58,7 @@ namespace Physics
             if (exit <= std::max(0.f, entry) || entry >= hit.mFraction)
                 return;
             const auto end = from + motion * std::max(0.f, entry);
-            osg::Vec3f normal(end.x() - center.x(), end.y() - center.y(), 0);
+            Misc::Vec3f normal(end.x() - center.x(), end.y() - center.y(), 0);
             if (vertical)
                 normal.set(0, 0, offset.z() > 0 ? 1.f : -1.f);
             if (normal.normalize() == 0 || normal * motion >= 0)
@@ -66,7 +67,7 @@ namespace Physics
         }
     }
 
-    CharacterHit SweepWorld::sweep(const osg::Vec3f& from, const osg::Vec3f& to, bool) const
+    CharacterHit SweepWorld::sweep(const Misc::Vec3f& from, const Misc::Vec3f& to, bool) const
     {
         const auto motion = to - from;
         CharacterHit result{ to };
@@ -79,14 +80,14 @@ namespace Physics
 
         for (const auto& [feet, bounds] : mOccupants)
         {
-            const auto center = vector(feet) + osg::Vec3f(0, 0, bounds.mHeight / 2);
+            const auto center = vector(feet) + Misc::Vec3f(0, 0, bounds.mHeight / 2);
             sweepActor(result, from, motion, center, mSettings.mRadius + bounds.mRadius,
                 (mSettings.mHeight + bounds.mHeight) / 2);
         }
         return result;
     }
 
-    void SweepWorld::penetrations(const osg::Vec3f& center, const PenetrationSink& emit) const
+    void SweepWorld::penetrations(const Misc::Vec3f& center, const PenetrationSink& emit) const
     {
         Query query{ point(center), point(center), mSettings.mRadius, mSettings.mHeight, true, true };
         query.mPenetrations = &emit;
@@ -95,8 +96,8 @@ namespace Physics
 
     GroundContact SweepWorld::groundContact(Point feet) const
     {
-        const auto center = vector(feet) + osg::Vec3f(0, 0, mSettings.mHeight / 2);
-        const auto floor = sweep(center, center - osg::Vec3f(0, 0, 2 * mSettings.mGroundOffset));
+        const auto center = vector(feet) + Misc::Vec3f(0, 0, mSettings.mHeight / 2);
+        const auto floor = sweep(center, center - Misc::Vec3f(0, 0, 2 * mSettings.mGroundOffset));
         if (floor.mFraction >= 1 || floor.mActor)
             return GroundContact::None;
         if (floor.mPlaneNormal.z() > std::cos(mSettings.mMaxSlope * std::numbers::pi_v<float> / 180)
@@ -112,7 +113,7 @@ namespace Physics
 
         const Point start{ feet.mX, feet.mY, feet.mZ + lift };
         const Point end{ feet.mX, feet.mY, start.mZ - depth };
-        const osg::Vec3f offset(0, 0, mSettings.mHeight / 2);
+        const Misc::Vec3f offset(0, 0, mSettings.mHeight / 2);
         const auto floor = sweep(vector(start) + offset, vector(end) + offset);
         if (floor.mFraction >= 1 || floor.mActor)
             return {};

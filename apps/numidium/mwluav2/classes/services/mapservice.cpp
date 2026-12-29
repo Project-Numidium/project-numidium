@@ -18,7 +18,6 @@
 
 #include <MyGUI_ITexture.h>
 #include <cmath>
-#include <osg/Texture2D>
 
 namespace LuaV2
 {

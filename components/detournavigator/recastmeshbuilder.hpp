@@ -1,10 +1,10 @@
 #ifndef NUMIDIUM_COMPONENTS_DETOURNAVIGATOR_RECASTMESHBUILDER_H
 #define NUMIDIUM_COMPONENTS_DETOURNAVIGATOR_RECASTMESHBUILDER_H
 
-#include <osg/Matrixd>
-
 #include "recastmesh.hpp"
 #include "tilebounds.hpp"
+#include <components/misc/vector.hpp>
+#include <glm/mat4x4.hpp>
 
 #include <components/physics/navigation.hpp>
 
@@ -18,7 +18,7 @@ namespace DetourNavigator
     struct RecastMeshTriangle
     {
         AreaType mAreaType;
-        std::array<osg::Vec3f, 3> mVertices;
+        std::array<Misc::Vec3f, 3> mVertices;
 
         friend inline bool operator<(const RecastMeshTriangle& lhs, const RecastMeshTriangle& rhs)
         {
@@ -34,14 +34,14 @@ namespace DetourNavigator
         void addGeometry(const Physics::NavigationShape& shape, const glm::dmat4& transform,
             AreaType areaType, const ObjectTransform& objectTransform);
 
-        void addObject(const Physics::NavigationShape& shape, const osg::Matrixd& transform,
-            AreaType areaType, const ObjectTransform& objectTransform);
+        void addObject(const Physics::NavigationShape& shape, const glm::dmat4& transform, AreaType areaType,
+            const ObjectTransform& objectTransform);
 
-        void addWater(const osg::Vec2i& cellPosition, const Water& water);
+        void addWater(const Misc::Vec2i& cellPosition, const Water& water);
 
-        void addHeightfield(const osg::Vec2i& cellPosition, int cellSize, float height);
+        void addHeightfield(const Misc::Vec2i& cellPosition, int cellSize, float height);
 
-        void addHeightfield(const osg::Vec2i& cellPosition, int cellSize, const float* heights, std::size_t size,
+        void addHeightfield(const Misc::Vec2i& cellPosition, int cellSize, const float* heights, std::size_t size,
             float minHeight, float maxHeight);
 
         std::shared_ptr<RecastMesh> create(const Version& version) &&;
@@ -55,7 +55,7 @@ namespace DetourNavigator
         std::vector<MeshSource> mSources;
     };
 
-    Mesh makeMesh(std::vector<RecastMeshTriangle>&& triangles, const osg::Vec3f& shift = osg::Vec3f());
+    Mesh makeMesh(std::vector<RecastMeshTriangle>&& triangles, const Misc::Vec3f& shift = Misc::Vec3f());
 
     Mesh makeMesh(const Heightfield& heightfield);
 }

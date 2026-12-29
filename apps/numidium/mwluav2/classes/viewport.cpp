@@ -1,6 +1,7 @@
 #include "viewport.hpp"
 #include "../bindingcontext.hpp"
 #include "../inventoryadapter.hpp"
+#include <components/misc/vector.hpp>
 #include <components/resource/scenemodel.hpp>
 #include <components/sceneutil/actorbindings.hpp>
 
@@ -219,7 +220,7 @@ namespace LuaV2
             return 1;
         }
 
-        void pushColor(lua_State* lua, osg::Vec4f color)
+        void pushColor(lua_State* lua, Misc::Vec4f color)
         {
             color.a() = 1;
             LuaUtil::pushMathValue(lua, Misc::Color::fromVec(color));

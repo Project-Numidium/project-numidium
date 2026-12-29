@@ -1,6 +1,7 @@
 #ifndef GAME_MWMECHANICS_CHARACTER_HPP
 #define GAME_MWMECHANICS_CHARACTER_HPP
 
+#include <components/misc/vector.hpp>
 #include <deque>
 
 #include <components/esm3/loadweap.hpp>
@@ -180,7 +181,7 @@ namespace MWMechanics
         float mAttackStrength{ -1.f };
         bool mReadyToHit{ false };
         MWWorld::Ptr mAttackVictim;
-        osg::Vec3f mAttackHitPos;
+        Misc::Vec3f mAttackHitPos;
         bool mAttackSuccess{ false };
 
         bool mSkipAnim{ false };
@@ -202,7 +203,7 @@ namespace MWMechanics
         bool mCastingScriptedSpell{ false };
 
         bool mIsMovingBackward{ false };
-        osg::Vec2f mSmoothedSpeed;
+        Misc::Vec2f mSmoothedSpeed;
 
         std::string_view getMovementBasedAttackType() const;
 

@@ -1,4 +1,5 @@
 #include "prediction.hpp"
+#include <components/misc/vector.hpp>
 
 #include <apps/numidium/mwphysics/workerqueries.hpp>
 #include <components/physics/backend/jolt/runtime.hpp>
@@ -62,7 +63,7 @@ namespace
             mStep = std::make_unique<MWPhysics::WorkerQueries<std::uint32_t>>(mRegistry, std::nullopt);
         }
 
-        CharacterHit sweep(const osg::Vec3f& from, const osg::Vec3f& to, bool shortTrace = false) const override
+        CharacterHit sweep(const Misc::Vec3f& from, const Misc::Vec3f& to, bool shortTrace = false) const override
         {
             return mStep->trace(mPlayer, from, to, shortTrace, false, [](auto&, auto, auto) {
                 throw std::runtime_error("Unexpected projectile in worker probe");
@@ -73,8 +74,8 @@ namespace
 
         bool check(const Query& q, const std::optional<Hit>& expected) const
         {
-            const osg::Vec3f from(q.mFrom.mX, q.mFrom.mY, q.mFrom.mZ);
-            const osg::Vec3f to(q.mTo.mX, q.mTo.mY, q.mTo.mZ);
+            const Misc::Vec3f from(q.mFrom.mX, q.mFrom.mY, q.mFrom.mZ);
+            const Misc::Vec3f to(q.mTo.mX, q.mTo.mY, q.mTo.mZ);
             auto result = sweep(from, to);
             if (expected ? result.mObject && placement(result.mObject) == expected->mBodyId
                         && std::abs(result.mFraction - expected->mFraction) * (to - from).length() <= 0.1f
@@ -112,7 +113,8 @@ namespace
         return hit;
     }
 
-    bool movement(const char* name, const Geometry& geometry, osg::Vec3f feet, osg::Vec3f input, int ticks, const osg::Vec3f& expected)
+    bool movement(const char* name, const Geometry& geometry, Misc::Vec3f feet, Misc::Vec3f input, int ticks,
+        const Misc::Vec3f& expected)
     {
         Worlds worlds(geometry);
         const auto run = [&](const auto& scene, const char* label) {
@@ -238,7 +240,7 @@ namespace
         const SweepWorld world(cast, settings, {});
         if (!world.supported(feet))
             return false;
-        for (const auto& velocity : { osg::Vec3f(0, -140, 0), osg::Vec3f(0, 140, 0), osg::Vec3f(0, 0, 350) })
+        for (const auto& velocity : { Misc::Vec3f(0, -140, 0), Misc::Vec3f(0, 140, 0), Misc::Vec3f(0, 0, 350) })
         {
             CharacterMotion actor;
             actor.mPosition = { feet.mX, feet.mY, feet.mZ };
@@ -280,7 +282,7 @@ namespace
                         if (!world.supported({ feet.x(), feet.y(), feet.z() }))
                             return false;
                         actor.mIsOnGround = true;
-                        const osg::Vec3f input(0, tick >= 0 && tick < duration ? speed : 0.f, 0);
+                        const Misc::Vec3f input(0, tick >= 0 && tick < duration ? speed : 0.f, 0);
                         recoverCharacter(world, settings, actor, recovery, input, yaw, 0);
                         moveCharacter(world, settings, actor, characterVelocity(actor, input, yaw, 0), 1.f / rate);
                         if (!actor.mIsOnGround || actor.mIsOnSlope || actor.mInertia.z() != 0)
@@ -338,7 +340,7 @@ namespace
             {
                 CharacterMotion actor{ .mPosition = { 2211, 7478, 14272 } };
                 RecoveryState recovery;
-                const auto advance = [&](osg::Vec3f input) {
+                const auto advance = [&](Misc::Vec3f input) {
                     const auto& feet = actor.mPosition;
                     actor.mIsOnGround = stairs.supported({ feet.x(), feet.y(), feet.z() });
                     actor.mIsOnSlope = false;
@@ -374,7 +376,7 @@ namespace
                 const float yaw = degrees * std::numbers::pi_v<float> / 180;
                 for (int tick = 0; tick < 200; ++tick)
                 {
-                    const osg::Vec3f input(0, tick < 3 ? 0.f : tick < 85 ? 154.552f : -154.552f, 0);
+                    const Misc::Vec3f input(0, tick < 3 ? 0.f : tick < 85 ? 154.552f : -154.552f, 0);
                     const auto& feet = actor.mPosition;
                     actor.mIsOnGround = stairs.supported({ feet.x(), feet.y(), feet.z() });
                     if (!actor.mIsOnGround)
@@ -414,7 +416,7 @@ namespace
                     RecoveryState recovery;
                     for (int tick = 0; tick < 32; ++tick)
                     {
-                        const osg::Vec3f input(0, tick < 3 ? 0.f : direction * 154.552f, 0);
+                        const Misc::Vec3f input(0, tick < 3 ? 0.f : direction * 154.552f, 0);
                         recoverCharacter(ledge, settings, actor, recovery, input, yaw, 0);
                         moveCharacter(ledge, settings, actor, characterVelocity(actor, input, yaw, 0), 1.f / 60);
                     }
@@ -517,7 +519,7 @@ namespace
                 const Point below{ start.mX, start.mY, start.mZ - 1 };
                 check("rug-landing", { body }, { jump, below, 16, 120, false, true }, body.mId);
                 const auto floor = box(4, { start.mX, start.mY, start.mZ - 72 }, { 500, 500, 4 });
-                const auto walk = [&](const char* name, float y, float z, float speed, const osg::Vec3f& end) {
+                const auto walk = [&](const char* name, float y, float z, float speed, const Misc::Vec3f& end) {
                     const bool ok = movement(name, { body, floor }, { start.mX, y, z }, { 0, speed, 0 }, 70, end);
                     std::cout << (ok ? "OK " : "FAIL ") << name << '\n';
                     pass &= ok;

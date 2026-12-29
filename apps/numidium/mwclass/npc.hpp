@@ -2,6 +2,7 @@
 #define GAME_MWCLASS_NPC_H
 
 #include "../mwworld/registeredclass.hpp"
+#include <components/misc/vector.hpp>
 
 #include "actor.hpp"
 
@@ -76,10 +77,10 @@ namespace MWClass
 
         bool hasInventoryStore(const MWWorld::ConstPtr& ptr) const override { return true; }
 
-        bool evaluateHit(const MWWorld::Ptr& ptr, MWWorld::Ptr& victim, osg::Vec3f& hitPosition) const override;
+        bool evaluateHit(const MWWorld::Ptr& ptr, MWWorld::Ptr& victim, Misc::Vec3f& hitPosition) const override;
 
         void hit(const MWWorld::Ptr& ptr, float attackStrength, float attackWindUp, int type,
-            const MWWorld::Ptr& victim, const osg::Vec3f& hitPosition, bool success) const override;
+            const MWWorld::Ptr& victim, const Misc::Vec3f& hitPosition, bool success) const override;
 
         void onHit(const MWWorld::Ptr& ptr, const std::map<std::string, float>& damages, ESM::RefId object,
             const MWWorld::Ptr& attacker, bool successful,
@@ -118,7 +119,7 @@ namespace MWClass
         float getArmorRating(const MWWorld::Ptr& ptr, bool useLuaInterfaceIfAvailable) const override;
         ///< @return combined armor rating of this actor
 
-        void adjustScale(const MWWorld::ConstPtr& ptr, osg::Vec3f& scale, bool rendering) const override;
+        void adjustScale(const MWWorld::ConstPtr& ptr, Misc::Vec3f& scale, bool rendering) const override;
         /// @param rendering Indicates if the scale to adjust is for the rendering mesh, or for the collision mesh
 
         void skillUsageSucceeded(

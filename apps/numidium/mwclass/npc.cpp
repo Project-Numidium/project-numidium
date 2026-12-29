@@ -1,4 +1,5 @@
 #include "npc.hpp"
+#include <components/misc/vector.hpp>
 
 #include <MyGUI_TextIterator.h>
 #include <MyGUI_UString.h>
@@ -452,10 +453,10 @@ namespace MWClass
         return ptr.getRefData().getCustomData()->asNpcCustomData().mNpcStats;
     }
 
-    bool Npc::evaluateHit(const MWWorld::Ptr& ptr, MWWorld::Ptr& victim, osg::Vec3f& hitPosition) const
+    bool Npc::evaluateHit(const MWWorld::Ptr& ptr, MWWorld::Ptr& victim, Misc::Vec3f& hitPosition) const
     {
         victim = MWWorld::Ptr();
-        hitPosition = osg::Vec3f();
+        hitPosition = Misc::Vec3f();
 
         // Get the weapon used (if hand-to-hand, weapon = inv.end())
         MWWorld::InventoryStore& inv = getInventoryStore(ptr);
@@ -467,7 +468,7 @@ namespace MWClass
         MWBase::World* world = MWBase::Environment::get().getWorld();
 
         const float dist = MWMechanics::getMeleeWeaponReach(ptr, weapon);
-        const std::pair<MWWorld::Ptr, osg::Vec3f> result = MWMechanics::getHitContact(ptr, dist);
+        const std::pair<MWWorld::Ptr, Misc::Vec3f> result = MWMechanics::getHitContact(ptr, dist);
         if (result.first.isEmpty()) // Didn't hit anything
             return true;
 
@@ -486,7 +487,7 @@ namespace MWClass
     }
 
     void Npc::hit(const MWWorld::Ptr& ptr, float attackStrength, float attackWindUp, int type,
-        const MWWorld::Ptr& victim, const osg::Vec3f& hitPosition, bool success) const
+        const MWWorld::Ptr& victim, const Misc::Vec3f& hitPosition, bool success) const
     {
         MWWorld::InventoryStore& inv = getInventoryStore(ptr);
         MWWorld::ContainerStoreIterator weaponslot = inv.getSlot(MWWorld::InventoryStore::Slot_CarriedRight);
@@ -981,7 +982,7 @@ namespace MWClass
             + shield;
     }
 
-    void Npc::adjustScale(const MWWorld::ConstPtr& ptr, osg::Vec3f& scale, bool rendering) const
+    void Npc::adjustScale(const MWWorld::ConstPtr& ptr, Misc::Vec3f& scale, bool rendering) const
     {
         if (!rendering)
             return; // collision meshes are not scaled based on race height
@@ -1035,7 +1036,7 @@ namespace MWClass
             MWBase::World* world = MWBase::Environment::get().getWorld();
             if (world->isFlying(ptr))
                 return ESM::RefId();
-            osg::Vec3f pos(ptr.getRefData().getPosition().asVec3());
+            Misc::Vec3f pos(ptr.getRefData().getPosition().asVec3());
             if (world->isSwimming(ptr))
                 return (name == "left") ? npcParts.mSwimLeft : npcParts.mSwimRight;
             if (world->isUnderwater(ptr.getCell(), pos) || world->isWalkingOnWater(ptr))

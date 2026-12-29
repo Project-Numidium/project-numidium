@@ -8,8 +8,8 @@
 #include "offmeshconnectionsmanager.hpp"
 #include "recastmeshtiles.hpp"
 #include "waitconditiontype.hpp"
-
-#include <osg/Vec3f>
+#include <components/misc/vector.hpp>
+#include <glm/mat4x4.hpp>
 
 #include <map>
 #include <memory>
@@ -26,34 +26,34 @@ namespace DetourNavigator
         ScopedUpdateGuard makeUpdateGuard() { return mRecastMeshManager.makeUpdateGuard(); }
 
         void updateBounds(ESM::RefId worldspace, const std::optional<CellGridBounds>& cellGridBounds,
-            const osg::Vec3f& playerPosition, const UpdateGuard* guard);
+            const Misc::Vec3f& playerPosition, const UpdateGuard* guard);
 
-        bool addObject(const ObjectId id, const CollisionShape& shape, const osg::Matrixd& transform,
+        bool addObject(const ObjectId id, const CollisionShape& shape, const glm::dmat4& transform,
             const AreaType areaType, const UpdateGuard* guard);
 
-        bool updateObject(ObjectId id, const osg::Matrixd& transform, AreaType areaType, const UpdateGuard* guard);
+        bool updateObject(ObjectId id, const glm::dmat4& transform, AreaType areaType, const UpdateGuard* guard);
 
         void removeObject(const ObjectId id, const UpdateGuard* guard);
 
         void addAgent(const AgentBounds& agentBounds);
 
-        void addWater(const osg::Vec2i& cellPosition, int cellSize, float level, const UpdateGuard* guard);
+        void addWater(const Misc::Vec2i& cellPosition, int cellSize, float level, const UpdateGuard* guard);
 
-        void removeWater(const osg::Vec2i& cellPosition, const UpdateGuard* guard);
+        void removeWater(const Misc::Vec2i& cellPosition, const UpdateGuard* guard);
 
         void addHeightfield(
-            const osg::Vec2i& cellPosition, int cellSize, const HeightfieldShape& shape, const UpdateGuard* guard);
+            const Misc::Vec2i& cellPosition, int cellSize, const HeightfieldShape& shape, const UpdateGuard* guard);
 
-        void removeHeightfield(const osg::Vec2i& cellPosition, const UpdateGuard* guard);
+        void removeHeightfield(const Misc::Vec2i& cellPosition, const UpdateGuard* guard);
 
         bool reset(const AgentBounds& agentBounds);
 
         void addOffMeshConnection(
-            const ObjectId id, const osg::Vec3f& start, const osg::Vec3f& end, const AreaType areaType);
+            const ObjectId id, const Misc::Vec3f& start, const Misc::Vec3f& end, const AreaType areaType);
 
         void removeOffMeshConnections(const ObjectId id);
 
-        void update(const osg::Vec3f& playerPosition, const UpdateGuard* guard);
+        void update(const Misc::Vec3f& playerPosition, const UpdateGuard* guard);
 
         void wait(WaitConditionType waitConditionType, Loading::Listener* listener);
 
@@ -82,7 +82,7 @@ namespace DetourNavigator
 
         inline void update(const AgentBounds& agentBounds, const TilePosition& playerTile,
             const TilesPositionsRange& range, const SharedNavMeshCacheItem& cached,
-            const std::map<osg::Vec2i, ChangeType>& changedTiles);
+            const std::map<Misc::Vec2i, ChangeType>& changedTiles);
     };
 }
 

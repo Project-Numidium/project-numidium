@@ -1,4 +1,5 @@
 #include "renderdata.hpp"
+#include <components/misc/vector.hpp>
 
 #include "data.hpp"
 #include "extra.hpp"
@@ -139,7 +140,7 @@ namespace Nif
             }
         }
 
-        Render::Color rgba(const osg::Vec3f& color, float alpha = 1.f)
+        Render::Color rgba(const Misc::Vec3f& color, float alpha = 1.f)
         {
             return { color.x(), color.y(), color.z(), alpha };
         }

@@ -2,13 +2,13 @@
 #define COMPONENTS_TERRAIN_QUADTREEWORLD_H
 
 #include "world.hpp"
+#include <components/misc/vector.hpp>
 
 #include <atomic>
 #include <glm/vec4.hpp>
 #include <map>
 #include <memory>
 #include <mutex>
-#include <osg/Vec2f>
 
 #include <components/esm/refid.hpp>
 #include <components/esm3/refnum.hpp>
@@ -43,7 +43,7 @@ namespace Terrain
 
     struct Page
     {
-        osg::Vec2f mCenter;
+        Misc::Vec2f mCenter;
         float mSize;
         std::shared_ptr<const Land> mLand;
         std::vector<ObjectPagePtr> mObjects;
@@ -78,7 +78,7 @@ namespace Terrain
         void setViewDistance(float distance) override;
 
         std::unique_ptr<View> createView() override;
-        void preload(View* view, const osg::Vec3f& eyePoint, const osg::Vec4i& cellgrid, std::atomic<bool>& abort,
+        void preload(View* view, const Misc::Vec3f& eyePoint, const Misc::Vec4i& cellgrid, std::atomic<bool>& abort,
             Loading::Reporter& reporter) override;
         void rebuildViews() override;
 
@@ -93,8 +93,8 @@ namespace Terrain
             {
                 mWorldspace = worldspace;
             }
-            virtual ObjectPagePtr getChunk(float size, const osg::Vec2f& center, unsigned char lod,
-                unsigned int lodFlags, bool activeGrid, const osg::Vec3f& viewPoint)
+            virtual ObjectPagePtr getChunk(float size, const Misc::Vec2f& center, unsigned char lod,
+                unsigned int lodFlags, bool activeGrid, const Misc::Vec3f& viewPoint)
                 = 0;
 
             void setViewDistance(float viewDistance) { mViewDistance = viewDistance; }
@@ -113,11 +113,11 @@ namespace Terrain
         };
         void addChunkManager(ChunkManager*);
 
-        void selectPages(PageView& pages, const osg::Vec3f& eye, double referenceTime);
+        void selectPages(PageView& pages, const Misc::Vec3f& eye, double referenceTime);
 
     private:
         void ensureQuadTreeBuilt();
-        void loadPage(ViewDataEntry& entry, ViewData* vd, const osg::Vec4i& gridbounds);
+        void loadPage(ViewDataEntry& entry, ViewData* vd, const Misc::Vec4i& gridbounds);
 
         std::unique_ptr<QuadTreeNode> mRootNode;
         std::unique_ptr<LandCache> mLand;

@@ -1,12 +1,13 @@
 #include "animation.hpp"
 #include "effectmanager.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/trigonometric.hpp>
 
 #include <algorithm>
 #include <limits>
 
-#include <osg/Matrix>
-#include <osg/Vec4f>
 
 #include <components/debug/debuglog.hpp>
 
@@ -70,7 +71,7 @@ namespace
     }
 
     float calcAnimVelocity(const SceneUtil::TextKeyMap& keys, const Resource::AnimationTrack& track,
-        const osg::Vec3f& accum, std::string_view groupname)
+        const Misc::Vec3f& accum, std::string_view groupname)
     {
         float starttime = std::numeric_limits<float>::max();
         float stoptime = 0.0f;
@@ -107,8 +108,8 @@ namespace
 
         if (stoptime > starttime)
         {
-            osg::Vec3f startpos = osg::componentMultiply(Misc::Convert::toOsg(track.translation(starttime)), accum);
-            osg::Vec3f endpos = osg::componentMultiply(Misc::Convert::toOsg(track.translation(stoptime)), accum);
+            Misc::Vec3f startpos = Misc::componentMultiply(Misc::Convert::fromGlm(track.translation(starttime)), accum);
+            Misc::Vec3f endpos = Misc::componentMultiply(Misc::Convert::fromGlm(track.translation(stoptime)), accum);
 
             return (startpos - endpos).length() / (stoptime - starttime);
         }
@@ -169,7 +170,7 @@ namespace MWRender
         mPtr = ptr;
     }
 
-    void Animation::setAccumulation(const osg::Vec3f& accum)
+    void Animation::setAccumulation(const Misc::Vec3f& accum)
     {
         mAccumulate = accum;
     }
@@ -871,16 +872,18 @@ namespace MWRender
         return velocity;
     }
 
-    void Animation::updatePosition(float oldtime, float newtime, osg::Vec3f& position)
+    void Animation::updatePosition(float oldtime, float newtime, Misc::Vec3f& position)
     {
         // Get the difference from the last update, and move the position
-        osg::Vec3f off = osg::componentMultiply(Misc::Convert::toOsg(mAccumCtrl->translation(newtime)), mAccumulate);
-        position += off - osg::componentMultiply(Misc::Convert::toOsg(mAccumCtrl->translation(oldtime)), mAccumulate);
+        Misc::Vec3f off
+            = Misc::componentMultiply(Misc::Convert::fromGlm(mAccumCtrl->translation(newtime)), mAccumulate);
+        position
+            += off - Misc::componentMultiply(Misc::Convert::fromGlm(mAccumCtrl->translation(oldtime)), mAccumulate);
     }
 
-    osg::Vec3f Animation::runAnimation(float duration)
+    Misc::Vec3f Animation::runAnimation(float duration)
     {
-        osg::Vec3f movement(0.f, 0.f, 0.f);
+        Misc::Vec3f movement(0.f, 0.f, 0.f);
         AnimStateMap::iterator stateiter = mStates.begin();
         while (stateiter != mStates.end())
         {
@@ -962,8 +965,8 @@ namespace MWRender
             mRootController->setEnabled(enable);
             if (enable)
             {
-                osg::Quat legYaw = osg::Quat(mLegsYawRadians, osg::Vec3f(0, 0, 1));
-                mRootController->setRotate(legYaw * osg::Quat(mBodyPitchRadians, osg::Vec3f(1, 0, 0)));
+                Misc::Rotation legYaw = Misc::Rotation(mLegsYawRadians, Misc::Vec3f(0, 0, 1));
+                mRootController->setRotate(legYaw * Misc::Rotation(mBodyPitchRadians, Misc::Vec3f(1, 0, 0)));
                 yawOffset = mLegsYawRadians;
                 // When yawing the root, also update the accumulated movement.
                 movement = legYaw * movement;
@@ -976,7 +979,7 @@ namespace MWRender
             mSpineController->setEnabled(enable);
             if (enable)
             {
-                mSpineController->setRotate(osg::Quat(yaw, osg::Vec3f(0, 0, 1)));
+                mSpineController->setRotate(Misc::Rotation(yaw, Misc::Vec3f(0, 0, 1)));
                 yawOffset = mUpperBodyYawRadians;
             }
         }
@@ -986,8 +989,8 @@ namespace MWRender
             bool enable = (std::abs(mHeadPitchRadians) > epsilon || std::abs(yaw) > epsilon);
             mHeadController->setEnabled(enable);
             if (enable)
-                mHeadController->setRotate(
-                    osg::Quat(mHeadPitchRadians, osg::Vec3f(1, 0, 0)) * osg::Quat(yaw, osg::Vec3f(0, 0, 1)));
+                mHeadController->setRotate(Misc::Rotation(mHeadPitchRadians, Misc::Vec3f(1, 0, 0))
+                    * Misc::Rotation(yaw, Misc::Vec3f(0, 0, 1)));
         }
 
         return movement;
@@ -1111,7 +1114,7 @@ namespace MWRender
         }
     }
 
-    void Animation::addSpellCastGlow(const osg::Vec4f& color, float glowDuration)
+    void Animation::addSpellCastGlow(const Misc::Vec4f& color, float glowDuration)
     {
         if (!mNativePlacement || mSpellDuration)
             return;
@@ -1127,7 +1130,7 @@ namespace MWRender
             mGlowFrames = loadEnchantTextures(*mResourceSystem);
     }
 
-    void Animation::enchant(Render::SceneIndex part, const osg::Vec4f& color)
+    void Animation::enchant(Render::SceneIndex part, const Misc::Vec4f& color)
     {
         Resource::SceneModel* model = part ? bindings()->partModel(part) : mNativeModel.get();
         if (!model)
@@ -1193,21 +1196,21 @@ namespace MWRender
     }
 
     void Animation::addEffect(std::string_view model, std::string_view effectId, bool loop, std::string_view bonename,
-        std::string_view texture, bool useAmbientLight, bool autoTransform, const std::optional<osg::Matrix>& transform)
+        std::string_view texture, bool useAmbientLight, bool autoTransform, const std::optional<glm::dmat4>& transform)
     {
         if (!mObjectRoot && (!mInsert || !bonename.empty()))
             return;
 
         EffectParams params;
         params.mModelName = model;
-        osg::Matrix finalTransform;
+        glm::dmat4 finalTransform;
 
         if (!mPtr.getClass().isNpc() && autoTransform)
         {
-            osg::Vec3f bounds(MWBase::Environment::get().getWorld()->getHalfExtents(mPtr) * 2.f);
+            Misc::Vec3f bounds(MWBase::Environment::get().getWorld()->getHalfExtents(mPtr) * 2.f);
             float scale = std::max({ bounds.x(), bounds.y(), bounds.z() / 2.f }) / 64.f;
             if (scale > 1.f)
-                finalTransform = osg::Matrix::scale(scale, scale, scale);
+                finalTransform = glm::scale(glm::dmat4(1.), glm::dvec3(scale));
             float offset = 0.f;
             if (bounds.z() < 128.f)
                 offset = bounds.z() - 128.f;
@@ -1216,12 +1219,12 @@ namespace MWRender
             if (MWBase::Environment::get().getWorld()->isFlying(mPtr))
                 offset /= 20.f;
 
-            finalTransform.setTrans(osg::Vec3f(0.f, 0.f, offset * scale));
+            finalTransform[3] = glm::dvec4(0., 0., offset * scale, 1.);
         }
 
         if (transform)
         {
-            finalTransform *= (*transform);
+            finalTransform = (*transform) * finalTransform;
         }
 
         if (!mNativePlacement)
@@ -1261,7 +1264,7 @@ namespace MWRender
                 params.mBoneName = bonename;
                 params.mLoop = loop;
                 params.mAnimTime = std::make_shared<EffectAnimationTime>();
-                const auto id = bindings()->mount(parent, instance, Misc::Convert::toGlmDouble(finalTransform));
+                const auto id = bindings()->mount(parent, instance, finalTransform);
                 bindings()->setPartClock(id, params.mAnimTime);
                 mMountedEffects.push_back(
                     { std::move(params), std::make_unique<PartHolder>(bindings(), id, path), {} });
@@ -1304,17 +1307,17 @@ namespace MWRender
         return true;
     }
 
-    std::optional<osg::Matrixf> Animation::getNodeWorldTransform(std::string_view name) const
+    std::optional<glm::mat4> Animation::getNodeWorldTransform(std::string_view name) const
     {
         const auto id = jointIndex(name);
         if (!id)
             return std::nullopt;
-        return Misc::Convert::toOsg(glm::mat4(nodeWorld(id)));
+        return glm::mat4(nodeWorld(id));
     }
 
-    std::optional<osg::Matrixf> Animation::getHeadWorldTransform() const
+    std::optional<glm::mat4> Animation::getHeadWorldTransform() const
     {
-        if (std::optional<osg::Matrixf> transform = getNodeWorldTransform("Head"))
+        if (std::optional<glm::mat4> transform = getNodeWorldTransform("Head"))
             return transform;
         return getNodeWorldTransform("Bip01 Head");
     }
@@ -1395,14 +1398,14 @@ namespace MWRender
         removeFromSceneImpl();
     }
 
-    std::optional<osg::Matrixf> Animation::getNodeTransformRelativeToBase(int nifRecordIndex)
+    std::optional<glm::mat4> Animation::getNodeTransformRelativeToBase(int nifRecordIndex)
     {
         if ((!mObjectRoot && !mNativeModel) || nifRecordIndex < 0)
             return std::nullopt;
         const auto id = bindings()->scene().record(static_cast<unsigned>(nifRecordIndex));
         if (!id)
             return std::nullopt;
-        return Misc::Convert::toOsg(glm::mat4(mBindings->scene().transform(id)));
+        return glm::mat4(mBindings->scene().transform(id));
     }
 
     const std::shared_ptr<SceneUtil::ActorBindings>& Animation::bindings() const

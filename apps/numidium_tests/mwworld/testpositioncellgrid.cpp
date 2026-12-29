@@ -1,4 +1,5 @@
 #include <apps/numidium/mwworld/positioncellgrid.hpp>
+#include <components/misc/vector.hpp>
 
 #include <components/esm/util.hpp>
 #include <components/esm3/loadcell.hpp>
@@ -9,12 +10,12 @@ namespace MWWorld
 {
     namespace
     {
-        const osg::Vec4i grid(-1, -1, 2, 2);
-        const osg::Vec3f player(100.f, 200.f, 300.f);
+        const Misc::Vec4i grid(-1, -1, 2, 2);
+        const Misc::Vec3f player(100.f, 200.f, 300.f);
 
         TEST(TerrainPreloadTest, KeepsNearbyCamera)
         {
-            const osg::Vec3f camera = player + osg::Vec3f(0.f, 1.f - terrainPreloadMergeDistance, 0.f);
+            const Misc::Vec3f camera = player + Misc::Vec3f(0.f, 1.f - terrainPreloadMergeDistance, 0.f);
             const std::vector<PositionCellGrid> positions
                 = terrainPreloadPositions(player, player, camera, true, grid, ESM::Cell::sDefaultWorldspaceId);
             ASSERT_EQ(positions.size(), 1u);
@@ -24,7 +25,7 @@ namespace MWWorld
 
         TEST(TerrainPreloadTest, IgnoresAttachedCamera)
         {
-            const osg::Vec3f camera = player + osg::Vec3f(0.f, 0.f, terrainPreloadMergeDistance * 4.f);
+            const Misc::Vec3f camera = player + Misc::Vec3f(0.f, 0.f, terrainPreloadMergeDistance * 4.f);
             const std::vector<PositionCellGrid> positions
                 = terrainPreloadPositions(player, player, camera, false, grid, ESM::Cell::sDefaultWorldspaceId);
             ASSERT_EQ(positions.size(), 1u);
@@ -33,7 +34,7 @@ namespace MWWorld
 
         TEST(TerrainPreloadTest, AddsDetachedCamera)
         {
-            const osg::Vec3f camera = player + osg::Vec3f(0.f, 0.f, terrainPreloadMergeDistance * 4.f);
+            const Misc::Vec3f camera = player + Misc::Vec3f(0.f, 0.f, terrainPreloadMergeDistance * 4.f);
             const std::vector<PositionCellGrid> positions
                 = terrainPreloadPositions(player, player, camera, true, grid, ESM::Cell::sDefaultWorldspaceId);
             ASSERT_EQ(positions.size(), 2u);
@@ -43,9 +44,9 @@ namespace MWWorld
 
         TEST(TerrainPreloadTest, SnapsDetachedCamera)
         {
-            const osg::Vec3f first = player + osg::Vec3f(0.f, 0.f, terrainPreloadMergeDistance * 4.f);
-            const osg::Vec3f second
-                = first + osg::Vec3f(terrainPreloadMergeDistance / 8.f, terrainPreloadMergeDistance / 8.f, 0.f);
+            const Misc::Vec3f first = player + Misc::Vec3f(0.f, 0.f, terrainPreloadMergeDistance * 4.f);
+            const Misc::Vec3f second
+                = first + Misc::Vec3f(terrainPreloadMergeDistance / 8.f, terrainPreloadMergeDistance / 8.f, 0.f);
             const std::vector<PositionCellGrid> one
                 = terrainPreloadPositions(player, player, first, true, grid, ESM::Cell::sDefaultWorldspaceId);
             const std::vector<PositionCellGrid> two
@@ -59,7 +60,7 @@ namespace MWWorld
         TEST(TerrainPreloadTest, IgnoresDistantCamera)
         {
             const float cellSize = static_cast<float>(ESM::getCellSize(ESM::Cell::sDefaultWorldspaceId));
-            const osg::Vec3f camera = player + osg::Vec3f(cellSize, 0.f, 0.f);
+            const Misc::Vec3f camera = player + Misc::Vec3f(cellSize, 0.f, 0.f);
             const std::vector<PositionCellGrid> positions
                 = terrainPreloadPositions(player, player, camera, true, grid, ESM::Cell::sDefaultWorldspaceId);
             ASSERT_EQ(positions.size(), 1u);

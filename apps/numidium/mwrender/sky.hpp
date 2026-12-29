@@ -1,11 +1,11 @@
 #ifndef NUMIDIUM_MWRENDER_SKY_H
 #define NUMIDIUM_MWRENDER_SKY_H
 
+#include <components/misc/vector.hpp>
 #include <memory>
 #include <string>
 #include <vector>
 
-#include <osg/Vec4f>
 
 #include "skyutil.hpp"
 
@@ -35,7 +35,7 @@ namespace MWRender
         explicit SkyManager(Resource::SceneManager* sceneManager);
         ~SkyManager();
 
-        void update(float duration, const osg::Vec3f& eye);
+        void update(float duration, const Misc::Vec3f& eye);
 
         void setEnabled(bool enabled);
 
@@ -64,9 +64,9 @@ namespace MWRender
 
         float getPrecipitationAlpha() const;
 
-        osg::Vec3f getStormParticleDirection() const { return mStormParticleDirection; }
+        Misc::Vec3f getStormParticleDirection() const { return mStormParticleDirection; }
 
-        void setSunDirection(const osg::Vec3f& direction);
+        void setSunDirection(const Misc::Vec3f& direction);
 
         void setMasserState(const MoonState& state);
         void setSecundaState(const MoonState& state);
@@ -77,7 +77,7 @@ namespace MWRender
         float getBaseWindSpeed() const;
 
         void describeSky(ExteriorFrame& frame, unsigned mask) const;
-        osg::Vec4f getSkyColor() const { return mSkyColour; }
+        Misc::Vec4f getSkyColor() const { return mSkyColour; }
 
     private:
         struct Rain;
@@ -90,9 +90,9 @@ namespace MWRender
         std::shared_ptr<SceneUtil::Placement> mStars;
         std::unique_ptr<Rain> mRain;
         std::unique_ptr<WeatherEffect> mEffect;
-        osg::Vec3f mEye;
-        osg::Vec3f mSunDirection;
-        osg::Vec4f mSunDisc;
+        Misc::Vec3f mEye;
+        Misc::Vec3f mSunDirection;
+        Misc::Vec4f mSunDisc;
         bool mSunVisible = true;
         MoonState mMasser{}, mSecunda{};
         float mGlare = 0.f;
@@ -101,9 +101,9 @@ namespace MWRender
         float mCloudAnimationTimer;
 
         // particle system rotation is independent of cloud rotation internally
-        osg::Vec3f mStormParticleDirection;
-        osg::Vec3f mStormDirection;
-        osg::Vec3f mNextStormDirection;
+        Misc::Vec3f mStormParticleDirection;
+        Misc::Vec3f mStormDirection;
+        Misc::Vec3f mNextStormDirection;
 
         // remember some settings so we don't have to apply them again if they didn't change
         VFS::Path::Normalized mClouds;
@@ -112,8 +112,8 @@ namespace MWRender
         float mCloudBlendFactor;
         float mCloudSpeed;
         float mStarsOpacity;
-        osg::Vec4f mCloudColour;
-        osg::Vec4f mSkyColour;
+        Misc::Vec4f mCloudColour;
+        Misc::Vec4f mSkyColour;
 
         float mRainSpeed;
         float mRainDiameter;

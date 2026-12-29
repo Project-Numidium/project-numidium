@@ -2,9 +2,7 @@
 #define COMPONENTS_TERRAIN_WORLD_H
 
 #include <components/misc/framestats.hpp>
-
-#include <osg/Vec3f>
-#include <osg/Vec4i>
+#include <components/misc/vector.hpp>
 
 #include <atomic>
 #include <memory>
@@ -42,7 +40,7 @@ namespace Terrain
         /// @note Thread safe.
         virtual void updateTextureFiltering() {}
 
-        float getHeightAt(const osg::Vec3f& worldPos);
+        float getHeightAt(const Misc::Vec3f& worldPos);
 
         /// Clears the cached land and landtexture data.
         /// @note Thread safe.
@@ -71,7 +69,7 @@ namespace Terrain
 
         /// @note Thread safe, as long as you do not attempt to load into the same view from multiple threads.
 
-        virtual void preload(View* view, const osg::Vec3f& viewPoint, const osg::Vec4i& cellgrid,
+        virtual void preload(View* view, const Misc::Vec3f& viewPoint, const Misc::Vec4i& cellgrid,
             std::atomic<bool>& abort, Loading::Reporter& reporter)
         {
         }
@@ -86,7 +84,7 @@ namespace Terrain
 
         Storage* getStorage() { return mStorage; }
 
-        void setActiveGrid(const osg::Vec4i& grid) { mActiveGrid = grid; }
+        void setActiveGrid(const Misc::Vec4i& grid) { mActiveGrid = grid; }
 
     protected:
         Storage* mStorage;
@@ -96,7 +94,7 @@ namespace Terrain
 
         std::set<std::pair<int, int>> mLoadedCells;
 
-        osg::Vec4i mActiveGrid;
+        Misc::Vec4i mActiveGrid;
         ESM::RefId mWorldspace;
     };
 }

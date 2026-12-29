@@ -1,19 +1,15 @@
 #ifndef NUMIDIUM_COMPONENTS_MYGUIPLATFORM_MYGUITEXTURE_H
 #define NUMIDIUM_COMPONENTS_MYGUIPLATFORM_MYGUITEXTURE_H
 
+#include <components/render/uitexture.hpp>
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <vector>
-#include <cstdint>
 
 #include <MyGUI_ITexture.h>
 
-#include <osg/ref_ptr>
 
-namespace osg
-{
-    class Texture2D;
-}
 
 namespace Resource
 {
@@ -48,14 +44,14 @@ namespace MyGUIPlatform
         unsigned mRevision = 0;
     };
 
-    class OSGTexture final : public MyGUI::ITexture
+    class GuiTexture final : public MyGUI::ITexture
     {
         std::string mName;
         std::shared_ptr<RgbaStream> mStream;
         Resource::ImageManager* mImageManager;
 
         std::shared_ptr<std::vector<std::uint8_t>> mLockedPixels;
-        osg::ref_ptr<osg::Texture2D> mTexture;
+        Render::UiTexturePtr mTexture;
         Blend mBlend = Blend::Alpha;
         Sampling mSampling;
         MyGUI::PixelFormat mFormat;
@@ -66,16 +62,16 @@ namespace MyGUIPlatform
         int mHeight;
 
     public:
-        OSGTexture(const std::string& name, Resource::ImageManager* imageManager);
-        OSGTexture(osg::Texture2D* texture, Blend blend = Blend::Alpha);
-        explicit OSGTexture(std::shared_ptr<RgbaStream> stream);
-        ~OSGTexture() override;
+        GuiTexture(const std::string& name, Resource::ImageManager* imageManager);
+        GuiTexture(Render::UiTexturePtr texture, Blend blend = Blend::Alpha);
+        explicit GuiTexture(std::shared_ptr<RgbaStream> stream);
+        ~GuiTexture() override;
 
         const std::shared_ptr<RgbaStream>& getStream() const { return mStream; }
 
         Blend getBlend() const { return mBlend; }
         Sampling getSampling() const { return mSampling; }
-        std::unique_ptr<OSGTexture> withSettings(Sampling sampling, bool additive) const;
+        std::unique_ptr<GuiTexture> withSettings(Sampling sampling, bool additive) const;
 
         const std::string& getName() const override { return mName; }
 
@@ -101,7 +97,7 @@ namespace MyGUIPlatform
         void setShader(const std::string& shaderName) override;
 
         /*internal:*/
-        osg::Texture2D* getTexture() const { return mTexture.get(); }
+        const Render::UiTexturePtr& getTexture() const { return mTexture; }
     };
 
     std::unique_ptr<MyGUI::ITexture> createTextureFromJpeg(std::span<const char> data);

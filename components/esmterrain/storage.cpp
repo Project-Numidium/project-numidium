@@ -1,10 +1,10 @@
 #include "storage.hpp"
+#include <components/misc/vector.hpp>
 
 #include <algorithm>
 #include <optional>
 #include <stdexcept>
 
-#include <osg/Plane>
 
 #include <components/bgsm/file.hpp>
 #include <components/debug/debuglog.hpp>
@@ -115,11 +115,11 @@ namespace ESMTerrain
     {
     }
 
-    bool Storage::getMinMaxHeights(float size, const osg::Vec2f& center, ESM::RefId worldspace, float& min, float& max)
+    bool Storage::getMinMaxHeights(float size, const Misc::Vec2f& center, ESM::RefId worldspace, float& min, float& max)
     {
         assert(size <= 1 && "Storage::getMinMaxHeights, chunk size should be <= 1 cell");
 
-        osg::Vec2f origin = center - osg::Vec2f(size / 2.f, size / 2.f);
+        Misc::Vec2f origin = center - Misc::Vec2f(size / 2.f, size / 2.f);
 
         int cellX = static_cast<int>(std::floor(origin.x()));
         int cellY = static_cast<int>(std::floor(origin.y()));
@@ -156,7 +156,7 @@ namespace ESMTerrain
     }
 
     void Storage::fixNormal(
-        osg::Vec3f& normal, ESM::ExteriorCellLocation cellLocation, int col, int row, LandCache& cache)
+        Misc::Vec3f& normal, ESM::ExteriorCellLocation cellLocation, int col, int row, LandCache& cache)
     {
 
         const int landSize = ESM::getLandSize(cellLocation.mWorldspace);
@@ -191,13 +191,13 @@ namespace ESMTerrain
             normal.normalize();
         }
         else
-            normal = osg::Vec3f(0, 0, 1);
+            normal = Misc::Vec3f(0, 0, 1);
     }
 
     void Storage::averageNormal(
-        osg::Vec3f& normal, ESM::ExteriorCellLocation cellLocation, int col, int row, LandCache& cache)
+        Misc::Vec3f& normal, ESM::ExteriorCellLocation cellLocation, int col, int row, LandCache& cache)
     {
-        osg::Vec3f n1, n2, n3, n4;
+        Misc::Vec3f n1, n2, n3, n4;
         fixNormal(n1, cellLocation, col + 1, row, cache);
         fixNormal(n2, cellLocation, col - 1, row, cache);
         fixNormal(n3, cellLocation, col, row + 1, cache);
@@ -207,7 +207,7 @@ namespace ESMTerrain
     }
 
     void Storage::fixColour(
-        osg::Vec4ub& color, ESM::ExteriorCellLocation cellLocation, int col, int row, LandCache& cache)
+        Misc::Vec4ub& color, ESM::ExteriorCellLocation cellLocation, int col, int row, LandCache& cache)
     {
 
         const int landSize = ESM::getLandSize(cellLocation.mWorldspace);
@@ -238,7 +238,7 @@ namespace ESMTerrain
         }
     }
 
-    void Storage::fillVertexBuffers(int lodLevel, float size, const osg::Vec2f& center, ESM::RefId worldspace,
+    void Storage::fillVertexBuffers(int lodLevel, float size, const Misc::Vec2f& center, ESM::RefId worldspace,
         std::vector<glm::vec3>& positions, std::vector<glm::vec3>& normals, std::vector<glm::u8vec4>& colours)
     {
         if (lodLevel < 0 || 63 < lodLevel)
@@ -258,7 +258,7 @@ namespace ESMTerrain
 
         const bool alteration = useAlteration();
         const int landSizeInUnits = ESM::getCellSize(worldspace);
-        const osg::Vec2f origin = center - osg::Vec2f(size, size) * 0.5f;
+        const Misc::Vec2f origin = center - Misc::Vec2f(size, size) * 0.5f;
         const int startCellX = static_cast<int>(std::floor(origin.x()));
         const int startCellY = static_cast<int>(std::floor(origin.y()));
         LandCache cache(startCellX - 1, startCellY - 1, static_cast<std::size_t>(std::ceil(size)) + 2);
@@ -316,7 +316,7 @@ namespace ESMTerrain
 
             const std::size_t srcArrayIndex = col * cellSize * 3 + row * 3;
 
-            osg::Vec3f normal(0, 0, 1);
+            Misc::Vec3f normal(0, 0, 1);
 
             if (normalData != nullptr)
             {
@@ -338,7 +338,7 @@ namespace ESMTerrain
 
             normals[vertIndex] = { normal.x(), normal.y(), normal.z() };
 
-            osg::Vec4ub color(255, 255, 255, 255);
+            Misc::Vec4ub color(255, 255, 255, 255);
 
             if (colourData != nullptr)
                 for (unsigned short i = 0; i < 3; ++i)
@@ -385,10 +385,10 @@ namespace ESMTerrain
         return Misc::ResourceHelpers::correctTexturePath(texture, *mVFS);
     }
 
-    void Storage::getEsm4Blendmaps(float chunkSize, const osg::Vec2f& chunkCenter, ImageVector& blendmaps,
+    void Storage::getEsm4Blendmaps(float chunkSize, const Misc::Vec2f& chunkCenter, ImageVector& blendmaps,
         std::vector<Terrain::LayerInfo>& layerList, ESM::RefId worldspace)
     {
-        const osg::Vec2f origin = chunkCenter - osg::Vec2f(chunkSize - 1, chunkSize + 1) * 0.5f;
+        const Misc::Vec2f origin = chunkCenter - Misc::Vec2f(chunkSize - 1, chunkSize + 1) * 0.5f;
         const int startCellX = static_cast<int>(std::floor(origin.x()));
         const int startCellY = static_cast<int>(std::floor(origin.y()));
 
@@ -472,7 +472,7 @@ namespace ESMTerrain
             blendmaps.clear(); // If a single texture fills the whole terrain, there is no need to blend
     }
 
-    void Storage::getBlendmaps(float chunkSize, const osg::Vec2f& chunkCenter, ImageVector& blendmaps,
+    void Storage::getBlendmaps(float chunkSize, const Misc::Vec2f& chunkCenter, ImageVector& blendmaps,
         std::vector<Terrain::LayerInfo>& layerList, ESM::RefId worldspace)
     {
         if (ESM::isEsm4Ext(worldspace))
@@ -481,7 +481,7 @@ namespace ESMTerrain
             return;
         }
 
-        const osg::Vec2f origin = chunkCenter - osg::Vec2f(chunkSize, chunkSize) * 0.5f;
+        const Misc::Vec2f origin = chunkCenter - Misc::Vec2f(chunkSize, chunkSize) * 0.5f;
         const int startCellX = static_cast<int>(std::floor(origin.x()));
         const int startCellY = static_cast<int>(std::floor(origin.y()));
         const std::size_t blendmapSize = getBlendmapSize(chunkSize, ESM::Land::LAND_TEXTURE_SIZE);
@@ -554,7 +554,7 @@ namespace ESMTerrain
             blendmaps.clear(); // If a single texture fills the whole terrain, there is no need to blend
     }
 
-    float Storage::getHeightAt(const osg::Vec3f& worldPos, ESM::RefId worldspace)
+    float Storage::getHeightAt(const Misc::Vec3f& worldPos, ESM::RefId worldspace)
     {
         const float cellSize = static_cast<float>(ESM::getCellSize(worldspace));
         int cellX = static_cast<int>(std::floor(worldPos.x() / cellSize));
@@ -605,37 +605,15 @@ namespace ESMTerrain
         */
 
         // Build all 4 positions in normalized cell space, using point-sampled height
-        osg::Vec3f v0(startXTS, startYTS, getVertexHeight(data, startX, startY) / cellSize);
-        osg::Vec3f v1(endXTS, startYTS, getVertexHeight(data, endX, startY) / cellSize);
-        osg::Vec3f v2(endXTS, endYTS, getVertexHeight(data, endX, endY) / cellSize);
-        osg::Vec3f v3(startXTS, endYTS, getVertexHeight(data, startX, endY) / cellSize);
-        // define this plane in terrain space
-        osg::Plane plane;
-        // FIXME: deal with differing triangle alignment
-        if (true)
-        {
-            // odd row
-            bool secondTri = ((1.0 - yParam) > xParam);
-            if (secondTri)
-                plane = osg::Plane(v0, v1, v3);
-            else
-                plane = osg::Plane(v1, v2, v3);
-        }
-        /*
-        else
-        {
-            // even row
-            bool secondTri = (yParam > xParam);
-            if (secondTri)
-                plane.redefine(v0, v2, v3);
-            else
-                plane.redefine(v0, v1, v2);
-        }
-        */
-
-        // Solve plane equation for z
+        Misc::Vec3f v0(startXTS, startYTS, getVertexHeight(data, startX, startY) / cellSize);
+        Misc::Vec3f v1(endXTS, startYTS, getVertexHeight(data, endX, startY) / cellSize);
+        Misc::Vec3f v2(endXTS, endYTS, getVertexHeight(data, endX, endY) / cellSize);
+        Misc::Vec3f v3(startXTS, endYTS, getVertexHeight(data, startX, endY) / cellSize);
+        // Interpolate in the same two triangles as the terrain index buffer.
+        const Misc::Vec3d v = (1.0 - yParam) > xParam ? v0 : v2;
+        const Misc::Vec3d normal = (Misc::Vec3d(v1) - v) ^ (Misc::Vec3d(v3) - v);
         return static_cast<float>(
-            (-plane.getNormal().x() * nX - plane.getNormal().y() * nY - plane[3]) / plane.getNormal().z() * cellSize);
+            (v.z() - ((nX - v.x()) * normal.x() + (nY - v.y()) * normal.y()) / normal.z()) * cellSize);
     }
 
     const LandObject* Storage::getLand(ESM::ExteriorCellLocation cellLocation, LandCache& cache)
@@ -648,7 +626,7 @@ namespace ESMTerrain
         return result;
     }
 
-    void Storage::adjustColor(int col, int row, const ESM::LandData* heightData, osg::Vec4ub& color) const {}
+    void Storage::adjustColor(int col, int row, const ESM::LandData* heightData, Misc::Vec4ub& color) const {}
 
     float Storage::getAlteredHeight(int col, int row) const
     {

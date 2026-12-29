@@ -1,5 +1,6 @@
 #include "landbindings.hpp"
 #include "nativefunction.hpp"
+#include <components/misc/vector.hpp>
 
 #include <span>
 #include <string>
@@ -24,7 +25,7 @@ namespace
 {
     // Takes in a corrected world pos to match the visuals.
     ESMTerrain::UniqueTextureId getTextureAt(const std::span<const std::uint16_t> landData, const int plugin,
-        const osg::Vec3f& correctedWorldPos, const float cellSize)
+        const Misc::Vec3f& correctedWorldPos, const float cellSize)
     {
         int cellX = static_cast<int>(std::floor(correctedWorldPos.x() / cellSize));
         int cellY = static_cast<int>(std::floor(correctedWorldPos.y() / cellSize));
@@ -79,12 +80,12 @@ namespace MWLua
             const auto pos = Native::read<glm::vec3>(state, 1);
             const auto worldspace = worldspaceAt(state, 2);
             lua_pushnumber(state,
-                MWBase::Environment::get().getWorld()->getTerrainHeightAt(Misc::Convert::toOsg(pos), worldspace));
+                MWBase::Environment::get().getWorld()->getTerrainHeightAt(Misc::Convert::fromGlm(pos), worldspace));
             return 1;
         }>(lua, "getHeightAt");
 
         setFunction<+[](lua_State* state) -> int {
-            const auto pos = Misc::Convert::toOsg(Native::read<glm::vec3>(state, 1));
+            const auto pos = Misc::Convert::fromGlm(Native::read<glm::vec3>(state, 1));
             const MWWorld::ESMStore& store = *MWBase::Environment::get().getESMStore();
             const MWWorld::Store<ESM::Land>& landStore = store.get<ESM::Land>();
             ESM::RefId worldspace = worldspaceAt(state, 2);
@@ -94,7 +95,7 @@ namespace MWLua
 
             const int cellSize = ESM::getCellSize(worldspace);
             const float offset = (cellSize / ESM::LandRecordData::sLandTextureSize) * 0.25f;
-            const osg::Vec3f correctedPos = pos + osg::Vec3f{ -offset, +offset, 0.0f };
+            const Misc::Vec3f correctedPos = pos + Misc::Vec3f{ -offset, +offset, 0.0f };
 
             const ESM::Land* land = nullptr;
             const ESM::Land::LandData* landData = nullptr;

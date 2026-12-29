@@ -1,4 +1,7 @@
 #include <components/debug/debuglog.hpp>
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
+#include <glm/trigonometric.hpp>
 
 #include <components/sceneutil/placement.hpp>
 
@@ -33,7 +36,7 @@ namespace MWScript
 {
     namespace Transformation
     {
-        void moveStandingActors(const MWWorld::Ptr& ptr, const osg::Vec3f& diff)
+        void moveStandingActors(const MWWorld::Ptr& ptr, const Misc::Vec3f& diff)
         {
             std::vector<MWWorld::Ptr> actors;
             MWBase::Environment::get().getWorld()->getActorsStandingOn(ptr, actors);
@@ -160,7 +163,7 @@ namespace MWScript
 
                 std::string_view axis = runtime.getStringLiteral(runtime[0].mInteger);
                 runtime.pop();
-                Interpreter::Type_Float angle = osg::DegreesToRadians(runtime[0].mFloat);
+                Interpreter::Type_Float angle = glm::radians(runtime[0].mFloat);
                 runtime.pop();
 
                 float ax = ptr.getRefData().getPosition().rot[0];
@@ -171,22 +174,22 @@ namespace MWScript
                 // UVW axis use the standard (ZYX) rotation order like TESCS/Numidium-CS and the rest of the game.
                 if (axis == "x")
                     MWBase::Environment::get().getWorld()->rotateObject(
-                        ptr, osg::Vec3f(angle, ay, az), MWBase::RotationFlag_inverseOrder);
+                        ptr, Misc::Vec3f(angle, ay, az), MWBase::RotationFlag_inverseOrder);
                 else if (axis == "y")
                     MWBase::Environment::get().getWorld()->rotateObject(
-                        ptr, osg::Vec3f(ax, angle, az), MWBase::RotationFlag_inverseOrder);
+                        ptr, Misc::Vec3f(ax, angle, az), MWBase::RotationFlag_inverseOrder);
                 else if (axis == "z")
                     MWBase::Environment::get().getWorld()->rotateObject(
-                        ptr, osg::Vec3f(ax, ay, angle), MWBase::RotationFlag_inverseOrder);
+                        ptr, Misc::Vec3f(ax, ay, angle), MWBase::RotationFlag_inverseOrder);
                 else if (axis == "u")
                     MWBase::Environment::get().getWorld()->rotateObject(
-                        ptr, osg::Vec3f(angle, ay, az), MWBase::RotationFlag_none);
+                        ptr, Misc::Vec3f(angle, ay, az), MWBase::RotationFlag_none);
                 else if (axis == "v")
                     MWBase::Environment::get().getWorld()->rotateObject(
-                        ptr, osg::Vec3f(ax, angle, az), MWBase::RotationFlag_none);
+                        ptr, Misc::Vec3f(ax, angle, az), MWBase::RotationFlag_none);
                 else if (axis == "w")
                     MWBase::Environment::get().getWorld()->rotateObject(
-                        ptr, osg::Vec3f(ax, ay, angle), MWBase::RotationFlag_none);
+                        ptr, Misc::Vec3f(ax, ay, angle), MWBase::RotationFlag_none);
             }
         };
 
@@ -206,15 +209,15 @@ namespace MWScript
                 {
                     if (axis[0] == 'x')
                     {
-                        ret = osg::RadiansToDegrees(ptr.getCellRef().getPosition().rot[0]);
+                        ret = glm::degrees(ptr.getCellRef().getPosition().rot[0]);
                     }
                     else if (axis[0] == 'y')
                     {
-                        ret = osg::RadiansToDegrees(ptr.getCellRef().getPosition().rot[1]);
+                        ret = glm::degrees(ptr.getCellRef().getPosition().rot[1]);
                     }
                     else if (axis[0] == 'z')
                     {
-                        ret = osg::RadiansToDegrees(ptr.getCellRef().getPosition().rot[2]);
+                        ret = glm::degrees(ptr.getCellRef().getPosition().rot[2]);
                     }
                 }
                 runtime.push(ret);
@@ -237,15 +240,15 @@ namespace MWScript
                 {
                     if (axis[0] == 'x')
                     {
-                        ret = osg::RadiansToDegrees(ptr.getRefData().getPosition().rot[0]);
+                        ret = glm::degrees(ptr.getRefData().getPosition().rot[0]);
                     }
                     else if (axis[0] == 'y')
                     {
-                        ret = osg::RadiansToDegrees(ptr.getRefData().getPosition().rot[1]);
+                        ret = glm::degrees(ptr.getRefData().getPosition().rot[1]);
                     }
                     else if (axis[0] == 'z')
                     {
-                        ret = osg::RadiansToDegrees(ptr.getRefData().getPosition().rot[2]);
+                        ret = glm::degrees(ptr.getRefData().getPosition().rot[2]);
                     }
                 }
                 runtime.push(ret);
@@ -425,14 +428,14 @@ namespace MWScript
                 }
 
                 MWWorld::Ptr base = ptr;
-                ptr = world->moveObject(ptr, store, osg::Vec3f(x, y, z));
+                ptr = world->moveObject(ptr, store, Misc::Vec3f(x, y, z));
                 dynamic_cast<MWScript::InterpreterContext&>(runtime.getContext()).updatePtr(base, ptr);
 
                 auto rot = ptr.getRefData().getPosition().asRotationVec3();
                 // Convert twice to replicate a Morrowind.exe bug
                 if (!isPlayer)
-                    zRot = osg::DegreesToRadians(zRot);
-                rot.z() = osg::DegreesToRadians(zRot);
+                    zRot = glm::radians(zRot);
+                rot.z() = glm::radians(zRot);
                 world->rotateObject(ptr, rot);
 
                 bool cellActive = MWBase::Environment::get().getWorldScene()->isCellActive(*ptr.getCell());
@@ -476,19 +479,19 @@ namespace MWScript
                 if (isPlayer)
                 {
                     MWWorld::CellStore* cell = &MWBase::Environment::get().getWorldModel()->getExterior(location);
-                    ptr = world->moveObject(ptr, cell, osg::Vec3(x, y, z));
+                    ptr = world->moveObject(ptr, cell, Misc::Vec3f(x, y, z));
                 }
                 else
                 {
-                    ptr = world->moveObject(ptr, osg::Vec3f(x, y, z), true, true);
+                    ptr = world->moveObject(ptr, Misc::Vec3f(x, y, z), true, true);
                 }
                 dynamic_cast<MWScript::InterpreterContext&>(runtime.getContext()).updatePtr(base, ptr);
 
                 auto rot = ptr.getRefData().getPosition().asRotationVec3();
                 // Convert twice to replicate a Morrowind.exe bug
                 if (!isPlayer)
-                    zRot = osg::DegreesToRadians(zRot);
-                rot.z() = osg::DegreesToRadians(zRot);
+                    zRot = glm::radians(zRot);
+                rot.z() = glm::radians(zRot);
                 world->rotateObject(ptr, rot);
                 bool cellActive = MWBase::Environment::get().getWorldScene()->isCellActive(*ptr.getCell());
                 ptr.getClass().adjustPosition(ptr, isPlayer || !cellActive);
@@ -529,7 +532,7 @@ namespace MWScript
                 pos.pos[1] = y;
                 pos.pos[2] = z;
                 pos.rot[0] = pos.rot[1] = 0;
-                pos.rot[2] = osg::DegreesToRadians(zRotDegrees);
+                pos.rot[2] = glm::radians(zRotDegrees);
                 MWWorld::ManualRef ref(*MWBase::Environment::get().getESMStore(), itemID);
                 ref.getPtr().mRef->mData.mPhysicsPostponed = !ref.getPtr().getClass().isActor();
                 ref.getPtr().getCellRef().setPosition(pos);
@@ -575,7 +578,7 @@ namespace MWScript
                 pos.pos[1] = y;
                 pos.pos[2] = z;
                 pos.rot[0] = pos.rot[1] = 0;
-                pos.rot[2] = osg::DegreesToRadians(zRotDegrees);
+                pos.rot[2] = glm::radians(zRotDegrees);
                 MWWorld::ManualRef ref(*MWBase::Environment::get().getESMStore(), itemID);
                 ref.getPtr().mRef->mData.mPhysicsPostponed = !ref.getPtr().getClass().isActor();
                 ref.getPtr().getCellRef().setPosition(pos);
@@ -635,7 +638,7 @@ namespace MWScript
                 std::string_view axis = runtime.getStringLiteral(runtime[0].mInteger);
                 runtime.pop();
                 Interpreter::Type_Float rotation
-                    = osg::DegreesToRadians(runtime[0].mFloat * MWBase::Environment::get().getFrameDuration());
+                    = glm::radians(runtime[0].mFloat * MWBase::Environment::get().getFrameDuration());
                 runtime.pop();
 
                 auto rot = ptr.getRefData().getPosition().asRotationVec3();
@@ -661,7 +664,7 @@ namespace MWScript
                 std::string_view axis = runtime.getStringLiteral(runtime[0].mInteger);
                 runtime.pop();
                 Interpreter::Type_Float rotation
-                    = osg::DegreesToRadians(runtime[0].mFloat * MWBase::Environment::get().getFrameDuration());
+                    = glm::radians(runtime[0].mFloat * MWBase::Environment::get().getFrameDuration());
                 runtime.pop();
 
                 if (!ptr.getRefData().getBaseNode())
@@ -671,17 +674,17 @@ namespace MWScript
                 if (ptr.getClass().isActor() && (axis == "x" || axis == "y"))
                     return;
 
-                osg::Quat rot;
+                Misc::Rotation rot;
                 if (axis == "x")
-                    rot = osg::Quat(rotation, -osg::X_AXIS);
+                    rot = Misc::Rotation(rotation, -Misc::X_AXIS);
                 else if (axis == "y")
-                    rot = osg::Quat(rotation, -osg::Y_AXIS);
+                    rot = Misc::Rotation(rotation, -Misc::Y_AXIS);
                 else if (axis == "z")
-                    rot = osg::Quat(rotation, -osg::Z_AXIS);
+                    rot = Misc::Rotation(rotation, -Misc::Z_AXIS);
                 else
                     return;
 
-                osg::Quat attitude = ptr.getRefData().getBaseNode()->getAttitude();
+                Misc::Rotation attitude = ptr.getRefData().getBaseNode()->getAttitude();
                 MWBase::Environment::get().getWorld()->rotateWorldObject(ptr, attitude * rot);
             }
         };
@@ -723,18 +726,18 @@ namespace MWScript
                 Interpreter::Type_Float movement = (runtime[0].mFloat * MWBase::Environment::get().getFrameDuration());
                 runtime.pop();
 
-                osg::Vec3f posChange;
+                Misc::Vec3f posChange;
                 if (axis == "x")
                 {
-                    posChange = osg::Vec3f(movement, 0, 0);
+                    posChange = Misc::Vec3f(movement, 0, 0);
                 }
                 else if (axis == "y")
                 {
-                    posChange = osg::Vec3f(0, movement, 0);
+                    posChange = Misc::Vec3f(0, movement, 0);
                 }
                 else if (axis == "z")
                 {
-                    posChange = osg::Vec3f(0, 0, movement);
+                    posChange = Misc::Vec3f(0, 0, movement);
                 }
                 else
                     return;
@@ -743,7 +746,7 @@ namespace MWScript
                 if (!ptr.getRefData().getBaseNode())
                     return;
 
-                osg::Vec3f diff = ptr.getRefData().getBaseNode()->getAttitude() * posChange;
+                Misc::Vec3f diff = ptr.getRefData().getBaseNode()->getAttitude() * posChange;
 
                 // We should move actors, standing on moving object, too.
                 // This approach can be used to create elevators.
@@ -769,7 +772,7 @@ namespace MWScript
                 Interpreter::Type_Float movement = (runtime[0].mFloat * MWBase::Environment::get().getFrameDuration());
                 runtime.pop();
 
-                osg::Vec3f diff;
+                Misc::Vec3f diff;
 
                 if (axis == "x")
                     diff.x() = movement;

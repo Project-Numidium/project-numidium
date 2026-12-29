@@ -2,6 +2,7 @@
 #include "actorpresentation.hpp"
 #include "classes/services/morrowindcharacterservice.hpp"
 #include "inventoryadapter.hpp"
+#include <components/misc/vector.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/inputmanager.hpp"
@@ -743,7 +744,7 @@ namespace LuaV2
                 continue;
             // The local content transform is not a previous simulation frame.
             const auto current = ptr.getRefData().getPosition().asVec3();
-            const osg::Vec3f target(pos.mX, pos.mY, pos.mZ);
+            const Misc::Vec3f target(pos.mX, pos.mY, pos.mZ);
             const auto delta = target - current;
             const float blend = initial || dt == 0 ? 1.f : 1.f - std::exp(-dt * 20);
             if (initial || delta.length2() > 65536)

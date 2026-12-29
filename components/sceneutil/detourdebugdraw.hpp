@@ -2,27 +2,22 @@
 #define NUMIDIUM_COMPONENTS_SCENEUTIL_DETOURDEBUGDRAW_H
 
 #include <DebugDraw.h>
+#include <components/misc/vector.hpp>
 
-#include <osg/Geometry>
-
-namespace osg
-{
-    class Group;
-}
+#include <components/render/debuggeometry.hpp>
 
 namespace SceneUtil
 {
     class DebugDraw : public duDebugDraw
     {
     public:
-        explicit DebugDraw(osg::Group& group, const osg::ref_ptr<osg::StateSet>& stateSet, const osg::Vec3f& shift,
-            float recastInvertedScaleFactor);
+        explicit DebugDraw(Render::DebugGeometry& group, const Misc::Vec3f& shift, float recastInvertedScaleFactor);
 
         void depthMask(bool state) override;
 
         void texture(bool state) override;
 
-        void begin(osg::PrimitiveSet::Mode mode, float size);
+        void beginStrip();
 
         void begin(duDebugDrawPrimitives prim, float size) override;
 
@@ -38,21 +33,13 @@ namespace SceneUtil
         void end() override;
 
     private:
-        osg::Group& mGroup;
-        osg::ref_ptr<osg::StateSet> mStateSet;
-        osg::Vec3f mShift;
+        Render::DebugGeometry& mGroup;
+        Misc::Vec3f mShift;
         float mRecastInvertedScaleFactor;
-        osg::PrimitiveSet::Mode mMode;
-        float mSize;
-        osg::ref_ptr<osg::Vec3Array> mVertices;
-        osg::ref_ptr<osg::Vec4Array> mColors;
-
-        void addVertex(osg::Vec3f&& position);
-
-        void addColor(osg::Vec4f&& value);
+        duDebugDrawPrimitives mMode = DU_DRAW_LINES;
+        float mSize = 1;
+        bool mStrip = false;
+        std::vector<Render::DebugVertex> mVertices;
     };
-
-    osg::ref_ptr<osg::StateSet> makeDetourGroupStateSet();
 }
-
 #endif

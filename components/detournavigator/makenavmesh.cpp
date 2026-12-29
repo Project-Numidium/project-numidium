@@ -11,6 +11,7 @@
 #include "recastparams.hpp"
 #include "settings.hpp"
 #include "settingsutils.hpp"
+#include <components/misc/vector.hpp>
 
 #include "components/debug/debuglog.hpp"
 
@@ -39,7 +40,7 @@ namespace DetourNavigator
 
             result.reserve(connections.size() * 6);
 
-            const auto add = [&](const osg::Vec3f& v) {
+            const auto add = [&](const Misc::Vec3f& v) {
                 result.push_back(v.x());
                 result.push_back(v.y());
                 result.push_back(v.z());
@@ -153,10 +154,10 @@ namespace DetourNavigator
             const int width = size;
             const int height = size;
             const float halfBoundsSize = size * settings.mCellSize * 0.5f;
-            const osg::Vec2f shift
-                = osg::Vec2f(tilePosition.x() + 0.5f, tilePosition.y() + 0.5f) * getTileSize(settings);
-            const osg::Vec3f bmin(shift.x() - halfBoundsSize, minZ, shift.y() - halfBoundsSize);
-            const osg::Vec3f bmax(shift.x() + halfBoundsSize, maxZ, shift.y() + halfBoundsSize);
+            const Misc::Vec2f shift
+                = Misc::Vec2f(tilePosition.x() + 0.5f, tilePosition.y() + 0.5f) * getTileSize(settings);
+            const Misc::Vec3f bmin(shift.x() - halfBoundsSize, minZ, shift.y() - halfBoundsSize);
+            const Misc::Vec3f bmax(shift.x() + halfBoundsSize, maxZ, shift.y() + halfBoundsSize);
 
             if (size < 0)
             {

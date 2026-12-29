@@ -1,5 +1,6 @@
 #include "simulation.hpp"
 #include "sessionrules.hpp"
+#include <components/misc/vector.hpp>
 
 #include "call.hpp"
 #include "combat.hpp"
@@ -743,7 +744,7 @@ namespace LuaV2
             return 3;
         }
 
-        osg::Vec3f vector(Point p)
+        Misc::Vec3f vector(Point p)
         {
             return { p.mX, p.mY, p.mZ };
         }
@@ -912,7 +913,7 @@ namespace LuaV2
         }
 
         void stepActor(WorldBindings& view, const ObjectPtr& object, const Physics::CharacterSettings& settings,
-            float dt, const osg::Vec3f& velocity, float yaw)
+            float dt, const Misc::Vec3f& velocity, float yaw)
         {
             auto& world = view.world();
             const auto& state = object->mState;

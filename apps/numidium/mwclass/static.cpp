@@ -1,4 +1,5 @@
 #include "static.hpp"
+#include <components/misc/rotation.hpp>
 
 #include <components/esm3/loadstat.hpp>
 #include <components/esm4/loadstat.hpp>
@@ -31,13 +32,13 @@ namespace MWClass
         }
     }
 
-    void Static::insertObject(const MWWorld::Ptr& ptr, const std::string& model, const osg::Quat& rotation,
+    void Static::insertObject(const MWWorld::Ptr& ptr, const std::string& model, const Misc::Rotation& rotation,
         MWPhysics::PhysicsSystem& physics) const
     {
         insertObjectPhysics(ptr, model, rotation, physics);
     }
 
-    void Static::insertObjectPhysics(const MWWorld::Ptr& ptr, const std::string& model, const osg::Quat& rotation,
+    void Static::insertObjectPhysics(const MWWorld::Ptr& ptr, const std::string& model, const Misc::Rotation& rotation,
         MWPhysics::PhysicsSystem& physics) const
     {
         physics.addObject(ptr, VFS::Path::toNormalized(model), rotation, MWPhysics::CollisionType_World);

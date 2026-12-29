@@ -18,6 +18,9 @@
  */
 
 #include "character.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
+#include <glm/trigonometric.hpp>
 
 #include <array>
 
@@ -917,7 +920,7 @@ namespace MWMechanics
         {
             /* Accumulate along X/Y only for now, until we can figure out how we should
              * handle knockout and death which moves the character down. */
-            mAnimation->setAccumulation(osg::Vec3f(1.0f, 1.0f, 0.0f));
+            mAnimation->setAccumulation(Misc::Vec3f(1.0f, 1.0f, 0.0f));
 
             if (cls.hasInventoryStore(mPtr))
             {
@@ -970,7 +973,7 @@ namespace MWMechanics
         else
         {
             /* Don't accumulate with non-actors. */
-            mAnimation->setAccumulation(osg::Vec3f(0.f, 0.f, 0.f));
+            mAnimation->setAccumulation(Misc::Vec3f(0.f, 0.f, 0.f));
 
             mIdleState = CharState_Idle;
         }
@@ -1202,8 +1205,8 @@ namespace MWMechanics
         const auto world = MWBase::Environment::get().getWorld();
         if (world->isInStorm())
         {
-            osg::Vec3f stormDirection = world->getStormDirection();
-            osg::Vec3f characterDirection = mPtr.getRefData().getBaseNode()->getAttitude() * osg::Vec3f(0, 1, 0);
+            Misc::Vec3f stormDirection = world->getStormDirection();
+            Misc::Vec3f characterDirection = mPtr.getRefData().getBaseNode()->getAttitude() * Misc::Vec3f(0, 1, 0);
             stormDirection.normalize();
             characterDirection.normalize();
             if (stormDirection * characterDirection < -0.5f)
@@ -1716,7 +1719,7 @@ namespace MWMechanics
                     // but the attack animation might be cancelled in a myriad different ways.
                     mAttackSuccess = false;
                     mAttackVictim = MWWorld::Ptr();
-                    mAttackHitPos = osg::Vec3f();
+                    mAttackHitPos = Misc::Vec3f();
 
                     playBlendedAnimation(mCurrentWeapon, priorityWeapon, MWRender::BlendMask_All, false, weapSpeed,
                         startKey, stopKey, 0.0f, 0);
@@ -1978,7 +1981,7 @@ namespace MWMechanics
         MWBase::World* world = MWBase::Environment::get().getWorld();
         MWBase::SoundManager* sndMgr = MWBase::Environment::get().getSoundManager();
         const MWWorld::Class& cls = mPtr.getClass();
-        osg::Vec3f movement(0.f, 0.f, 0.f);
+        Misc::Vec3f movement(0.f, 0.f, 0.f);
         bool isMoving = false;
         float speed = 0.f;
 
@@ -2000,7 +2003,7 @@ namespace MWMechanics
 
         if (cls.isActor() && cls.getCreatureStats(mPtr).wasTeleported())
         {
-            mSmoothedSpeed = osg::Vec2f();
+            mSmoothedSpeed = Misc::Vec2f();
             cls.getCreatureStats(mPtr).setTeleported(false);
         }
 
@@ -2032,8 +2035,8 @@ namespace MWMechanics
                     movementSettings.mPosition[2] = onground ? 1.f : 0.f;
             }
 
-            osg::Vec3f rot = cls.getRotationVector(mPtr);
-            osg::Vec3f vec(movementSettings.asVec3());
+            Misc::Vec3f rot = cls.getRotationVector(mPtr);
+            Misc::Vec3f vec(movementSettings.asVec3());
             movementSettings.mSpeedFactor = std::min(vec.length(), 1.f);
             vec.normalize();
 
@@ -2041,9 +2044,9 @@ namespace MWMechanics
             if (smoothMovement)
             {
                 float angle = mPtr.getRefData().getPosition().rot[2];
-                osg::Vec2f targetSpeed
-                    = Misc::rotateVec2f(osg::Vec2f(vec.x(), vec.y()), -angle) * movementSettings.mSpeedFactor;
-                osg::Vec2f delta = targetSpeed - mSmoothedSpeed;
+                Misc::Vec2f targetSpeed
+                    = Misc::rotateVec2f(Misc::Vec2f(vec.x(), vec.y()), -angle) * movementSettings.mSpeedFactor;
+                Misc::Vec2f delta = targetSpeed - mSmoothedSpeed;
                 float speedDelta = movementSettings.mSpeedFactor - mSmoothedSpeed.length();
                 float deltaLen = delta.length();
 
@@ -2064,7 +2067,7 @@ namespace MWMechanics
                     delta *= maxDelta / deltaLen;
                 mSmoothedSpeed += delta;
 
-                osg::Vec2f newSpeed = Misc::rotateVec2f(mSmoothedSpeed, angle);
+                Misc::Vec2f newSpeed = Misc::rotateVec2f(mSmoothedSpeed, angle);
                 movementSettings.mSpeedFactor = newSpeed.normalize();
                 vec.x() = newSpeed.x();
                 vec.y() = newSpeed.y();
@@ -2098,7 +2101,7 @@ namespace MWMechanics
                 float targetMovementAngle
                     = vec.y() >= 0 ? std::atan2(-vec.x(), vec.y()) : std::atan2(vec.x(), -vec.y());
                 movementSettings.mIsStrafing = (stats.getDrawState() != MWMechanics::DrawState::Nothing || inwater)
-                    && std::abs(targetMovementAngle) > osg::DegreesToRadians(60.0f);
+                    && std::abs(targetMovementAngle) > glm::radians(60.0f);
                 if (movementSettings.mIsStrafing)
                     targetMovementAngle = 0;
                 float delta = targetMovementAngle - stats.getSideMovementAngle();
@@ -2107,10 +2110,10 @@ namespace MWMechanics
                 if ((vec.y() < 0) == mIsMovingBackward)
                     movementSettings.mSpeedFactor
                         *= std::min(std::max(cosDelta, 0.f) + 0.3f, 1.f); // slow down when turn
-                if (std::abs(delta) < osg::DegreesToRadians(20.0f))
+                if (std::abs(delta) < glm::radians(20.0f))
                     mIsMovingBackward = vec.y() < 0;
 
-                float maxDelta = osg::PIf * duration * (2.5f - cosDelta);
+                float maxDelta = std::numbers::pi_v<float> * duration * (2.5f - cosDelta);
                 delta = std::clamp(delta, -maxDelta, maxDelta);
                 stats.setSideMovementAngle(stats.getSideMovementAngle() + delta);
                 effectiveRotation += delta;
@@ -2129,7 +2132,7 @@ namespace MWMechanics
             vec.y() *= speed;
 
             if (isKnockedOut() || isKnockedDown() || isRecovery() || isScriptedAnimPlaying())
-                vec = osg::Vec3f();
+                vec = Misc::Vec3f();
 
             CharacterState movestate = CharState_None;
             CharacterState idlestate = CharState_None;
@@ -2236,9 +2239,9 @@ namespace MWMechanics
                         vec.z() = jumpHeight;
                     else
                     {
-                        osg::Vec3f lat(vec.x(), vec.y(), 0.0f);
+                        Misc::Vec3f lat(vec.x(), vec.y(), 0.0f);
                         lat.normalize();
-                        vec = osg::Vec3f(lat.x(), lat.y(), 1.0f) * jumpHeight * 0.707f;
+                        vec = Misc::Vec3f(lat.x(), lat.y(), 1.0f) * jumpHeight * 0.707f;
                     }
                 }
             }
@@ -2283,7 +2286,7 @@ namespace MWMechanics
                     if (mPtr.getClass().isNpc())
                     {
                         std::string_view sound;
-                        osg::Vec3f pos(mPtr.getRefData().getPosition().asVec3());
+                        Misc::Vec3f pos(mPtr.getRefData().getPosition().asVec3());
                         if (world->isUnderwater(mPtr.getCell(), pos) || world->isWalkingOnWater(mPtr))
                             sound = "DefaultLandWater";
                         else if (onground)
@@ -2399,7 +2402,8 @@ namespace MWMechanics
             {
                 if (duration > 0)
                 {
-                    float turnSpeed = std::min(1.5f, std::abs(rot.z()) / duration / static_cast<float>(osg::PI));
+                    float turnSpeed
+                        = std::min(1.5f, std::abs(rot.z()) / duration / static_cast<float>(std::numbers::pi));
                     mAnimation->adjustSpeedMult(mCurrentMovement, turnSpeed);
                 }
             }
@@ -2418,7 +2422,7 @@ namespace MWMechanics
             {
                 if (!isKnockedDown() && !isKnockedOut())
                 {
-                    if (rot != osg::Vec3f())
+                    if (rot != Misc::Vec3f())
                         world->rotateObject(mPtr, rot, true);
                 }
                 else // avoid z-rotating for knockdown
@@ -2454,14 +2458,14 @@ namespace MWMechanics
             }
         }
 
-        osg::Vec3f movementFromAnimation
+        Misc::Vec3f movementFromAnimation
             = mAnimation->runAnimation(mSkipAnim && !isScriptedAnimPlaying() ? 0.f : duration);
 
         if (mPtr.getClass().isActor() && !isScriptedAnimPlaying())
         {
             if (isMovementAnimationControlled())
             {
-                if (duration != 0.f && movementFromAnimation != osg::Vec3f())
+                if (duration != 0.f && movementFromAnimation != Misc::Vec3f())
                 {
                     movementFromAnimation /= duration;
 
@@ -2478,19 +2482,19 @@ namespace MWMechanics
                         float animMovementAngle = getAnimationMovementDirection();
                         float targetMovementAngle = std::atan2(-movement.x(), movement.y());
                         float diff = targetMovementAngle - animMovementAngle;
-                        movementFromAnimation = osg::Quat(diff, osg::Vec3f(0, 0, 1)) * movementFromAnimation;
+                        movementFromAnimation = Misc::Rotation(diff, Misc::Vec3f(0, 0, 1)) * movementFromAnimation;
                     }
 
                     movement = movementFromAnimation;
                 }
                 else
                 {
-                    movement = osg::Vec3f();
+                    movement = Misc::Vec3f();
                 }
             }
             else if (mSkipAnim)
             {
-                movement = osg::Vec3f();
+                movement = Misc::Vec3f();
             }
 
             if (mFloatToSurface && world->isSwimming(mPtr))
@@ -2520,7 +2524,7 @@ namespace MWMechanics
         if (isPlayer)
         {
             bool playWolfRun = false;
-            if (movement != osg::Vec3f() && isMoving && mHitState == CharState_None)
+            if (movement != Misc::Vec3f() && isMoving && mHitState == CharState_None)
             {
                 if (mWeaponTypeId.empty() || mUpperBodyState == UpperBodyState::Unequipping)
                 {
@@ -3100,13 +3104,13 @@ namespace MWMechanics
             case CharState_SwimWalkLeft:
             case CharState_SwimRunLeft:
             case CharState_WalkLeft:
-                return osg::PI_2f;
+                return (std::numbers::pi_v<float> * .5f);
             case CharState_RunRight:
             case CharState_SneakRight:
             case CharState_SwimWalkRight:
             case CharState_SwimRunRight:
             case CharState_WalkRight:
-                return -osg::PI_2f;
+                return -(std::numbers::pi_v<float> * .5f);
             case CharState_RunForward:
             case CharState_SneakForward:
             case CharState_SwimRunForward:
@@ -3118,7 +3122,7 @@ namespace MWMechanics
             case CharState_SwimWalkBack:
             case CharState_SwimRunBack:
             case CharState_WalkBack:
-                return mAnimation->getLegsYawRadians() - osg::PIf;
+                return mAnimation->getLegsYawRadians() - std::numbers::pi_v<float>;
             default:
                 return 0.0f;
         }
@@ -3143,13 +3147,13 @@ namespace MWMechanics
             const auto head = animation.getNodeWorldTransform("Bip01 Head");
             if (!head)
                 return;
-            const osg::Vec3f headPos = head->getTrans();
+            const Misc::Vec3f headPos = Misc::translation(*head);
 
-            osg::Vec3f direction;
+            Misc::Vec3f direction;
             if (const MWRender::Animation* anim = MWBase::Environment::get().getWorld()->getAnimation(target))
             {
-                if (const std::optional<osg::Matrixf> targetHead = anim->getHeadWorldTransform())
-                    direction = targetHead->getTrans() - headPos;
+                if (const std::optional<glm::mat4> targetHead = anim->getHeadWorldTransform())
+                    direction = Misc::translation(*targetHead) - headPos;
                 else
                     // no head node to look at, fall back to look at center of collision box
                     direction = MWBase::Environment::get().getWorld()->aimToTarget(actor, target, false);
@@ -3158,7 +3162,7 @@ namespace MWMechanics
 
             if (!actor.getRefData().getBaseNode())
                 return;
-            const osg::Vec3f actorDirection = actor.getRefData().getBaseNode()->getAttitude() * osg::Vec3f(0, 1, 0);
+            const Misc::Vec3f actorDirection = actor.getRefData().getBaseNode()->getAttitude() * Misc::Vec3f(0, 1, 0);
 
             zAngleRadians
                 = std::atan2(actorDirection.x(), actorDirection.y()) - std::atan2(direction.x(), direction.y());
@@ -3168,8 +3172,8 @@ namespace MWMechanics
             xAngleRadians = std::asin(direction.z());
         }
 
-        const float xLimit = osg::DegreesToRadians(40.f);
-        const float zLimit = osg::DegreesToRadians(30.f);
+        const float xLimit = glm::radians(40.f);
+        const float zLimit = glm::radians(30.f);
         float zLimitOffset = animation.getUpperBodyYawRadians();
         xAngleRadians = std::clamp(xAngleRadians, -xLimit, xLimit);
         zAngleRadians = std::clamp(zAngleRadians, -zLimit + zLimitOffset, zLimit + zLimitOffset);

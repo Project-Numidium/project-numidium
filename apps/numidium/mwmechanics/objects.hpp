@@ -2,16 +2,13 @@
 #define GAME_MWMECHANICS_ACTIVATORS_H
 
 #include "character.hpp"
+#include <components/misc/vector.hpp>
 
 #include <list>
 #include <map>
 #include <string>
 #include <vector>
 
-namespace osg
-{
-    class Vec3f;
-}
 
 namespace MWWorld
 {
@@ -53,7 +50,7 @@ namespace MWMechanics
         void persistAnimationStates();
         void clearAnimationQueue(const MWWorld::Ptr& ptr, bool clearScripted);
 
-        void getObjectsInRange(const osg::Vec3f& position, float radius, std::vector<MWWorld::Ptr>& out) const;
+        void getObjectsInRange(const Misc::Vec3f& position, float radius, std::vector<MWWorld::Ptr>& out) const;
 
         std::size_t size() const { return mObjects.size(); }
     };

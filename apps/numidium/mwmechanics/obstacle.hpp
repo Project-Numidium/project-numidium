@@ -2,6 +2,7 @@
 #define NUMIDIUM_MECHANICS_OBSTACLE_H
 
 #include "apps/numidium/mwworld/movementdirection.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/navigation/steering.hpp>
 
@@ -26,7 +27,7 @@ namespace MWMechanics
     {
     public:
         // Updates internal state, call each frame for moving actor
-        void update(const MWWorld::Ptr& actor, const osg::Vec3f& destination, float duration,
+        void update(const MWWorld::Ptr& actor, const Misc::Vec3f& destination, float duration,
             MWWorld::MovementDirectionFlags supportedMovementDirection);
 
         // change direction to try to fix "stuck" actor

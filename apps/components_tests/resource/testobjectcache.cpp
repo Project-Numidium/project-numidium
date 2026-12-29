@@ -5,16 +5,15 @@
 
 #include <memory>
 
-#include <osg/Object>
-
 namespace Resource
 {
     namespace
     {
         using namespace ::testing;
 
-        using ObjectCache = GenericObjectCache<int, osg::ref_ptr<osg::Object>>;
-        using StringObjectCache = GenericObjectCache<std::string, osg::ref_ptr<osg::Object>>;
+        struct Object {};
+        using ObjectCache = GenericObjectCache<int, std::shared_ptr<Object>>;
+        using StringObjectCache = GenericObjectCache<std::string, std::shared_ptr<Object>>;
 
         // The point of the value type parameter: a type that derives from nothing at all
         // is cacheable, and expiry still knows whether anything outside holds it.
@@ -32,19 +31,7 @@ namespace Resource
             EXPECT_EQ(cache.getRefFromObjectCacheOrNone(42), std::nullopt);
         }
 
-        struct Object : osg::Object
-        {
-            Object() = default;
-
-            Object(const Object& other, const osg::CopyOp& copyOp = osg::CopyOp())
-                : osg::Object(other, copyOp)
-            {
-            }
-
-            META_Object(ResourceTest, Object)
-        };
-
-        TEST(ResourceGenericObjectCacheTest, shouldStoreValuesThatAreNotOsgObjects)
+        TEST(ResourceGenericObjectCacheTest, shouldStoreImmutableValues)
         {
             SharedCache cache;
             const auto value = std::make_shared<const std::string>("value");
@@ -79,7 +66,7 @@ namespace Resource
         {
             ObjectCache cache;
             const int key = 42;
-            osg::ref_ptr<Object> value(new Object);
+            auto value = std::make_shared<Object>();
             cache.addEntryToObjectCache(key, value);
             EXPECT_EQ(cache.getRefFromObjectCache(key), value);
         }
@@ -97,7 +84,7 @@ namespace Resource
             ObjectCache cache;
 
             const int key = 42;
-            osg::ref_ptr<Object> value(new Object);
+            auto value = std::make_shared<Object>();
             cache.addEntryToObjectCache(key, value, 0);
             value = nullptr;
 
@@ -112,8 +99,8 @@ namespace Resource
             ObjectCache cache;
 
             const int key = 42;
-            osg::ref_ptr<Object> value1(new Object);
-            osg::ref_ptr<Object> value2(new Object);
+            auto value1 = std::make_shared<Object>();
+            auto value2 = std::make_shared<Object>();
             cache.addEntryToObjectCache(key, value1);
             ASSERT_EQ(cache.getRefFromObjectCache(key), value1);
             cache.addEntryToObjectCache(key, value2);
@@ -148,7 +135,7 @@ namespace Resource
             const double expiryDelay = 1;
 
             const int key = 42;
-            osg::ref_ptr<Object> value(new Object);
+            auto value = std::make_shared<Object>();
             cache.addEntryToObjectCache(key, value);
             value = nullptr;
 
@@ -169,7 +156,7 @@ namespace Resource
             const double expiryDelay = 1;
 
             const int key = 42;
-            osg::ref_ptr<Object> value(new Object);
+            auto value = std::make_shared<Object>();
             cache.addEntryToObjectCache(key, value);
 
             cache.update(referenceTime, expiryDelay);
@@ -187,7 +174,7 @@ namespace Resource
             const double expiryDelay = 2;
 
             const int key = 42;
-            osg::ref_ptr<Object> value(new Object);
+            auto value = std::make_shared<Object>();
             cache.addEntryToObjectCache(key, value);
             value = nullptr;
 
@@ -247,7 +234,7 @@ namespace Resource
         {
             ObjectCache cache;
             const int key = 42;
-            osg::ref_ptr<Object> value(new Object);
+            auto value = std::make_shared<Object>();
             cache.addEntryToObjectCache(key, value);
             ASSERT_EQ(cache.getRefFromObjectCache(key), value);
             cache.removeFromObjectCache(key);
@@ -260,8 +247,8 @@ namespace Resource
 
             const int key1 = 42;
             const int key2 = 13;
-            osg::ref_ptr<Object> value1(new Object);
-            osg::ref_ptr<Object> value2(new Object);
+            auto value1 = std::make_shared<Object>();
+            auto value2 = std::make_shared<Object>();
             cache.addEntryToObjectCache(key1, value1);
             cache.addEntryToObjectCache(key2, value2);
 
@@ -278,15 +265,15 @@ namespace Resource
         {
             ObjectCache cache;
 
-            osg::ref_ptr<Object> value1(new Object);
-            osg::ref_ptr<Object> value2(new Object);
-            osg::ref_ptr<Object> value3(new Object);
+            auto value1 = std::make_shared<Object>();
+            auto value2 = std::make_shared<Object>();
+            auto value3 = std::make_shared<Object>();
             cache.addEntryToObjectCache(1, value1);
             cache.addEntryToObjectCache(2, value2);
             cache.addEntryToObjectCache(3, value3);
 
-            std::vector<std::pair<int, osg::Object*>> actual;
-            cache.call([&](int key, osg::Object* value) { actual.emplace_back(key, value); });
+            std::vector<std::pair<int, Object*>> actual;
+            cache.call([&](int key, Object* value) { actual.emplace_back(key, value); });
 
             EXPECT_THAT(actual, ElementsAre(Pair(1, value1.get()), Pair(2, value2.get()), Pair(3, value3.get())));
         }
@@ -295,8 +282,8 @@ namespace Resource
         {
             ObjectCache cache;
 
-            osg::ref_ptr<Object> value1(new Object);
-            osg::ref_ptr<Object> value2(new Object);
+            auto value1 = std::make_shared<Object>();
+            auto value2 = std::make_shared<Object>();
             cache.addEntryToObjectCache(13, value1);
             cache.addEntryToObjectCache(42, value2);
 
@@ -316,7 +303,7 @@ namespace Resource
                 EXPECT_EQ(stats.mHit, 0);
             }
 
-            osg::ref_ptr<Object> value(new Object);
+            auto value = std::make_shared<Object>();
             cache.addEntryToObjectCache(13, value);
             cache.getRefFromObjectCache(13);
             cache.getRefFromObjectCache(42);
@@ -333,9 +320,9 @@ namespace Resource
         {
             ObjectCache cache;
 
-            osg::ref_ptr<Object> value1(new Object);
-            osg::ref_ptr<Object> value2(new Object);
-            osg::ref_ptr<Object> value3(new Object);
+            auto value1 = std::make_shared<Object>();
+            auto value2 = std::make_shared<Object>();
+            auto value3 = std::make_shared<Object>();
             cache.addEntryToObjectCache(1, value1);
             cache.addEntryToObjectCache(2, value2);
             cache.addEntryToObjectCache(4, value3);
@@ -347,9 +334,9 @@ namespace Resource
         {
             ObjectCache cache;
 
-            osg::ref_ptr<Object> value1(new Object);
-            osg::ref_ptr<Object> value2(new Object);
-            osg::ref_ptr<Object> value3(new Object);
+            auto value1 = std::make_shared<Object>();
+            auto value2 = std::make_shared<Object>();
+            auto value3 = std::make_shared<Object>();
             cache.addEntryToObjectCache(1, value1);
             cache.addEntryToObjectCache(2, value2);
             cache.addEntryToObjectCache(3, value3);
@@ -361,7 +348,7 @@ namespace Resource
         {
             StringObjectCache cache;
             const std::string key = "key";
-            osg::ref_ptr<Object> value(new Object);
+            auto value = std::make_shared<Object>();
             cache.addEntryToObjectCache(std::string_view("key"), value);
             EXPECT_EQ(cache.getRefFromObjectCache(key), value);
         }
@@ -370,7 +357,7 @@ namespace Resource
         {
             StringObjectCache cache;
             std::string key(128, 'a');
-            osg::ref_ptr<Object> value(new Object);
+            auto value = std::make_shared<Object>();
             cache.addEntryToObjectCache(std::move(key), value);
             EXPECT_EQ(key, "");
             EXPECT_EQ(cache.getRefFromObjectCache(std::string(128, 'a')), value);
@@ -380,7 +367,7 @@ namespace Resource
         {
             StringObjectCache cache;
             const std::string key = "key";
-            osg::ref_ptr<Object> value(new Object);
+            auto value = std::make_shared<Object>();
             cache.addEntryToObjectCache(key, value);
             ASSERT_EQ(cache.getRefFromObjectCache(key), value);
             cache.removeFromObjectCache(std::string_view("key"));
@@ -391,7 +378,7 @@ namespace Resource
         {
             StringObjectCache cache;
             const std::string key = "key";
-            osg::ref_ptr<Object> value(new Object);
+            auto value = std::make_shared<Object>();
             cache.addEntryToObjectCache(key, value);
             EXPECT_EQ(cache.getRefFromObjectCache(std::string_view("key")), value);
         }
@@ -400,7 +387,7 @@ namespace Resource
         {
             StringObjectCache cache;
             const std::string key = "key";
-            osg::ref_ptr<Object> value(new Object);
+            auto value = std::make_shared<Object>();
             cache.addEntryToObjectCache(key, value);
             EXPECT_THAT(cache.getRefFromObjectCacheOrNone(std::string_view("key")), Optional(value));
         }
@@ -409,7 +396,7 @@ namespace Resource
         {
             StringObjectCache cache;
             const std::string key = "key";
-            osg::ref_ptr<Object> value(new Object);
+            auto value = std::make_shared<Object>();
             cache.addEntryToObjectCache(key, value);
             EXPECT_TRUE(cache.checkInObjectCache(std::string_view("key"), 0));
         }

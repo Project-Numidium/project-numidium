@@ -1,4 +1,6 @@
 #include "camera.hpp"
+#include <components/misc/vector.hpp>
+#include <glm/trigonometric.hpp>
 
 #include "../../mwbase/environment.hpp"
 #include "../../mwbase/world.hpp"
@@ -89,7 +91,7 @@ namespace LuaV2
                 lua_pushnumber(lua, camera.getFocalPointTransitionSpeed());
             else if (key == "Position" || key == "TrackedPosition")
             {
-                const osg::Vec3d position = key == "Position" ? camera.getPosition() : camera.getTrackedPosition();
+                const Misc::Vec3d position = key == "Position" ? camera.getPosition() : camera.getTrackedPosition();
                 Math::push(lua, Math::Vector3(position.x(), position.y(), position.z()));
             }
             else if (key == "Rotation" || key == "Transform")
@@ -102,11 +104,10 @@ namespace LuaV2
                 return Math::push(lua, Math::Transform{ { p.x(), p.y(), p.z() }, rotation });
             }
             else if (key == "FieldOfView")
-                lua_pushnumber(lua,
-                    osg::DegreesToRadians(
-                        MWBase::Environment::get().getWorld()->getRenderingManager()->getFieldOfView()));
+                lua_pushnumber(
+                    lua, glm::radians(MWBase::Environment::get().getWorld()->getRenderingManager()->getFieldOfView()));
             else if (key == "BaseFieldOfView")
-                lua_pushnumber(lua, osg::DegreesToRadians(Settings::camera().mFieldOfView));
+                lua_pushnumber(lua, glm::radians(Settings::camera().mFieldOfView.get()));
             else if (key == "ModeEnabled")
                 lua_pushboolean(lua, controller.mModeEnabled);
             else if (key == "ZoomEnabled")
@@ -179,9 +180,8 @@ namespace LuaV2
                     camera.setExtraRoll(-value);
                 else if (key == "FirstPersonHeight")
                     camera.setFirstPersonOffset({ 0, 0, value });
-                else if (key == "FieldOfView" && value > 0 && value < osg::PI)
-                    MWBase::Environment::get().getWorld()->getRenderingManager()->setFieldOfView(
-                        osg::RadiansToDegrees(value));
+                else if (key == "FieldOfView" && value > 0 && value < std::numbers::pi)
+                    MWBase::Environment::get().getWorld()->getRenderingManager()->setFieldOfView(glm::degrees(value));
                 else
                     throw std::invalid_argument("Invalid camera property or value");
             }

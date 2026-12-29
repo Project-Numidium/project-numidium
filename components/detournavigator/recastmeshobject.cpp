@@ -1,8 +1,9 @@
 #include "recastmeshobject.hpp"
+#include <glm/mat4x4.hpp>
 
 namespace DetourNavigator
 {
-    RecastMeshObject::RecastMeshObject(const CollisionShape& shape, const osg::Matrixd& transform, AreaType areaType)
+    RecastMeshObject::RecastMeshObject(const CollisionShape& shape, const glm::dmat4& transform, AreaType areaType)
         : mShape(shape)
         , mTransform(transform)
         , mAreaType(areaType)
@@ -10,7 +11,7 @@ namespace DetourNavigator
     {
     }
 
-    bool RecastMeshObject::update(const osg::Matrixd& transform, AreaType areaType)
+    bool RecastMeshObject::update(const glm::dmat4& transform, AreaType areaType)
     {
         auto parts = getShape().mParts();
         if (mTransform == transform && mAreaType == areaType && mParts == parts)

@@ -1,12 +1,12 @@
 #ifndef NUMIDIUM_MWWORLD_PROJECTILEMANAGER_H
 #define NUMIDIUM_MWWORLD_PROJECTILEMANAGER_H
 
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 #include <optional>
 #include <string>
 
 #include <memory>
-#include <osg/Quat>
-#include <osg/Vec4f>
 
 #include <components/esm3/effectlist.hpp>
 #include <components/vfs/pathutil.hpp>
@@ -27,11 +27,6 @@ namespace Loading
     class Listener;
 }
 
-namespace osg
-{
-    class Group;
-    class Quat;
-}
 
 namespace Resource
 {
@@ -54,11 +49,13 @@ namespace MWWorld
 
         /// If caster is an actor, the bolt is aimed at movingTarget if given, otherwise the actor's facing orientation
         /// is used. If caster is not an actor, fallbackDirection is used.
-        void launchMagicBolt(const ESM::RefId& spellId, const MWWorld::Ptr& caster, const osg::Vec3f& fallbackDirection,
-            ESM::RefNum item, const std::optional<MWMechanics::MovingTarget>& movingTarget);
+        void launchMagicBolt(const ESM::RefId& spellId, const MWWorld::Ptr& caster,
+            const Misc::Vec3f& fallbackDirection, ESM::RefNum item,
+            const std::optional<MWMechanics::MovingTarget>& movingTarget);
 
-        void launchProjectile(const MWWorld::Ptr& actor, const MWWorld::ConstPtr& projectile, const osg::Vec3f& pos,
-            const osg::Quat& orient, const MWWorld::Ptr& bow, float speed, float attackStrength, float attackWindUp);
+        void launchProjectile(const MWWorld::Ptr& actor, const MWWorld::ConstPtr& projectile, const Misc::Vec3f& pos,
+            const Misc::Rotation& orient, const MWWorld::Ptr& bow, float speed, float attackStrength,
+            float attackWindUp);
 
         void updateCasters();
 
@@ -81,8 +78,8 @@ namespace MWWorld
 
         struct State
         {
-            osg::Vec3f mPosition;
-            osg::Quat mOrientation;
+            Misc::Vec3f mPosition;
+            Misc::Rotation mOrientation;
             std::shared_ptr<MWRender::EffectModel> mVisual;
 
             ESM::RefNum mCaster;
@@ -122,7 +119,7 @@ namespace MWWorld
             // RefID of the bow or crossbow the actor was using when this projectile was fired (may be empty)
             ESM::RefId mBowId;
 
-            osg::Vec3f mVelocity;
+            Misc::Vec3f mVelocity;
             float mAttackStrength;
             float mAttackWindUp;
         };
@@ -137,8 +134,9 @@ namespace MWWorld
         void moveProjectiles(float dt);
         void moveMagicBolts(float dt);
 
-        void createModel(State& state, VFS::Path::NormalizedView model, const osg::Vec3f& pos, const osg::Quat& orient,
-            bool rotate, bool createLight, osg::Vec4 lightDiffuseColor, VFS::Path::NormalizedView texture = {});
+        void createModel(State& state, VFS::Path::NormalizedView model, const Misc::Vec3f& pos,
+            const Misc::Rotation& orient, bool rotate, bool createLight, Misc::Vec4f lightDiffuseColor,
+            VFS::Path::NormalizedView texture = {});
         void update(State& state, float duration);
 
         void operator=(const ProjectileManager&);

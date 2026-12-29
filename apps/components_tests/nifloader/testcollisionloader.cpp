@@ -1,4 +1,5 @@
 #include "../nif/node.hpp"
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <components/misc/convert.hpp>
 
@@ -12,7 +13,7 @@
 
 namespace
 {
-    void addTriangle(Physics::TriangleMesh& mesh, osg::Vec3f a, osg::Vec3f b, osg::Vec3f c)
+    void addTriangle(Physics::TriangleMesh& mesh, Misc::Vec3f a, Misc::Vec3f b, Misc::Vec3f c)
     {
         const auto first = static_cast<std::uint32_t>(mesh.mVertices.size());
         mesh.mVertices.insert(mesh.mVertices.end(), { a, b, c });
@@ -65,12 +66,12 @@ namespace
     constexpr VFS::Path::NormalizedView testNif("test.nif");
     constexpr VFS::Path::NormalizedView xtestNif("xtest.nif");
 
-    void copy(const osg::Matrixf& src, Nif::NiTransform& dst)
+    void copy(const glm::mat4& src, Nif::NiTransform& dst)
     {
-        dst.mTranslation = src.getTrans();
+        dst.mTranslation = Misc::Vec3f(glm::vec3(src[3]));
         for (int row = 0; row < 3; ++row)
             for (int column = 0; column < 3; ++column)
-                dst.mRotation.mValues[row][column] = static_cast<float>(src(column, row));
+                dst.mRotation.mValues[row][column] = src[column][row];
     }
 
     struct TestCollisionLoader : Test
@@ -92,13 +93,14 @@ namespace
         Nif::NiStringExtraData mNiStringExtraData2;
         Nif::NiIntegerExtraData mNiIntegerExtraData;
         Nif::NiTimeController mController;
-        osg::Matrixf mTransform = osg::Matrixf::rotate(0.5f, osg::Vec3f(1, 0, 0)) * osg::Matrixf::translate(1, 2, 3);
-        osg::Matrixf mTransformScale2
-            = osg::Matrixf::rotate(0.5f, osg::Vec3f(1, 0, 0)) * osg::Matrixf::translate(2, 4, 6);
-        osg::Matrixf mTransformScale3
-            = osg::Matrixf::rotate(0.5f, osg::Vec3f(1, 0, 0)) * osg::Matrixf::translate(3, 6, 9);
-        osg::Matrixf mTransformScale4
-            = osg::Matrixf::rotate(0.5f, osg::Vec3f(1, 0, 0)) * osg::Matrixf::translate(4, 8, 12);
+        glm::mat4 mTransform
+            = glm::rotate(glm::translate(glm::mat4(1.f), glm::vec3(1, 2, 3)), 0.5f, glm::vec3(1, 0, 0));
+        glm::mat4 mTransformScale2
+            = glm::rotate(glm::translate(glm::mat4(1.f), glm::vec3(2, 4, 6)), 0.5f, glm::vec3(1, 0, 0));
+        glm::mat4 mTransformScale3
+            = glm::rotate(glm::translate(glm::mat4(1.f), glm::vec3(3, 6, 9)), 0.5f, glm::vec3(1, 0, 0));
+        glm::mat4 mTransformScale4
+            = glm::rotate(glm::translate(glm::mat4(1.f), glm::vec3(4, 8, 12)), 0.5f, glm::vec3(1, 0, 0));
         const std::string mHash = "hash";
 
         TestCollisionLoader()
@@ -117,20 +119,20 @@ namespace
             init(mController);
 
             mNiTriShapeData.mRecordType = Nif::RC_NiTriShapeData;
-            mNiTriShapeData.mVertices = { osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0) };
+            mNiTriShapeData.mVertices = { Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0) };
             mNiTriShapeData.mNumTriangles = 1;
             mNiTriShapeData.mTriangles = { 0, 1, 2 };
             mNiTriShape.mData = Nif::NiGeometryDataPtr(&mNiTriShapeData);
 
             mNiTriShapeData2.mRecordType = Nif::RC_NiTriShapeData;
-            mNiTriShapeData2.mVertices = { osg::Vec3f(0, 0, 1), osg::Vec3f(1, 0, 1), osg::Vec3f(1, 1, 1) };
+            mNiTriShapeData2.mVertices = { Misc::Vec3f(0, 0, 1), Misc::Vec3f(1, 0, 1), Misc::Vec3f(1, 1, 1) };
             mNiTriShapeData2.mNumTriangles = 1;
             mNiTriShapeData2.mTriangles = { 0, 1, 2 };
             mNiTriShape2.mData = Nif::NiGeometryDataPtr(&mNiTriShapeData2);
 
             mNiTriStripsData.mRecordType = Nif::RC_NiTriStripsData;
             mNiTriStripsData.mVertices
-                = { osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0), osg::Vec3f(0, 1, 0) };
+                = { Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0), Misc::Vec3f(0, 1, 0) };
             mNiTriStripsData.mNumTriangles = 2;
             mNiTriStripsData.mStrips = { { 0, 1, 2, 3 } };
             mNiTriStrips.mData = Nif::NiGeometryDataPtr(&mNiTriStripsData);
@@ -209,8 +211,8 @@ namespace
     {
         mNode.mName = "Bounding Box";
         mNode.mBounds.mType = Nif::BoundingVolume::Type::BOX_BV;
-        mNode.mBounds.mBox.mExtents = osg::Vec3f(1, 2, 3);
-        mNode.mBounds.mBox.mCenter = osg::Vec3f(-1, -2, -3);
+        mNode.mBounds.mBox.mExtents = Misc::Vec3f(1, 2, 3);
+        mNode.mBounds.mBox.mCenter = Misc::Vec3f(-1, -2, -3);
 
         Nif::NIFFile file(testNif);
         file.mRoots.push_back(&mNode);
@@ -219,8 +221,8 @@ namespace
         const auto result = mLoader.load(file);
 
         Resource::CollisionShape expected;
-        expected.mCollisionBox.mExtents = osg::Vec3f(1, 2, 3);
-        expected.mCollisionBox.mCenter = osg::Vec3f(-1, -2, -3);
+        expected.mCollisionBox.mExtents = Misc::Vec3f(1, 2, 3);
+        expected.mCollisionBox.mCenter = Misc::Vec3f(-1, -2, -3);
 
         EXPECT_EQ(*result, expected);
     }
@@ -229,8 +231,8 @@ namespace
     {
         mNode.mName = "Bounding Box";
         mNode.mBounds.mType = Nif::BoundingVolume::Type::BOX_BV;
-        mNode.mBounds.mBox.mExtents = osg::Vec3f(1, 2, 3);
-        mNode.mBounds.mBox.mCenter = osg::Vec3f(-1, -2, -3);
+        mNode.mBounds.mBox.mExtents = Misc::Vec3f(1, 2, 3);
+        mNode.mBounds.mBox.mCenter = Misc::Vec3f(-1, -2, -3);
         mNode.mParents.push_back(&mNiNode);
         mNiNode.mChildren = Nif::NiAVObjectList{ Nif::NiAVObjectPtr(&mNode) };
 
@@ -241,8 +243,8 @@ namespace
         const auto result = mLoader.load(file);
 
         Resource::CollisionShape expected;
-        expected.mCollisionBox.mExtents = osg::Vec3f(1, 2, 3);
-        expected.mCollisionBox.mCenter = osg::Vec3f(-1, -2, -3);
+        expected.mCollisionBox.mExtents = Misc::Vec3f(1, 2, 3);
+        expected.mCollisionBox.mCenter = Misc::Vec3f(-1, -2, -3);
 
         EXPECT_EQ(*result, expected);
     }
@@ -251,13 +253,13 @@ namespace
     {
         mNode.mName = "Bounding Box";
         mNode.mBounds.mType = Nif::BoundingVolume::Type::BOX_BV;
-        mNode.mBounds.mBox.mExtents = osg::Vec3f(1, 2, 3);
-        mNode.mBounds.mBox.mCenter = osg::Vec3f(-1, -2, -3);
+        mNode.mBounds.mBox.mExtents = Misc::Vec3f(1, 2, 3);
+        mNode.mBounds.mBox.mCenter = Misc::Vec3f(-1, -2, -3);
         mNode.mParents.push_back(&mNiNode);
 
         mNiNode.mBounds.mType = Nif::BoundingVolume::Type::BOX_BV;
-        mNiNode.mBounds.mBox.mExtents = osg::Vec3f(4, 5, 6);
-        mNiNode.mBounds.mBox.mCenter = osg::Vec3f(-4, -5, -6);
+        mNiNode.mBounds.mBox.mExtents = Misc::Vec3f(4, 5, 6);
+        mNiNode.mBounds.mBox.mCenter = Misc::Vec3f(-4, -5, -6);
         mNiNode.mChildren = Nif::NiAVObjectList{ Nif::NiAVObjectPtr(&mNode) };
 
         Nif::NIFFile file(testNif);
@@ -267,8 +269,8 @@ namespace
         const auto result = mLoader.load(file);
 
         Resource::CollisionShape expected;
-        expected.mCollisionBox.mExtents = osg::Vec3f(1, 2, 3);
-        expected.mCollisionBox.mCenter = osg::Vec3f(-1, -2, -3);
+        expected.mCollisionBox.mExtents = Misc::Vec3f(1, 2, 3);
+        expected.mCollisionBox.mCenter = Misc::Vec3f(-1, -2, -3);
 
         EXPECT_EQ(*result, expected);
     }
@@ -278,18 +280,18 @@ namespace
     {
         mNode.mName = "Bounding Box";
         mNode.mBounds.mType = Nif::BoundingVolume::Type::BOX_BV;
-        mNode.mBounds.mBox.mExtents = osg::Vec3f(1, 2, 3);
-        mNode.mBounds.mBox.mCenter = osg::Vec3f(-1, -2, -3);
+        mNode.mBounds.mBox.mExtents = Misc::Vec3f(1, 2, 3);
+        mNode.mBounds.mBox.mCenter = Misc::Vec3f(-1, -2, -3);
         mNode.mParents.push_back(&mNiNode);
 
         mNode2.mBounds.mType = Nif::BoundingVolume::Type::BOX_BV;
-        mNode2.mBounds.mBox.mExtents = osg::Vec3f(4, 5, 6);
-        mNode2.mBounds.mBox.mCenter = osg::Vec3f(-4, -5, -6);
+        mNode2.mBounds.mBox.mExtents = Misc::Vec3f(4, 5, 6);
+        mNode2.mBounds.mBox.mCenter = Misc::Vec3f(-4, -5, -6);
         mNode2.mParents.push_back(&mNiNode);
 
         mNiNode.mBounds.mType = Nif::BoundingVolume::Type::BOX_BV;
-        mNiNode.mBounds.mBox.mExtents = osg::Vec3f(7, 8, 9);
-        mNiNode.mBounds.mBox.mCenter = osg::Vec3f(-7, -8, -9);
+        mNiNode.mBounds.mBox.mExtents = Misc::Vec3f(7, 8, 9);
+        mNiNode.mBounds.mBox.mCenter = Misc::Vec3f(-7, -8, -9);
         mNiNode.mChildren = Nif::NiAVObjectList{ Nif::NiAVObjectPtr(&mNode), Nif::NiAVObjectPtr(&mNode2) };
 
         Nif::NIFFile file(testNif);
@@ -299,8 +301,8 @@ namespace
         const auto result = mLoader.load(file);
 
         Resource::CollisionShape expected;
-        expected.mCollisionBox.mExtents = osg::Vec3f(1, 2, 3);
-        expected.mCollisionBox.mCenter = osg::Vec3f(-1, -2, -3);
+        expected.mCollisionBox.mExtents = Misc::Vec3f(1, 2, 3);
+        expected.mCollisionBox.mCenter = Misc::Vec3f(-1, -2, -3);
 
         EXPECT_EQ(*result, expected);
     }
@@ -309,19 +311,19 @@ namespace
         for_root_and_two_children_where_both_with_bounds_but_second_is_bounding_box_use_bounding_box)
     {
         mNode.mBounds.mType = Nif::BoundingVolume::Type::BOX_BV;
-        mNode.mBounds.mBox.mExtents = osg::Vec3f(1, 2, 3);
-        mNode.mBounds.mBox.mCenter = osg::Vec3f(-1, -2, -3);
+        mNode.mBounds.mBox.mExtents = Misc::Vec3f(1, 2, 3);
+        mNode.mBounds.mBox.mCenter = Misc::Vec3f(-1, -2, -3);
         mNode.mParents.push_back(&mNiNode);
 
         mNode2.mName = "Bounding Box";
         mNode2.mBounds.mType = Nif::BoundingVolume::Type::BOX_BV;
-        mNode2.mBounds.mBox.mExtents = osg::Vec3f(4, 5, 6);
-        mNode2.mBounds.mBox.mCenter = osg::Vec3f(-4, -5, -6);
+        mNode2.mBounds.mBox.mExtents = Misc::Vec3f(4, 5, 6);
+        mNode2.mBounds.mBox.mCenter = Misc::Vec3f(-4, -5, -6);
         mNode2.mParents.push_back(&mNiNode);
 
         mNiNode.mBounds.mType = Nif::BoundingVolume::Type::BOX_BV;
-        mNiNode.mBounds.mBox.mExtents = osg::Vec3f(7, 8, 9);
-        mNiNode.mBounds.mBox.mCenter = osg::Vec3f(-7, -8, -9);
+        mNiNode.mBounds.mBox.mExtents = Misc::Vec3f(7, 8, 9);
+        mNiNode.mBounds.mBox.mCenter = Misc::Vec3f(-7, -8, -9);
         mNiNode.mChildren = Nif::NiAVObjectList{ Nif::NiAVObjectPtr(&mNode), Nif::NiAVObjectPtr(&mNode2) };
 
         Nif::NIFFile file(testNif);
@@ -331,8 +333,8 @@ namespace
         const auto result = mLoader.load(file);
 
         Resource::CollisionShape expected;
-        expected.mCollisionBox.mExtents = osg::Vec3f(4, 5, 6);
-        expected.mCollisionBox.mCenter = osg::Vec3f(-4, -5, -6);
+        expected.mCollisionBox.mExtents = Misc::Vec3f(4, 5, 6);
+        expected.mCollisionBox.mCenter = Misc::Vec3f(-4, -5, -6);
 
         EXPECT_EQ(*result, expected);
     }
@@ -340,8 +342,8 @@ namespace
     TEST_F(TestCollisionLoader, for_root_nif_node_with_bounds_should_return_shape_with_null_collision_shape)
     {
         mNode.mBounds.mType = Nif::BoundingVolume::Type::BOX_BV;
-        mNode.mBounds.mBox.mExtents = osg::Vec3f(1, 2, 3);
-        mNode.mBounds.mBox.mCenter = osg::Vec3f(-1, -2, -3);
+        mNode.mBounds.mBox.mExtents = Misc::Vec3f(1, 2, 3);
+        mNode.mBounds.mBox.mCenter = Misc::Vec3f(-1, -2, -3);
 
         Nif::NIFFile file(testNif);
         file.mRoots.push_back(&mNode);
@@ -363,10 +365,10 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
 
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -377,8 +379,8 @@ namespace
     TEST_F(TestCollisionLoader, for_tri_shape_root_node_with_bounds_should_return_static_shape)
     {
         mNiTriShape.mBounds.mType = Nif::BoundingVolume::Type::BOX_BV;
-        mNiTriShape.mBounds.mBox.mExtents = osg::Vec3f(1, 2, 3);
-        mNiTriShape.mBounds.mBox.mCenter = osg::Vec3f(-1, -2, -3);
+        mNiTriShape.mBounds.mBox.mExtents = Misc::Vec3f(1, 2, 3);
+        mNiTriShape.mBounds.mBox.mCenter = Misc::Vec3f(-1, -2, -3);
 
         Nif::NIFFile file(testNif);
         file.mRoots.push_back(&mNiTriShape);
@@ -387,10 +389,10 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
 
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -410,10 +412,10 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
 
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -435,10 +437,10 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
 
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -459,13 +461,13 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
         auto triangles2 = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles2, osg::Vec3f(0, 0, 1), osg::Vec3f(1, 0, 1), osg::Vec3f(1, 1, 1));
+        addTriangle(*triangles2, Misc::Vec3f(0, 0, 1), Misc::Vec3f(1, 0, 1), Misc::Vec3f(1, 1, 1));
         std::vector<Resource::CollisionChild> compound;
 
-        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
-        compound.push_back({ triangles2, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles2, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -487,9 +489,9 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -509,9 +511,9 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> shape;
-        shape.push_back({ triangles, Misc::Convert::toGlm(mTransform), osg::Vec3f(3, 3, 3) });
+        shape.push_back({ triangles, mTransform, Misc::Vec3f(3, 3, 3) });
         Resource::CollisionShape expected;
         expected.mChildren = std::move(shape);
         expected.mAnimatedShapes = { { -1, 0 } };
@@ -534,9 +536,9 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> shape;
-        shape.push_back({ triangles, Misc::Convert::toGlm(mTransformScale4), osg::Vec3f(12, 12, 12) });
+        shape.push_back({ triangles, mTransformScale4, Misc::Vec3f(12, 12, 12) });
         Resource::CollisionShape expected;
         expected.mChildren = std::move(shape);
         expected.mAnimatedShapes = { { -1, 0 } };
@@ -564,14 +566,14 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
 
         auto triangles2 = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles2, osg::Vec3f(0, 0, 1), osg::Vec3f(1, 0, 1), osg::Vec3f(1, 1, 1));
+        addTriangle(*triangles2, Misc::Vec3f(0, 0, 1), Misc::Vec3f(1, 0, 1), Misc::Vec3f(1, 1, 1));
 
         std::vector<Resource::CollisionChild> shape;
-        shape.push_back({ triangles, Misc::Convert::toGlm(mTransform), osg::Vec3f(3, 3, 3) });
-        shape.push_back({ triangles2, Misc::Convert::toGlm(mTransform), osg::Vec3f(3, 3, 3) });
+        shape.push_back({ triangles, mTransform, Misc::Vec3f(3, 3, 3) });
+        shape.push_back({ triangles2, mTransform, Misc::Vec3f(3, 3, 3) });
         Resource::CollisionShape expected;
         expected.mChildren = std::move(shape);
         expected.mAnimatedShapes = { { -1, 0 } };
@@ -597,9 +599,9 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> shape;
-        shape.push_back({ triangles, Misc::Convert::toGlm(mTransformScale4), osg::Vec3f(12, 12, 12) });
+        shape.push_back({ triangles, mTransformScale4, Misc::Vec3f(12, 12, 12) });
         Resource::CollisionShape expected;
         expected.mChildren = std::move(shape);
         expected.mAnimatedShapes = { { -1, 0 } };
@@ -631,14 +633,14 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
 
         auto triangles2 = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles2, osg::Vec3f(0, 0, 1), osg::Vec3f(1, 0, 1), osg::Vec3f(1, 1, 1));
+        addTriangle(*triangles2, Misc::Vec3f(0, 0, 1), Misc::Vec3f(1, 0, 1), Misc::Vec3f(1, 1, 1));
 
         std::vector<Resource::CollisionChild> shape;
-        shape.push_back({ triangles, Misc::Convert::toGlm(mTransformScale4), osg::Vec3f(12, 12, 12) });
-        shape.push_back({ triangles2, Misc::Convert::toGlm(mTransformScale4), osg::Vec3f(12, 12, 12) });
+        shape.push_back({ triangles, mTransformScale4, Misc::Vec3f(12, 12, 12) });
+        shape.push_back({ triangles2, mTransformScale4, Misc::Vec3f(12, 12, 12) });
         Resource::CollisionShape expected;
         expected.mChildren = std::move(shape);
         expected.mAnimatedShapes = { { -1, 1 } };
@@ -659,14 +661,14 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
 
         auto triangles2 = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles2, osg::Vec3f(0, 0, 1), osg::Vec3f(1, 0, 1), osg::Vec3f(1, 1, 1));
+        addTriangle(*triangles2, Misc::Vec3f(0, 0, 1), Misc::Vec3f(1, 0, 1), Misc::Vec3f(1, 1, 1));
 
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
-        compound.push_back({ triangles2, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles2, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -689,10 +691,10 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
 
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
         Resource::CollisionShape expected;
         expected.mAvoid = std::move(compound);
 
@@ -751,9 +753,9 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -780,9 +782,9 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -807,9 +809,9 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -835,9 +837,9 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -861,9 +863,9 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -894,9 +896,9 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -955,10 +957,10 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
-        addTriangle(*triangles, osg::Vec3f(1, 0, 0), osg::Vec3f(0, 1, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(1, 0, 0), Misc::Vec3f(0, 1, 0), Misc::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -1045,9 +1047,9 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -1074,12 +1076,12 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles1 = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles1, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles1, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
         auto triangles2 = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles2, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles2, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> shape;
-        shape.push_back({ triangles1, Misc::Convert::toGlm(mTransformScale2), osg::Vec3f(8, 8, 8) });
-        shape.push_back({ triangles2, Misc::Convert::toGlm(mTransformScale3), osg::Vec3f(12, 12, 12) });
+        shape.push_back({ triangles1, mTransformScale2, Misc::Vec3f(8, 8, 8) });
+        shape.push_back({ triangles2, mTransformScale3, Misc::Vec3f(12, 12, 12) });
         Resource::CollisionShape expected;
         expected.mChildren = std::move(shape);
         expected.mAnimatedShapes = { { -1, 0 } };
@@ -1095,7 +1097,7 @@ namespace
 
         mNiTriShape2.mName = "Bounding Box";
         mNiTriShape2.mBounds.mType = Nif::BoundingVolume::Type::BOX_BV;
-        mNiTriShape2.mBounds.mBox.mExtents = osg::Vec3f(-1, -2, -3);
+        mNiTriShape2.mBounds.mBox.mExtents = Misc::Vec3f(-1, -2, -3);
         mNiTriShape2.mParents.push_back(&mNiNode);
 
         mNiNode.mChildren = Nif::NiAVObjectList{ Nif::NiAVObjectPtr(&mNiTriShape), Nif::NiAVObjectPtr(&mNiTriShape2) };
@@ -1105,10 +1107,7 @@ namespace
 
         const auto result = mLoader.load(file);
 
-        const bool extentsUnassigned
-            = std::ranges::all_of(result->mCollisionBox.mExtents._v, [](float extent) { return extent == 0.f; });
-
-        EXPECT_EQ(extentsUnassigned, true);
+        EXPECT_EQ(result->mCollisionBox.mExtents, Misc::Vec3f());
     }
 
     TEST_F(TestCollisionLoader, no_rcn_flag_with_immediate_rcn_uses_rcn_for_collision)
@@ -1131,9 +1130,9 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 1), osg::Vec3f(1, 0, 1), osg::Vec3f(1, 1, 1));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 1), Misc::Vec3f(1, 0, 1), Misc::Vec3f(1, 1, 1));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -1163,14 +1162,14 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles1 = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles1, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
+        addTriangle(*triangles1, Misc::Vec3f(0, 0, 0), Misc::Vec3f(1, 0, 0), Misc::Vec3f(1, 1, 0));
 
         auto triangles2 = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles2, osg::Vec3f(0, 0, 1), osg::Vec3f(1, 0, 1), osg::Vec3f(1, 1, 1));
+        addTriangle(*triangles2, Misc::Vec3f(0, 0, 1), Misc::Vec3f(1, 0, 1), Misc::Vec3f(1, 1, 1));
 
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles1, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
-        compound.push_back({ triangles2, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles1, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles2, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -1204,9 +1203,9 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 1), osg::Vec3f(1, 0, 1), osg::Vec3f(1, 1, 1));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 1), Misc::Vec3f(1, 0, 1), Misc::Vec3f(1, 1, 1));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -1250,9 +1249,9 @@ namespace
         const auto result = mLoader.load(file);
 
         auto triangles = std::make_shared<Physics::TriangleMesh>();
-        addTriangle(*triangles, osg::Vec3f(0, 0, 1), osg::Vec3f(1, 0, 1), osg::Vec3f(1, 1, 1));
+        addTriangle(*triangles, Misc::Vec3f(0, 0, 1), Misc::Vec3f(1, 0, 1), Misc::Vec3f(1, 1, 1));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, glm::mat4(1.f), Misc::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);

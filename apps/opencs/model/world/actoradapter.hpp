@@ -8,6 +8,8 @@
 #include <unordered_set>
 #include <utility>
 
+#include <osg/Vec2f>
+
 #include <QModelIndex>
 #include <QObject>
 

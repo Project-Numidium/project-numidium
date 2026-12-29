@@ -1349,7 +1349,7 @@ void CSVRender::InstanceMode::dropInstance(CSVRender::Object* object, float drop
 
 float CSVRender::InstanceMode::calculateDropHeight(CSVRender::Object* object, float objectHeight)
 {
-    osg::Vec3d point = object->getPosition().asVec3();
+    const osg::Vec3d point = static_cast<osg::Vec3f>(object->getPosition().asVec3());
 
     osg::Vec3d start = point;
     start.z() += objectHeight;

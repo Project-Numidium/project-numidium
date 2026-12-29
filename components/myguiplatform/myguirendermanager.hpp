@@ -19,7 +19,7 @@ namespace SceneUtil
 namespace MyGUIPlatform
 {
 
-    class OSGTexture;
+    class GuiTexture;
 
     class RenderManager : public MyGUI::RenderManager, public MyGUI::IRenderTarget
     {
@@ -32,7 +32,7 @@ namespace MyGUIPlatform
         MyGUI::VertexColourType mVertexFormat;
         MyGUI::RenderTargetInfo mInfo;
 
-        std::map<std::string, OSGTexture> mTextures;
+        std::map<std::string, GuiTexture> mTextures;
 
         bool mIsInitialise;
 

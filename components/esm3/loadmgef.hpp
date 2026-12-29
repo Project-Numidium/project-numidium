@@ -2,6 +2,7 @@
 #define NUMIDIUM_ESM_MGEF_H
 
 #include <array>
+#include <components/misc/vector.hpp>
 #include <map>
 #include <string>
 #include <string_view>
@@ -11,7 +12,6 @@
 #include <components/esm/refid.hpp>
 #include <components/misc/strings/algorithm.hpp>
 
-#include <osg/Vec4>
 
 namespace ESM
 {
@@ -109,7 +109,7 @@ namespace ESM
         /// Set record to default state (does not touch the ID/index).
         void blank();
 
-        osg::Vec4f getColor() const;
+        Misc::Vec4f getColor() const;
 
         static const StringRefId WaterBreathing;
         static const StringRefId SwiftSwim;

@@ -1,11 +1,12 @@
 #include "characterpreview.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
+#include <glm/trigonometric.hpp>
 
 #include <cmath>
 
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/ext/matrix_transform.hpp>
-#include <osg/Texture2D>
-#include <osg/ValueObject>
 
 #include <components/debug/debuglog.hpp>
 #include <components/fallback/fallback.hpp>
@@ -28,6 +29,12 @@
 namespace MWRender
 {
 
+    struct PreviewLink final : Render::UiTexture
+    {
+        using UiTexture::UiTexture;
+        std::weak_ptr<PreviewNode> mNode;
+    };
+
     class PreviewNode final
     {
     public:
@@ -35,25 +42,24 @@ namespace MWRender
             : mAspectRatio(static_cast<float>(width) / static_cast<float>(height))
         {
             mProjection = glm::perspectiveRH_NO(glm::radians(fovYDegrees), mAspectRatio, znear, zfar);
-            mTexture->setTextureSize(width, height);
-            mTexture->setInternalFormat(GL_RGBA);
+            mTexture = std::make_shared<PreviewLink>(width, height);
             mSource->setRoots(std::span(&mGroup, 1));
         }
 
-        void lookAt(const osg::Vec3f& eye, const osg::Vec3f& target, const osg::Vec3f& up = { 0, 0, 1 })
+        void lookAt(const Misc::Vec3f& eye, const Misc::Vec3f& target, const Misc::Vec3f& up = { 0, 0, 1 })
         {
             using Misc::Convert::toGlm;
             mViewMatrix = glm::lookAtRH(toGlm(eye), toGlm(target), toGlm(up));
         }
 
-        osg::ref_ptr<osg::Texture2D> mTexture = new osg::Texture2D;
+        std::shared_ptr<PreviewLink> mTexture;
         std::shared_ptr<SceneUtil::PlacementSource> mSource = std::make_shared<SceneUtil::PlacementSource>();
 
         SceneUtil::PlacementPtr mGroup = std::make_shared<SceneUtil::Placement>();
         glm::mat4 mViewMatrix{ 1.f };
         glm::mat4 mProjection;
-        osg::Vec4f mClear;
-        osg::Vec4f mAmbient, mDiffuse, mDirection;
+        Misc::Vec4f mClear;
+        Misc::Vec4f mAmbient, mDiffuse, mDirection;
         float mAspectRatio;
 
         static constexpr float fovYDegrees = 12.3f;
@@ -62,7 +68,7 @@ namespace MWRender
     };
 
     CharacterPreview::CharacterPreview(Resource::ResourceSystem* resourceSystem, const MWWorld::Ptr& character,
-        int sizeX, int sizeY, const osg::Vec3f& position, const osg::Vec3f& lookAt)
+        int sizeX, int sizeY, const Misc::Vec3f& position, const Misc::Vec3f& lookAt)
         : PreviewScene(resourceSystem, sizeX, sizeY)
         , mPosition(position)
         , mLookAt(lookAt)
@@ -85,14 +91,14 @@ namespace MWRender
         float ambientR = Fallback::Map::getFloat("Inventory_DirectionalAmbientR");
         float ambientG = Fallback::Map::getFloat("Inventory_DirectionalAmbientG");
         float ambientB = Fallback::Map::getFloat("Inventory_DirectionalAmbientB");
-        float azimuth = osg::DegreesToRadians(Fallback::Map::getFloat("Inventory_DirectionalRotationX"));
-        float altitude = osg::DegreesToRadians(Fallback::Map::getFloat("Inventory_DirectionalRotationY"));
+        float azimuth = glm::radians(Fallback::Map::getFloat("Inventory_DirectionalRotationX"));
+        float altitude = glm::radians(Fallback::Map::getFloat("Inventory_DirectionalRotationY"));
         float positionX = -std::cos(azimuth) * std::sin(altitude);
         float positionY = std::sin(azimuth) * std::sin(altitude);
         float positionZ = std::cos(altitude);
-        mPreview->mDirection = osg::Vec4(positionX, positionY, positionZ, 0);
-        mPreview->mAmbient = osg::Vec4(ambientR, ambientG, ambientB, 1);
-        mPreview->mDiffuse = osg::Vec4(diffuseR, diffuseG, diffuseB, 1);
+        mPreview->mDirection = Misc::Vec4f(positionX, positionY, positionZ, 0);
+        mPreview->mAmbient = Misc::Vec4f(ambientR, ambientG, ambientB, 1);
+        mPreview->mDiffuse = Misc::Vec4f(diffuseR, diffuseG, diffuseB, 1);
     }
 
     CharacterPreview::~CharacterPreview()
@@ -137,7 +143,7 @@ namespace MWRender
         {
             node.mProjection = glm::perspectiveRH_NO(glm::radians(settings.mFov), aspect, n, f);
         }
-        node.mDirection = osg::Vec4f(settings.mDirection, 0);
+        node.mDirection = Misc::Vec4f(settings.mDirection, 0);
         node.mDiffuse = settings.mDiffuse;
         node.mAmbient = settings.mAmbient;
         mTime = time;
@@ -165,38 +171,24 @@ namespace MWRender
         return mSizeY;
     }
 
-    namespace
+    std::optional<PreviewView> describePreview(const Render::UiTexture& texture)
     {
-        // Texture ownership stays with the UI. A resized or closed scene invalidates the link.
-        struct PreviewLink final : osg::Referenced
-        {
-            std::weak_ptr<PreviewNode> mNode;
-        };
-    }
-
-    std::optional<PreviewView> describePreview(osg::Texture2D& texture)
-    {
-        const auto* link = dynamic_cast<const PreviewLink*>(texture.getUserData());
+        const auto* link = dynamic_cast<const PreviewLink*>(&texture);
         const auto preview = link ? link->mNode.lock() : nullptr;
         if (!preview)
             return std::nullopt;
         const auto& node = *preview;
         using Misc::Convert::toGlm;
         return PreviewView{ node.mSource, node.mViewMatrix, node.mProjection, toGlm(node.mClear), toGlm(node.mAmbient),
-            toGlm(node.mDiffuse), toGlm(node.mDirection), static_cast<unsigned>(node.mTexture->getTextureWidth()),
-            static_cast<unsigned>(node.mTexture->getTextureHeight()) };
+            toGlm(node.mDiffuse), toGlm(node.mDirection), static_cast<unsigned>(node.mTexture->mWidth),
+            static_cast<unsigned>(node.mTexture->mHeight) };
     }
 
     std::unique_ptr<MyGUI::ITexture> PreviewScene::makeGuiTexture()
     {
-        auto* texture = mPreview->mTexture.get();
-        if (!texture->getUserData())
-        {
-            osg::ref_ptr<PreviewLink> link = new PreviewLink;
-            link->mNode = mPreview;
-            texture->setUserData(link);
-        }
-        return std::make_unique<MyGUIPlatform::OSGTexture>(texture, MyGUIPlatform::Blend::Premultiplied);
+        auto& texture = mPreview->mTexture;
+        texture->mNode = mPreview;
+        return std::make_unique<MyGUIPlatform::GuiTexture>(texture, MyGUIPlatform::Blend::Premultiplied);
     }
 
     void CharacterPreview::rebuild()
@@ -220,7 +212,7 @@ namespace MWRender
 
     InventoryPreview::InventoryPreview(
         Resource::ResourceSystem* resourceSystem, const MWWorld::Ptr& character, int width, int height)
-        : CharacterPreview(resourceSystem, character, width, height, osg::Vec3f(0, 700, 71), osg::Vec3f(0, 0, 71))
+        : CharacterPreview(resourceSystem, character, width, height, Misc::Vec3f(0, 700, 71), Misc::Vec3f(0, 0, 71))
     {
     }
 
@@ -338,8 +330,8 @@ namespace MWRender
             if (auto* node = source.source(index); node && (result.mPath.empty() || node != result.mPath.back()))
                 result.mPath.push_back(node);
         }
-        result.mPosition = Misc::Convert::toOsg(glm::vec3(hit->mPosition));
-        result.mNormal = Misc::Convert::toOsg(glm::vec3(hit->mNormal));
+        result.mPosition = Misc::Convert::fromGlm(glm::vec3(hit->mPosition));
+        result.mNormal = Misc::Convert::fromGlm(glm::vec3(hit->mNormal));
         return result;
     }
 
@@ -350,7 +342,7 @@ namespace MWRender
 
     void InventoryPreview::onSetup()
     {
-        osg::Vec3f scale(1.f, 1.f, 1.f);
+        Misc::Vec3f scale(1.f, 1.f, 1.f);
         mCharacter.getClass().adjustScale(mCharacter, scale, true);
 
         mNode->setScale(scale);
@@ -362,10 +354,10 @@ namespace MWRender
 
     RaceSelectionPreview::RaceSelectionPreview(Resource::ResourceSystem* resourceSystem)
         : CharacterPreview(
-            resourceSystem, MWMechanics::getPlayer(), 512, 512, osg::Vec3f(0, 125, 8), osg::Vec3f(0, 0, 8))
+            resourceSystem, MWMechanics::getPlayer(), 512, 512, Misc::Vec3f(0, 125, 8), Misc::Vec3f(0, 0, 8))
         , mBase(*mCharacter.get<ESM::NPC>()->mBase)
         , mRef(ESM::makeBlankCellRef(), &mBase)
-        , mPitchRadians(osg::DegreesToRadians(6.f))
+        , mPitchRadians(glm::radians(6.f))
     {
         mCharacter = MWWorld::Ptr(&mRef, nullptr);
     }
@@ -374,7 +366,8 @@ namespace MWRender
 
     void RaceSelectionPreview::setAngle(float angleRadians)
     {
-        mNode->setAttitude(osg::Quat(mPitchRadians, osg::Vec3(1, 0, 0)) * osg::Quat(angleRadians, osg::Vec3(0, 0, 1)));
+        mNode->setAttitude(
+            Misc::Rotation(mPitchRadians, Misc::Vec3f(1, 0, 0)) * Misc::Rotation(angleRadians, Misc::Vec3f(0, 0, 1)));
         updateCamera();
         redraw();
     }
@@ -392,7 +385,7 @@ namespace MWRender
             return;
         if (const auto head = mAnimation->getNodeWorldTransform("Bip01 Head"))
         {
-            const osg::Vec3f offset = head->getTrans();
+            const Misc::Vec3f offset = Misc::translation(*head);
             mPreview->lookAt(offset + mPosition, offset + mLookAt);
         }
         else

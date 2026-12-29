@@ -14,7 +14,6 @@
 #include <components/resource/collisionshapemanager.hpp>
 #include <components/vfs/manager.hpp>
 
-#include <osg/ref_ptr>
 
 #include <algorithm>
 #include <utility>

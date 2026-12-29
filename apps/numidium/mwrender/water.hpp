@@ -1,11 +1,11 @@
 #ifndef NUMIDIUM_MWRENDER_WATER_H
 #define NUMIDIUM_MWRENDER_WATER_H
 
+#include <components/misc/vector.hpp>
 #include <memory>
 #include <vector>
 
 #include <components/render/texture.hpp>
-#include <osg/Vec3f>
 
 #include <components/vfs/pathutil.hpp>
 
@@ -46,13 +46,13 @@ namespace MWRender
 
         bool isVisible() const { return mEnabled && mToggled; }
 
-        bool isUnderwater(const osg::Vec3f& pos) const;
+        bool isUnderwater(const Misc::Vec3f& pos) const;
 
         /// adds an emitter, position will be tracked automatically using its scene node
         void addEmitter(const MWWorld::Ptr& ptr, float scale = 1.f, float force = 1.f);
         void removeEmitter(const MWWorld::Ptr& ptr);
         void updateEmitterPtr(const MWWorld::Ptr& old, const MWWorld::Ptr& ptr);
-        void emitRipple(const osg::Vec3f& pos);
+        void emitRipple(const Misc::Vec3f& pos);
 
         void removeCell(const MWWorld::CellStore* store); ///< remove all emitters in this cell
 

@@ -25,7 +25,6 @@ file(GLOB UNITTEST_SRC_FILES
 
     misc/compression.cpp
     misc/progressreporter.cpp
-    misc/testconvertglm.cpp
     misc/testendianness.cpp
     misc/testglmexperimental.cpp
     misc/testmathutil.cpp
@@ -54,11 +53,6 @@ file(GLOB UNITTEST_SRC_FILES
     settings/shadermanager.cpp
     settings/testvalues.cpp
 
-    shader/parsedefines.cpp
-    shader/parsefors.cpp
-    shader/parselinks.cpp
-    shader/shadermanager.cpp
-
     sqlite3/db.cpp
     sqlite3/error.cpp
     sqlite3/request.cpp
@@ -86,20 +80,15 @@ file(GLOB UNITTEST_SRC_FILES
     esm3/testinfoorder.cpp
     esm3/testcstringids.cpp
 
-    nifosg/testcontroller.cpp
-    nifosg/testnifloader.cpp
-
     esmterrain/testgridsampling.cpp
 
     resource/testmultiobjectcache.cpp
     resource/testobjectcache.cpp
-    resource/testresourcesystem.cpp
 
     vfs/testfilesystemarchive.cpp
     vfs/testpathutil.cpp
 
     resource/animation.cpp
-    sceneutil/userdata.cpp
 
     bsa/testbsafile.cpp
     bsa/testcompressedbsafile.cpp
@@ -117,6 +106,20 @@ target_link_libraries(components-tests
     GMock::GMock
     components
 )
+if(NUMIDIUM_EDITOR_GRAPH)
+    target_sources(components-tests PRIVATE
+        misc/testconvertglm.cpp
+        shader/parsedefines.cpp
+        shader/parsefors.cpp
+        shader/parselinks.cpp
+        shader/shadermanager.cpp
+        nifosg/testcontroller.cpp
+        nifosg/testnifloader.cpp
+        resource/testresourcesystem.cpp
+        sceneutil/userdata.cpp
+    )
+    target_link_libraries(components-tests numidium-editor-graphics)
+endif()
 
 if (USE_QT)
     target_sources(components-tests PRIVATE config/testlaunchersettings.cpp)

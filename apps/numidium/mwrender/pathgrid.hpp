@@ -1,23 +1,18 @@
 #ifndef GAME_RENDER_MWSCENE_H
 #define GAME_RENDER_MWSCENE_H
 
+#include <components/render/debuggeometry.hpp>
 #include <utility>
 
 #include <map>
 #include <vector>
 
-#include <osg/ref_ptr>
 
 namespace ESM
 {
     struct Pathgrid;
 }
 
-namespace osg
-{
-    class Group;
-    class Geometry;
-}
 
 namespace MWWorld
 {
@@ -36,19 +31,15 @@ namespace MWRender
         typedef std::vector<const MWWorld::CellStore*> CellList;
         CellList mActiveCells;
 
-        osg::ref_ptr<osg::Group> mRootNode;
+        std::shared_ptr<Render::DebugOverlay> mOverlay;
 
-        osg::ref_ptr<osg::Group> mPathGridRoot;
-
-        typedef std::map<std::pair<int, int>, osg::ref_ptr<osg::Group>> ExteriorPathgridNodes;
-        ExteriorPathgridNodes mExteriorPathgridNodes;
-        osg::ref_ptr<osg::Group> mInteriorPathgridNode;
+        std::map<const MWWorld::CellStore*, std::shared_ptr<const Render::DebugGeometry>> mCells;
 
         void enableCellPathgrid(const MWWorld::CellStore* store);
         void disableCellPathgrid(const MWWorld::CellStore* store);
 
     public:
-        Pathgrid(osg::ref_ptr<osg::Group> root);
+        Pathgrid(std::shared_ptr<Render::DebugOverlay> root);
         ~Pathgrid();
         bool toggleRenderMode(int mode);
 

@@ -1,4 +1,5 @@
 #include "inputmanagerimp.hpp"
+#include <components/misc/vector.hpp>
 
 #include <utility>
 #include <MyGUI_InputManager.h>
@@ -82,7 +83,7 @@ namespace MWInput
         mSensorManager->update(dt);
         mActionManager->update(dt);
 
-        osg::Vec2f gyro;
+        Misc::Vec2f gyro;
         if (Settings::input().mEnableGyroscope)
         {
             bool controllerAvailable = mControllerManager->isGyroAvailable();
@@ -96,7 +97,7 @@ namespace MWInput
         applyLook(mMouseManager->takeLookDelta(), gyro);
     }
 
-    void InputManager::applyLook(osg::Vec2f delta, osg::Vec2f gyro)
+    void InputManager::applyLook(Misc::Vec2f delta, Misc::Vec2f gyro)
     {
         if (!mLookHandler || (delta.length2() == 0 && gyro.length2() == 0))
             return;
@@ -171,12 +172,12 @@ namespace MWInput
         return mMouseManager->getCursorMode();
     }
 
-    void InputManager::setCursorPosition(const osg::Vec2f& position)
+    void InputManager::setCursorPosition(const Misc::Vec2f& position)
     {
         mMouseManager->setCursorPosition(position);
     }
 
-    osg::Vec2f InputManager::getCursorPosition() const
+    Misc::Vec2f InputManager::getCursorPosition() const
     {
         return mMouseManager->getCursorPosition();
     }

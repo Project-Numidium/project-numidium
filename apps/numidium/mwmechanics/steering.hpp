@@ -1,9 +1,8 @@
 #ifndef NUMIDIUM_MECHANICS_STEERING_H
 #define NUMIDIUM_MECHANICS_STEERING_H
 
-#include <osg/Math>
-
 #include <components/navigation/steering.hpp>
+#include <glm/trigonometric.hpp>
 
 namespace MWWorld
 {
@@ -17,11 +16,10 @@ namespace MWMechanics
 
     /// configure rotation settings for an actor to reach this target angle (eventually)
     /// @return have we reached the target angle?
-    bool zTurn(const MWWorld::Ptr& actor, float targetAngleRadians, float epsilonRadians = osg::DegreesToRadians(0.5));
+    bool zTurn(const MWWorld::Ptr& actor, float targetAngleRadians, float epsilonRadians = glm::radians(0.5));
 
-    bool smoothTurn(const MWWorld::Ptr& actor, float targetAngleRadians, int axis,
-        float epsilonRadians = osg::DegreesToRadians(0.5));
-
+    bool smoothTurn(
+        const MWWorld::Ptr& actor, float targetAngleRadians, int axis, float epsilonRadians = glm::radians(0.5));
 }
 
 #endif

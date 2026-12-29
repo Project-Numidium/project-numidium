@@ -1,12 +1,11 @@
 #pragma once
 
 #include <chrono>
+#include <components/misc/vector.hpp>
 #include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
-
-#include <osg/Vec2f>
 
 namespace MWWorld { class Cell; }
 namespace SceneUtil { class WorkQueue; }
@@ -29,14 +28,14 @@ namespace MWRender
         void configure(std::string_view palette, int pixelsPerCell);
         void clear();
         void setCell(const MWWorld::Cell& cell);
-        void update(osg::Vec2f position, osg::Vec2f direction);
+        void update(Misc::Vec2f position, Misc::Vec2f direction);
         void explore(int x, int y);
         void visit(int x, int y, const std::string& name);
         void toggleFog() { mFog = !mFog; }
 
         const MWWorld::Cell* activeCell() const { return mCell; }
-        const osg::Vec2f& playerPosition() const { return mPosition; }
-        const osg::Vec2f& direction() const { return mDirection; }
+        const Misc::Vec2f& playerPosition() const { return mPosition; }
+        const Misc::Vec2f& direction() const { return mDirection; }
         bool fogEnabled() const { return mFog; }
         unsigned mapRevision() const { return mRevision; }
         Atlas* atlas() const { return mAtlas.get(); }
@@ -50,8 +49,8 @@ namespace MWRender
         std::unique_ptr<GlobalMap> mWorld;
         std::unique_ptr<Atlas> mAtlas;
         const MWWorld::Cell* mCell = nullptr;
-        osg::Vec2f mPosition;
-        osg::Vec2f mDirection;
+        Misc::Vec2f mPosition;
+        Misc::Vec2f mDirection;
         unsigned mRevision = 0;
         bool mFog = true;
         bool mMultiplayer = false;

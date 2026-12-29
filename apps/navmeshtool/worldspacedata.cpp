@@ -1,4 +1,5 @@
 #include "worldspacedata.hpp"
+#include <components/misc/bounds.hpp>
 
 #include <components/misc/convert.hpp>
 
@@ -26,8 +27,6 @@
 #include <components/settings/settings.hpp>
 #include <components/vfs/manager.hpp>
 
-#include <osg/Vec2i>
-#include <osg/ref_ptr>
 
 #include <algorithm>
 #include <memory>
@@ -176,19 +175,19 @@ namespace NavMeshTool
 
         struct GetXY
         {
-            osg::Vec2i operator()(const ESM::Land& value) const { return osg::Vec2i(value.mX, value.mY); }
+            Misc::Vec2i operator()(const ESM::Land& value) const { return Misc::Vec2i(value.mX, value.mY); }
         };
 
         struct LessByXY
         {
             bool operator()(const ESM::Land& lhs, const ESM::Land& rhs) const { return GetXY{}(lhs) < GetXY{}(rhs); }
 
-            bool operator()(const ESM::Land& lhs, const osg::Vec2i& rhs) const { return GetXY{}(lhs) < rhs; }
+            bool operator()(const ESM::Land& lhs, const Misc::Vec2i& rhs) const { return GetXY{}(lhs) < rhs; }
 
-            bool operator()(const osg::Vec2i& lhs, const ESM::Land& rhs) const { return lhs < GetXY{}(rhs); }
+            bool operator()(const Misc::Vec2i& lhs, const ESM::Land& rhs) const { return lhs < GetXY{}(rhs); }
         };
 
-        osg::BoundingBoxd getAabb(const osg::Vec2i& cellPosition, double minHeight, double maxHeight)
+        Misc::Boundsd getAabb(const Misc::Vec2i& cellPosition, double minHeight, double maxHeight)
         {
             constexpr double size = ESM::Land::REAL_SIZE;
             return { cellPosition.x() * size, cellPosition.y() * size, minHeight,
@@ -196,10 +195,10 @@ namespace NavMeshTool
         }
 
         std::tuple<HeightfieldShape, float, float> makeHeightfieldShape(const std::optional<ESM::Land>& land,
-            const osg::Vec2i& cellPosition, std::vector<std::vector<float>>& heightfields,
+            const Misc::Vec2i& cellPosition, std::vector<std::vector<float>>& heightfields,
             std::vector<std::unique_ptr<ESM::Land::LandData>>& landDatas)
         {
-            if (!land.has_value() || osg::Vec2i(land->mX, land->mY) != cellPosition
+            if (!land.has_value() || Misc::Vec2i(land->mX, land->mY) != cellPosition
                 || (land->mDataTypes & ESM::Land::DATA_VHGT) == 0)
                 return { HeightfieldPlane{ static_cast<float>(ESM::Land::DEFAULT_HEIGHT) },
                     static_cast<float>(ESM::Land::DEFAULT_HEIGHT), static_cast<float>(ESM::Land::DEFAULT_HEIGHT) };
@@ -234,14 +233,14 @@ namespace NavMeshTool
         }
 
         void detectDisconnectedTileGroups(ESM::RefId worldspace,
-            const std::map<osg::Vec2i, DetourNavigator::ChangeType>& changedTiles,
+            const std::map<Misc::Vec2i, DetourNavigator::ChangeType>& changedTiles,
             std::span<const AddedCellRef> cellRefs)
         {
             if (changedTiles.empty())
                 return;
 
-            std::deque<osg::Vec2i> queue;
-            std::map<osg::Vec2i, std::size_t> positionToComponent;
+            std::deque<Misc::Vec2i> queue;
+            std::map<Misc::Vec2i, std::size_t> positionToComponent;
             std::size_t componentIndex = 0;
 
             for (const auto& [initial, changeType] : changedTiles)
@@ -254,14 +253,14 @@ namespace NavMeshTool
 
                 while (!queue.empty())
                 {
-                    const osg::Vec2i position = queue.front();
+                    const Misc::Vec2i position = queue.front();
                     queue.pop_front();
 
                     for (int x = position.x() - 1; x <= position.x() + 1; ++x)
                     {
                         for (int y = position.y() - 1; y <= position.y() + 1; ++y)
                         {
-                            const osg::Vec2i candidate(x, y);
+                            const Misc::Vec2i candidate(x, y);
 
                             if (candidate == position)
                                 continue;
@@ -390,7 +389,7 @@ namespace NavMeshTool
             Log(Debug::Debug) << "Processing " << (exterior ? "exterior" : "interior") << " cell (" << (i + 1) << "/"
                               << cells.size() << ") \"" << cell.getDescription() << "\"";
 
-            const osg::Vec2i cellPosition(cell.mData.mX, cell.mData.mY);
+            const Misc::Vec2i cellPosition(cell.mData.mX, cell.mData.mY);
             const std::size_t cellObjectsBegin = data.mTilesData->mObjectCount;
 
             if (exterior)
@@ -417,7 +416,7 @@ namespace NavMeshTool
                 cell, esmData, vfs, loadObject, readers, [&](const Physics::NavigationObject& object, const CellRef& cellRef) {
                     const auto& pose = object.mPose;
                     const auto& instance = object.mInstance;
-                    data.mAabb.expandBy(instance.mSolid.mBounds(Misc::Convert::toGlmDouble(pose)));
+                    data.mAabb.expandBy(instance.mSolid.mBounds(pose));
                     const ObjectId objectId(++objectsCounter);
                     const ObjectTransform transform{ cellRef.mPos, cellRef.mScale };
                     const CollisionShape shape(instance.mSolid, transform);
@@ -434,7 +433,7 @@ namespace NavMeshTool
 
                     if (instance.mAvoid.mIdentity)
                     {
-                        data.mAabb.expandBy(instance.mAvoid.mBounds(Misc::Convert::toGlmDouble(pose)));
+                        data.mAabb.expandBy(instance.mAvoid.mBounds(pose));
                         const ObjectId avoidObjectId(++objectsCounter);
                         const CollisionShape avoidShape(instance.mAvoid, transform);
                         if (!manager.addObject(
@@ -454,7 +453,7 @@ namespace NavMeshTool
                              << (data.mTilesData->mObjectCount - cellObjectsBegin) << " objects";
         }
 
-        const std::map<osg::Vec2i, DetourNavigator::ChangeType> changedTiles = manager.takeChangedTiles(guard.get());
+        const std::map<Misc::Vec2i, DetourNavigator::ChangeType> changedTiles = manager.takeChangedTiles(guard.get());
 
         if (worldspace != ESM::Cell::sDefaultWorldspaceId)
             detectDisconnectedTileGroups(worldspace, changedTiles, addedCellRefs);

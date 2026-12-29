@@ -1,6 +1,7 @@
 #ifndef GAME_MWWORLD_PLAYER_H
 #define GAME_MWWORLD_PLAYER_H
 
+#include <components/misc/vector.hpp>
 #include <map>
 
 #include "../mwworld/livecellref.hpp"
@@ -35,7 +36,7 @@ namespace MWWorld
         MWWorld::CellStore* mCellStore;
         ESM::RefId mSign;
 
-        osg::Vec3f mLastKnownExteriorPosition;
+        Misc::Vec3f mLastKnownExteriorPosition;
 
         ESM::Position mMarkedPosition;
         // If no position was marked, this is nullptr
@@ -69,8 +70,8 @@ namespace MWWorld
         /// Interiors can not always be mapped to a world position. However
         /// world position is still required for divine / almsivi magic effects
         /// and the player arrow on the global map.
-        void setLastKnownExteriorPosition(const osg::Vec3f& position) { mLastKnownExteriorPosition = position; }
-        osg::Vec3f getLastKnownExteriorPosition() const { return mLastKnownExteriorPosition; }
+        void setLastKnownExteriorPosition(const Misc::Vec3f& position) { mLastKnownExteriorPosition = position; }
+        Misc::Vec3f getLastKnownExteriorPosition() const { return mLastKnownExteriorPosition; }
 
         void set(const ESM::NPC* player);
 

@@ -1,4 +1,5 @@
 #include "controlswitch.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/esm3/controlsstate.hpp>
 #include <components/esm3/esmreader.hpp>
@@ -40,7 +41,7 @@ namespace MWInput
         if (key == "playerlooking" && !value)
         {
             auto world = MWBase::Environment::get().getWorld();
-            world->rotateObject(world->getPlayerPtr(), osg::Vec3f());
+            world->rotateObject(world->getPlayerPtr(), Misc::Vec3f());
         }
         auto it = mSwitches.find(key);
         if (it == mSwitches.end())

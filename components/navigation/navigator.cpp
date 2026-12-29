@@ -1,4 +1,5 @@
 #include "navigator.hpp"
+#include <components/misc/vector.hpp>
 
 #include "pathgrid.hpp"
 
@@ -50,14 +51,14 @@ namespace Navigation
             return result;
         }();
 
-        osg::Vec3f toMesh(const osg::Vec3f& position)
+        Misc::Vec3f toMesh(const Misc::Vec3f& position)
         {
             return toNavMeshCoordinates(settings.mRecast, position);
         }
 
-        osg::Vec3f linkPosition(const ESM::Pathgrid::Point& point)
+        Misc::Vec3f linkPosition(const ESM::Pathgrid::Point& point)
         {
-            auto result = toMesh(Misc::Convert::makeOsgVec3f(point));
+            auto result = toMesh(Misc::Convert::makeVec3f(point));
             const auto& recast = settings.mRecast;
             const auto tile = makeTileBounds(recast, getTilePosition(recast, result));
             // Recast adds and removes a voxel border. Rounding can leave a point on the
@@ -102,7 +103,7 @@ namespace Navigation
     {
         Physics::CharacterSettings mShape;
         DetourNavigator::AgentBounds mBounds;
-        osg::Vec3f mHalfExtents;
+        Misc::Vec3f mHalfExtents;
         MeshProvider mProvider;
         std::shared_ptr<const ESM::Pathgrid> mGrid;
         std::unique_ptr<PathgridGraph> mGraph;
@@ -135,7 +136,7 @@ namespace Navigation
                 Log(Debug::Warning) << "Failed to add server navigation tile " << tile.x() << ", " << tile.y();
         }
 
-        bool prepare(const Navigator& owner, const osg::Vec3f& start, const osg::Vec3f& end, TileQueue* queue)
+        bool prepare(const Navigator& owner, const Misc::Vec3f& start, const Misc::Vec3f& end, TileQueue* queue)
         {
             bool ready = true;
             // Include space to go around obstacles outside the direct corridor.
@@ -187,7 +188,7 @@ namespace Navigation
             return ready;
         }
 
-        bool clear(const osg::Vec3f& from, const osg::Vec3f& to) const
+        bool clear(const Misc::Vec3f& from, const Misc::Vec3f& to) const
         {
             const auto hit
                 = DetourNavigator::raycast(mQuery, mHalfExtents, toMesh(from), toMesh(to), DetourNavigator::Flag_walk);
@@ -254,13 +255,13 @@ namespace Navigation
         return mImpl->mShape;
     }
 
-    Route Navigator::findRoute(const osg::Vec3f& from, const osg::Vec3f& to, bool wander) const
+    Route Navigator::findRoute(const Misc::Vec3f& from, const Misc::Vec3f& to, bool wander) const
     {
         return tryFindRoute(from, to, wander, nullptr).value();
     }
 
     std::optional<Route> Navigator::tryFindRoute(
-        const osg::Vec3f& from, const osg::Vec3f& to, bool wander, TileQueue* queue) const
+        const Misc::Vec3f& from, const Misc::Vec3f& to, bool wander, TileQueue* queue) const
     {
         using namespace DetourNavigator;
         // Match PathFinder::buildLimitedPath. Distant goals advance one cell at a time.
@@ -278,7 +279,7 @@ namespace Navigation
             route.clear();
             auto output = std::back_inserter(route);
             return findSmoothPath(mImpl->mQuery, mImpl->mHalfExtents, start, end, flags, AreaCosts{}, settings.mDetour,
-                       0, ToNavMeshCoordinatesSpan<const osg::Vec3f>({}, settings.mRecast),
+                       0, ToNavMeshCoordinatesSpan<const Misc::Vec3f>({}, settings.mRecast),
                        FromNavMeshCoordinatesIterator(output, settings.mRecast))
                 == Status::Success
                 && !route.empty();
@@ -294,8 +295,8 @@ namespace Navigation
         return route;
     }
 
-    std::optional<osg::Vec3f> Navigator::wanderPoint(
-        const osg::Vec3f& home, const osg::Vec3f& position, float radius, float random) const
+    std::optional<Misc::Vec3f> Navigator::wanderPoint(
+        const Misc::Vec3f& home, const Misc::Vec3f& position, float radius, float random) const
     {
         if (!mImpl->mGrid)
             return {};
@@ -311,11 +312,12 @@ namespace Navigation
         if (candidates.empty())
             return home;
         const auto index = std::min(static_cast<std::size_t>(random * candidates.size()), candidates.size() - 1);
-        return Misc::Convert::makeOsgVec3f(grid.mPoints[candidates[index]]);
+        return Misc::Convert::makeVec3f(grid.mPoints[candidates[index]]);
     }
 
-    std::optional<Steering> Navigator::steer(Agent& agent, const osg::Vec3f& position, float yaw,
-        const osg::Vec3f& goal, float speed, float duration, bool wander, TileQueue* queue, SteeringSettings policy) const
+    std::optional<Steering> Navigator::steer(Agent& agent, const Misc::Vec3f& position, float yaw,
+        const Misc::Vec3f& goal, float speed, float duration, bool wander, TileQueue* queue,
+        SteeringSettings policy) const
     {
         const auto target = nextPoint(agent, position, goal, speed, duration, wander, queue, policy);
         if (!target)
@@ -349,7 +351,7 @@ namespace Navigation
         return Steering{ { direction.x() * rate, direction.y() * rate, 0 }, nextYaw };
     }
 
-    std::optional<osg::Vec3f> Navigator::nextPoint(Agent& agent, const osg::Vec3f& position, const osg::Vec3f& goal,
+    std::optional<Misc::Vec3f> Navigator::nextPoint(Agent& agent, const Misc::Vec3f& position, const Misc::Vec3f& goal,
         float speed, float duration, bool wander, TileQueue* queue, SteeringSettings policy) const
     {
         const bool changed = agent.mNavigator.lock().get() != this || agent.mWandering != wander

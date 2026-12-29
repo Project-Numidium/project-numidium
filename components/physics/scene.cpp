@@ -1,9 +1,10 @@
 #include "scene.hpp"
-#include "worldqueries.hpp"
-#include <components/navigation/navigator.hpp>
-#include <components/detournavigator/recastmeshbuilder.hpp>
-#include "navigation.hpp"
 #include "backend/jolt/runtime.hpp"
+#include "navigation.hpp"
+#include "worldqueries.hpp"
+#include <components/detournavigator/recastmeshbuilder.hpp>
+#include <components/misc/bounds.hpp>
+#include <components/navigation/navigator.hpp>
 
 #include <components/misc/convert.hpp>
 #include <algorithm>
@@ -28,12 +29,12 @@ namespace Physics
 
     namespace
     {
-        osg::Vec3d vector(Point point)
+        Misc::Vec3d vector(Point point)
         {
             return { point.mX, point.mY, point.mZ };
         }
 
-        Point point(const osg::Vec3d& v)
+        Point point(const Misc::Vec3d& v)
         {
             return { static_cast<float>(v.x()), static_cast<float>(v.y()), static_cast<float>(v.z()) };
         }
@@ -63,16 +64,16 @@ namespace Physics
                 result.mTerrain = std::make_shared<const TriangleMesh>(
                     std::get<Resource::Heightfield>(*source->mRoot).triangulate());
             result.mParts = [source, scale] {
-                NavigationShape::Parts parts{ { glm::dmat4(1.0), osg::Vec3d(scale, scale, scale) } };
+                NavigationShape::Parts parts{ { glm::dmat4(1.0), Misc::Vec3d(scale, scale, scale) } };
                 for (const auto& child : source->mChildren)
                 {
                     glm::dmat4 pose(child.mTransform);
                     pose[3] = glm::dvec4(glm::dvec3(pose[3]) * double(scale), 1.0);
-                    parts.push_back({ pose, osg::Vec3d(child.mScale) * scale });
+                    parts.push_back({ pose, Misc::Vec3d(child.mScale) * scale });
                 }
                 return parts;
             };
-            result.mTriangles = [source, scale](const glm::dmat4& pose, osg::Vec2f, osg::Vec2f,
+            result.mTriangles = [source, scale](const glm::dmat4& pose, Misc::Vec2f, Misc::Vec2f,
                                     const NavigationShape::Emit& emit) {
                 const auto* box = source->mRoot ? std::get_if<Box>(&*source->mRoot) : nullptr;
                 if (!box)
@@ -88,7 +89,7 @@ namespace Physics
                         const int n = indices[i + j];
                         const glm::dvec4 corner(n & 1 ? -e.x() : e.x(), n & 2 ? -e.y() : e.y(),
                             n & 4 ? -e.z() : e.z(), 1.0);
-                        triangle[j] = Misc::Convert::toOsg(glm::vec3(pose * corner));
+                        triangle[j] = Misc::Convert::fromGlm(glm::vec3(pose * corner));
                     }
                     emit(triangle);
                 }
@@ -99,7 +100,7 @@ namespace Physics
         // Freeze the broadphase bounds with the navigation pose while a door is in motion.
         void updateBounds(NavigationShape& navigation, const Bounds& bounds)
         {
-            const osg::BoundingBoxd box(vector(bounds.mMin), vector(bounds.mMax));
+            const Misc::Boundsd box(vector(bounds.mMin), vector(bounds.mMax));
             navigation.mBounds = [box](const glm::dmat4&) { return box; };
         }
 
@@ -434,25 +435,25 @@ namespace Physics
             return {};
         const auto from = vector(query.mFrom);
         const auto to = vector(query.mTo);
-        const osg::Vec3d center = vector(actor.mFeet) + osg::Vec3d(0, 0, height * 0.5f);
+        const Misc::Vec3d center = vector(actor.mFeet) + Misc::Vec3d(0, 0, height * 0.5f);
         const float halfSegment = std::max(0.f, query.mHeight * 0.5f - query.mRadius);
-        const osg::Vec3d extent(radius + query.mRadius, radius + query.mRadius,
-            height * 0.5f + halfSegment + query.mRadius);
+        const Misc::Vec3d extent(
+            radius + query.mRadius, radius + query.mRadius, height * 0.5f + halfSegment + query.mRadius);
         for (int i = 0; i < 3; ++i)
             if (std::min(from[i], to[i]) > center[i] + extent[i] || std::max(from[i], to[i]) < center[i] - extent[i])
                 return {};
 
         // Resolve initial overlap analytically before tracing against the upright cylinder.
         const auto delta = from - center;
-        const osg::Vec3d horizontal(delta.x(), delta.y(), 0);
+        const Misc::Vec3d horizontal(delta.x(), delta.y(), 0);
         const auto radial = horizontal.length();
         const auto vertical = std::abs(delta.z()) - height * 0.5f - halfSegment;
         const auto outside = std::max(radial - radius, double(0));
         const auto above = std::max(vertical, double(0));
         if (outside * outside + above * above <= query.mRadius * query.mRadius)
         {
-            const auto side = radial > 0 ? horizontal / radial : osg::Vec3d(1, 0, 0);
-            const osg::Vec3d cap(0, 0, delta.z() < 0 ? -1 : 1);
+            const auto side = radial > 0 ? horizontal / radial : Misc::Vec3d(1, 0, 0);
+            const Misc::Vec3d cap(0, 0, delta.z() < 0 ? -1 : 1);
             auto normal = outside > 0 || above > 0 ? side * outside + cap * above
                 : vertical > radial - radius ? cap : side;
             normal.normalize();

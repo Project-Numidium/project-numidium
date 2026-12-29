@@ -1,4 +1,5 @@
 #include "skyutil.hpp"
+#include <components/misc/vector.hpp>
 
 #include "../mwworld/weather.hpp"
 
@@ -11,7 +12,7 @@ namespace MWRender
         return {};
     }
 
-    osg::Vec3f WeatherResult::getStormParticleRotation() const
+    Misc::Vec3f WeatherResult::getStormParticleRotation() const
     {
         if (mWeather)
             return mWeather->mStormParticleRotation;

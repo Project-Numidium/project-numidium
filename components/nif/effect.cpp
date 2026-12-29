@@ -1,4 +1,5 @@
 #include "effect.hpp"
+#include <components/misc/vector.hpp>
 
 #include "node.hpp"
 #include "texture.hpp"
@@ -65,7 +66,7 @@ namespace Nif
         mCoordGenType = static_cast<CoordGenType>(nif->get<uint32_t>());
         mTexture.read(nif);
         nif->read(mEnableClipPlane);
-        mClipPlane = nif->get<osg::Vec4f>();
+        mClipPlane = nif->get<Misc::Vec4f>();
         if (nif->getVersion() <= NIFStream::generateVersion(10, 2, 0, 0))
             nif->skip(4); // PS2-specific shorts
         if (nif->getVersion() <= NIFStream::generateVersion(4, 1, 0, 12))

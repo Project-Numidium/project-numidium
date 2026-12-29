@@ -5,7 +5,6 @@
 #include <components/resource/collisionshape.hpp>
 #include <memory>
 
-#include <osg/ref_ptr>
 
 #include <functional>
 #include <vector>

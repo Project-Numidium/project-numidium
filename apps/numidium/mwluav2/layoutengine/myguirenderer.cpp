@@ -293,12 +293,12 @@ namespace LuaV2
         const bool textureChanged = std::exchange(node.mSourceChanged, false) || image != node.mDisplayedImage;
         if (textureChanged)
         {
-            auto* source = static_cast<MyGUIPlatform::OSGTexture*>(image.get());
+            auto* source = static_cast<MyGUIPlatform::GuiTexture*>(image.get());
             if (!source && !node.mSource.empty())
-                source = static_cast<MyGUIPlatform::OSGTexture*>(
+                source = static_cast<MyGUIPlatform::GuiTexture*>(
                     MyGUI::RenderManager::getInstance().getTexture(node.mSource));
             auto* texture = source;
-            std::unique_ptr<MyGUIPlatform::OSGTexture> imageOverride;
+            std::unique_ptr<MyGUIPlatform::GuiTexture> imageOverride;
             const bool tile = !live && (node.mTileHorizontal || node.mTileVertical);
             if (source && source->getWidth() > 0 && source->getHeight() > 0 && (tile || node.mAdditive))
             {

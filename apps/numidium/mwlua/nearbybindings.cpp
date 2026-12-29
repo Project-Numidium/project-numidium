@@ -1,4 +1,5 @@
 #include "nearbybindings.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/detournavigator/navigator.hpp>
 #include <components/detournavigator/navigatorutils.hpp>
@@ -41,14 +42,14 @@ namespace MWLua
             return *static_cast<LuaManager*>(lua_touserdata(lua, lua_upvalueindex(1)));
         }
 
-        osg::Vec3f readVector(lua_State* lua, int index)
+        Misc::Vec3f readVector(lua_State* lua, int index)
         {
             if (auto value = LuaUtil::readMathValue<glm::vec3>(lua, index))
-                return Misc::Convert::toOsg(*value);
+                return Misc::Convert::fromGlm(*value);
             throw std::runtime_error("Expected a vector3");
         }
 
-        void pushVector(lua_State* lua, const std::optional<osg::Vec3f>& value)
+        void pushVector(lua_State* lua, const std::optional<Misc::Vec3f>& value)
         {
             if (value)
                 LuaUtil::pushMathValue(lua, Misc::Convert::toGlm(*value));
@@ -129,7 +130,7 @@ namespace MWLua
         DetourNavigator::AgentBounds readBounds(const Options& options)
         {
             DetourNavigator::AgentBounds bounds{ Settings::game().mActorCollisionShapeType,
-                Misc::Convert::toOsg(Settings::game().mDefaultActorPathfindHalfExtents.get()) };
+                Misc::Convert::fromGlm(Settings::game().mDefaultActorPathfindHalfExtents.get()) };
             options.withField("agentBounds", [&](lua_State* lua, int index) {
                 const Options values(lua, index);
                 bounds.mShapeType = static_cast<DetourNavigator::CollisionShapeType>(
@@ -167,7 +168,7 @@ namespace MWLua
         }
 
         MWPhysics::RayCastingResult renderingRay(
-            const osg::Vec3f& from, const osg::Vec3f& to, const std::vector<MWWorld::Ptr>& ignore)
+            const Misc::Vec3f& from, const Misc::Vec3f& to, const std::vector<MWWorld::Ptr>& ignore)
         {
             MWPhysics::RayCastingResult result;
             world().castRenderingRay(result, from, to, false, false, false, ignore);
@@ -213,7 +214,7 @@ namespace MWLua
                 areaCosts.mPathgrid = costs.number("pathgrid", areaCosts.mPathgrid);
                 areaCosts.mGround = costs.number("ground", areaCosts.mGround);
             });
-            std::vector<osg::Vec3f> checkpoints;
+            std::vector<Misc::Vec3f> checkpoints;
             options.withField("checkpoints", [&](lua_State* state, int index) {
                 if (!lua_istable(state, index))
                     throw std::runtime_error("Expected a checkpoints table");
@@ -226,7 +227,7 @@ namespace MWLua
                     lua_pop(state, 1);
                 }
             });
-            std::vector<osg::Vec3f> path;
+            std::vector<Misc::Vec3f> path;
             const auto status = DetourNavigator::findPath(*world().getNavigator(), readBounds(options), source,
                 destination, readFlags(options), areaCosts, options.number("destinationTolerance", 1.f), checkpoints,
                 std::back_inserter(path));
@@ -267,7 +268,7 @@ namespace MWLua
         {
             const auto position = readVector(lua, 1);
             const Options options(lua, 2);
-            std::optional<osg::Vec3f> searchArea;
+            std::optional<Misc::Vec3f> searchArea;
             options.withField(
                 "searchAreaHalfExtents", [&](lua_State* state, int index) { searchArea = readVector(state, index); });
             if (!searchArea)

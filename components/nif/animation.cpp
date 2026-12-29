@@ -1,4 +1,5 @@
 #include "animation.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/misc/convert.hpp>
 
@@ -247,11 +248,11 @@ namespace Nif
         return zr * yr * xr;
     }
 
-    osg::Vec3f TransformTrack::getTranslation(float time) const
+    Misc::Vec3f TransformTrack::getTranslation(float time) const
     {
         if (!mTranslations.empty())
             return mTranslations.interpKey(time);
-        return osg::Vec3f();
+        return Misc::Vec3f();
     }
 
     Render::KeyTransform TransformTrack::sample(float time) const
@@ -390,7 +391,7 @@ namespace Nif
             if (keys.mRotation)
                 transform.mRotation = *keys.mRotation;
             if (keys.mTranslation)
-                transform.mTranslation = Misc::Convert::toOsg(*keys.mTranslation);
+                transform.mTranslation = Misc::Convert::fromGlm(*keys.mTranslation);
         }
         // Missing KF components use a negative float sentinel. Retain the bind component.
 

@@ -4,6 +4,7 @@
 #include "../mwworld/inventorystore.hpp"
 #include "actoranimation.hpp"
 #include "weaponanimation.hpp"
+#include <components/misc/vector.hpp>
 
 namespace MWWorld
 {
@@ -59,7 +60,7 @@ namespace MWRender
 
         void addControllers() override;
 
-        osg::Vec3f runAnimation(float duration) override;
+        Misc::Vec3f runAnimation(float duration) override;
 
         /// A relative factor (0-1) that decides if and how much the skeleton should be pitched
         /// to indicate the facing orientation of the character.

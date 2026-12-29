@@ -13,7 +13,6 @@
 
 namespace MWRender
 {
-    vsg::ref_ptr<vsg::Data> copyVsgPixels(const osg::Image& source);
 
     class VsgTextures
     {

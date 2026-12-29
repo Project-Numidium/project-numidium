@@ -1,4 +1,5 @@
 #include "creature.hpp"
+#include <components/misc/vector.hpp>
 
 #include <MyGUI_TextIterator.h>
 #include <MyGUI_UString.h>
@@ -224,10 +225,10 @@ namespace MWClass
         return ptr.getRefData().getCustomData()->asCreatureCustomData().mCreatureStats;
     }
 
-    bool Creature::evaluateHit(const MWWorld::Ptr& ptr, MWWorld::Ptr& victim, osg::Vec3f& hitPosition) const
+    bool Creature::evaluateHit(const MWWorld::Ptr& ptr, MWWorld::Ptr& victim, Misc::Vec3f& hitPosition) const
     {
         victim = MWWorld::Ptr();
-        hitPosition = osg::Vec3f();
+        hitPosition = Misc::Vec3f();
 
         // Get the weapon used (if hand-to-hand, weapon = inv.end())
         MWWorld::Ptr weapon;
@@ -242,7 +243,7 @@ namespace MWClass
         MWBase::World* world = MWBase::Environment::get().getWorld();
 
         const float dist = MWMechanics::getMeleeWeaponReach(ptr, weapon);
-        const std::pair<MWWorld::Ptr, osg::Vec3f> result = MWMechanics::getHitContact(ptr, dist);
+        const std::pair<MWWorld::Ptr, Misc::Vec3f> result = MWMechanics::getHitContact(ptr, dist);
         if (result.first.isEmpty()) // Didn't hit anything
             return true;
 
@@ -256,7 +257,7 @@ namespace MWClass
     }
 
     void Creature::hit(const MWWorld::Ptr& ptr, float attackStrength, float attackWindUp, int type,
-        const MWWorld::Ptr& victim, const osg::Vec3f& hitPosition, bool success) const
+        const MWWorld::Ptr& victim, const Misc::Vec3f& hitPosition, bool success) const
     {
         MWMechanics::CreatureStats& stats = getCreatureStats(ptr);
 
@@ -681,7 +682,7 @@ namespace MWClass
             MWBase::World* world = MWBase::Environment::get().getWorld();
             if (world->isFlying(ptr))
                 return -1;
-            osg::Vec3f pos(ptr.getRefData().getPosition().asVec3());
+            Misc::Vec3f pos(ptr.getRefData().getPosition().asVec3());
             if (world->isUnderwater(ptr.getCell(), pos) || world->isWalkingOnWater(ptr))
                 return ESM::SoundGenerator::SwimLeft;
             if (world->isOnGround(ptr))
@@ -693,7 +694,7 @@ namespace MWClass
             MWBase::World* world = MWBase::Environment::get().getWorld();
             if (world->isFlying(ptr))
                 return -1;
-            osg::Vec3f pos(ptr.getRefData().getPosition().asVec3());
+            Misc::Vec3f pos(ptr.getRefData().getPosition().asVec3());
             if (world->isUnderwater(ptr.getCell(), pos) || world->isWalkingOnWater(ptr))
                 return ESM::SoundGenerator::SwimRight;
             if (world->isOnGround(ptr))
@@ -847,7 +848,7 @@ namespace MWClass
         return ref->mBase->mAiData.mFight;
     }
 
-    void Creature::adjustScale(const MWWorld::ConstPtr& ptr, osg::Vec3f& scale, bool /* rendering */) const
+    void Creature::adjustScale(const MWWorld::ConstPtr& ptr, Misc::Vec3f& scale, bool /* rendering */) const
     {
         const MWWorld::LiveCellRef<ESM::Creature>* ref = ptr.get<ESM::Creature>();
         scale *= ref->mBase->mScale;

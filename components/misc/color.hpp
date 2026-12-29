@@ -1,15 +1,15 @@
 #ifndef COMPONENTS_MISC_COLOR
 #define COMPONENTS_MISC_COLOR
 
+#include <components/misc/vector.hpp>
 #include <string>
 
-#include <osg/Vec4>
 
 namespace Misc
 {
     class Color
     {
-        explicit Color(osg::Vec4&& value)
+        explicit Color(Misc::Vec4f&& value)
             : mValue(value)
         {
         }
@@ -27,16 +27,22 @@ namespace Misc
 
         static Color fromHex(std::string_view hex);
         static Color fromRGB(unsigned int value);
-        static Color fromVec(osg::Vec4f value);
+        static Color fromVec(Misc::Vec4f value);
 
         std::string toHex() const;
-        unsigned int toRGBA() const { return mValue.asRGBA(); }
-        osg::Vec4f toVec() const { return mValue; }
+        unsigned int toRGBA() const
+        {
+            unsigned packed = 0;
+            for (int i = 0; i < 4; ++i)
+                packed |= static_cast<unsigned>(std::clamp(mValue[i] * 255.f, 0.f, 255.f)) << (8 * i);
+            return packed;
+        }
+        Misc::Vec4f toVec() const { return mValue; }
 
         friend bool operator==(const Color& l, const Color& r);
 
     private:
-        osg::Vec4 mValue;
+        Misc::Vec4f mValue;
     };
 }
 

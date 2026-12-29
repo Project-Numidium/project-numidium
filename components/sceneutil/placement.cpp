@@ -1,4 +1,5 @@
 #include "placement.hpp"
+#include <components/misc/bounds.hpp>
 
 #include <components/render/hierarchy.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -100,16 +101,16 @@ namespace SceneUtil
         std::erase(mChildren, child);
     }
 
-    osg::BoundingBox Placement::bounds(unsigned mask) const
+    Misc::Boundsf Placement::bounds(unsigned mask) const
     {
-        osg::BoundingBox box;
+        Misc::Boundsf box;
         walk(*this, mask, glm::dmat4(1.), [&](const auto& model, const auto& world) {
             for (int i = 0; i < 8; ++i)
             {
                 const auto& a = model.mMin;
                 const auto& b = model.mMax;
                 const auto p = world * glm::dvec4(i & 1 ? b.x : a.x, i & 2 ? b.y : a.y, i & 4 ? b.z : a.z, 1.);
-                box.expandBy(osg::Vec3f(static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)));
+                box.expandBy(Misc::Vec3f(static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)));
             }
         });
         return box;

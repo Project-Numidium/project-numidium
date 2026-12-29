@@ -1,4 +1,5 @@
 #include "hud.hpp"
+#include <components/misc/vector.hpp>
 
 #include <MyGUI_ImageBox.h>
 #include <MyGUI_InputManager.h>
@@ -144,7 +145,7 @@ namespace MWGui
 
         if (mIsDrowning)
         {
-            mDrowningFlashTheta += dt * osg::PIf * 2;
+            mDrowningFlashTheta += dt * std::numbers::pi_v<float> * 2;
 
             float intensity = (cos(mDrowningFlashTheta) + 2.0f) / 3.0f;
 

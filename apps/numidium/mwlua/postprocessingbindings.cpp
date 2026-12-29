@@ -1,4 +1,5 @@
 #include "postprocessingbindings.hpp"
+#include <components/misc/vector.hpp>
 
 #include "MyGUI_LanguageManager.h"
 
@@ -51,7 +52,6 @@ namespace MWLua
         } mQueuedAction = Action_None;
     };
 
-    // Lua vectors are glm; shader uniforms are still osg.
     template <class T>
     struct UniformType
     {
@@ -60,17 +60,17 @@ namespace MWLua
     template <>
     struct UniformType<glm::vec2>
     {
-        using Type = osg::Vec2f;
+        using Type = Misc::Vec2f;
     };
     template <>
     struct UniformType<glm::vec3>
     {
-        using Type = osg::Vec3f;
+        using Type = Misc::Vec3f;
     };
     template <>
     struct UniformType<glm::vec4>
     {
-        using Type = osg::Vec4f;
+        using Type = Misc::Vec4f;
     };
 
     template <class T>
@@ -79,7 +79,7 @@ namespace MWLua
         if constexpr (std::is_same_v<T, typename UniformType<T>::Type>)
             return value;
         else
-            return Misc::Convert::toOsg(value);
+            return Misc::Convert::fromGlm(value);
     }
 
     namespace

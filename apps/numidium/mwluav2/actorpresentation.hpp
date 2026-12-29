@@ -1,6 +1,7 @@
 #ifndef NUMIDIUM_MWLUAV2_ACTORPRESENTATION_HPP
 #define NUMIDIUM_MWLUAV2_ACTORPRESENTATION_HPP
 
+#include <components/misc/vector.hpp>
 #include <optional>
 
 #include "../mwrender/animationpriority.hpp"
@@ -50,8 +51,8 @@ namespace LuaV2
         std::string mLookTarget;
         std::string mGaze;
         std::string mStance;
-        osg::Vec3f mPosition;
-        osg::Vec3f mVelocity;
+        Misc::Vec3f mPosition;
+        Misc::Vec3f mVelocity;
         float mYaw = 0;
         float mTurn = 0;
         float mForward = 0;

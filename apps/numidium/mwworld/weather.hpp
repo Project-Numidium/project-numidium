@@ -1,6 +1,7 @@
 #ifndef GAME_MWWORLD_WEATHER_H
 #define GAME_MWWORLD_WEATHER_H
 
+#include <components/misc/vector.hpp>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -8,7 +9,6 @@
 #include <string_view>
 #include <vector>
 
-#include <osg/Vec4f>
 
 #include <components/esm/refid.hpp>
 #include <components/fallback/fallback.hpp>
@@ -144,7 +144,7 @@ namespace MWWorld
     public:
         static std::string_view getRecordType() { return "Weather"; }
 
-        static osg::Vec3f defaultDirection();
+        static Misc::Vec3f defaultDirection();
 
         ESM::RefId mId;
         std::string mName;
@@ -161,22 +161,22 @@ namespace MWWorld
         std::array<ESM::RefId, 4> mThunderSoundID;
 
         // Sky (atmosphere) color
-        TimeOfDayInterpolator<osg::Vec4f> mSkyColor;
+        TimeOfDayInterpolator<Misc::Vec4f> mSkyColor;
         // Fog color
-        TimeOfDayInterpolator<osg::Vec4f> mFogColor;
+        TimeOfDayInterpolator<Misc::Vec4f> mFogColor;
         // Ambient lighting color
-        TimeOfDayInterpolator<osg::Vec4f> mAmbientColor;
+        TimeOfDayInterpolator<Misc::Vec4f> mAmbientColor;
         // Sun (directional) lighting color
-        TimeOfDayInterpolator<osg::Vec4f> mSunColor;
+        TimeOfDayInterpolator<Misc::Vec4f> mSunColor;
 
         // Fog depth/density
         TimeOfDayInterpolator<float> mLandFogDepth;
 
         // Color modulation for the sun itself during sunset
-        osg::Vec4f mSunDiscSunsetColor;
+        Misc::Vec4f mSunDiscSunsetColor;
 
-        osg::Vec3f mStormDirection;
-        osg::Vec3f mStormParticleRotation;
+        Misc::Vec3f mStormDirection;
+        Misc::Vec3f mStormParticleRotation;
         int mScriptId;
 
         // Used by scripts to animate signs, etc based on the wind (GetWindSpeed)
@@ -314,8 +314,8 @@ namespace MWWorld
         ESM::RefId mCurrent;
         ESM::RefId mNext;
         float mBlend;
-        osg::Vec3f mDirection;
-        osg::Vec3f mNextDirection;
+        Misc::Vec3f mDirection;
+        Misc::Vec3f mNextDirection;
         bool mUseNextEffects;
         float mIntensity;
         float mCloudBlend;

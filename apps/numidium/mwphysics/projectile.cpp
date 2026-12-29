@@ -1,6 +1,6 @@
 #include <algorithm>
+#include <components/misc/vector.hpp>
 #include <memory>
-
 
 #include <components/misc/convert.hpp>
 
@@ -12,7 +12,7 @@
 
 namespace MWPhysics
 {
-    Projectile::Projectile(const MWWorld::Ptr& caster, const osg::Vec3f& position, float radius,
+    Projectile::Projectile(const MWWorld::Ptr& caster, const Misc::Vec3f& position, float radius,
         PhysicsTaskScheduler* scheduler, PhysicsSystem* physicssystem)
         : CollisionOwner(MWWorld::Ptr(), position)
         , mRadius(radius)
@@ -50,9 +50,8 @@ namespace MWPhysics
         return mQueryPosition;
     }
 
-
     void Projectile::hitPlacement(
-        std::uint32_t placement, const osg::Vec3f& point, const osg::Vec3f& normal, bool water)
+        std::uint32_t placement, const Misc::Vec3f& point, const Misc::Vec3f& normal, bool water)
     {
         std::scoped_lock lock(mMutex);
         if (!mActive.load(std::memory_order_relaxed))

@@ -17,10 +17,8 @@
 #include <yaml-cpp/yaml.h>
 
 // resource
-#include <components/sceneutil/textureimage.hpp>
 #include <components/debug/debuglog.hpp>
 #include <components/misc/constants.hpp>
-#include <components/misc/convert.hpp>
 #include <components/misc/osguservalues.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/algorithm.hpp>
@@ -28,7 +26,9 @@
 #include <components/nif/parent.hpp>
 #include <components/resource/bgsmfilemanager.hpp>
 #include <components/resource/imagemanager.hpp>
-#include <components/serialization/osgyaml.hpp>
+#include <components/sceneutil/editorconvert.hpp>
+#include <components/sceneutil/textureimage.hpp>
+#include <components/serialization/vectoryaml.hpp>
 
 // particle
 #include <osgParticle/BoxPlacer>
@@ -1612,7 +1612,7 @@ namespace NifOsg
                     if (fullPrec)
                         vertices.emplace_back(elem.mVertex.x(), elem.mVertex.y(), elem.mVertex.z());
                     else
-                        vertices.push_back(Misc::Convert::makeOsgVec3f(elem.mHalfVertex.data()));
+                        vertices.push_back(Misc::Convert::makeVec3f(elem.mHalfVertex.data()));
                 }
                 if (hasNormals)
                     normals.emplace_back(normbyteToFloat(elem.mNormal[0]), normbyteToFloat(elem.mNormal[1]),

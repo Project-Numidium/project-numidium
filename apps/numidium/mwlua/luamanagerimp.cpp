@@ -1,6 +1,8 @@
 #include "luamanagerimp.hpp"
-#include "nativefunction.hpp"
 #include "../mwluav2/classes/services/playercontrolservice.hpp"
+#include "nativefunction.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 
 #include <cassert>
 #include <chrono>
@@ -688,7 +690,7 @@ namespace MWLua
     }
 
     void LuaManager::magicProjectileHit(ESM::RefId spellId, const MWWorld::Ptr& caster, ESM::RefNum item,
-        const MWWorld::Ptr& victim, const osg::Vec3f& position, const osg::Vec3f& normal)
+        const MWWorld::Ptr& victim, const Misc::Vec3f& position, const Misc::Vec3f& normal)
     {
         mLua.protectedStackCall([&](lua_State* lua) {
             lua_newtable(lua);
@@ -738,16 +740,16 @@ namespace MWLua
         mEngineEvents.addToQueue(EngineEvents::OnUseItem{ getId(actor), getId(object), force });
     }
 
-    void LuaManager::objectDropped(
-        const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const osg::Vec3f& position, const osg::Quat& rotation)
+    void LuaManager::objectDropped(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const Misc::Vec3f& position,
+        const Misc::Rotation& rotation)
     {
         MWBase::Environment::get().getWorldModel()->registerPtr(object);
         mEngineEvents.addToQueue(EngineEvents::OnDropped{ getId(object), getId(actor), Misc::Convert::toGlm(position),
             LuaUtil::asTransform(Misc::Convert::toGlm(rotation)) });
     }
 
-    void LuaManager::objectPlaced(
-        const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const osg::Vec3f& position, const osg::Quat& rotation)
+    void LuaManager::objectPlaced(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const Misc::Vec3f& position,
+        const Misc::Rotation& rotation)
     {
         MWBase::Environment::get().getWorldModel()->registerPtr(object);
         mEngineEvents.addToQueue(EngineEvents::OnPlaced{ getId(object), getId(actor), Misc::Convert::toGlm(position),
@@ -830,7 +832,7 @@ namespace MWLua
 
     void LuaManager::onHit(const MWWorld::Ptr& attacker, const MWWorld::Ptr& victim, const MWWorld::Ptr& weapon,
         const MWWorld::Ptr& ammo, int attackType, float attackStrength, float attackWindUp, float damage, bool isHealth,
-        const osg::Vec3f& hitPos, bool successful, MWMechanics::DamageSourceType sourceType)
+        const Misc::Vec3f& hitPos, bool successful, MWMechanics::DamageSourceType sourceType)
     {
         mLua.protectedStackCall([&](lua_State* lua) {
             lua_newtable(lua);

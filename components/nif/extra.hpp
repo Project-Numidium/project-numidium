@@ -3,6 +3,7 @@
 
 #include "base.hpp"
 #include "node.hpp"
+#include <components/misc/vector.hpp>
 
 namespace Nif
 {
@@ -37,7 +38,7 @@ namespace Nif
     using NiFloatExtraData = TypedExtra<float>;
     using NiIntegerExtraData = TypedExtra<uint32_t>;
     using NiStringExtraData = TypedExtra<std::string>;
-    using NiVectorExtraData = TypedExtra<osg::Vec4f>;
+    using NiVectorExtraData = TypedExtra<Misc::Vec4f>;
 
     using BSDistantObjectExtraData = TypedExtra<uint32_t>;
     using BSDistantObjectLargeRefExtraData = TypedExtra<bool>;
@@ -87,7 +88,7 @@ namespace Nif
 
     struct BSBound : public Extra
     {
-        osg::Vec3f mCenter, mExtents;
+        Misc::Vec3f mCenter, mExtents;
 
         void read(NIFStream* nif) override;
     };
@@ -96,7 +97,7 @@ namespace Nif
     {
         struct LegacyFurniturePosition
         {
-            osg::Vec3f mOffset;
+            Misc::Vec3f mOffset;
             uint16_t mOrientation;
             uint8_t mPositionRef;
             void read(NIFStream* nif);
@@ -104,7 +105,7 @@ namespace Nif
 
         struct FurniturePosition
         {
-            osg::Vec3f mOffset;
+            Misc::Vec3f mOffset;
             float mHeading;
             uint16_t mType;
             uint16_t mEntryPoint;
@@ -152,8 +153,8 @@ namespace Nif
     {
         struct Block
         {
-            std::vector<osg::Vec3f> mPoints;
-            std::vector<osg::Vec3f> mNormals;
+            std::vector<Misc::Vec3f> mPoints;
+            std::vector<Misc::Vec3f> mNormals;
 
             void read(NIFStream* nif);
         };

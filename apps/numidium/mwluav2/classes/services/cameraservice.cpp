@@ -1,5 +1,6 @@
 #include "cameraservice.hpp"
 #include "../camera.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/settings/values.hpp>
 
@@ -38,7 +39,7 @@ namespace LuaV2
         return 0;
     }
 
-    osg::Vec2f CameraService::look(osg::Vec2f delta, osg::Vec2f gyro)
+    Misc::Vec2f CameraService::look(Misc::Vec2f delta, Misc::Vec2f gyro)
     {
         mAngles.reset();
         mSampling = true;
@@ -61,7 +62,8 @@ namespace LuaV2
         // Content without an application camera controller retains native look sensitivity.
         const auto& input = Settings::input();
         const float scale = input.mCameraSensitivity / 256.f;
-        return gyro + osg::Vec2f(delta.x() * (input.mInvertXAxis ? -scale : scale),
-            delta.y() * (input.mInvertYAxis ? -scale : scale) * input.mCameraYMultiplier);
+        return gyro
+            + Misc::Vec2f(delta.x() * (input.mInvertXAxis ? -scale : scale),
+                delta.y() * (input.mInvertYAxis ? -scale : scale) * input.mCameraYMultiplier);
     }
 }

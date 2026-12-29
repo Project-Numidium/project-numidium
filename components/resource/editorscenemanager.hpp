@@ -32,6 +32,9 @@ namespace osg
 
 namespace Resource
 {
+    class ResourceSystem;
+    void releaseEditorResources(const ResourceSystem& resources, osg::State* state);
+
     class ImageManager;
     class NifFileManager;
     class BgsmFileManager;

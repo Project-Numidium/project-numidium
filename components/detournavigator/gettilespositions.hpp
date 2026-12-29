@@ -4,30 +4,24 @@
 #include "tilebounds.hpp"
 #include "tileposition.hpp"
 #include "tilespositionsrange.hpp"
-
-#include <osg/Vec3f>
-
-
-namespace osg
-{
-    class Vec2f;
-}
+#include <components/misc/vector.hpp>
+#include <glm/mat4x4.hpp>
 
 namespace DetourNavigator
 {
     struct RecastSettings;
 
     TilesPositionsRange makeTilesPositionsRange(
-        const osg::Vec2f& aabbMin, const osg::Vec2f& aabbMax, const RecastSettings& settings);
+        const Misc::Vec2f& aabbMin, const Misc::Vec2f& aabbMax, const RecastSettings& settings);
 
     TilesPositionsRange makeTilesPositionsRange(
-        const Physics::NavigationShape& shape, const osg::Matrixd& transform, const RecastSettings& settings);
+        const Physics::NavigationShape& shape, const glm::dmat4& transform, const RecastSettings& settings);
 
-    TilesPositionsRange makeTilesPositionsRange(const Physics::NavigationShape& shape, const osg::Matrixd& transform,
+    TilesPositionsRange makeTilesPositionsRange(const Physics::NavigationShape& shape, const glm::dmat4& transform,
         const TileBounds& bounds, const RecastSettings& settings);
 
     TilesPositionsRange makeTilesPositionsRange(
-        const int cellSize, const osg::Vec3f& shift, const RecastSettings& settings);
+        const int cellSize, const Misc::Vec3f& shift, const RecastSettings& settings);
 
     template <class Callback>
     inline void getTilesPositions(const TilesPositionsRange& range, Callback&& callback)

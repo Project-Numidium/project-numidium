@@ -38,8 +38,7 @@ namespace MWRender
             vsg::ref_ptr<vsg::Image> mImage;
             vsg::ref_ptr<vsg::DescriptorSet> mDescriptor;
             MyGUIPlatform::Sampling mSampling;
-            osg::ref_ptr<osg::Texture2D> mSource;
-            const osg::Image* mPixels = nullptr;
+            Render::UiTexturePtr mSource;
             std::weak_ptr<const std::vector<uint8_t>> mStreamPixels;
             unsigned mRevision = 0;
             size_t mLastFrame = 0;
@@ -67,10 +66,10 @@ namespace MWRender
             vsg::ref_ptr<vsg::DescriptorSetLayout> mSetLayout;
             std::map<Blend, vsg::ref_ptr<vsg::GraphicsPipeline>> mPipelines;
             std::map<std::pair<bool, bool>, vsg::ref_ptr<vsg::Sampler>> mSamplers;
-            std::array<std::unordered_map<const osg::Texture2D*, Texture>, 4> mTextures;
+            std::array<std::unordered_map<const Render::UiTexture*, Texture>, 4> mTextures;
             std::array<std::unordered_map<std::shared_ptr<const MyGUIPlatform::RgbaStream>, Texture>, 4> mStreams;
-            vsg::ref_ptr<vsg::GraphicsPipeline> mLinesPipeline;
-            uint32_t mLineCount = 0;
+            vsg::ref_ptr<vsg::GraphicsPipeline> mLinesPipeline, mTrianglesPipeline;
+            uint32_t mLineCount = 0, mTriangleCount = 0;
             VkDeviceSize mLineOffset = 0;
             vsg::mat4 mViewProjection;
             bool mLoggedLines = false;
@@ -138,23 +137,29 @@ namespace MWRender
                           VkPrimitiveTopology topology, vsg::ref_ptr<vsg::DepthStencilState> depthState) {
                           auto assembly = vsg::InputAssemblyState::create();
                           assembly->topology = topology;
+                          auto blend = vsg::ColorBlendState::create();
+                          blend->configureAttachments(true);
+                          depthState->depthWriteEnable = false;
                           vsg::GraphicsPipelineStates states{ vertices, assembly, raster, depthState,
-                              vsg::MultisampleState::create(), vsg::ColorBlendState::create(),
-                              vsg::ViewportState::create(0, 0, 1, 1),
+                              vsg::MultisampleState::create(), blend, vsg::ViewportState::create(0, 0, 1, 1),
                               vsg::DynamicState::create(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR) };
                           auto pipeline = vsg::GraphicsPipeline::create(mLayout, shaders, states);
                           pipeline->compile(*mContext);
                           return pipeline;
                       };
                 auto lines = vsg::VertexInputState::create();
-                lines->vertexBindingDescriptions = { { 0, sizeof(vsg::vec3), VK_VERTEX_INPUT_RATE_VERTEX } };
-                lines->vertexAttributeDescriptions = { { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0 } };
+                lines->vertexBindingDescriptions = { { 0, sizeof(Render::DebugVertex), VK_VERTEX_INPUT_RATE_VERTEX } };
+                lines->vertexAttributeDescriptions = { { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0 },
+                    { 1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Render::DebugVertex, mColor) } };
+                const vsg::ShaderStages debugStages{ vsg::ShaderStage::create(VK_SHADER_STAGE_VERTEX_BIT, "main",
+                                                         vsg::ShaderModule::SPIRV(
+                                                             std::begin(collision_vert), std::end(collision_vert))),
+                    vsg::ShaderStage::create(VK_SHADER_STAGE_FRAGMENT_BIT, "main",
+                        vsg::ShaderModule::SPIRV(std::begin(collision_frag), std::end(collision_frag))) };
+                mTrianglesPipeline = makePipeline(
+                    debugStages, lines, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, vsg::DepthStencilState::create());
                 mLinesPipeline = makePipeline(
-                    { vsg::ShaderStage::create(VK_SHADER_STAGE_VERTEX_BIT, "main",
-                          vsg::ShaderModule::SPIRV(std::begin(collision_vert), std::end(collision_vert))),
-                        vsg::ShaderStage::create(VK_SHADER_STAGE_FRAGMENT_BIT, "main",
-                            vsg::ShaderModule::SPIRV(std::begin(collision_frag), std::end(collision_frag))) },
-                    lines, VK_PRIMITIVE_TOPOLOGY_LINE_LIST, vsg::DepthStencilState::create());
+                    debugStages, lines, VK_PRIMITIVE_TOPOLOGY_LINE_LIST, vsg::DepthStencilState::create());
             }
 
             void allocate(Texture& target, uint32_t w, uint32_t h, VkFormat format)
@@ -168,11 +173,8 @@ namespace MWRender
                 image->mipLevels = image->arrayLayers = 1;
                 image->usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
                 auto view = vsg::createImageView(mContext->device.get(), image, VK_IMAGE_ASPECT_COLOR_BIT);
-                const auto repeats = [&](osg::Texture::WrapParameter axis) {
-                    return target.mSource && target.mSource->getWrap(axis) == osg::Texture::REPEAT;
-                };
-                const bool wrapS = target.mSampling.mRepeatS || repeats(osg::Texture::WRAP_S);
-                const bool wrapT = target.mSampling.mRepeatT || repeats(osg::Texture::WRAP_T);
+                const bool wrapS = target.mSampling.mRepeatS;
+                const bool wrapT = target.mSampling.mRepeatT;
                 auto& sampler = mSamplers[{ wrapS, wrapT }];
                 if (!sampler)
                 {
@@ -239,9 +241,9 @@ namespace MWRender
                 if (target.mLastFrame == mFrame)
                     return target;
                 target.mLastFrame = mFrame;
-                target.mSource = source;
-                const auto* image = source->getImage();
-                if (!image || !image->data())
+                target.mSource = batch.mTexture;
+                const auto& image = source->mImage;
+                if (!image)
                 {
                     if (auto view = mPreviews.find(source))
                     {
@@ -256,28 +258,19 @@ namespace MWRender
                             target.mDescriptor->compile(*mContext);
                         }
                     }
-                    else if (source->getTextureWidth() && source->getTextureHeight() && !target.mDescriptor
-                        && !target.mRevision++)
-                        Log(Debug::Warning) << "Unregistered VSG UI target " << source->getName() << " "
-                                            << source->getTextureWidth() << "x" << source->getTextureHeight();
+                    else if (source->mWidth && source->mHeight && !target.mDescriptor && !target.mRevision++)
+                        Log(Debug::Warning)
+                            << "Unregistered VSG UI target " << source->mWidth << "x" << source->mHeight;
                     return target;
                 }
-                const bool dynamic = source->getDataVariance() == osg::Object::DYNAMIC;
-                if (!dynamic && target.mPixels == image && target.mRevision == image->getModifiedCount())
+                if (target.mDescriptor)
                     return target;
-                target.mPixels = image;
-                target.mRevision = image->getModifiedCount();
-                const auto w = static_cast<uint32_t>(image->s());
-                const auto h = static_cast<uint32_t>(image->t());
+                const auto w = image->mWidth;
+                const auto h = image->mHeight;
                 if (!w || !h)
                     return mWhite;
-                if (image->getPixelFormat() == GL_RGBA && image->getDataType() == GL_UNSIGNED_BYTE
-                    && image->getRowStepInBytes() == w * 4)
-                {
-                    std::memcpy(stage(target, w, h), image->data(), size_t(w) * h * 4);
-                    if (dynamic && !std::exchange(mLoggedVideo, true))
-                        Log(Debug::Verbose) << "VSG UI dynamic image: " << w << "x" << h;
-                }
+                if (image->mFormat == Render::TextureFormat::RGBA8 && image->mPixels.size() >= size_t(w) * h * 4)
+                    std::memcpy(stage(target, w, h), image->mPixels.data(), size_t(w) * h * 4);
                 else
                 {
                     auto pixels = copyVsgPixels(*image);
@@ -317,18 +310,26 @@ namespace MWRender
                 mBytes.resize(bytes);
                 if (!mWhite.mImage)
                     std::memset(stage(mWhite, 1, 1), 255, 4);
-                mLineCount = 0;
-                if (scene && !scene->lines().empty())
+                mLineCount = mTriangleCount = 0;
+                if (scene && (!scene->debugGeometry().mLines.empty() || !scene->debugGeometry().mTriangles.empty()))
                 {
-                    const auto lines = scene->lines();
-                    mLineCount = static_cast<uint32_t>(lines.size());
+                    const auto& geometry = scene->debugGeometry();
+                    mLineCount = static_cast<uint32_t>(geometry.mLines.size());
+                    mTriangleCount = static_cast<uint32_t>(geometry.mTriangles.size());
                     mLineOffset = mBytes.size();
-                    mBytes.resize(mLineOffset + lines.size_bytes());
-                    std::memcpy(mBytes.data() + mLineOffset, lines.data(), lines.size_bytes());
+                    const auto append = [&](std::span<const Render::DebugVertex> vertices) {
+                        if (vertices.empty())
+                            return;
+                        const auto start = mBytes.size();
+                        mBytes.resize(start + vertices.size_bytes());
+                        std::memcpy(mBytes.data() + start, vertices.data(), vertices.size_bytes());
+                    };
+                    append(geometry.mTriangles);
+                    append(geometry.mLines);
                     const auto camera = scene->camera();
                     mViewProjection
                         = vsg::mat4(camera->projectionMatrix->transform() * camera->viewMatrix->transform());
-                    if (!std::exchange(mLoggedLines, true))
+                    if (mLineCount && !std::exchange(mLoggedLines, true))
                         Log(Debug::Verbose) << "VSG collision edges: " << mLineCount / 2;
                 }
                 uint32_t first = 0;
@@ -409,7 +410,7 @@ namespace MWRender
 
             void draw(vsg::CommandBuffer& cmd) const
             {
-                if (!mLineCount && mDraws.empty())
+                if (!mTriangleCount && !mLineCount && mDraws.empty())
                     return;
                 const auto layout = mLayout->vk(cmd.deviceID);
                 const auto buffer = mBuffer->vk(cmd.deviceID);
@@ -421,13 +422,21 @@ namespace MWRender
                 vkCmdSetScissor(cmd.vk(), 0, 1, &scissor);
                 vkCmdBindVertexBuffers(cmd.vk(), 0, 1, &buffer, &offset);
                 vkCmdPushConstants(cmd.vk(), layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(mSrgb), &mSrgb);
-                if (mLineCount)
+                if (mLineCount || mTriangleCount)
                 {
-                    vkCmdBindPipeline(cmd.vk(), VK_PIPELINE_BIND_POINT_GRAPHICS, mLinesPipeline->vk(0));
                     vkCmdPushConstants(
                         cmd.vk(), layout, VK_SHADER_STAGE_VERTEX_BIT, 16, sizeof(mViewProjection), &mViewProjection);
                     vkCmdBindVertexBuffers(cmd.vk(), 0, 1, &buffer, &mLineOffset);
-                    vkCmdDraw(cmd.vk(), mLineCount, 1, 0, 0);
+                    if (mTriangleCount)
+                    {
+                        vkCmdBindPipeline(cmd.vk(), VK_PIPELINE_BIND_POINT_GRAPHICS, mTrianglesPipeline->vk(0));
+                        vkCmdDraw(cmd.vk(), mTriangleCount, 1, 0, 0);
+                    }
+                    if (mLineCount)
+                    {
+                        vkCmdBindPipeline(cmd.vk(), VK_PIPELINE_BIND_POINT_GRAPHICS, mLinesPipeline->vk(0));
+                        vkCmdDraw(cmd.vk(), mLineCount, 1, mTriangleCount, 0);
+                    }
                     vkCmdBindVertexBuffers(cmd.vk(), 0, 1, &buffer, &offset);
                 }
                 VkPipeline bound = VK_NULL_HANDLE;

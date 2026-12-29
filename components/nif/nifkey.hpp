@@ -3,6 +3,7 @@
 #ifndef NUMIDIUM_COMPONENTS_NIF_NIFKEY_HPP
 #define NUMIDIUM_COMPONENTS_NIF_NIFKEY_HPP
 
+#include <components/misc/vector.hpp>
 #include <utility>
 #include <vector>
 
@@ -225,8 +226,8 @@ namespace Nif
     }
 
     using FloatKeyMap = KeyMapT<float, &NIFStream::get<float>>;
-    using Vector3KeyMap = KeyMapT<osg::Vec3f, &NIFStream::get<osg::Vec3f>>;
-    using Vector4KeyMap = KeyMapT<osg::Vec4f, &NIFStream::get<osg::Vec4f>>;
+    using Vector3KeyMap = KeyMapT<Misc::Vec3f, &NIFStream::get<Misc::Vec3f>>;
+    using Vector4KeyMap = KeyMapT<Misc::Vec4f, &NIFStream::get<Misc::Vec4f>>;
     using QuaternionKeyMap = KeyMapT<glm::dquat, &NIFStream::get<glm::dquat>>;
     using BoolKeyMap = KeyMapT<bool, &NIFStream::get<bool>>;
 

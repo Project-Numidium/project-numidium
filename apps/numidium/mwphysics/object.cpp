@@ -1,5 +1,7 @@
 #include "object.hpp"
 #include "mtphysics.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 #include <memory>
 
 #include <components/debug/debuglog.hpp>
@@ -9,9 +11,9 @@
 
 namespace MWPhysics
 {
-    Object::Object(const MWWorld::Ptr& ptr, std::shared_ptr<ObjectShape> shapeInstance,
-        osg::Quat rotation, int collisionType, PhysicsTaskScheduler* scheduler)
-        : CollisionOwner(ptr, osg::Vec3f())
+    Object::Object(const MWWorld::Ptr& ptr, std::shared_ptr<ObjectShape> shapeInstance, Misc::Rotation rotation,
+        int collisionType, PhysicsTaskScheduler* scheduler)
+        : CollisionOwner(ptr, Misc::Vec3f())
         , mShapeInstance(std::move(shapeInstance))
         , mSolid(true)
         , mScale(ptr.getCellRef().getScale(), ptr.getCellRef().getScale(), ptr.getCellRef().getScale())
@@ -45,10 +47,10 @@ namespace MWPhysics
         return ObjectShape::navigation(mShapeInstance);
     }
 
-    osg::Matrixd Object::navigationPose() const
+    glm::dmat4 Object::navigationPose() const
     {
         std::lock_guard lock(mPositionMutex);
-        return osg::Matrixd::rotate(mRotation) * osg::Matrixd::translate(mPosition);
+        return mRotation.pose(mPosition);
     }
 
     bool Object::hasPhysicalCollision() const
@@ -58,25 +60,26 @@ namespace MWPhysics
 
     float Object::lowestPoint() const
     {
-        return static_cast<float>(mShapeInstance->bounds(Misc::Convert::toGlmDouble(navigationPose())).zMin());
+        return static_cast<float>(mShapeInstance->bounds(navigationPose()).zMin());
     }
 
-    std::pair<osg::Vec3f, osg::Vec3f> Object::doorConnectionPoints(float distance) const
+    std::pair<Misc::Vec3f, Misc::Vec3f> Object::doorConnectionPoints(float distance) const
     {
         const auto bounds = mShapeInstance->bounds(glm::dmat4(1.0));
-        const auto offset = bounds.xMax() - bounds.xMin() < bounds.yMax() - bounds.yMin()
-            ? osg::Vec3d(distance, 0, 0) : osg::Vec3d(0, distance, 0);
-        const auto closed = osg::Matrixd::rotate(Misc::Convert::makeOsgQuat(getPtr().getCellRef().getPosition()))
-            * osg::Matrixd::translate(navigationPose().getTrans());
-        return { (bounds.center() + offset) * closed, (bounds.center() - offset) * closed };
+        const auto offset = bounds.xMax() - bounds.xMin() < bounds.yMax() - bounds.yMin() ? Misc::Vec3d(distance, 0, 0)
+                                                                                          : Misc::Vec3d(0, distance, 0);
+        const auto closed = Misc::Convert::makeRotation(getPtr().getCellRef().getPosition());
+        const auto center = bounds.center();
+        std::lock_guard lock(mPositionMutex);
+        return { closed * (center + offset) + mPosition, closed * (center - offset) + mPosition };
     }
 
-    bool Object::intersectsLocalBounds(const osg::Vec3f& from, const osg::Vec3f& to) const
+    bool Object::intersectsLocalBounds(const Misc::Vec3f& from, const Misc::Vec3f& to) const
     {
-        const auto inverse = osg::Matrixd::inverse(navigationPose());
+        const auto inverse = glm::inverse(navigationPose());
         const auto bounds = mShapeInstance->bounds(glm::dmat4(1.0));
-        const auto start = osg::Vec3d(from) * inverse;
-        const auto delta = osg::Vec3d(to) * inverse - start;
+        const auto start = glm::dvec3(inverse * glm::dvec4(from.x(), from.y(), from.z(), 1));
+        const auto delta = glm::dvec3(inverse * glm::dvec4(to.x(), to.y(), to.z(), 1)) - start;
         double enter = 0;
         double leave = 1;
         for (int i = 0; i < 3; ++i)
@@ -102,7 +105,7 @@ namespace MWPhysics
         mScaleUpdatePending = true;
     }
 
-    void Object::setRotation(osg::Quat quat)
+    void Object::setRotation(Misc::Rotation quat)
     {
         std::unique_lock<std::mutex> lock(mPositionMutex);
         mRotation = quat;
@@ -157,7 +160,7 @@ namespace MWPhysics
         bool result = false;
         for (const auto& [recordIndex, shapeIndex] : mShapeInstance->mGeometry->mAnimatedShapes)
         {
-            std::optional<osg::Matrixf> nodeTransform = getNodeTransform(mPtr, recordIndex);
+            std::optional<glm::mat4> nodeTransform = getNodeTransform(mPtr, recordIndex);
             if (!nodeTransform)
             {
                 Log(Debug::Warning) << "Warning: animateCollisionShapes can't find node " << recordIndex << " for "
@@ -168,10 +171,15 @@ namespace MWPhysics
                 return false;
             }
 
-            osg::Matrixf matrix = *nodeTransform;
-            matrix.orthoNormalize(matrix);
-            result |= mShapeInstance->animate(shapeIndex, matrix, nodeTransform->getScale());
-
+            glm::mat4 matrix = *nodeTransform;
+            Misc::Vec3f scale;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                scale[axis] = glm::length(glm::vec3(matrix[axis]));
+                if (scale[axis] > 0)
+                    matrix[axis] /= scale[axis];
+            }
+            result |= mShapeInstance->animate(shapeIndex, matrix, scale);
         }
         return result;
     }

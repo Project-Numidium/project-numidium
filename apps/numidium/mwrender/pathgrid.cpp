@@ -1,15 +1,12 @@
 #include "pathgrid.hpp"
+#include <components/misc/vector.hpp>
 
 #include <cassert>
 
-#include <osg/Geometry>
-#include <osg/Group>
-#include <osg/PositionAttitudeTransform>
 
 #include <components/debug/debuglog.hpp>
 #include <components/esm3/loadpgrd.hpp>
 #include <components/misc/coordinateconverter.hpp>
-#include <components/sceneutil/pathgridutil.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/world.hpp" // these includes can be removed once the static-hack is gone
@@ -23,11 +20,9 @@
 namespace MWRender
 {
 
-    Pathgrid::Pathgrid(osg::ref_ptr<osg::Group> root)
+    Pathgrid::Pathgrid(std::shared_ptr<Render::DebugOverlay> root)
         : mPathgridEnabled(false)
-        , mRootNode(std::move(root))
-        , mPathGridRoot(nullptr)
-        , mInteriorPathgridNode(nullptr)
+        , mOverlay(std::move(root))
     {
     }
 
@@ -77,11 +72,6 @@ namespace MWRender
         mPathgridEnabled = !mPathgridEnabled;
         if (mPathgridEnabled)
         {
-            // add path grid meshes to already loaded cells
-            mPathGridRoot = new osg::Group;
-            mPathGridRoot->setNodeMask(Mask_Debug);
-            mRootNode->addChild(mPathGridRoot);
-
             for (const MWWorld::CellStore* cell : mActiveCells)
             {
                 enableCellPathgrid(cell);
@@ -95,11 +85,6 @@ namespace MWRender
                 disableCellPathgrid(cell);
             }
 
-            if (mPathGridRoot)
-            {
-                mRootNode->removeChild(mPathGridRoot);
-                mPathGridRoot = nullptr;
-            }
         }
     }
 
@@ -111,50 +96,29 @@ namespace MWRender
         if (!pathgrid)
             return;
 
-        osg::Vec3f cellPathGridPos(0, 0, 0);
+        Misc::Vec3f cellPathGridPos(0, 0, 0);
         Misc::makeCoordinateConverter(*store->getCell()).toWorld(cellPathGridPos);
 
-        osg::ref_ptr<osg::PositionAttitudeTransform> cellPathGrid = new osg::PositionAttitudeTransform;
-        cellPathGrid->setPosition(cellPathGridPos);
-
-        osg::ref_ptr<osg::Geometry> geometry = SceneUtil::createPathgridGeometry(*pathgrid);
-
-        cellPathGrid->addChild(geometry);
-
-        mPathGridRoot->addChild(cellPathGrid);
-
-        if (store->getCell()->isExterior())
+        auto batch = std::make_shared<Render::DebugGeometry>();
+        std::vector<Render::DebugVertex> points;
+        for (const auto& point : pathgrid->mPoints)
         {
-            mExteriorPathgridNodes[std::make_pair(store->getCell()->getGridX(), store->getCell()->getGridY())]
-                = cellPathGrid;
+            const glm::vec3 pos(
+                cellPathGridPos.x() + point.mX, cellPathGridPos.y() + point.mY, cellPathGridPos.z() + point.mZ + 10.f);
+            points.push_back({ pos, { 1.f, .35f, .1f, 1.f } });
+            batch->marker(points.back(), 10.f);
         }
-        else
-        {
-            assert(mInteriorPathgridNode == nullptr);
-            mInteriorPathgridNode = cellPathGrid;
-        }
+        for (const auto& edge : pathgrid->mEdges)
+            if (edge.mV0 < points.size() && edge.mV1 < points.size())
+                batch->line(points[edge.mV0], points[edge.mV1]);
+        disableCellPathgrid(store);
+        mOverlay->insert(batch);
+        mCells.emplace(store, std::move(batch));
     }
 
     void Pathgrid::disableCellPathgrid(const MWWorld::CellStore* store)
     {
-        if (store->getCell()->isExterior())
-        {
-            ExteriorPathgridNodes::iterator it = mExteriorPathgridNodes.find(
-                std::make_pair(store->getCell()->getGridX(), store->getCell()->getGridY()));
-            if (it != mExteriorPathgridNodes.end())
-            {
-                mPathGridRoot->removeChild(it->second);
-                mExteriorPathgridNodes.erase(it);
-            }
-        }
-        else
-        {
-            if (mInteriorPathgridNode)
-            {
-                mPathGridRoot->removeChild(mInteriorPathgridNode);
-                mInteriorPathgridNode = nullptr;
-            }
-        }
+        if (auto node = mCells.extract(store); !node.empty())
+            mOverlay->erase(node.mapped());
     }
-
 }

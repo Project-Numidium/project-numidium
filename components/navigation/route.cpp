@@ -1,4 +1,5 @@
 #include "route.hpp"
+#include <components/misc/vector.hpp>
 
 #include "pathgrid.hpp"
 
@@ -14,7 +15,7 @@ namespace
 {
     // Chooses a reachable end pathgrid point.  start is assumed reachable.
     std::pair<size_t, bool> getClosestReachablePoint(
-        const ESM::Pathgrid* grid, const Navigation::PathgridGraph* graph, const osg::Vec3f& pos, size_t start)
+        const ESM::Pathgrid* grid, const Navigation::PathgridGraph* graph, const Misc::Vec3f& pos, size_t start)
     {
         assert(grid && !grid->mPoints.empty());
 
@@ -53,27 +54,27 @@ namespace
         return { closestReachableIndex, closestReachableIndex == closestIndex };
     }
 
-    float sqrDistance(const osg::Vec2f& lhs, const osg::Vec2f& rhs)
+    float sqrDistance(const Misc::Vec2f& lhs, const Misc::Vec2f& rhs)
     {
         return (lhs - rhs).length2();
     }
 
-    float sqrDistanceIgnoreZ(const osg::Vec3f& lhs, const osg::Vec3f& rhs)
+    float sqrDistanceIgnoreZ(const Misc::Vec3f& lhs, const Misc::Vec3f& rhs)
     {
-        return sqrDistance(osg::Vec2f(lhs.x(), lhs.y()), osg::Vec2f(rhs.x(), rhs.y()));
+        return sqrDistance(Misc::Vec2f(lhs.x(), lhs.y()), Misc::Vec2f(rhs.x(), rhs.y()));
     }
 
     // Returns true if turn in `p2` is less than 10 degrees and all the 3 points are almost on one line.
-    bool isAlmostStraight(const osg::Vec3f& p1, const osg::Vec3f& p2, const osg::Vec3f& p3, float pointTolerance)
+    bool isAlmostStraight(const Misc::Vec3f& p1, const Misc::Vec3f& p2, const Misc::Vec3f& p3, float pointTolerance)
     {
-        osg::Vec3f v1 = p1 - p2;
-        osg::Vec3f v3 = p3 - p2;
+        Misc::Vec3f v1 = p1 - p2;
+        Misc::Vec3f v3 = p3 - p2;
         v1.z() = v3.z() = 0;
         float dotProduct = v1.x() * v3.x() + v1.y() * v3.y();
         float crossProduct = v1.x() * v3.y() - v1.y() * v3.x();
 
         // Check that the angle between v1 and v3 is less or equal than 5 degrees.
-        static const float cos175 = std::cos(osg::PIf * (175.f / 180));
+        static const float cos175 = std::cos(std::numbers::pi_v<float> * (175.f / 180));
         bool checkAngle = dotProduct <= cos175 * v1.length() * v3.length();
 
         // Check that distance from p2 to the line (p1, p3) is less or equal than `pointTolerance`.
@@ -121,7 +122,7 @@ namespace Navigation
      *    j = @.x in local coordinates (i.e. within the cell)
      *    k = @.x in world coordinates
      */
-    void buildPathgridRoute(const osg::Vec3f& startPoint, const osg::Vec3f& endPoint,
+    void buildPathgridRoute(const Misc::Vec3f& startPoint, const Misc::Vec3f& endPoint,
         const PathgridGraph& pathgridGraph, const Misc::CoordinateConverter& converter, const ClearPath& clear,
         std::back_insert_iterator<Route> out)
     {
@@ -140,10 +141,10 @@ namespace Navigation
         //       outside an area enclosed by walls, but there is a pathgrid
         //       point right behind the wall that is closer than any pathgrid
         //       point outside the wall
-        osg::Vec3f startPointInLocalCoords(converter.toLocalVec3(startPoint));
+        Misc::Vec3f startPointInLocalCoords(converter.toLocalVec3(startPoint));
         const size_t startNode = Misc::getClosestPoint(*pathgrid, startPointInLocalCoords);
 
-        osg::Vec3f endPointInLocalCoords(converter.toLocalVec3(endPoint));
+        Misc::Vec3f endPointInLocalCoords(converter.toLocalVec3(endPoint));
         std::pair<size_t, bool> endNode
             = getClosestReachablePoint(pathgrid, &pathgridGraph, endPointInLocalCoords, startNode);
 
@@ -167,7 +168,7 @@ namespace Navigation
         {
             ESM::Pathgrid::Point temp(pathgrid->mPoints[startNode]);
             converter.toWorld(temp);
-            *out++ = Misc::Convert::makeOsgVec3f(temp);
+            *out++ = Misc::Convert::makeVec3f(temp);
         }
         else
         {
@@ -178,18 +179,18 @@ namespace Navigation
             if (path.size() > 1)
             {
                 ESM::Pathgrid::Point secondNode = *(++path.begin());
-                osg::Vec3f firstNodeVec3f = Misc::Convert::makeOsgVec3f(pathgrid->mPoints[startNode]);
-                osg::Vec3f secondNodeVec3f = Misc::Convert::makeOsgVec3f(secondNode);
-                osg::Vec3f toSecondNodeVec3f = secondNodeVec3f - firstNodeVec3f;
-                osg::Vec3f toStartPointVec3f = startPointInLocalCoords - firstNodeVec3f;
+                Misc::Vec3f firstNodeVec3f = Misc::Convert::makeVec3f(pathgrid->mPoints[startNode]);
+                Misc::Vec3f secondNodeVec3f = Misc::Convert::makeVec3f(secondNode);
+                Misc::Vec3f toSecondNodeVec3f = secondNodeVec3f - firstNodeVec3f;
+                Misc::Vec3f toStartPointVec3f = startPointInLocalCoords - firstNodeVec3f;
                 if (toSecondNodeVec3f * toStartPointVec3f > 0)
                 {
                     ESM::Pathgrid::Point temp(secondNode);
                     converter.toWorld(temp);
                     // Add Z offset since path node can overlap with other objects.
-                    const osg::Vec3f zOffset(0.f, 0.f, 16.f);
-                    const osg::Vec3f from = startPoint + zOffset;
-                    const osg::Vec3f to = Misc::Convert::makeOsgVec3f(temp) + zOffset;
+                    const Misc::Vec3f zOffset(0.f, 0.f, 16.f);
+                    const Misc::Vec3f from = startPoint + zOffset;
+                    const Misc::Vec3f to = Misc::Convert::makeVec3f(temp) + zOffset;
                     if (clear(from, to))
                         path.pop_front();
                 }
@@ -198,7 +199,7 @@ namespace Navigation
             // convert supplied path to world coordinates
             std::transform(path.begin(), path.end(), out, [&](ESM::Pathgrid::Point& point) {
                 converter.toWorld(point);
-                return Misc::Convert::makeOsgVec3f(point);
+                return Misc::Convert::makeVec3f(point);
             });
         }
 
@@ -218,7 +219,7 @@ namespace Navigation
             *out++ = endPoint;
     }
 
-    void updateRoute(Route& path, const osg::Vec3f& position, float pointTolerance, float destinationTolerance,
+    void updateRoute(Route& path, const Misc::Vec3f& position, float pointTolerance, float destinationTolerance,
         UpdateOptions options, const ClearPath& isValidShortcut)
     {
         if (path.empty())

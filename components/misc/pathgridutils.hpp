@@ -2,10 +2,10 @@
 #define NUMIDIUM_COMPONENTS_MISC_PATHGRIDUTILS_H
 
 #include "convert.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/esm3/loadpgrd.hpp>
 
-#include <osg/Vec3f>
 
 #include <stdexcept>
 
@@ -15,9 +15,9 @@ namespace Misc
     // Caller needs to be careful for very short distances (i.e. less than 1)
     // or when accumuating the results i.e. (a + b)^2 != a^2 + b^2
     //
-    inline float distanceSquared(const ESM::Pathgrid::Point& point, const osg::Vec3f& pos)
+    inline float distanceSquared(const ESM::Pathgrid::Point& point, const Misc::Vec3f& pos)
     {
-        return (Misc::Convert::makeOsgVec3f(point) - pos).length2();
+        return (Misc::Convert::makeVec3f(point) - pos).length2();
     }
 
     // Return the closest pathgrid point index from the specified position
@@ -26,7 +26,7 @@ namespace Misc
     //
     // NOTE: pos is expected to be in local coordinates, as is grid->mPoints
     //
-    inline std::size_t getClosestPoint(const ESM::Pathgrid& grid, const osg::Vec3f& pos)
+    inline std::size_t getClosestPoint(const ESM::Pathgrid& grid, const Misc::Vec3f& pos)
     {
         if (grid.mPoints.empty())
             throw std::invalid_argument("Pathgrid has no points");

@@ -2,8 +2,7 @@
 #define NUMIDIUM_COMPONENTS_DETOURNAVIGATOR_AGENTBOUNDS_H
 
 #include "collisionshapetype.hpp"
-
-#include <osg/Vec3f>
+#include <components/misc/vector.hpp>
 
 #include <tuple>
 
@@ -12,7 +11,7 @@ namespace DetourNavigator
     struct AgentBounds
     {
         CollisionShapeType mShapeType;
-        osg::Vec3f mHalfExtents;
+        Misc::Vec3f mHalfExtents;
     };
 
     inline auto tie(const AgentBounds& value)

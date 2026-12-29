@@ -1,4 +1,7 @@
 #include "geometry.hpp"
+#include <components/misc/convert.hpp>
+#include <components/misc/vector.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <components/detournavigator/recastmeshobject.hpp>
 #include <components/misc/convert.hpp>
@@ -13,13 +16,13 @@ namespace
 
     struct DetourNavigatorRecastMeshObjectTest : Test
     {
-        GeometryFixture mBoxShapeImpl{ osg::Vec3d(1, 2, 3) };
+        GeometryFixture mBoxShapeImpl{ Misc::Vec3d(1, 2, 3) };
         const ObjectTransform mObjectTransform{ ESM::Position{ { 1, 2, 3 }, { 1, 2, 3 } }, 0.5f };
         CollisionShape mBoxShape{ mBoxShapeImpl.view(), mObjectTransform };
         GeometryFixture mCompoundShapeImpl{};
         CollisionShape mCompoundShape{ mCompoundShapeImpl.view(), mObjectTransform };
-        osg::Matrixd mTransform{ osg::Matrixd::rotate(Misc::Convert::makeOsgQuat(mObjectTransform.mPosition))
-            * osg::Matrixd::translate(1, 2, 3) };
+        glm::dmat4 mTransform{ glm::translate(glm::dmat4(1), glm::dvec3(1, 2, 3))
+            * glm::mat4_cast(Misc::Convert::makeRotation(mObjectTransform.mPosition).value()) };
 
         DetourNavigatorRecastMeshObjectTest() { mCompoundShapeImpl.add(mTransform, mBoxShapeImpl); }
     };
@@ -40,7 +43,7 @@ namespace
     TEST_F(DetourNavigatorRecastMeshObjectTest, update_with_different_transform_should_return_true)
     {
         RecastMeshObject object(mBoxShape, mTransform, AreaType_ground);
-        EXPECT_TRUE(object.update(osg::Matrixd::identity(), AreaType_ground));
+        EXPECT_TRUE(object.update(glm::dmat4(1.), AreaType_ground));
     }
 
     TEST_F(DetourNavigatorRecastMeshObjectTest, update_with_different_flags_should_return_true)
@@ -60,14 +63,14 @@ namespace
         update_for_compound_shape_with_same_transform_and_changed_child_transform_should_return_true)
     {
         RecastMeshObject object(mCompoundShape, mTransform, AreaType_ground);
-        mCompoundShapeImpl.mSource->mChildren.at(0).mTransform = (osg::Matrixd::identity());
+        mCompoundShapeImpl.mSource->mChildren.at(0).mTransform = (glm::dmat4(1.));
         EXPECT_TRUE(object.update(mTransform, AreaType_ground));
     }
 
     TEST_F(DetourNavigatorRecastMeshObjectTest, repeated_update_for_compound_shape_without_changes_should_return_false)
     {
         RecastMeshObject object(mCompoundShape, mTransform, AreaType_ground);
-        mCompoundShapeImpl.mSource->mChildren.at(0).mTransform = (osg::Matrixd::identity());
+        mCompoundShapeImpl.mSource->mChildren.at(0).mTransform = (glm::dmat4(1.));
         object.update(mTransform, AreaType_ground);
         EXPECT_FALSE(object.update(mTransform, AreaType_ground));
     }
@@ -75,7 +78,7 @@ namespace
     TEST_F(DetourNavigatorRecastMeshObjectTest, update_for_changed_local_scaling_should_return_true)
     {
         RecastMeshObject object(mBoxShape, mTransform, AreaType_ground);
-        mBoxShapeImpl.setScale(osg::Vec3d(2, 2, 2));
+        mBoxShapeImpl.setScale(Misc::Vec3d(2, 2, 2));
         EXPECT_TRUE(object.update(mTransform, AreaType_ground));
     }
 }

@@ -6,6 +6,7 @@
 #include <array>
 #include <cassert>
 #include <cerrno>
+#include <components/misc/vector.hpp>
 #include <format>
 #include <istream>
 #include <stdexcept>
@@ -22,8 +23,6 @@
 
 #include <components/misc/boundingsphere.hpp>
 #include <glm/gtc/quaternion.hpp>
-#include <osg/Vec3f>
-#include <osg/Vec4f>
 
 #include "niftypes.hpp"
 
@@ -213,13 +212,13 @@ namespace Nif
     }
 
     template <>
-    void NIFStream::read<osg::Vec2f>(osg::Vec2f& vec);
+    void NIFStream::read<Misc::Vec2f>(Misc::Vec2f& vec);
     template <>
-    void NIFStream::read<osg::Vec3f>(osg::Vec3f& vec);
+    void NIFStream::read<Misc::Vec3f>(Misc::Vec3f& vec);
     template <>
     void NIFStream::read<glm::vec3>(glm::vec3& vec);
     template <>
-    void NIFStream::read<osg::Vec4f>(osg::Vec4f& vec);
+    void NIFStream::read<Misc::Vec4f>(Misc::Vec4f& vec);
     template <>
     void NIFStream::read<glm::vec4>(glm::vec4& vec);
     template <>
@@ -238,13 +237,13 @@ namespace Nif
     void NIFStream::read<std::string>(std::string& str);
 
     template <>
-    void NIFStream::read<osg::Vec2f>(osg::Vec2f* dest, size_t size);
+    void NIFStream::read<Misc::Vec2f>(Misc::Vec2f* dest, size_t size);
     template <>
-    void NIFStream::read<osg::Vec3f>(osg::Vec3f* dest, size_t size);
+    void NIFStream::read<Misc::Vec3f>(Misc::Vec3f* dest, size_t size);
     template <>
     void NIFStream::read<glm::vec3>(glm::vec3* dest, size_t size);
     template <>
-    void NIFStream::read<osg::Vec4f>(osg::Vec4f* dest, size_t size);
+    void NIFStream::read<Misc::Vec4f>(Misc::Vec4f* dest, size_t size);
     template <>
     void NIFStream::read<glm::vec4>(glm::vec4* dest, size_t size);
     template <>

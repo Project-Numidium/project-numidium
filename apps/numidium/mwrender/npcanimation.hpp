@@ -4,6 +4,7 @@
 #include "actoranimation.hpp"
 #include "animation.hpp"
 #include "weaponanimation.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/vfs/pathutil.hpp>
 
@@ -68,7 +69,7 @@ namespace MWRender
         int mPartslots[ESM::PRT_Count]; // Each part slot is taken by clothing, armor, or is empty
         int mPartPriorities[ESM::PRT_Count];
 
-        osg::Vec3f mFirstPersonOffset;
+        Misc::Vec3f mFirstPersonOffset;
 
         std::shared_ptr<HeadAnimationTime> mHeadAnimationTime;
         std::shared_ptr<WeaponAnimationTime> mWeaponAnimationTime;
@@ -83,17 +84,17 @@ namespace MWRender
         NpcType getNpcType() const;
 
         PartHolderPtr insertBoundedPart(VFS::Path::NormalizedView model, std::string_view bonename,
-            std::string_view bonefilter, bool enchantedGlow, osg::Vec4f* glowColor, bool isLight);
+            std::string_view bonefilter, bool enchantedGlow, Misc::Vec4f* glowColor, bool isLight);
 
         void removeIndividualPart(ESM::PartReferenceType type);
         void reserveIndividualPart(ESM::PartReferenceType type, int group, int priority);
 
         bool addOrReplaceIndividualPart(ESM::PartReferenceType type, int group, int priority,
-            VFS::Path::NormalizedView mesh, bool enchantedGlow = false, osg::Vec4f* glowColor = nullptr,
+            VFS::Path::NormalizedView mesh, bool enchantedGlow = false, Misc::Vec4f* glowColor = nullptr,
             bool isLight = false);
         void removePartGroup(int group);
         void addPartGroup(int group, int priority, const std::vector<ESM::PartReference>& parts,
-            bool enchantedGlow = false, osg::Vec4f* glowColor = nullptr);
+            bool enchantedGlow = false, Misc::Vec4f* glowColor = nullptr);
 
         std::shared_ptr<RotateController> mFirstPersonNeckController;
 
@@ -127,7 +128,7 @@ namespace MWRender
 
         void setWeaponGroup(const std::string& group, bool relativeDuration) override;
 
-        osg::Vec3f runAnimation(float timepassed) override;
+        Misc::Vec3f runAnimation(float timepassed) override;
 
         void updateFirstPersonPose();
 
@@ -168,7 +169,7 @@ namespace MWRender
         void setVampire(bool vampire) override;
 
         /// Set a translation offset (in object root space) to apply to meshes when in first person mode.
-        void setFirstPersonOffset(const osg::Vec3f& offset);
+        void setFirstPersonOffset(const Misc::Vec3f& offset);
 
         void updatePtr(const MWWorld::Ptr& updated) override;
 

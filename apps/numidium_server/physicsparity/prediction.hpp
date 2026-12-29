@@ -1,6 +1,7 @@
 #ifndef NUMIDIUM_SERVER_PHYSICSPARITY_PREDICTION_HPP
 #define NUMIDIUM_SERVER_PHYSICSPARITY_PREDICTION_HPP
 
+#include <components/misc/vector.hpp>
 #include <components/network/actorprotocol.hpp>
 #include <components/network/prediction.hpp>
 #include <components/network/sessionscripts.hpp>
@@ -15,7 +16,7 @@
 namespace PhysicsParity
 {
     template <class Setup>
-    osg::Vec3f verifyPrediction(Network::WorldSession world, int fps, unsigned latency, float forward, Setup setup)
+    Misc::Vec3f verifyPrediction(Network::WorldSession world, int fps, unsigned latency, float forward, Setup setup)
     {
         using namespace Network;
         const auto require = [](bool condition, const char* message) {
@@ -79,7 +80,7 @@ namespace PhysicsParity
                 }
             }
             const auto feet = node->mState.mPosition;
-            require((prediction.position() - osg::Vec3f(feet.mX, feet.mY, feet.mZ)).length() < 0.01f,
+            require((prediction.position() - Misc::Vec3f(feet.mX, feet.mY, feet.mZ)).length() < 0.01f,
                 "Prediction diverged after replaying a delayed snapshot");
         }
         require(sequence == 2 * physicsHz && jumps == 1 && prediction.grounded(), "Frame rate changed the tick count or jump");

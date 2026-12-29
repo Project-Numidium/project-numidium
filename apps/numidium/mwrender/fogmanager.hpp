@@ -1,7 +1,7 @@
 #ifndef NUMIDIUM_MWRENDER_FOGMANAGER_H
 #define NUMIDIUM_MWRENDER_FOGMANAGER_H
 
-#include <osg/Vec4f>
+#include <components/misc/vector.hpp>
 
 namespace MWWorld
 {
@@ -17,9 +17,9 @@ namespace MWRender
 
         void configure(float viewDistance, const MWWorld::Cell& cell);
         void configure(float viewDistance, float fogDepth, float underwaterFog, float dlFactor, float dlOffset,
-            const osg::Vec4f& color);
+            const Misc::Vec4f& color);
 
-        osg::Vec4f getFogColor(bool isUnderwater) const;
+        Misc::Vec4f getFogColor(bool isUnderwater) const;
         float getFogStart(bool isUnderwater) const;
         float getFogEnd(bool isUnderwater) const;
 
@@ -28,8 +28,8 @@ namespace MWRender
         float mLandFogEnd;
         float mUnderwaterFogStart;
         float mUnderwaterFogEnd;
-        osg::Vec4f mFogColor;
-        osg::Vec4f mUnderwaterColor;
+        Misc::Vec4f mFogColor;
+        Misc::Vec4f mUnderwaterColor;
         float mUnderwaterWeight;
         float mUnderwaterIndoorFog;
     };

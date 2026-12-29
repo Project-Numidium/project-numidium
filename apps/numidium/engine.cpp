@@ -1,5 +1,6 @@
 #include "engine.hpp"
 #include <MyGUI_VertexData.h>
+#include <components/misc/vector.hpp>
 #include <components/myguiplatform/uibatch.hpp>
 #include <components/sceneutil/frameloop.hpp>
 #include <components/sceneutil/screencapture.hpp>
@@ -18,7 +19,6 @@
 #include <future>
 #include <system_error>
 
-#include <osg/Version>
 #include <png.h>
 #include <numbers>
 
@@ -742,9 +742,9 @@ void NUMIDIUM::Engine::prepareEngine()
     inputWrapper->setInputObserver([this](const SDL_Event& event) { mClient->ui().observeInput(event); });
     mInputManager = std::make_unique<MWInput::InputManager>(mWindow, std::move(inputWrapper), takeScreenshot,
         keybinderUser, keybinderUserExists, userGameControllerdb, gameControllerdb);
-    mInputManager->setLookHandler([this](osg::Vec2f delta, osg::Vec2f gyro) {
+    mInputManager->setLookHandler([this](Misc::Vec2f delta, Misc::Vec2f gyro) {
         if (mClient->network().blocksLook())
-            return osg::Vec2f();
+            return Misc::Vec2f();
         return mClient->camera().look(delta, gyro);
     });
     mClient->ui().initializeInput(mWindow);
@@ -919,7 +919,6 @@ void NUMIDIUM::Engine::go()
 {
     assert(!mContentFiles.empty());
 
-    Log(Debug::Info) << "OSG version: " << osgGetVersion();
     const int sdlVersion = SDL_GetVersion();
     Log(Debug::Info) << "SDL version: " << SDL_VERSIONNUM_MAJOR(sdlVersion) << "." << SDL_VERSIONNUM_MINOR(sdlVersion)
                      << "." << SDL_VERSIONNUM_MICRO(sdlVersion);

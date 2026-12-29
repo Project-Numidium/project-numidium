@@ -5,8 +5,8 @@
 #include <osg/Group>
 #include <osg/MatrixTransform>
 
-#include <components/misc/convert.hpp>
 #include <components/resource/editorscenemanager.hpp>
+#include <components/sceneutil/editorconvert.hpp>
 #include <components/sceneutil/skeleton.hpp>
 
 #include "templateref.hpp"

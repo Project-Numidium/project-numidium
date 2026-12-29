@@ -8,7 +8,6 @@
 #include "keyframemanager.hpp"
 #include "niffilemanager.hpp"
 #include "scenemanager.hpp"
-#include "sceneresource.hpp"
 #include "sptfilemanager.hpp"
 
 namespace Resource
@@ -128,13 +127,4 @@ namespace Resource
              it != mResourceManagers.end(); ++it)
             (*it)->reportStats(frameNumber, stats);
     }
-
-    void ResourceSystem::releaseGLObjects(osg::State* state)
-    {
-        for (std::vector<BaseResourceManager*>::const_iterator it = mResourceManagers.begin();
-             it != mResourceManagers.end(); ++it)
-            if (auto* cache = dynamic_cast<SceneResource*>(*it))
-                cache->releaseGLObjects(state);
-    }
-
 }

@@ -25,7 +25,7 @@ namespace MWGui
 
 namespace MyGUIPlatform
 {
-    class OSGTexture;
+    class GuiTexture;
 }
 
 namespace LuaV2
@@ -131,7 +131,7 @@ namespace LuaV2
         MyGUI::Widget* mWidget = nullptr;
         CursorHandle mCursor;
         MWGui::VideoWidget* mVideo = nullptr;
-        std::unique_ptr<MyGUIPlatform::OSGTexture> mImageOverride;
+        std::unique_ptr<MyGUIPlatform::GuiTexture> mImageOverride;
         ImageResource mImage;
         std::shared_ptr<MyGUI::ITexture> mDisplayedImage;
         std::string mName;

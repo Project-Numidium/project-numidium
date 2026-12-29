@@ -2,6 +2,7 @@
 #define NUMIDIUM_COMPONENTS_NIF_PROPERTY_HPP
 
 #include "base.hpp"
+#include <components/misc/vector.hpp>
 
 namespace Nif
 {
@@ -21,11 +22,11 @@ namespace Nif
             Maya = 2, // mOrigin * mRotation * Back * FromMaya * mOffset * mScale
         };
 
-        osg::Vec2f mOffset;
-        osg::Vec2f mScale;
+        Misc::Vec2f mOffset;
+        Misc::Vec2f mScale;
         float mRotation;
         Method mTransformMethod;
-        osg::Vec2f mOrigin;
+        Misc::Vec2f mOrigin;
 
         void read(NIFStream* nif);
     };
@@ -78,8 +79,8 @@ namespace Nif
         std::vector<Texture> mShaderTextures;
         std::vector<uint32_t> mShaderIds;
 
-        osg::Vec2f mEnvMapLumaBias;
-        osg::Vec4f mBumpMapMatrix;
+        Misc::Vec2f mEnvMapLumaBias;
+        Misc::Vec4f mBumpMapMatrix;
         float mParallaxOffset;
 
         void read(NIFStream* nif) override;
@@ -140,7 +141,7 @@ namespace Nif
         uint32_t mType{ 0u }, mShaderFlags1{ 0u }, mShaderFlags2{ 0u };
         float mEnvMapScale{ 0.f };
         std::vector<uint32_t> mShaderFlags1Hashes, mShaderFlags2Hashes;
-        osg::Vec2f mUVOffset, mUVScale;
+        Misc::Vec2f mUVOffset, mUVScale;
 
         void read(NIFStream* nif) override;
 
@@ -169,7 +170,7 @@ namespace Nif
         BSShaderTextureSetPtr mTextureSet;
         BSSPRefractionParams mRefraction;
         BSSPParallaxParams mParallax;
-        osg::Vec4f mEmissiveColor;
+        Misc::Vec4f mEmissiveColor;
 
         void read(NIFStream* nif) override;
         void post(Reader& nif) override;
@@ -178,7 +179,7 @@ namespace Nif
     struct BSShaderNoLightingProperty : BSShaderLightingProperty
     {
         std::string mFilename;
-        osg::Vec4f mFalloffParams;
+        Misc::Vec4f mFalloffParams;
 
         void read(NIFStream* nif) override;
     };
@@ -278,7 +279,7 @@ namespace Nif
     {
         float mInnerLayerThickness;
         float mRefractionScale;
-        osg::Vec2f mInnerLayerTextureScale;
+        Misc::Vec2f mInnerLayerTextureScale;
         float mEnvMapScale;
 
         void read(NIFStream* nif);
@@ -286,7 +287,7 @@ namespace Nif
 
     struct BSSPTranslucencyParams
     {
-        osg::Vec3f mSubsurfaceColor;
+        Misc::Vec3f mSubsurfaceColor;
         float mTransmissiveScale;
         float mTurbulence;
         bool mThickObject;
@@ -298,7 +299,7 @@ namespace Nif
     struct BSLightingShaderProperty : BSShaderProperty
     {
         BSShaderTextureSetPtr mTextureSet;
-        osg::Vec3f mEmissive;
+        Misc::Vec3f mEmissive;
         float mEmissiveMult{ 1.f };
         std::string mRootMaterial;
         uint32_t mClamp{ 3 };
@@ -306,7 +307,7 @@ namespace Nif
         float mRefractionStrength;
         float mGlossiness{ 80.f };
         float mSmoothness{ 1.f };
-        osg::Vec3f mSpecular;
+        Misc::Vec3f mSpecular;
         float mSpecStrength{ 1.f };
         std::array<float, 2> mLightingEffects;
         float mSubsurfaceRolloff;
@@ -323,17 +324,17 @@ namespace Nif
         bool mUseSSR;
         bool mWetnessUseSSR;
 
-        osg::Vec3f mSkinTintColor;
+        Misc::Vec3f mSkinTintColor;
         float mSkinTintAlpha{ 1.f };
-        osg::Vec3f mHairTintColor;
+        Misc::Vec3f mHairTintColor;
 
         BSSPParallaxParams mParallax;
         BSSPMLParallaxParams mMultiLayerParallax;
-        osg::Vec4f mSparkle;
+        Misc::Vec4f mSparkle;
 
         float mCubeMapScale;
-        osg::Vec3f mLeftEyeReflectionCenter;
-        osg::Vec3f mRightEyeReflectionCenter;
+        Misc::Vec3f mLeftEyeReflectionCenter;
+        Misc::Vec3f mRightEyeReflectionCenter;
 
         void read(NIFStream* nif) override;
         void post(Reader& nif) override;
@@ -351,9 +352,9 @@ namespace Nif
         uint8_t mClamp;
         uint8_t mLightingInfluence;
         uint8_t mEnvMapMinLOD;
-        osg::Vec4f mFalloffParams;
+        Misc::Vec4f mFalloffParams;
         float mRefractionPower;
-        osg::Vec4f mBaseColor;
+        Misc::Vec4f mBaseColor;
         float mBaseColorScale;
         float mFalloffDepth;
         std::string mGreyscaleTexture;
@@ -363,7 +364,7 @@ namespace Nif
         float mEnvMapScale;
         std::string mReflectanceTexture;
         std::string mLightingTexture;
-        osg::Vec3f mEmittanceColor;
+        Misc::Vec3f mEmittanceColor;
         std::string mEmitGradientTexture;
         BSSPLuminanceParams mLuminance;
 
@@ -480,7 +481,7 @@ namespace Nif
 
         uint16_t mFlags;
         float mFogDepth;
-        osg::Vec3f mColour;
+        Misc::Vec3f mColour;
 
         void read(NIFStream* nif) override;
 
@@ -492,10 +493,10 @@ namespace Nif
     struct NiMaterialProperty : NiProperty
     {
         uint16_t mFlags{ 0u };
-        osg::Vec3f mAmbient{ 1.f, 1.f, 1.f };
-        osg::Vec3f mDiffuse{ 1.f, 1.f, 1.f };
-        osg::Vec3f mSpecular;
-        osg::Vec3f mEmissive;
+        Misc::Vec3f mAmbient{ 1.f, 1.f, 1.f };
+        Misc::Vec3f mDiffuse{ 1.f, 1.f, 1.f };
+        Misc::Vec3f mSpecular;
+        Misc::Vec3f mEmissive;
         float mGlossiness{ 0.f };
         float mAlpha{ 0.f };
         float mEmissiveMult{ 1.f };

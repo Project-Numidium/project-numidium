@@ -1,6 +1,7 @@
 #include "water.hpp"
 #include <algorithm>
 #include <cmath>
+#include <components/misc/vector.hpp>
 #include <iomanip>
 #include <sstream>
 
@@ -81,7 +82,7 @@ namespace MWRender
         return mToggled;
     }
 
-    bool Water::isUnderwater(const osg::Vec3f& pos) const
+    bool Water::isUnderwater(const Misc::Vec3f& pos) const
     {
         return pos.z() < mTop && mToggled && mEnabled;
     }
@@ -101,7 +102,7 @@ namespace MWRender
         mSimulation->updateEmitterPtr(old, ptr);
     }
 
-    void Water::emitRipple(const osg::Vec3f& pos)
+    void Water::emitRipple(const Misc::Vec3f& pos)
     {
         mSimulation->emitRipple(pos);
     }

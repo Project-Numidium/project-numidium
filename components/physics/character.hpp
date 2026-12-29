@@ -2,10 +2,10 @@
 #define NUMIDIUM_COMPONENTS_PHYSICS_CHARACTER_HPP
 
 #include "types.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/misc/constants.hpp>
 
-#include <osg/Vec3f>
 
 #include <limits>
 
@@ -32,9 +32,9 @@ namespace Physics
 
     struct CharacterHit
     {
-        osg::Vec3f mEndPos;
-        osg::Vec3f mPlaneNormal{ 0, 0, 1 };
-        osg::Vec3f mHitPoint;
+        Misc::Vec3f mEndPos;
+        Misc::Vec3f mPlaneNormal{ 0, 0, 1 };
+        Misc::Vec3f mHitPoint;
         float mFraction = 1;
         bool mActor = false;
         bool mWater = false;
@@ -46,16 +46,16 @@ namespace Physics
     {
     public:
         virtual ~CharacterWorld() = default;
-        virtual CharacterHit sweep(const osg::Vec3f& from, const osg::Vec3f& to, bool shortTrace = false) const = 0;
+        virtual CharacterHit sweep(const Misc::Vec3f& from, const Misc::Vec3f& to, bool shortTrace = false) const = 0;
         // Solid environment only, excluding other actors and projectiles.
-        virtual void penetrations(const osg::Vec3f&, const PenetrationSink&) const {}
+        virtual void penetrations(const Misc::Vec3f&, const PenetrationSink&) const {}
         virtual void contact(const CharacterHit&) const {}
     };
 
     struct CharacterMotion
     {
-        osg::Vec3f mPosition; // feet
-        osg::Vec3f mInertia;
+        Misc::Vec3f mPosition; // feet
+        Misc::Vec3f mInertia;
         bool mIsOnGround = false;
         bool mIsOnSlope = false;
         bool mFlying = false;
@@ -68,15 +68,15 @@ namespace Physics
         BodyHandle mStandingOn{};
     };
 
-    bool isStepTransition(const CharacterWorld& world, const CharacterSettings& settings, const osg::Vec3f& from,
+    bool isStepTransition(const CharacterWorld& world, const CharacterSettings& settings, const Misc::Vec3f& from,
         const CharacterHit& support);
 
     void recoverCharacter(const CharacterWorld& world, const CharacterSettings& settings, CharacterMotion& actor,
-        RecoveryState& state, const osg::Vec3f& movement, float yaw, float pitch);
+        RecoveryState& state, const Misc::Vec3f& movement, float yaw, float pitch);
 
-    osg::Vec3f characterVelocity(CharacterMotion& actor, const osg::Vec3f& movement, float yaw, float pitch);
+    Misc::Vec3f characterVelocity(CharacterMotion& actor, const Misc::Vec3f& movement, float yaw, float pitch);
 
     void moveCharacter(const CharacterWorld& world, const CharacterSettings& settings, CharacterMotion& actor,
-        osg::Vec3f velocity, float time);
+        Misc::Vec3f velocity, float time);
 }
 #endif

@@ -1,13 +1,11 @@
 #ifndef COMPONENTS_TERRAIN_STORAGE_H
 #define COMPONENTS_TERRAIN_STORAGE_H
 
+#include <components/misc/vector.hpp>
 #include <vector>
 
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
-#include <osg/Vec2f>
-#include <osg/Vec3f>
-#include <osg/Vec4ub>
 
 #include <components/esm/exteriorcelllocation.hpp>
 #include <components/esm/refid.hpp>
@@ -34,7 +32,7 @@ namespace Terrain
         virtual bool hasData(ESM::ExteriorCellLocation cellLocation)
         {
             float dummy;
-            return getMinMaxHeights(1.f, osg::Vec2f(cellLocation.mX + 0.5f, cellLocation.mY + 0.5f),
+            return getMinMaxHeights(1.f, Misc::Vec2f(cellLocation.mX + 0.5f, cellLocation.mY + 0.5f),
                 cellLocation.mWorldspace, dummy, dummy);
         }
 
@@ -47,7 +45,7 @@ namespace Terrain
         /// @param max max height will be stored here
         /// @return true if there was data available for this terrain chunk
         virtual bool getMinMaxHeights(
-            float size, const osg::Vec2f& center, ESM::RefId worldspace, float& min, float& max)
+            float size, const Misc::Vec2f& center, ESM::RefId worldspace, float& min, float& max)
             = 0;
 
         /// Fill vertex buffers for a terrain chunk.
@@ -61,7 +59,7 @@ namespace Terrain
         /// @param positions buffer to write vertices
         /// @param normals buffer to write vertex normals
         /// @param colours buffer to write vertex colours
-        virtual void fillVertexBuffers(int lodLevel, float size, const osg::Vec2f& center, ESM::RefId worldspace,
+        virtual void fillVertexBuffers(int lodLevel, float size, const Misc::Vec2f& center, ESM::RefId worldspace,
             std::vector<glm::vec3>& positions, std::vector<glm::vec3>& normals, std::vector<glm::u8vec4>& colours)
             = 0;
 
@@ -74,11 +72,11 @@ namespace Terrain
         /// @param chunkCenter center of the chunk in cell units
         /// @param blendmaps created blendmaps will be written here
         /// @param layerList names of the layer textures used will be written here
-        virtual void getBlendmaps(float chunkSize, const osg::Vec2f& chunkCenter, ImageVector& blendmaps,
+        virtual void getBlendmaps(float chunkSize, const Misc::Vec2f& chunkCenter, ImageVector& blendmaps,
             std::vector<LayerInfo>& layerList, ESM::RefId worldspace)
             = 0;
 
-        virtual float getHeightAt(const osg::Vec3f& worldPos, ESM::RefId worldspace) = 0;
+        virtual float getHeightAt(const Misc::Vec3f& worldPos, ESM::RefId worldspace) = 0;
 
         /// Get the transformation factor for mapping cell units to world units.
         virtual float getCellWorldSize(ESM::RefId worldspace) = 0;

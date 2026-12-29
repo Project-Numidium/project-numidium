@@ -1,4 +1,5 @@
 #include "aiescort.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/esm/util.hpp>
 #include <components/esm3/aisequence.hpp>
@@ -68,8 +69,8 @@ namespace MWMechanics
         {
             if (follower.isEmpty())
                 return false;
-            const osg::Vec3f leaderPos = actor.getRefData().getPosition().asVec3();
-            const osg::Vec3f followerPos = follower.getRefData().getPosition().asVec3();
+            const Misc::Vec3f leaderPos = actor.getRefData().getPosition().asVec3();
+            const Misc::Vec3f followerPos = follower.getRefData().getPosition().asVec3();
             return (leaderPos - followerPos).length2() <= maxDist * maxDist;
         }
     }
@@ -96,7 +97,7 @@ namespace MWMechanics
         actor.getClass().getCreatureStats(actor).setDrawState(DrawState::Nothing);
         actor.getClass().getCreatureStats(actor).setMovementFlag(CreatureStats::Flag_Run, false);
 
-        const osg::Vec3f halfExtents = MWBase::Environment::get().getWorld()->getHalfExtents(actor);
+        const Misc::Vec3f halfExtents = MWBase::Environment::get().getWorld()->getHalfExtents(actor);
         const float maxHalfExtent = std::max(halfExtents.x(), std::max(halfExtents.y(), halfExtents.z()));
 
         if (isInEscortRange(getTarget(), actor, mMaxDist))
@@ -114,7 +115,7 @@ namespace MWMechanics
                 return true;
             }
 
-            const osg::Vec3f dest(mX, mY, mZ);
+            const Misc::Vec3f dest(mX, mY, mZ);
             if (pathTo(actor, dest, duration, characterController.getSupportedMovementDirections(), maxHalfExtent))
             {
                 mRemainingDuration = mDuration;

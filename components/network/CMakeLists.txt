@@ -41,7 +41,7 @@ add_library(numidium-network STATIC
     savecompatibility.hpp
     worldstore.hpp
 )
-target_link_libraries(numidium-network PRIVATE components OpenSSL::SSL OpenSSL::Crypto ${NUMIDIUM_NETWORK_BACKEND})
+target_link_libraries(numidium-network PUBLIC glm::glm PRIVATE components OpenSSL::SSL OpenSSL::Crypto ${NUMIDIUM_NETWORK_BACKEND})
 if(WIN32)
     target_link_libraries(numidium-network PRIVATE iphlpapi ws2_32)
 endif()

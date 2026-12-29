@@ -3,6 +3,7 @@
 
 #include "../mwworld/cellstore.hpp"
 #include "../mwworld/registeredclass.hpp"
+#include <components/misc/rotation.hpp>
 
 #include <MyGUI_TextIterator.h>
 
@@ -21,9 +22,9 @@ namespace MWClass
             MWRender::RenderingInterface& renderingInterface) const override;
         ///< Add reference into a cell for rendering
 
-        void insertObject(const MWWorld::Ptr& ptr, const std::string& model, const osg::Quat& rotation,
+        void insertObject(const MWWorld::Ptr& ptr, const std::string& model, const Misc::Rotation& rotation,
             MWPhysics::PhysicsSystem& physics) const override;
-        void insertObjectPhysics(const MWWorld::Ptr& ptr, const std::string& model, const osg::Quat& rotation,
+        void insertObjectPhysics(const MWWorld::Ptr& ptr, const std::string& model, const Misc::Rotation& rotation,
             MWPhysics::PhysicsSystem& physics) const override;
 
         std::string_view getName(const MWWorld::ConstPtr& ptr) const override;

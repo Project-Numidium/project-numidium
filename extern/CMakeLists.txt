@@ -23,7 +23,7 @@ if(NOT NUMIDIUM_USE_SYSTEM_MYGUI)
         else()
             set(BUILD_SHARED_LIBS ON)
         endif()
-        # Numidium supplies its own OpenSceneGraph renderer.
+        # Numidium supplies its own Vulkan UI renderer.
         set(MYGUI_RENDERSYSTEM 1)
         set(MYGUI_STATIC OFF)
         set(MYGUI_BUILD_DEMOS OFF)
@@ -63,14 +63,13 @@ include(assimp.cmake)
 numidium_add_assimp()
 set(NUMIDIUM_ASSIMP_NOTICE "${NUMIDIUM_ASSIMP_NOTICE}" PARENT_SCOPE)
 
-if(NOT NUMIDIUM_USE_SYSTEM_OSG)
+if(NUMIDIUM_EDITOR_GRAPH AND NOT NUMIDIUM_USE_SYSTEM_OSG)
 
     set(BUILD_OSG_APPLICATIONS OFF CACHE BOOL "")
     set(BUILD_OSG_DEPRECATED_SERIALIZERS OFF CACHE BOOL "")
     set(OSG_FIND_3RD_PARTY_DEPS OFF CACHE BOOL "")
 
     set(BUILD_OSG_PLUGINS_BY_DEFAULT OFF CACHE BOOL "")
-    set(BUILD_OSG_PLUGIN_OSG ${BUILD_COMPONENTS_TESTS} CACHE BOOL "OSG serialization for fixture comparisons")
 
     set(OSG_USE_FLOAT_MATRIX OFF CACHE BOOL "")
     set(OSG_USE_FLOAT_PLANE OFF CACHE BOOL "")
@@ -109,10 +108,7 @@ if(NOT NUMIDIUM_USE_SYSTEM_OSG)
         string(TOUPPER ${_name} _name_uc)
         set(${_name_uc}_LIBRARIES ${_name} PARENT_SCOPE)
     endforeach()
-    foreach(_name ${USED_OSG_PLUGINS})
-        string(TOUPPER ${_name} _name_uc)
-        set(${_name_uc}_LIBRARY ${_name} PARENT_SCOPE)
-    endforeach()
+
 endif()
 
 if(NOT NUMIDIUM_USE_SYSTEM_RECASTNAVIGATION)

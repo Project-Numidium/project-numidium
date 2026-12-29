@@ -119,7 +119,13 @@ configure_file ("${Numidium_SOURCE_DIR}/docs/mainpage.hpp.cmake" "${Numidium_BIN
 option(QT_STATIC "Link static build of Qt into the binaries" FALSE)
 
 
-option(NUMIDIUM_USE_SYSTEM_OSG "Use system provided OpenSceneGraph libraries" ON)
+# Only Construction Set views and their editor fixtures need the legacy graphics SDK.
+set(NUMIDIUM_EDITOR_GRAPH OFF)
+if(BUILD_OPENCS OR BUILD_OPENCS_TESTS)
+    set(NUMIDIUM_EDITOR_GRAPH ON)
+endif()
+
+option(NUMIDIUM_USE_SYSTEM_OSG "Use system OpenSceneGraph for the Construction Set" ON)
 if(NUMIDIUM_USE_SYSTEM_OSG)
     set(_osg_static_default OFF)
 else()
@@ -280,11 +286,6 @@ set(USED_OSG_COMPONENTS
 if (BUILD_OPENCS OR BUILD_OPENCS_TESTS)
     list(APPEND USED_OSG_COMPONENTS osgGA osgViewer)
 endif()
-set(USED_OSG_PLUGINS)
-if(BUILD_COMPONENTS_TESTS)
-    list(APPEND USED_OSG_COMPONENTS osgDB)
-    list(APPEND USED_OSG_PLUGINS osgdb_osg osgdb_serializers_osg)
-endif()
 
 option(NUMIDIUM_USE_SYSTEM_ICU "Use system ICU library instead of internal. If disabled, requires autotools" ON)
 if(NUMIDIUM_USE_SYSTEM_ICU)
@@ -396,41 +397,8 @@ if(NOT HAVE_STDINT_H)
     message(FATAL_ERROR "stdint.h was not found" )
 endif()
 
-if(NUMIDIUM_USE_SYSTEM_OSG)
+if(NUMIDIUM_EDITOR_GRAPH AND NUMIDIUM_USE_SYSTEM_OSG)
     find_package(OpenSceneGraph 3.6.5 REQUIRED ${USED_OSG_COMPONENTS})  # Bump to 3.6.6 when released
-
-    if(BUILD_COMPONENTS_TESTS AND OSG_STATIC)
-        find_package(OSGPlugins REQUIRED COMPONENTS ${USED_OSG_PLUGINS})
-
-        foreach(osgplugin ${USED_OSG_PLUGINS})
-            if(NOT TARGET ${osgplugin})
-                add_library(${osgplugin} STATIC IMPORTED)
-                string(TOUPPER ${osgplugin} pluginnameupper)
-                if (${pluginnameupper}_LIBRARY_RELEASE)
-                    set_property(TARGET ${osgplugin} APPEND PROPERTY
-                        IMPORTED_CONFIGURATIONS RELEASE
-                    )
-                    set_target_properties(${osgplugin} PROPERTIES
-                        IMPORTED_LOCATION_RELEASE "${${pluginnameupper}_LIBRARY_RELEASE}"
-                    )
-                endif()
-                if (${pluginnameupper}_LIBRARY_DEBUG)
-                    set_property(TARGET ${osgplugin} APPEND PROPERTY
-                        IMPORTED_CONFIGURATIONS DEBUG
-                    )
-                    set_target_properties(${osgplugin} PROPERTIES
-                        IMPORTED_LOCATION_DEBUG "${${pluginnameupper}_LIBRARY_DEBUG}"
-                    )
-                endif()
-            endif()
-        endforeach()
-    endif()
-endif()
-
-include_directories(BEFORE SYSTEM ${OPENSCENEGRAPH_INCLUDE_DIRS})
-
-if(OSG_STATIC)
-    add_compile_definitions(OSG_LIBRARY_STATIC)
 endif()
 
 set(BOOST_COMPONENTS iostreams program_options)

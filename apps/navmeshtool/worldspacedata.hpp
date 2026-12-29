@@ -4,6 +4,7 @@
 #include <components/detournavigator/settings.hpp>
 #include <components/detournavigator/tilecachedrecastmeshmanager.hpp>
 #include <components/esm3/loadland.hpp>
+#include <components/misc/bounds.hpp>
 #include <components/physics/navigationloader.hpp>
 
 #include <memory>
@@ -51,7 +52,7 @@ namespace NavMeshTool
     struct WorldspaceData
     {
         ESM::RefId mWorldspace;
-        osg::BoundingBoxd mAabb;
+        Misc::Boundsd mAabb;
         std::vector<DetourNavigator::TilePosition> mTiles;
         std::shared_ptr<TilesData> mTilesData;
 

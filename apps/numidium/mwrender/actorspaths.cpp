@@ -1,16 +1,12 @@
 #include "actorspaths.hpp"
+#include <components/misc/vector.hpp>
 
 #include "vismask.hpp"
 
 #include <components/detournavigator/settings.hpp>
 #include <components/sceneutil/agentpath.hpp>
-#include <components/sceneutil/detourdebugdraw.hpp>
 
-#include <osg/LineWidth>
-#include <osg/PositionAttitudeTransform>
-#include <osg/StateSet>
 
-#include <components/sceneutil/material.hpp>
 
 #include "../mwbase/world.hpp"
 
@@ -18,32 +14,9 @@
 
 namespace MWRender
 {
-    namespace
-    {
-        osg::ref_ptr<osg::StateSet> makeGroupStateSet()
-        {
-            osg::ref_ptr<SceneUtil::Material> material
-                = new SceneUtil::Material({ .mVertexColorMode = SceneUtil::VertexColorModes::AmbientAndDiffuse });
-
-            osg::ref_ptr<osg::StateSet> stateSet = new osg::StateSet;
-            stateSet->setAttribute(material);
-            return stateSet;
-        }
-
-        osg::ref_ptr<osg::StateSet> makeDebugDrawStateSet()
-        {
-            osg::ref_ptr<osg::StateSet> stateSet = new osg::StateSet;
-            stateSet->setAttributeAndModes(new osg::LineWidth());
-
-            return stateSet;
-        }
-    }
-
-    ActorsPaths::ActorsPaths(const osg::ref_ptr<osg::Group>& root, bool enabled)
-        : mRootNode(root)
+    ActorsPaths::ActorsPaths(std::shared_ptr<Render::DebugOverlay> root, bool enabled)
+        : mOverlay(root)
         , mEnabled(enabled)
-        , mGroupStateSet(makeGroupStateSet())
-        , mDebugDrawStateSet(makeDebugDrawStateSet())
     {
     }
 
@@ -63,8 +36,8 @@ namespace MWRender
         return mEnabled;
     }
 
-    void ActorsPaths::update(const MWWorld::ConstPtr& actor, const std::deque<osg::Vec3f>& path,
-        const DetourNavigator::AgentBounds& agentBounds, const osg::Vec3f& start, const osg::Vec3f& end,
+    void ActorsPaths::update(const MWWorld::ConstPtr& actor, const std::deque<Misc::Vec3f>& path,
+        const DetourNavigator::AgentBounds& agentBounds, const Misc::Vec3f& start, const Misc::Vec3f& end,
         const DetourNavigator::Settings& settings)
     {
         if (!mEnabled)
@@ -72,14 +45,12 @@ namespace MWRender
 
         const auto group = mGroups.find(actor.mRef);
         if (group != mGroups.end())
-            mRootNode->removeChild(group->second.mNode);
+            mOverlay->erase(group->second.mNode);
 
-        osg::ref_ptr<osg::Group> newGroup
-            = SceneUtil::createAgentPathGroup(path, agentBounds, start, end, settings.mRecast, mDebugDrawStateSet);
-        newGroup->setNodeMask(Mask_Debug);
-        newGroup->setStateSet(mGroupStateSet);
+        std::shared_ptr<const Render::DebugGeometry> newGroup
+            = SceneUtil::createAgentPathGroup(path, agentBounds, start, end, settings.mRecast);
 
-        mRootNode->addChild(newGroup);
+        mOverlay->insert(newGroup);
         mGroups.insert_or_assign(group, actor.mRef, Group{ actor.mCell, std::move(newGroup) });
     }
 
@@ -88,7 +59,7 @@ namespace MWRender
         const auto group = mGroups.find(actor.mRef);
         if (group != mGroups.end())
         {
-            mRootNode->removeChild(group->second.mNode);
+            mOverlay->erase(group->second.mNode);
             mGroups.erase(group);
         }
     }
@@ -99,7 +70,7 @@ namespace MWRender
         {
             if (it->second.mCell == store)
             {
-                mRootNode->removeChild(it->second.mNode);
+                mOverlay->erase(it->second.mNode);
                 it = mGroups.erase(it);
             }
             else
@@ -118,14 +89,14 @@ namespace MWRender
     void ActorsPaths::enable()
     {
         std::for_each(
-            mGroups.begin(), mGroups.end(), [&](const Groups::value_type& v) { mRootNode->addChild(v.second.mNode); });
+            mGroups.begin(), mGroups.end(), [&](const Groups::value_type& v) { mOverlay->insert(v.second.mNode); });
         mEnabled = true;
     }
 
     void ActorsPaths::disable()
     {
-        std::for_each(mGroups.begin(), mGroups.end(),
-            [&](const Groups::value_type& v) { mRootNode->removeChild(v.second.mNode); });
+        std::for_each(
+            mGroups.begin(), mGroups.end(), [&](const Groups::value_type& v) { mOverlay->erase(v.second.mNode); });
         mEnabled = false;
     }
 }

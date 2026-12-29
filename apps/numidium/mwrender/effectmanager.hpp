@@ -1,20 +1,15 @@
 #ifndef NUMIDIUM_MWRENDER_EFFECTMANAGER_H
 #define NUMIDIUM_MWRENDER_EFFECTMANAGER_H
 
+#include <components/misc/vector.hpp>
 #include <memory>
 #include <vector>
 
 #include <components/render/texture.hpp>
 #include <glm/vec3.hpp>
-#include <osg/Vec4f>
 
 #include <components/vfs/pathutil.hpp>
 
-namespace osg
-{
-    class Group;
-    class Vec3f;
-}
 
 namespace SceneUtil
 {
@@ -47,8 +42,8 @@ namespace MWRender
         EffectModel(Resource::ResourceSystem& resources, VFS::Path::NormalizedView path, std::string_view texture,
             bool spin, bool magic = true, bool ambient = true);
         void attach(std::string_view name, VFS::Path::NormalizedView path);
-        void glow(const osg::Vec4f& color);
-        void light(const osg::Vec4f& color, float radius);
+        void glow(const Misc::Vec4f& color);
+        void light(const Misc::Vec4f& color, float radius);
         void sample(double time, float clipTime);
         void advance(float dt);
         float duration() const;
@@ -67,7 +62,7 @@ namespace MWRender
 
         /// Add an effect. When it's finished playing, it will be removed automatically.
         void addEffect(VFS::Path::NormalizedView model, std::string_view textureOverride,
-            const osg::Vec3f& worldPosition, float scale, bool isMagicVFX = true, bool useAmbientLight = true,
+            const Misc::Vec3f& worldPosition, float scale, bool isMagicVFX = true, bool useAmbientLight = true,
             std::string_view effectId = {}, bool loop = false);
 
         void removeEffect(std::string_view effectId);

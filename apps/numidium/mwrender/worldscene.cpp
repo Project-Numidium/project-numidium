@@ -1,4 +1,5 @@
 #include "worldscene.hpp"
+#include <components/misc/vector.hpp>
 
 #include "../mwworld/cellstore.hpp"
 #include "../mwworld/class.hpp"
@@ -139,7 +140,7 @@ namespace MWRender
     }
 
     void WorldScene::update(const Render::CameraView& view, const Render::Perspective& projection,
-        const Render::Color& ambient, const Render::Color& sun, const osg::Vec4f& direction, const Render::Color& fog,
+        const Render::Color& ambient, const Render::Color& sun, const Misc::Vec4f& direction, const Render::Color& fog,
         float fogStart, float fogEnd, const std::shared_ptr<SceneUtil::Placement>& player, ExteriorFrame exterior,
         unsigned mask)
     {

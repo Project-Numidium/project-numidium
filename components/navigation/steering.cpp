@@ -1,4 +1,5 @@
 #include "steering.hpp"
+#include <components/misc/vector.hpp>
 
 #include <cmath>
 #include <iterator>
@@ -34,7 +35,7 @@ namespace Navigation
     {
         float limit = getAngularVelocity(speed) * duration;
         if (smooth)
-            limit *= std::min(std::abs(diff) / osg::PIf + 0.1f, 0.5f);
+            limit *= std::min(std::abs(diff) / std::numbers::pi_v<float> + 0.1f, 0.5f);
         return std::clamp(diff, -limit, limit);
     }
 
@@ -43,7 +44,7 @@ namespace Navigation
         return std::max(1.f, 2 * speed * duration + 1.2f * radius);
     }
 
-    osg::Vec2f smoothMovement(float angle, float distanceSquared)
+    Misc::Vec2f smoothMovement(float angle, float distanceSquared)
     {
         constexpr float turnDistance = 150;
         if (std::cos(angle) < -0.1f)
@@ -87,7 +88,7 @@ namespace Navigation
      *
      */
     void Obstacle::update(
-        const osg::Vec3f& position, const osg::Vec3f& destination, float speed, float duration, Directions directions)
+        const Misc::Vec3f& position, const Misc::Vec3f& destination, float speed, float duration, Directions directions)
     {
         if (mWalkState == WalkState::Initial)
         {
@@ -160,7 +161,7 @@ namespace Navigation
         }
     }
 
-    osg::Vec2f Obstacle::evasion() const
+    Misc::Vec2f Obstacle::evasion() const
     {
         const auto& direction = evadeDirections[mEvadeDirectionIndex];
         return { direction.mMovementX, direction.mMovementY };

@@ -1,4 +1,7 @@
 #include "localmap.hpp"
+#include <components/misc/bounds.hpp>
+#include <components/misc/rotation.hpp>
+#include <glm/trigonometric.hpp>
 
 #include "atlas.hpp"
 #include <format>
@@ -7,9 +10,6 @@
 
 #include <cstdint>
 
-#include <osg/Fog>
-#include <osg/PolygonMode>
-#include <osg/Texture2D>
 
 #include <components/debug/debuglog.hpp>
 #include <components/esm3/fogstate.hpp>
@@ -32,11 +32,11 @@ namespace
         return val * val;
     }
 
-    std::pair<int, int> divideIntoSegments(const osg::BoundingBox& bounds, int mapSize)
+    std::pair<int, int> divideIntoSegments(const Misc::Boundsf& bounds, int mapSize)
     {
-        osg::Vec2f min(bounds.xMin(), bounds.yMin());
-        osg::Vec2f max(bounds.xMax(), bounds.yMax());
-        osg::Vec2f length = max - min;
+        Misc::Vec2f min(bounds.xMin(), bounds.yMin());
+        Misc::Vec2f max(bounds.xMax(), bounds.yMax());
+        Misc::Vec2f length = max - min;
         const int segsX = static_cast<int>(std::ceil(length.x() / mapSize));
         const int segsY = static_cast<int>(std::ceil(length.y() / mapSize));
         return { segsX, segsY };
@@ -58,9 +58,10 @@ namespace MWRender
 
     LocalMap::~LocalMap() = default;
 
-    const osg::Vec2f LocalMap::rotatePoint(const osg::Vec2f& point, const osg::Vec2f& center, const float angle) const
+    const Misc::Vec2f LocalMap::rotatePoint(
+        const Misc::Vec2f& point, const Misc::Vec2f& center, const float angle) const
     {
-        return osg::Vec2f(
+        return Misc::Vec2f(
             std::cos(angle) * (point.x() - center.x()) - std::sin(angle) * (point.y() - center.y()) + center.x(),
             std::sin(angle) * (point.x() - center.x()) + std::cos(angle) * (point.y() - center.y()) + center.y());
     }
@@ -146,23 +147,17 @@ namespace MWRender
     }
 
     void LocalMap::setupRenderToTexture(
-        int segmentX, int segmentY, float left, float top, const osg::Vec3d& upVector, float zmin, float zmax)
+        int segmentX, int segmentY, float left, float top, const Misc::Vec3d& upVector, float zmin, float zmax)
     {
         MapSegment& segment = mInterior ? mInteriorSegments[std::make_pair(segmentX, segmentY)]
                                         : mExteriorSegments[std::make_pair(segmentX, segmentY)];
-        // Native views use a texture handle without an OSG camera or framebuffer.
         // The presenter converts conventional clip depth to its own depth range.
         const float half = mMapWorldSize * 0.5f;
-        osg::ref_ptr<MapView> view = new MapView;
-        view->mSize = mMapResolution;
+        auto view = std::make_shared<MapView>(mMapResolution);
         view->mProjection = glm::orthoRH_NO(-half, half, -half, half, 5.f, (zmax - zmin) + 10);
         view->mView = glm::lookAtRH(glm::dvec3(left, top, zmax + 5), glm::dvec3(left, top, zmin),
             glm::dvec3(upVector.x(), upVector.y(), upVector.z()));
-        segment.mMapTexture = new osg::Texture2D;
-        segment.mMapTexture->setTextureSize(mMapResolution, mMapResolution);
-        segment.mMapTexture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
-        segment.mMapTexture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
-        segment.mMapTexture->setUserData(view);
+        segment.mMapTexture = std::move(view);
     }
 
     void LocalMap::requestMap(const MWWorld::CellStore* cell)
@@ -205,22 +200,22 @@ namespace MWRender
             mInteriorSegments.clear();
     }
 
-    osg::ref_ptr<osg::Texture2D> LocalMap::getMapTexture(int x, int y)
+    Render::UiTexturePtr LocalMap::getMapTexture(int x, int y)
     {
         auto& segments(mInterior ? mInteriorSegments : mExteriorSegments);
         SegmentMap::iterator found = segments.find(std::make_pair(x, y));
         if (found == segments.end())
-            return osg::ref_ptr<osg::Texture2D>();
+            return Render::UiTexturePtr();
         else
             return found->second.mMapTexture;
     }
 
     std::unique_ptr<MyGUI::ITexture> LocalMap::makeMapGuiTexture(int x, int y)
     {
-        osg::ref_ptr<osg::Texture2D> texture = getMapTexture(x, y);
+        Render::UiTexturePtr texture = getMapTexture(x, y);
         if (!texture)
             return nullptr;
-        return std::make_unique<MyGUIPlatform::OSGTexture>(texture);
+        return std::make_unique<MyGUIPlatform::GuiTexture>(texture);
     }
 
     std::unique_ptr<MyGUI::ITexture> LocalMap::makeFogOfWarGuiTexture(int x, int y)
@@ -229,7 +224,7 @@ namespace MWRender
         SegmentMap::iterator found = segments.find(std::make_pair(x, y));
         if (found == segments.end() || !found->second.mFogOfWarTexture)
             return nullptr;
-        return std::make_unique<MyGUIPlatform::OSGTexture>(found->second.mFogOfWarTexture);
+        return std::make_unique<MyGUIPlatform::GuiTexture>(found->second.mFogOfWarTexture);
     }
 
     void LocalMap::requestExteriorMap(const MWWorld::CellStore* cell, MapSegment& segment)
@@ -247,7 +242,7 @@ namespace MWRender
         const float zmax = (bounds.valid() ? bounds.zMax() : 0.f) + mMapWorldSize;
 
         setupRenderToTexture(x, y, x * mMapWorldSize + mMapWorldSize / 2.f, y * mMapWorldSize + mMapWorldSize / 2.f,
-            osg::Vec3d(0, 1, 0), zmin, zmax);
+            Misc::Vec3d(0, 1, 0), zmin, zmax);
 
         if (segment.mFogOfWarImage != nullptr)
             return;
@@ -259,16 +254,16 @@ namespace MWRender
         restoreTile(segment, cell->getCell()->getGridX(), cell->getCell()->getGridY());
     }
 
-    static osg::Vec2f getNorthVector(const MWWorld::CellStore* cell)
+    static Misc::Vec2f getNorthVector(const MWWorld::CellStore* cell)
     {
         MWWorld::ConstPtr northmarker = cell->searchConst(ESM::RefId::stringRefId("northmarker"));
 
         if (northmarker.isEmpty())
-            return osg::Vec2f(0, 1);
+            return Misc::Vec2f(0, 1);
 
-        osg::Quat orient(-northmarker.getRefData().getPosition().rot[2], osg::Vec3f(0, 0, 1));
-        osg::Vec3f dir = orient * osg::Vec3f(0, 1, 0);
-        osg::Vec2f d(dir.x(), dir.y());
+        Misc::Rotation orient(-northmarker.getRefData().getPosition().rot[2], Misc::Vec3f(0, 0, 1));
+        Misc::Vec3f dir = orient * Misc::Vec3f(0, 1, 0);
+        Misc::Vec2f d(dir.x(), dir.y());
         return d;
     }
 
@@ -288,22 +283,22 @@ namespace MWRender
         mBounds = bounds;
 
         // Get the cell's NorthMarker rotation. This is used to rotate the entire map.
-        osg::Vec2f north = getNorthVector(cell);
+        Misc::Vec2f north = getNorthVector(cell);
 
         mAngle = std::atan2(north.x(), north.y());
 
         // Rotate the cell and merge the rotated corners to the bounding box
-        osg::Vec2f origCenter(bounds.center().x(), bounds.center().y());
-        osg::Vec3f origCorners[8];
+        Misc::Vec2f origCenter(bounds.center().x(), bounds.center().y());
+        Misc::Vec3f origCorners[8];
         for (int i = 0; i < 8; ++i)
             origCorners[i] = mBounds.corner(i);
 
         for (int i = 0; i < 8; ++i)
         {
-            osg::Vec3f corner = origCorners[i];
-            osg::Vec2f corner2d(corner.x(), corner.y());
+            Misc::Vec3f corner = origCorners[i];
+            Misc::Vec2f corner2d(corner.x(), corner.y());
             corner2d = rotatePoint(corner2d, origCenter, mAngle);
-            mBounds.expandBy(osg::Vec3f(corner2d.x(), corner2d.y(), 0));
+            mBounds.expandBy(Misc::Vec3f(corner2d.x(), corner2d.y(), 0));
         }
 
         // Do NOT change padding! This will break older savegames.
@@ -312,11 +307,12 @@ namespace MWRender
         const float padding = 500.0f;
 
         // Apply a little padding
-        mBounds.set(mBounds._min - osg::Vec3f(padding, padding, 0.f), mBounds._max + osg::Vec3f(padding, padding, 0.f));
+        mBounds.set(
+            mBounds.mMin - Misc::Vec3f(padding, padding, 0.f), mBounds.mMax + Misc::Vec3f(padding, padding, 0.f));
 
         float zMin = mBounds.zMin();
         float zMax = mBounds.zMax();
-        mCenter = osg::Vec2f(mBounds.center().x(), mBounds.center().y());
+        mCenter = Misc::Vec2f(mBounds.center().x(), mBounds.center().y());
 
         // If there is fog state in the CellStore (e.g. when it came from a savegame) we need to do some checks
         // to see if this state is still valid.
@@ -327,7 +323,7 @@ namespace MWRender
         int yOffset = 0;
         if (const ESM::FogState* fog = cell->getFog())
         {
-            if (std::abs(mAngle - fog->mNorthMarkerAngle) < osg::DegreesToRadians(5.f))
+            if (std::abs(mAngle - fog->mNorthMarkerAngle) < glm::radians(5.f))
             {
                 // Expand mBounds so the saved textures fit the same grid
                 if (fog->mBounds.mMinX < mBounds.xMin())
@@ -364,25 +360,25 @@ namespace MWRender
             }
         }
 
-        osg::Vec2f min(mBounds.xMin(), mBounds.yMin());
+        Misc::Vec2f min(mBounds.xMin(), mBounds.yMin());
 
-        osg::Quat cameraOrient(mAngle, osg::Vec3d(0, 0, -1));
+        Misc::Rotation cameraOrient(mAngle, Misc::Vec3d(0, 0, -1));
 
         auto segments = divideIntoSegments(mBounds, mMapWorldSize);
         for (int x = 0; x < segments.first; ++x)
         {
             for (int y = 0; y < segments.second; ++y)
             {
-                osg::Vec2f start
-                    = min + osg::Vec2f(static_cast<float>(mMapWorldSize * x), static_cast<float>(mMapWorldSize * y));
-                osg::Vec2f newcenter = start + osg::Vec2f(mMapWorldSize / 2.f, mMapWorldSize / 2.f);
+                Misc::Vec2f start
+                    = min + Misc::Vec2f(static_cast<float>(mMapWorldSize * x), static_cast<float>(mMapWorldSize * y));
+                Misc::Vec2f newcenter = start + Misc::Vec2f(mMapWorldSize / 2.f, mMapWorldSize / 2.f);
 
-                osg::Vec2f a = newcenter - mCenter;
-                osg::Vec3f rotatedCenter = cameraOrient * (osg::Vec3f(a.x(), a.y(), 0));
+                Misc::Vec2f a = newcenter - mCenter;
+                Misc::Vec3f rotatedCenter = cameraOrient * (Misc::Vec3f(a.x(), a.y(), 0));
 
-                osg::Vec2f pos = osg::Vec2f(rotatedCenter.x(), rotatedCenter.y()) + mCenter;
+                Misc::Vec2f pos = Misc::Vec2f(rotatedCenter.x(), rotatedCenter.y()) + mCenter;
 
-                setupRenderToTexture(x, y, pos.x(), pos.y(), osg::Vec3f(north.x(), north.y(), 0.f), zMin, zMax);
+                setupRenderToTexture(x, y, pos.x(), pos.y(), Misc::Vec3f(north.x(), north.y(), 0.f), zMin, zMax);
 
                 auto coords = std::make_pair(x, y);
                 MapSegment& segment = mInteriorSegments[coords];
@@ -409,11 +405,11 @@ namespace MWRender
         }
     }
 
-    void LocalMap::worldToInteriorMapPosition(osg::Vec2f pos, float& nX, float& nY, int& x, int& y) const
+    void LocalMap::worldToInteriorMapPosition(Misc::Vec2f pos, float& nX, float& nY, int& x, int& y) const
     {
         pos = rotatePoint(pos, mCenter, mAngle);
 
-        osg::Vec2f min(mBounds.xMin(), mBounds.yMin());
+        Misc::Vec2f min(mBounds.xMin(), mBounds.yMin());
 
         x = static_cast<int>(std::ceil((pos.x() - min.x()) / mMapWorldSize) - 1);
         y = static_cast<int>(std::ceil((pos.y() - min.y()) / mMapWorldSize) - 1);
@@ -422,31 +418,31 @@ namespace MWRender
         nY = 1.0f - (pos.y() - min.y() - mMapWorldSize * y) / mMapWorldSize;
     }
 
-    osg::Vec2f LocalMap::interiorMapToWorldPosition(float nX, float nY, int x, int y) const
+    Misc::Vec2f LocalMap::interiorMapToWorldPosition(float nX, float nY, int x, int y) const
     {
-        osg::Vec2f min(mBounds.xMin(), mBounds.yMin());
-        osg::Vec2f pos(mMapWorldSize * (nX + x) + min.x(), mMapWorldSize * (1.0f - nY + y) + min.y());
+        Misc::Vec2f min(mBounds.xMin(), mBounds.yMin());
+        Misc::Vec2f pos(mMapWorldSize * (nX + x) + min.x(), mMapWorldSize * (1.0f - nY + y) + min.y());
 
         pos = rotatePoint(pos, mCenter, -mAngle);
         return pos;
     }
 
-    void LocalMap::updatePlayer(const osg::Vec3f& position, const osg::Quat& orientation, float& u, float& v, int& x,
-        int& y, osg::Vec3f& direction)
+    void LocalMap::updatePlayer(const Misc::Vec3f& position, const Misc::Rotation& orientation, float& u, float& v,
+        int& x, int& y, Misc::Vec3f& direction)
     {
         // retrieve the x,y grid coordinates the player is in
-        osg::Vec2f pos(position.x(), position.y());
+        Misc::Vec2f pos(position.x(), position.y());
 
         if (mInterior)
         {
             worldToInteriorMapPosition(pos, u, v, x, y);
 
-            osg::Quat cameraOrient(mAngle, osg::Vec3(0, 0, -1));
-            direction = orientation * cameraOrient.inverse() * osg::Vec3f(0, 1, 0);
+            Misc::Rotation cameraOrient(mAngle, Misc::Vec3f(0, 0, -1));
+            direction = orientation * cameraOrient.inverse() * Misc::Vec3f(0, 1, 0);
         }
         else
         {
-            direction = orientation * osg::Vec3f(0, 1, 0);
+            direction = orientation * Misc::Vec3f(0, 1, 0);
 
             x = static_cast<int>(std::ceil(pos.x() / mMapWorldSize) - 1);
             y = static_cast<int>(std::ceil(pos.y() / mMapWorldSize) - 1);

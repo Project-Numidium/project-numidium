@@ -1,8 +1,9 @@
 #include "aiwander.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 
 #include <algorithm>
 
-#include <osg/Matrixf>
 
 #include <components/debug/debuglog.hpp>
 #include <components/detournavigator/navigatorutils.hpp>
@@ -62,26 +63,25 @@ namespace MWMechanics
             return countBeforeReset;
         }
 
-        osg::Vec3f getRandomPointAround(const osg::Vec3f& position, const float distance)
+        Misc::Vec3f getRandomPointAround(const Misc::Vec3f& position, const float distance)
         {
             auto& prng = MWBase::Environment::get().getWorld()->getPrng();
-            const float randomDirection = Misc::Rng::rollClosedProbability(prng) * 2.f * osg::PIf;
-            osg::Matrixf rotation;
-            rotation.makeRotate(randomDirection, osg::Vec3f(0.f, 0.f, 1.f));
-            return position + osg::Vec3f(distance, 0.f, 0.f) * rotation;
+            const float randomDirection = Misc::Rng::rollClosedProbability(prng) * 2.f * std::numbers::pi_v<float>;
+            const Misc::Rotation rotation(randomDirection, Misc::Vec3f(0, 0, 1));
+            return position + rotation * Misc::Vec3f(distance, 0.f, 0.f);
         }
 
-        bool isDestinationHidden(const MWWorld::ConstPtr& actor, const osg::Vec3f& destination)
+        bool isDestinationHidden(const MWWorld::ConstPtr& actor, const Misc::Vec3f& destination)
         {
             const auto position = actor.getRefData().getPosition().asVec3();
             const bool isWaterCreature = actor.getClass().isPureWaterCreature(actor);
             const bool isFlyingCreature = actor.getClass().isPureFlyingCreature(actor);
-            const osg::Vec3f halfExtents
+            const Misc::Vec3f halfExtents
                 = MWBase::Environment::get().getWorld()->getPathfindingAgentBounds(actor).mHalfExtents;
-            osg::Vec3f direction = destination - position;
+            Misc::Vec3f direction = destination - position;
             direction.normalize();
             const auto visibleDestination
-                = (isWaterCreature || isFlyingCreature ? destination : destination + osg::Vec3f(0, 0, halfExtents.z()))
+                = (isWaterCreature || isFlyingCreature ? destination : destination + Misc::Vec3f(0, 0, halfExtents.z()))
                 + direction * std::max(halfExtents.x(), std::max(halfExtents.y(), halfExtents.z()));
             const int mask = MWPhysics::CollisionType_World | MWPhysics::CollisionType_HeightMap
                 | MWPhysics::CollisionType_Door | MWPhysics::CollisionType_Actor;
@@ -111,17 +111,17 @@ namespace MWMechanics
             return std::vector<unsigned char>(std::begin(idle), std::end(idle));
         }
 
-        void trimAllowedPositions(const std::deque<osg::Vec3f>& path, std::vector<osg::Vec3f>& allowedPositions)
+        void trimAllowedPositions(const std::deque<Misc::Vec3f>& path, std::vector<Misc::Vec3f>& allowedPositions)
         {
             // TODO: how to add these back in once the door opens?
             // Idea: keep a list of detected closed doors (see aicombat.cpp)
             // Every now and then check whether one of the doors is opened. (maybe
             // at the end of playing idle?) If the door is opened then re-calculate
             // allowed positions starting from the spawn point.
-            std::vector<osg::Vec3f> points(path.begin(), path.end());
+            std::vector<Misc::Vec3f> points(path.begin(), path.end());
             while (points.size() >= 2)
             {
-                const osg::Vec3f point = points.back();
+                const Misc::Vec3f point = points.back();
                 for (std::size_t j = 0; j < allowedPositions.size(); j++)
                 {
                     // FIXME: doesn't handle a door with the same X/Y
@@ -364,7 +364,7 @@ namespace MWMechanics
         return false; // AiWander package not yet completed
     }
 
-    osg::Vec3f AiWander::getDestination(const MWWorld::Ptr& actor) const
+    Misc::Vec3f AiWander::getDestination(const MWWorld::Ptr& actor) const
     {
         if (mHasDestination)
             return mDestination;
@@ -409,11 +409,11 @@ namespace MWMechanics
                     *navigator, agentBounds, mInitialActorPosition, wanderRadius, navigatorFlags, getRandom);
                 if (destination.has_value())
                 {
-                    osg::Vec3f direction = *destination - mInitialActorPosition;
+                    Misc::Vec3f direction = *destination - mInitialActorPosition;
                     if (direction.length() > wanderDistance)
                     {
                         direction.normalize();
-                        const osg::Vec3f adjustedDestination = mInitialActorPosition + direction * wanderRadius;
+                        const Misc::Vec3f adjustedDestination = mInitialActorPosition + direction * wanderRadius;
                         destination = DetourNavigator::raycast(
                             *navigator, agentBounds, currentPosition, adjustedDestination, navigatorFlags);
                         if (destination.has_value() && (*destination - mInitialActorPosition).length() > wanderDistance)
@@ -458,11 +458,11 @@ namespace MWMechanics
     /*
      * Returns true if the position provided is above water.
      */
-    bool AiWander::destinationIsAtWater(const MWWorld::Ptr& actor, const osg::Vec3f& destination)
+    bool AiWander::destinationIsAtWater(const MWWorld::Ptr& actor, const Misc::Vec3f& destination)
     {
         float heightToGroundOrWater = MWBase::Environment::get().getWorld()->getDistToNearestRayHit(
-            destination, osg::Vec3f(0, 0, -1), 1000.0, true);
-        osg::Vec3f positionBelowSurface = destination;
+            destination, Misc::Vec3f(0, 0, -1), 1000.0, true);
+        Misc::Vec3f positionBelowSurface = destination;
         positionBelowSurface[2] = positionBelowSurface[2] - heightToGroundOrWater - 1.0f;
         return MWBase::Environment::get().getWorld()->isUnderwater(actor.getCell(), positionBelowSurface);
     }
@@ -550,9 +550,9 @@ namespace MWMechanics
     bool AiWander::isNearAllowedPosition(
         const MWWorld::Ptr& actor, const AiWanderStorage& storage, float distance) const
     {
-        const osg::Vec3f actorPos = actor.getRefData().getPosition().asVec3();
+        const Misc::Vec3f actorPos = actor.getRefData().getPosition().asVec3();
         const float squaredDistance = distance * distance;
-        return std::ranges::find_if(storage.mAllowedPositions, [&](const osg::Vec3& v) {
+        return std::ranges::find_if(storage.mAllowedPositions, [&](const Misc::Vec3f& v) {
             return (actorPos - v).length2() < squaredDistance;
         }) != storage.mAllowedPositions.end();
     }
@@ -562,7 +562,7 @@ namespace MWMechanics
     {
         // Is there no destination or are we there yet?
         if ((!mPathFinder.isPathConstructed())
-            || pathTo(actor, osg::Vec3f(mPathFinder.getPath().back()), duration, supportedMovementDirections,
+            || pathTo(actor, Misc::Vec3f(mPathFinder.getPath().back()), duration, supportedMovementDirections,
                 destinationTolerance))
         {
             stopWalking(actor);
@@ -640,9 +640,9 @@ namespace MWMechanics
         MWBase::World& world = *MWBase::Environment::get().getWorld();
         Misc::Rng::Generator& prng = world.getPrng();
         const std::size_t randomAllowedPositionIndex = Misc::Rng::rollDice(storage.mAllowedPositions.size(), prng);
-        const osg::Vec3f randomAllowedPosition = storage.mAllowedPositions[randomAllowedPositionIndex];
+        const Misc::Vec3f randomAllowedPosition = storage.mAllowedPositions[randomAllowedPositionIndex];
 
-        const osg::Vec3f start = actorPos.asVec3();
+        const Misc::Vec3f start = actorPos.asVec3();
 
         const MWWorld::Cell& cell = *actor.getCell()->getCell();
         const ESM::Pathgrid* pathgrid = world.getStore().get<ESM::Pathgrid>().search(cell);
@@ -669,9 +669,9 @@ namespace MWMechanics
         // Drop nearest pathgrid point.
         path.pop_front();
 
-        std::vector<osg::Vec3f> checkpoints(path.size());
+        std::vector<Misc::Vec3f> checkpoints(path.size());
         for (std::size_t i = 0; i < path.size(); ++i)
-            checkpoints[i] = Misc::Convert::makeOsgVec3f(converter.toWorldPoint(path[i]));
+            checkpoints[i] = Misc::Convert::makeVec3f(converter.toWorldPoint(path[i]));
 
         const DetourNavigator::AgentBounds agentBounds = world.getPathfindingAgentBounds(actor);
         const DetourNavigator::Flags flags = getNavigatorFlags(actor);
@@ -783,9 +783,9 @@ namespace MWMechanics
 
         auto& prng = MWBase::Environment::get().getWorld()->getPrng();
         size_t index = Misc::Rng::rollDice(storage.mAllowedPositions.size(), prng);
-        const osg::Vec3f worldDest = storage.mAllowedPositions[index];
+        const Misc::Vec3f worldDest = storage.mAllowedPositions[index];
         const Misc::CoordinateConverter converter = Misc::makeCoordinateConverter(*actor.getCell()->getCell());
-        osg::Vec3f dest = converter.toLocalVec3(worldDest);
+        Misc::Vec3f dest = converter.toLocalVec3(worldDest);
 
         const bool isPathGridOccupied
             = MWBase::Environment::get().getMechanicsManager()->isAnyActorInRange(worldDest, 60);
@@ -808,7 +808,7 @@ namespace MWMechanics
                 const ESM::Pathgrid::Point& connDest = points[randomIndex];
 
                 // add an offset towards random neighboring node
-                osg::Vec3f dir = Misc::Convert::makeOsgVec3f(connDest) - dest;
+                Misc::Vec3f dir = Misc::Convert::makeVec3f(connDest) - dest;
                 const float length = dir.length();
                 dir.normalize();
 
@@ -849,7 +849,7 @@ namespace MWMechanics
     }
 
     void AiWander::getNeighbouringNodes(
-        const osg::Vec3f& dest, const MWWorld::CellStore* currentCell, ESM::Pathgrid::PointList& points)
+        const Misc::Vec3f& dest, const MWWorld::CellStore* currentCell, ESM::Pathgrid::PointList& points)
     {
         const ESM::Pathgrid* pathgrid
             = MWBase::Environment::get().getESMStore()->get<ESM::Pathgrid>().search(*currentCell->getCell());
@@ -887,7 +887,7 @@ namespace MWMechanics
         {
             // get NPC's position in local (i.e. cell) coordinates
             const Misc::CoordinateConverter converter = Misc::makeCoordinateConverter(*cellStore->getCell());
-            const osg::Vec3f npcPos = converter.toLocalVec3(mInitialActorPosition);
+            const Misc::Vec3f npcPos = converter.toLocalVec3(mInitialActorPosition);
 
             // Find closest pathgrid point
             const std::size_t closestPointIndex = Misc::getClosestPoint(*pathgrid, npcPos);
@@ -898,12 +898,12 @@ namespace MWMechanics
             size_t pointIndex = 0;
             for (size_t counter = 0; counter < pathgrid->mPoints.size(); counter++)
             {
-                const osg::Vec3f nodePos = Misc::Convert::makeOsgVec3f(pathgrid->mPoints[counter]);
+                const Misc::Vec3f nodePos = Misc::Convert::makeVec3f(pathgrid->mPoints[counter]);
                 if ((npcPos - nodePos).length2() <= mDistance * mDistance
                     && getPathGridGraph(pathgrid).isPointConnected(closestPointIndex, counter))
                 {
                     storage.mAllowedPositions.push_back(
-                        Misc::Convert::makeOsgVec3f(converter.toWorldPoint(pathgrid->mPoints[counter])));
+                        Misc::Convert::makeVec3f(converter.toWorldPoint(pathgrid->mPoints[counter])));
                     pointIndex = counter;
                 }
             }
@@ -941,8 +941,8 @@ namespace MWMechanics
     void AiWander::addPositionBetweenPathgridPoints(
         const ESM::Pathgrid::Point& start, const ESM::Pathgrid::Point& end, AiWanderStorage& storage)
     {
-        osg::Vec3f vectorStart = Misc::Convert::makeOsgVec3f(start);
-        osg::Vec3f delta = Misc::Convert::makeOsgVec3f(end) - vectorStart;
+        Misc::Vec3f vectorStart = Misc::Convert::makeVec3f(start);
+        Misc::Vec3f delta = Misc::Convert::makeVec3f(end) - vectorStart;
         float length = delta.length();
         delta.normalize();
 
@@ -960,7 +960,7 @@ namespace MWMechanics
         size_t index = 0;
         for (size_t i = 0; i < storage.mAllowedPositions.size(); ++i)
         {
-            const osg::Vec3f position = storage.mAllowedPositions[i];
+            const Misc::Vec3f position = storage.mAllowedPositions[i];
             const float tempDist = (mInitialActorPosition - position).length2();
             if (tempDist < distanceToClosestPosition)
             {

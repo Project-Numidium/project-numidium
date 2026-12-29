@@ -1,6 +1,7 @@
 #include <apps/numidium/mwphysics/movementsolver.hpp>
 #include <apps/numidium/mwphysics/physicssystem.hpp>
 #include <apps/numidium/mwphysics/workerqueries.hpp>
+#include <components/misc/vector.hpp>
 #include <components/physics/backend/jolt/runtime.hpp>
 
 #include <iomanip>
@@ -30,7 +31,7 @@ MWPhysics::ActorFrameData::ActorFrameData(bool grounded, bool flying, float swim
 {
 }
 
-MWPhysics::WorldFrameData::WorldFrameData(osg::Vec3f direction)
+MWPhysics::WorldFrameData::WorldFrameData(Misc::Vec3f direction)
     : mIsInStorm(false)
     , mStormDirection(direction)
 {
@@ -43,7 +44,7 @@ namespace PhysicsParity
     void extraMotion()
     {
         using namespace MWPhysics;
-        const WorldFrameData world(osg::Vec3f{});
+        const WorldFrameData world(Misc::Vec3f{});
         for (std::string_view name : { "water-walk", "unstuck", "actor-contact" })
         {
             PtrHolder player({}, {}), floor({}, {}), other({}, {});
@@ -83,11 +84,11 @@ namespace PhysicsParity
     {
         using namespace MWPhysics;
         constexpr float dt = 1.f / 60;
-        const WorldFrameData world(osg::Vec3f{});
+        const WorldFrameData world(Misc::Vec3f{});
         std::optional<PtrHolder> slot;
-        const auto id = slot.emplace(MWWorld::Ptr{}, osg::Vec3f{}).identity();
+        const auto id = slot.emplace(MWWorld::Ptr{}, Misc::Vec3f{}).identity();
         slot->updatePtr({});
-        if (!id || id != slot->identity() || id == slot.emplace(MWWorld::Ptr{}, osg::Vec3f{}).identity())
+        if (!id || id != slot->identity() || id == slot.emplace(MWWorld::Ptr{}, Misc::Vec3f{}).identity())
             throw std::runtime_error("Collision owner identity changed or was reused");
         std::cout << std::setprecision(9) << "startY,tick,x,y,z,ground,GetStandingPC_A,GetStandingPC_B\n";
         for (float y : { -32.f, -0.125f, 0.f, 0.125f, 32.f })

@@ -1,5 +1,8 @@
 
 #include "combat.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
+#include <glm/trigonometric.hpp>
 
 #include <array>
 
@@ -36,7 +39,7 @@
 namespace
 {
 
-    float signedAngleRadians(const osg::Vec3f& v1, const osg::Vec3f& v2, const osg::Vec3f& normal)
+    float signedAngleRadians(const Misc::Vec3f& v1, const Misc::Vec3f& v2, const Misc::Vec3f& normal)
     {
         return std::atan2((normal * (v1 ^ v2)), (v1 * v2));
     }
@@ -47,7 +50,7 @@ namespace MWMechanics
 {
 
     bool applyOnStrikeEnchantment(const MWWorld::Ptr& attacker, const MWWorld::Ptr& victim, const MWWorld::Ptr& object,
-        const osg::Vec3f& hitPosition, const bool fromProjectile)
+        const Misc::Vec3f& hitPosition, const bool fromProjectile)
     {
         const ESM::RefId enchantmentName = !object.isEmpty() ? object.getClass().getEnchantment(object) : ESM::RefId();
         if (!enchantmentName.empty())
@@ -91,9 +94,9 @@ namespace MWMechanics
         if (!blocker.getRefData().getBaseNode())
             return false; // shouldn't happen
 
-        float angleDegrees = osg::RadiansToDegrees(signedAngleRadians(
+        float angleDegrees = glm::degrees(signedAngleRadians(
             (attacker.getRefData().getPosition().asVec3() - blocker.getRefData().getPosition().asVec3()),
-            blocker.getRefData().getBaseNode()->getAttitude() * osg::Vec3f(0, 1, 0), osg::Vec3f(0, 0, 1)));
+            blocker.getRefData().getBaseNode()->getAttitude() * Misc::Vec3f(0, 1, 0), Misc::Vec3f(0, 0, 1)));
 
         const MWWorld::Store<ESM::GameSetting>& gmst
             = MWBase::Environment::get().getESMStore()->get<ESM::GameSetting>();
@@ -222,7 +225,7 @@ namespace MWMechanics
     }
 
     void projectileHit(const MWWorld::Ptr& attacker, const MWWorld::Ptr& victim, MWWorld::Ptr weapon,
-        const MWWorld::Ptr& projectile, const osg::Vec3f& hitPosition, float attackStrength, float attackWindUp)
+        const MWWorld::Ptr& projectile, const Misc::Vec3f& hitPosition, float attackStrength, float attackWindUp)
     {
         MWBase::World* world = MWBase::Environment::get().getWorld();
         const MWWorld::Store<ESM::GameSetting>& gmst = world->getStore().get<ESM::GameSetting>();
@@ -573,8 +576,8 @@ namespace MWMechanics
 
     float getFightDistanceBias(const MWWorld::Ptr& actor1, const MWWorld::Ptr& actor2)
     {
-        osg::Vec3f pos1(actor1.getRefData().getPosition().asVec3());
-        osg::Vec3f pos2(actor2.getRefData().getPosition().asVec3());
+        Misc::Vec3f pos1(actor1.getRefData().getPosition().asVec3());
+        Misc::Vec3f pos2(actor2.getRefData().getPosition().asVec3());
 
         float d = getAggroDistance(actor1, pos1, pos2);
 
@@ -592,7 +595,7 @@ namespace MWMechanics
         return (iFightDistanceBase - fFightDistanceMultiplier * d);
     }
 
-    float getAggroDistance(const MWWorld::Ptr& actor, const osg::Vec3f& lhs, const osg::Vec3f& rhs)
+    float getAggroDistance(const MWWorld::Ptr& actor, const Misc::Vec3f& lhs, const Misc::Vec3f& rhs)
     {
         if (canActorMoveByZAxis(actor))
             return distanceIgnoreZ(lhs, rhs);
@@ -645,8 +648,8 @@ namespace MWMechanics
 
     float getDistanceToBounds(const MWWorld::Ptr& actor, const MWWorld::Ptr& target)
     {
-        osg::Vec3f actorPos(actor.getRefData().getPosition().asVec3());
-        osg::Vec3f targetPos(target.getRefData().getPosition().asVec3());
+        Misc::Vec3f actorPos(actor.getRefData().getPosition().asVec3());
+        Misc::Vec3f targetPos(target.getRefData().getPosition().asVec3());
         MWBase::World* world = MWBase::Environment::get().getWorld();
 
         float dist = (targetPos - actorPos).length();
@@ -673,11 +676,11 @@ namespace MWMechanics
         return std::abs(heightDiff) < reach && getDistanceToBounds(actor, target) < reach;
     }
 
-    std::pair<MWWorld::Ptr, osg::Vec3f> getHitContact(const MWWorld::Ptr& actor, float reach)
+    std::pair<MWWorld::Ptr, Misc::Vec3f> getHitContact(const MWWorld::Ptr& actor, float reach)
     {
         // Lasciate ogne speranza, voi ch'entrate
         MWWorld::Ptr result;
-        osg::Vec3f hitPos;
+        Misc::Vec3f hitPos;
         float minDist = std::numeric_limits<float>::max();
         MWBase::World* world = MWBase::Environment::get().getWorld();
         const MWWorld::Store<ESM::GameSetting>& store = world->getStore().get<ESM::GameSetting>();
@@ -689,12 +692,12 @@ namespace MWMechanics
         const float fCombatAngleZ = store.find("fCombatAngleZ")->mValue.getFloat() / 90.f;
 
         const ESM::Position& posdata = actor.getRefData().getPosition();
-        const osg::Vec3f actorPos(posdata.asVec3());
-        const osg::Vec3f actorDirXY = osg::Quat(posdata.rot[2], osg::Vec3(0, 0, -1)) * osg::Vec3f(0, 1, 0);
+        const Misc::Vec3f actorPos(posdata.asVec3());
+        const Misc::Vec3f actorDirXY = Misc::Rotation(posdata.rot[2], Misc::Vec3f(0, 0, -1)) * Misc::Vec3f(0, 1, 0);
         // Only the player can look up, apparently.
         const float actorVerticalAngle = actor == getPlayer() ? -std::sin(posdata.rot[0]) : 0.f;
         const float actorEyeLevel = world->getHalfExtents(actor, true).z() * 2.f * 0.85f;
-        const osg::Vec3f actorEyePos{ actorPos.x(), actorPos.y(), actorPos.z() + actorEyeLevel };
+        const Misc::Vec3f actorEyePos{ actorPos.x(), actorPos.y(), actorPos.z() + actorEyeLevel };
         const bool canMoveByZ = canActorMoveByZAxis(actor);
 
         // The player can target any active actor, non-playable actors only target their targets
@@ -714,10 +717,10 @@ namespace MWMechanics
             if (dist >= minDist || !isInMeleeReach(actor, target, reach))
                 continue;
 
-            const osg::Vec3f targetPos(target.getRefData().getPosition().asVec3());
+            const Misc::Vec3f targetPos(target.getRefData().getPosition().asVec3());
 
             // Horizontal angle checks.
-            osg::Vec2f actorToTargetXY{ targetPos.x() - actorPos.x(), targetPos.y() - actorPos.y() };
+            Misc::Vec2f actorToTargetXY{ targetPos.x() - actorPos.x(), targetPos.y() - actorPos.y() };
             actorToTargetXY.normalize();
 
             // Use dot product to check if the target is behind first...
@@ -734,8 +737,8 @@ namespace MWMechanics
             {
                 // The idea is that the body should always be possible to hit.
                 // fCombatAngleZ is the tolerance for hitting the target's feet or head.
-                osg::Vec3f actorToTargetFeet = targetPos - actorEyePos;
-                osg::Vec3f actorToTargetHead = actorToTargetFeet;
+                Misc::Vec3f actorToTargetFeet = targetPos - actorEyePos;
+                Misc::Vec3f actorToTargetHead = actorToTargetFeet;
                 actorToTargetFeet.normalize();
                 actorToTargetHead.z() += world->getHalfExtents(target, true).z() * 2.f;
                 actorToTargetHead.normalize();
@@ -761,8 +764,8 @@ namespace MWMechanics
         // that is defined by its width and height
         if (!result.isEmpty())
         {
-            osg::Vec3f resultPos(result.getRefData().getPosition().asVec3());
-            osg::Vec3f dirToActor = actorPos - resultPos;
+            Misc::Vec3f resultPos(result.getRefData().getPosition().asVec3());
+            Misc::Vec3f dirToActor = actorPos - resultPos;
             dirToActor.normalize();
 
             hitPos = resultPos + dirToActor * world->getHalfExtents(result).y();

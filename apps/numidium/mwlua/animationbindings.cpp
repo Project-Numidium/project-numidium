@@ -1,4 +1,6 @@
 #include "animationbindings.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 
 #include "nativefunction.hpp"
 #include <components/lua/luastate.hpp>
@@ -257,12 +259,14 @@ namespace MWLua
                 {
                     LuaUtil::Binding::StackGuard guard(options->lua);
                     lua_getfield(options->lua, options->index, "transform");
-                    std::optional<osg::Matrix> transform;
+                    std::optional<glm::dmat4> transform;
                     if (auto matrix = LuaUtil::readMathValue<LuaUtil::TransformM>(options->lua, -1))
-                        transform = Misc::Convert::toOsg(matrix->mM);
+                        transform = glm::dmat4(matrix->mM);
                     else if (auto quat = LuaUtil::readMathValue<LuaUtil::TransformQ>(options->lua, -1))
-                        transform = Misc::Convert::toOsg(glm::mat4_cast(quat->mQ));
-                    if (transform.has_value() && !transform->valid())
+                        transform = glm::dmat4(glm::mat4_cast(quat->mQ));
+                    if (transform.has_value()
+                        && (glm::any(glm::isnan((*transform)[0])) || glm::any(glm::isnan((*transform)[1]))
+                            || glm::any(glm::isnan((*transform)[2])) || glm::any(glm::isnan((*transform)[3]))))
                         throw std::runtime_error("Transform provided for 'addVfx' is invalid");
 
                     context.mLuaManager->addAction(
@@ -324,7 +328,7 @@ namespace MWLua
 
         Native::bind(lua, "spawn",
             [context](std::string_view model, const glm::vec3& worldPosIn, std::optional<Native::Table> options) {
-                const osg::Vec3f worldPos = Misc::Convert::toOsg(worldPosIn);
+                const Misc::Vec3f worldPos = Misc::Convert::fromGlm(worldPosIn);
                 if (options)
                 {
                     bool magicVfx = options->get_or("mwMagicVfx", true);

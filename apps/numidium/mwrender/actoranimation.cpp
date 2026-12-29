@@ -1,7 +1,6 @@
 #include "actoranimation.hpp"
+#include <components/misc/vector.hpp>
 #include <utility>
-
-#include <osg/Vec4f>
 
 #include <components/esm3/loadbody.hpp>
 #include <components/esm3/loadcell.hpp>
@@ -68,7 +67,7 @@ namespace MWRender
     }
 
     PartHolderPtr ActorAnimation::attachMesh(
-        VFS::Path::NormalizedView model, std::string_view bonename, const osg::Vec4f* glowColor)
+        VFS::Path::NormalizedView model, std::string_view bonename, const Misc::Vec4f* glowColor)
     {
         const auto parent = jointIndex(bonename);
         if (!parent)
@@ -206,7 +205,7 @@ namespace MWRender
 
         constexpr std::string_view boneName = "Bip01 AttachShield";
         const bool isEnchanted = !shield->getClass().getEnchantment(*shield).empty();
-        const osg::Vec4f glowColor = isEnchanted ? shield->getClass().getEnchantmentColor(*shield) : osg::Vec4f();
+        const Misc::Vec4f glowColor = isEnchanted ? shield->getClass().getEnchantmentColor(*shield) : Misc::Vec4f();
         const VFS::Path::Normalized holsteredName = addSuffixBeforeExtension(mesh, "_sh");
 
         // If we have no dedicated sheath model, use basic shield model as fallback.
@@ -330,8 +329,8 @@ namespace MWRender
         {
             if (showHolsteredWeapons)
             {
-                const osg::Vec4f glowColor
-                    = isEnchanted ? weapon->getClass().getEnchantmentColor(*weapon) : osg::Vec4f();
+                const Misc::Vec4f glowColor
+                    = isEnchanted ? weapon->getClass().getEnchantmentColor(*weapon) : Misc::Vec4f();
                 mScabbard = attachMesh(mesh, boneName, isEnchanted ? &glowColor : nullptr);
                 if (mScabbard && weaponClass == ESM::WeaponType::Ranged)
                     resetControllers(mScabbard->index());
@@ -374,7 +373,7 @@ namespace MWRender
 
             if (isEnchanted)
             {
-                osg::Vec4f glowColor = weapon->getClass().getEnchantmentColor(*weapon);
+                Misc::Vec4f glowColor = weapon->getClass().getEnchantmentColor(*weapon);
                 enchant(mScabbard->index(), glowColor);
             }
         }
@@ -441,7 +440,7 @@ namespace MWRender
         ammoCount = std::min(ammoCount, static_cast<unsigned int>(slots.size()));
 
         // Add new ones
-        osg::Vec4f glowColor = ammo->getClass().getEnchantmentColor(*ammo);
+        Misc::Vec4f glowColor = ammo->getClass().getEnchantmentColor(*ammo);
         const VFS::Path::Normalized model(ammo->getClass().getCorrectedModel(*ammo));
         for (unsigned int i = 0; i < ammoCount; ++i)
         {

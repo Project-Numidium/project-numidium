@@ -2,8 +2,7 @@
 #define NUMIDIUM_COMPONENTS_DETOURNAVIGATOR_OFFMESHCONNECTION_H
 
 #include "areatype.hpp"
-
-#include <osg/Vec3f>
+#include <components/misc/vector.hpp>
 
 #include <tuple>
 
@@ -11,8 +10,8 @@ namespace DetourNavigator
 {
     struct OffMeshConnection
     {
-        osg::Vec3f mStart;
-        osg::Vec3f mEnd;
+        Misc::Vec3f mStart;
+        Misc::Vec3f mEnd;
         AreaType mAreaType;
     };
 

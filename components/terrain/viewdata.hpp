@@ -1,13 +1,12 @@
 #ifndef NUMIDIUM_COMPONENTS_TERRAIN_VIEWDATA_H
 #define NUMIDIUM_COMPONENTS_TERRAIN_VIEWDATA_H
 
+#include <components/misc/vector.hpp>
 #include <deque>
 #include <memory>
 #include <vector>
 
 #include <map>
-#include <osg/Vec3f>
-#include <osg/Vec4i>
 
 #include "view.hpp"
 
@@ -40,7 +39,7 @@ namespace Terrain
 
         void reset() override;
 
-        bool suitableToUse(const osg::Vec4i& activeGrid) const;
+        bool suitableToUse(const Misc::Vec4i& activeGrid) const;
 
         void clear();
 
@@ -62,10 +61,10 @@ namespace Terrain
 
         bool hasViewPoint() const { return mHasViewPoint; }
 
-        void setViewPoint(const osg::Vec3f& viewPoint);
-        const osg::Vec3f& getViewPoint() const { return mViewPoint; }
+        void setViewPoint(const Misc::Vec3f& viewPoint);
+        const Misc::Vec3f& getViewPoint() const { return mViewPoint; }
 
-        void setActiveGrid(const osg::Vec4i& grid)
+        void setActiveGrid(const Misc::Vec4i& grid)
         {
             if (grid != mActiveGrid)
             {
@@ -89,9 +88,9 @@ namespace Terrain
         unsigned int mNumEntries;
         double mLastUsageTimeStamp;
         bool mChanged;
-        osg::Vec3f mViewPoint;
+        Misc::Vec3f mViewPoint;
         bool mHasViewPoint;
-        osg::Vec4i mActiveGrid;
+        Misc::Vec4i mActiveGrid;
         unsigned int mWorldUpdateRevision;
     };
 
@@ -109,8 +108,8 @@ namespace Terrain
         {
         }
 
-        ViewData* getViewData(const std::shared_ptr<ViewKey>& viewer, const osg::Vec3f& viewPoint,
-            const osg::Vec4i& activeGrid, bool& needsUpdate);
+        ViewData* getViewData(const std::shared_ptr<ViewKey>& viewer, const Misc::Vec3f& viewPoint,
+            const Misc::Vec4i& activeGrid, bool& needsUpdate);
 
         ViewData* createOrReuseView();
         std::unique_ptr<ViewData> createIndependentView() const;

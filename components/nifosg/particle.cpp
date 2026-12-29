@@ -8,9 +8,9 @@
 #include <osg/ValueObject>
 
 #include <components/debug/debuglog.hpp>
-#include <components/misc/convert.hpp>
 #include <components/misc/rng.hpp>
 #include <components/nif/data.hpp>
+#include <components/sceneutil/editorconvert.hpp>
 #include <components/sceneutil/morphgeometry.hpp>
 #include <components/sceneutil/riggeometry.hpp>
 
@@ -623,7 +623,7 @@ namespace NifOsg
         , mPosition(collider->mPosition)
         , mXVector(collider->mXVector)
         , mYVector(collider->mYVector)
-        , mPlane(-collider->mPlaneNormal, collider->mPlaneDistance)
+        , mPlane(static_cast<osg::Vec3f>(-collider->mPlaneNormal), collider->mPlaneDistance)
     {
     }
 

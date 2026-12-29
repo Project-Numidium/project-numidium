@@ -1,4 +1,5 @@
 #include "weather.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/esm/stringrefid.hpp>
 #include <components/misc/resourcehelpers.hpp>
@@ -36,7 +37,7 @@ namespace MWWorld
             return x * (1 - factor) + y * factor;
         }
         // linear interpolate between x and y based on factor.
-        osg::Vec4f lerp(const osg::Vec4f& x, const osg::Vec4f& y, float factor)
+        Misc::Vec4f lerp(const Misc::Vec4f& x, const Misc::Vec4f& y, float factor)
         {
             return x * (1 - factor) + y * factor;
         }
@@ -125,11 +126,11 @@ namespace MWWorld
     }
 
     template class MWWorld::TimeOfDayInterpolator<float>;
-    template class MWWorld::TimeOfDayInterpolator<osg::Vec4f>;
+    template class MWWorld::TimeOfDayInterpolator<Misc::Vec4f>;
 
-    osg::Vec3f Weather::defaultDirection()
+    Misc::Vec3f Weather::defaultDirection()
     {
-        static const osg::Vec3f direction = osg::Vec3f(0.f, 1.f, 0.f);
+        static const Misc::Vec3f direction = Misc::Vec3f(0.f, 1.f, 0.f);
         return direction;
     }
 
@@ -677,7 +678,7 @@ namespace MWWorld
             }
 
             // Hardcoded constant from Morrowind
-            const osg::Vec3f sunDir(-400.f * orbit, 75.f, -100.f);
+            const Misc::Vec3f sunDir(-400.f * orbit, 75.f, -100.f);
             mRendering.setSunDirection(sunDir);
         }
 
@@ -830,7 +831,7 @@ namespace MWWorld
         result.mPrecipitationAlpha = frame.mIntensity;
         result.mAmbientSoundVolume = frame.mIntensity;
         result.mCloudBlendFactor = frame.mCloudBlend;
-        const osg::Vec4f flashColor(frame.mFlash, frame.mFlash, frame.mFlash, 0.0f);
+        const Misc::Vec4f flashColor(frame.mFlash, frame.mFlash, frame.mFlash, 0.0f);
         result.mFogColor += flashColor;
         result.mAmbientColor += flashColor;
         result.mSunColor += flashColor;
@@ -875,19 +876,19 @@ namespace MWWorld
             if (preSunsetTime > 0)
                 factor = (gameHour - (mTimeSettings.mDayEnd - preSunsetTime)) / preSunsetTime;
             factor = std::min(1.f, factor);
-            result.mSunDiscColor = lerp(osg::Vec4f(1, 1, 1, 1), current.mSunDiscSunsetColor, factor);
+            result.mSunDiscColor = lerp(Misc::Vec4f(1, 1, 1, 1), current.mSunDiscSunsetColor, factor);
             // The SunDiscSunsetColor in the INI isn't exactly the resulting color on screen, most likely because
             // MW applied the color to the ambient term as well. After the ambient and emissive terms are added
             // together, the fixed pipeline would then clamp the total lighting to (1,1,1). A noticeable change in color
             // tone can be observed when only one of the color components gets clamped. Unfortunately that means we
             // can't use the INI color as is, have to replicate the above nonsense.
             result.mSunDiscColor
-                = result.mSunDiscColor + osg::componentMultiply(result.mSunDiscColor, result.mAmbientColor);
+                = result.mSunDiscColor + Misc::componentMultiply(result.mSunDiscColor, result.mAmbientColor);
             for (int i = 0; i < 3; ++i)
                 result.mSunDiscColor[i] = std::min(1.f, result.mSunDiscColor[i]);
         }
         else
-            result.mSunDiscColor = osg::Vec4f(1, 1, 1, 1);
+            result.mSunDiscColor = Misc::Vec4f(1, 1, 1, 1);
 
         if (gameHour >= mTimeSettings.mDayEnd)
         {

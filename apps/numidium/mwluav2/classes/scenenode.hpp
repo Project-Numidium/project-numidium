@@ -1,5 +1,6 @@
 #pragma once
 
+#include <components/misc/vector.hpp>
 #include <components/sceneutil/placement.hpp>
 #include <memory>
 namespace SceneUtil
@@ -32,6 +33,6 @@ namespace LuaV2
 
     void registerSceneNode(lua_State* lua);
     void pushNode(lua_State* lua, const std::shared_ptr<Viewport>& viewport, SceneNode* node);
-    osg::Vec3f readVector(lua_State* lua, int index);
-    void pushVector(lua_State* lua, const osg::Vec3f& value);
+    Misc::Vec3f readVector(lua_State* lua, int index);
+    void pushVector(lua_State* lua, const Misc::Vec3f& value);
 }

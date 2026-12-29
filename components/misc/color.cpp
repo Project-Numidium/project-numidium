@@ -1,4 +1,5 @@
 #include "color.hpp"
+#include <components/misc/vector.hpp>
 
 #include <algorithm>
 #include <array>
@@ -6,7 +7,7 @@
 #include <sstream>
 #include <system_error>
 
-#include <components/sceneutil/util.hpp>
+#include <components/sceneutil/packedcolor.hpp>
 
 namespace Misc
 {
@@ -45,7 +46,7 @@ namespace Misc
         return Color(SceneUtil::colourFromRGB(value));
     }
 
-    Color Color::fromVec(osg::Vec4f value)
+    Color Color::fromVec(Misc::Vec4f value)
     {
         return Color(std::move(value));
     }

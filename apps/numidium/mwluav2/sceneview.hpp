@@ -1,10 +1,10 @@
 #ifndef NUMIDIUM_MWLUAV2_SCENEVIEW_HPP
 #define NUMIDIUM_MWLUAV2_SCENEVIEW_HPP
 
+#include <components/misc/vector.hpp>
 #include <components/physics/query.hpp>
 #include <memory>
 #include <optional>
-#include <osg/Vec2f>
 #include <span>
 
 namespace SceneUtil
@@ -27,7 +27,7 @@ namespace LuaV2
         SceneView(SceneUtil::FrameLoop& viewer, Network::Session& session, Client& client, unsigned id);
         ~SceneView();
         void beginGameplay(Client& client);
-        void advance(Client& client, float dt, std::span<const int> presses, osg::Vec2f look);
+        void advance(Client& client, float dt, std::span<const int> presses, Misc::Vec2f look);
         void present(SceneUtil::FrameLoop& viewer, Client& client);
         std::optional<Physics::Hit> cast(const Physics::Query& query) const;
 

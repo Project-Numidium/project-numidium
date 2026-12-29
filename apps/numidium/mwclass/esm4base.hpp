@@ -5,6 +5,8 @@
 #include <components/esm4/loadstat.hpp>
 #include <components/esm4/loadtree.hpp>
 #include <components/esm4/model.hpp>
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 #include <components/vfs/pathutil.hpp>
 
 #include "../mwbase/environment.hpp"
@@ -25,12 +27,12 @@ namespace MWClass
     {
         void insertObjectRendering(
             const MWWorld::Ptr& ptr, const std::string& model, MWRender::RenderingInterface& renderingInterface);
-        void insertObjectPhysics(const MWWorld::Ptr& ptr, const std::string& model, const osg::Quat& rotation,
+        void insertObjectPhysics(const MWWorld::Ptr& ptr, const std::string& model, const Misc::Rotation& rotation,
             MWPhysics::PhysicsSystem& physics);
         MWGui::ToolTipInfo getToolTipInfo(std::string_view name, int count);
 
         // A SpeedTree model is drawn as a unit-sized billboard that the tree's billboard size scales
-        osg::Vec3f getTreeModelScale(const ESM4::Tree& tree);
+        Misc::Vec3f getTreeModelScale(const ESM4::Tree& tree);
 
         // We don't handle ESM4 player stats yet, so for resolving levelled object we use an arbitrary number.
         constexpr int sDefaultLevel = 5;
@@ -103,13 +105,13 @@ namespace MWClass
             ESM4Impl::insertObjectRendering(ptr, model, renderingInterface);
         }
 
-        void insertObject(const MWWorld::Ptr& ptr, const std::string& model, const osg::Quat& rotation,
+        void insertObject(const MWWorld::Ptr& ptr, const std::string& model, const Misc::Rotation& rotation,
             MWPhysics::PhysicsSystem& physics) const override
         {
             insertObjectPhysics(ptr, model, rotation, physics);
         }
 
-        void insertObjectPhysics(const MWWorld::Ptr& ptr, const std::string& model, const osg::Quat& rotation,
+        void insertObjectPhysics(const MWWorld::Ptr& ptr, const std::string& model, const Misc::Rotation& rotation,
             MWPhysics::PhysicsSystem& physics) const override
         {
             ESM4Impl::insertObjectPhysics(ptr, model, rotation, physics);
@@ -150,7 +152,7 @@ namespace MWClass
         }
 
     public:
-        void adjustScale(const MWWorld::ConstPtr& ptr, osg::Vec3f& scale, bool rendering) const override;
+        void adjustScale(const MWWorld::ConstPtr& ptr, Misc::Vec3f& scale, bool rendering) const override;
     };
 
     // For records with `mFullName` that should be shown as a tooltip.

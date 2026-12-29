@@ -2,8 +2,7 @@
 #define NUMIDIUM_COMPONENTS_DETOURNAVIGATOR_RAYCAST_H
 
 #include "flags.hpp"
-
-#include <osg/Vec3f>
+#include <components/misc/vector.hpp>
 
 #include <optional>
 
@@ -13,8 +12,8 @@ namespace DetourNavigator
 {
     struct DetourSettings;
 
-    std::optional<osg::Vec3f> raycast(const dtNavMeshQuery& navMeshQuery, const osg::Vec3f& halfExtents,
-        const osg::Vec3f& start, const osg::Vec3f& end, const Flags includeFlags);
+    std::optional<Misc::Vec3f> raycast(const dtNavMeshQuery& navMeshQuery, const Misc::Vec3f& halfExtents,
+        const Misc::Vec3f& start, const Misc::Vec3f& end, const Flags includeFlags);
 }
 
 #endif

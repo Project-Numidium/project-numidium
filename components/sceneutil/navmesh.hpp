@@ -1,16 +1,11 @@
 #ifndef NUMIDIUM_COMPONENTS_SCENEUTIL_NAVMESH_H
 #define NUMIDIUM_COMPONENTS_SCENEUTIL_NAVMESH_H
 
-#include <osg/ref_ptr>
+#include <components/render/debuggeometry.hpp>
 
 class dtNavMesh;
 struct dtMeshTile;
 
-namespace osg
-{
-    class Group;
-    class StateSet;
-}
 
 namespace DetourNavigator
 {
@@ -27,9 +22,9 @@ namespace SceneUtil
         NavMeshTileDrawFlagsHeat = 1 << 3,
     };
 
-    osg::ref_ptr<osg::Group> createNavMeshTileGroup(const dtNavMesh& navMesh, const dtMeshTile& meshTile,
-        const DetourNavigator::Settings& settings, const osg::ref_ptr<osg::StateSet>& debugDrawStateSet,
-        unsigned char flags, unsigned minSalt, unsigned maxSalt);
+    std::shared_ptr<const Render::DebugGeometry> createNavMeshTileGroup(const dtNavMesh& navMesh,
+        const dtMeshTile& meshTile, const DetourNavigator::Settings& settings, unsigned char flags, unsigned minSalt,
+        unsigned maxSalt);
 }
 
 #endif

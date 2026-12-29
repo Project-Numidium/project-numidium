@@ -1,11 +1,9 @@
 #ifndef GAME_MWWORLD_SCENE_H
 #define GAME_MWWORLD_SCENE_H
 
-#include <osg/Vec2i>
-#include <osg/Vec4i>
-
 #include "positioncellgrid.hpp"
 #include "ptr.hpp"
+#include <components/misc/vector.hpp>
 
 #include <memory>
 #include <optional>
@@ -15,10 +13,6 @@
 #include <components/esm/exteriorcelllocation.hpp>
 #include <components/misc/constants.hpp>
 
-namespace osg
-{
-    class Vec3f;
-}
 
 namespace Misc
 {
@@ -83,7 +77,7 @@ namespace MWWorld
     private:
         struct ChangeCellGridRequest
         {
-            osg::Vec3f mPosition;
+            Misc::Vec3f mPosition;
             ESM::ExteriorCellLocation mCellIndex;
             bool mChangeEvent;
         };
@@ -109,7 +103,7 @@ namespace MWWorld
 
         int mHalfGridSize = Constants::CellGridRadius;
 
-        osg::Vec3f mLastPlayerPos;
+        Misc::Vec3f mLastPlayerPos;
 
         std::vector<ESM::RefNum> mPagedRefs;
 
@@ -120,27 +114,27 @@ namespace MWWorld
         void insertCell(CellStore& cell, Loading::Listener* loadingListener,
             const DetourNavigator::UpdateGuard* navigatorUpdateGuard);
 
-        osg::Vec2i mCurrentGridCenter;
+        Misc::Vec2i mCurrentGridCenter;
 
         // Load and unload cells as necessary to create a cell grid with "X" and "Y" in the center
-        void changeCellGrid(const osg::Vec3f& pos, ESM::ExteriorCellLocation playerCellIndex, bool changeEvent = true);
+        void changeCellGrid(const Misc::Vec3f& pos, ESM::ExteriorCellLocation playerCellIndex, bool changeEvent = true);
 
-        void requestChangeCellGrid(const osg::Vec3f& position, const osg::Vec2i& cell, bool changeEvent = true);
+        void requestChangeCellGrid(const Misc::Vec3f& position, const Misc::Vec2i& cell, bool changeEvent = true);
 
         void preloadCells(float dt);
-        void preloadTeleportDoorDestinations(const osg::Vec3f& playerPos, const osg::Vec3f& predictedPos);
-        void preloadExteriorGrid(const osg::Vec3f& playerPos, const osg::Vec3f& predictedPos);
+        void preloadTeleportDoorDestinations(const Misc::Vec3f& playerPos, const Misc::Vec3f& predictedPos);
+        void preloadExteriorGrid(const Misc::Vec3f& playerPos, const Misc::Vec3f& predictedPos);
         void preloadFastTravelDestinations(
-            const osg::Vec3f& playerPos, std::vector<PositionCellGrid>& exteriorPositions);
+            const Misc::Vec3f& playerPos, std::vector<PositionCellGrid>& exteriorPositions);
         void preloadCellWithSurroundings(MWWorld::CellStore& cell);
         void preloadCell(MWWorld::CellStore& cell);
         void preloadTerrain(const PositionCellGrid& position);
 
-        osg::Vec4i gridCenterToBounds(const osg::Vec2i& centerCell) const;
-        osg::Vec2i getNewGridCenter(const osg::Vec3f& pos, const osg::Vec2i* currentGridCenter = nullptr) const;
+        Misc::Vec4i gridCenterToBounds(const Misc::Vec2i& centerCell) const;
+        Misc::Vec2i getNewGridCenter(const Misc::Vec3f& pos, const Misc::Vec2i* currentGridCenter = nullptr) const;
 
         void unloadCell(CellStore* cell, const DetourNavigator::UpdateGuard* navigatorUpdateGuard);
-        void loadCell(CellStore& cell, Loading::Listener* loadingListener, bool respawn, const osg::Vec3f& position,
+        void loadCell(CellStore& cell, Loading::Listener* loadingListener, bool respawn, const Misc::Vec3f& position,
             const DetourNavigator::UpdateGuard* navigatorUpdateGuard);
 
     public:
@@ -152,7 +146,7 @@ namespace MWWorld
         void reloadTerrain();
         void reconfigureTerrain();
 
-        void playerMoved(const osg::Vec3f& pos);
+        void playerMoved(const Misc::Vec3f& pos);
 
         void changePlayerCell(CellStore& newCell, const ESM::Position& position, bool adjustPlayerPos);
 

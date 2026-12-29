@@ -262,12 +262,8 @@ add_component_dir (vfs
     )
 
 add_component_dir (resource
-    scenemanager editorscenemanager keyframemanager imagemanager animblendrulesmanager collisionshape collisionshapemanager colladacollision model scenemodel scenecontrollers niffilemanager objectcache resourcesystem
+    scenemanager keyframemanager imagemanager animblendrulesmanager collisionshape collisionshapemanager colladacollision model scenemodel scenecontrollers niffilemanager objectcache resourcesystem
     resourcemanager animation errormarker cachestats bgsmfilemanager sptfilemanager
-    )
-
-add_component_dir (shader
-    shadermanager shadervisitor removedalphafunc
     )
 
 # Keep the fallback available before any VFS mounts, including server/tool builds.
@@ -286,36 +282,17 @@ if(NOT TARGET pugixml::pugixml)
     set_property(SOURCE asset/collada.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${assimp_source}/contrib/pugixml/src")
 endif()
 
-add_component_dir (render scene actor image texture hierarchy rig)
+add_component_dir (render scene actor image texture hierarchy rig uitexture debuggeometry lighting)
 
-add_component_dir (sceneutil
-    textureimage colladascene actorbindings placement
-    renderdata
-    clone attach visitor util statesetupdater stateupdater controller skeleton riggeometry morphgeometry lightcontroller
-    lightmanager lightutil positionattitudetransform workqueue pathgridutil waterutil optimizer
-    detourdebugdraw navmesh agentpath animblendrules recastmesh
-    screencapture depth color riggeometryosgaextension extradata unrefqueue lightcommon
-    cullsafeboundsvisitor keyframe nodecallback templateref textkeymap userdata glextensions fog texmat material
-    billboardgeometry viewportprojection
+add_component_dir(sceneutil
+    actorbindings placement workqueue detourdebugdraw navmesh agentpath animblendrules recastmesh
+    screencapture unrefqueue lightcommon keyframe textkeymap viewportprojection packedcolor
     )
-
-if(BUILD_COMPONENTS_TESTS)
-    add_component_dir(sceneutil serialize)
-endif()
 
 add_component_dir (nif
     renderdata
     base collisionloader havokcollision controller data effect extra niffile nifkey animation egm nifstream niftypes node parent particle physics property record recordptr texture
     )
-
-add_component_dir (nifosg
-    autotransform nifloader controller particle matrixtransform
-    )
-
-add_component_dir (sptosg
-    sptloader
-    )
-
 
 add_component_dir (toutf8
     tablesgen
@@ -335,7 +312,7 @@ add_component_dir(esm attr common defs gameformat esmcommon records util luascri
     exteriorcelllocation
     )
 
-add_component_dir(fx pass technique lexer lexertypes parseconstants widgets)
+add_component_dir(fx pass technique lexer lexertypes parseconstants widgets sampler uniforms)
 
 add_component_dir(std140 ubo)
 
@@ -459,7 +436,7 @@ add_component_dir (esm4
 
 add_component_dir (misc
     barrier boundingsphere budgetmeasurement color compression constants convert coordinateconverter display endianness float16 frameratelimiter framestats framehistory
-    guarded math mathutil messageformatparser notnullptr objectpool osguservalues progressreporter resourcehelpers
+    guarded math mathutil vector bounds rotation messageformatparser notnullptr objectpool progressreporter resourcehelpers
     rng strongtypedef thread timeconvert timer tuplehelpers tuplemeta utf8stream weakcache windows
     )
 
@@ -500,9 +477,7 @@ add_component_dir (translation
     translation
     )
 
-add_component_dir (terrain
-    storage world buffercache defs terraingrid material terraindrawable texturemanager chunkmanager
-    quadtreeworld quadtreenode viewdata cellborder view pagesource
+add_component_dir(terrain storage world defs quadtreeworld quadtreenode viewdata view pagesource topology
     )
 
 add_component_dir (loadinglistener
@@ -636,7 +611,7 @@ add_component_dir(loadinglistener
 add_component_dir(serialization
     binaryreader
     binarywriter
-    osgyaml
+    vectoryaml
     sizeaccumulator
     )
 
@@ -784,18 +759,6 @@ target_link_libraries(components
     PNG::PNG
     libjpeg-turbo::turbojpeg
 
-    # CMake's built-in OSG finder does not use pkgconfig, so we have to
-    # manually ensure the order is correct for inter-library dependencies.
-    # This only makes a difference with `-DNUMIDIUM_USE_SYSTEM_OSG=ON -DOSG_STATIC=ON`.
-    # https://gitlab.kitware.com/cmake/cmake/-/issues/21701
-    ${OSGPARTICLE_LIBRARIES}
-    ${OSGANIMATION_LIBRARIES}
-    ${OSGTEXT_LIBRARIES}
-    ${OSGUTIL_LIBRARIES}
-    ${OSGSIM_LIBRARIES}
-    ${OSG_LIBRARIES}
-    ${OPENTHREADS_LIBRARIES}
-
     Boost::program_options
     Boost::iostreams
 
@@ -837,12 +800,55 @@ if (USE_QT)
     endif()
 endif()
 
-if (OSG_STATIC AND CMAKE_SYSTEM_NAME MATCHES "Linux")
-    find_package(X11 REQUIRED COMPONENTS Xinerama Xrandr)
-    target_link_libraries(components ${CMAKE_DL_LIBS} X11::X11 X11::Xinerama X11::Xrandr)
-    find_package(Fontconfig MODULE)
-    if(Fontconfig_FOUND)
-        target_link_libraries(components Fontconfig::Fontconfig)
+# Only the editor and its graph fixtures use the legacy renderer.
+if(NUMIDIUM_EDITOR_GRAPH)
+    add_library(numidium-editor-graphics STATIC)
+    # Keep editor assets out of the runtime archive, including in unity builds.
+    function(add_editor_sources dir)
+        set(COMPONENT_FILES)
+        set(NUMIDIUM_UNITY_BUILD OFF)
+        add_component_dir(${dir} ${ARGN})
+        target_sources(numidium-editor-graphics PRIVATE ${COMPONENT_FILES})
+    endfunction()
+
+    add_editor_sources(resource editorscenemanager)
+    add_editor_sources(misc osguservalues)
+    add_editor_sources(sceneutil
+        textureimage colladascene renderdata clone attach visitor util statesetupdater stateupdater controller skeleton
+        riggeometry morphgeometry lightcontroller lightmanager lightutil positionattitudetransform pathgridutil
+        waterutil optimizer depth color riggeometryosgaextension extradata cullsafeboundsvisitor nodecallback
+        templateref userdata glextensions fog texmat material billboardgeometry editorconvert
+    )
+    add_editor_sources(terrain buffercache terraingrid material terraindrawable texturemanager chunkmanager cellborder)
+    add_editor_sources(shader shadermanager shadervisitor removedalphafunc)
+    add_editor_sources(nifosg autotransform nifloader controller particle matrixtransform)
+    add_editor_sources(sptosg sptloader)
+    target_include_directories(numidium-editor-graphics SYSTEM BEFORE PUBLIC ${OPENSCENEGRAPH_INCLUDE_DIRS})
+    if(OSG_STATIC)
+        target_compile_definitions(numidium-editor-graphics PUBLIC OSG_LIBRARY_STATIC)
+    endif()
+
+    target_link_libraries(numidium-editor-graphics PUBLIC
+        components
+        # CMake's built-in OSG finder does not use pkgconfig, so we have to
+        # manually ensure the order is correct for inter-library dependencies.
+        # This only makes a difference with `-DNUMIDIUM_USE_SYSTEM_OSG=ON -DOSG_STATIC=ON`.
+        # https://gitlab.kitware.com/cmake/cmake/-/issues/21701
+        ${OSGPARTICLE_LIBRARIES}
+        ${OSGANIMATION_LIBRARIES}
+        ${OSGTEXT_LIBRARIES}
+        ${OSGUTIL_LIBRARIES}
+        ${OSGSIM_LIBRARIES}
+        ${OSG_LIBRARIES}
+        ${OPENTHREADS_LIBRARIES}
+    )
+    if (OSG_STATIC AND CMAKE_SYSTEM_NAME MATCHES "Linux")
+        find_package(X11 REQUIRED COMPONENTS Xinerama Xrandr)
+        target_link_libraries(numidium-editor-graphics PUBLIC ${CMAKE_DL_LIBS} X11::X11 X11::Xinerama X11::Xrandr)
+        find_package(Fontconfig MODULE)
+        if(Fontconfig_FOUND)
+            target_link_libraries(numidium-editor-graphics PUBLIC Fontconfig::Fontconfig)
+        endif()
     endif()
 endif()
 
@@ -863,14 +869,6 @@ target_compile_definitions(components PUBLIC
     $<$<NOT:$<BOOL:${NUMIDIUM_USE_SYSTEM_MYGUI}>>:MYGUI_DONT_USE_OBSOLETE=ON>
 )
 
-if(BUILD_COMPONENTS_TESTS)
-    target_link_libraries(components ${OSGDB_LIBRARIES})
-endif()
-
-if(OSG_STATIC AND BUILD_COMPONENTS_TESTS)
-    target_link_libraries(components "$<LINK_LIBRARY:WHOLE_ARCHIVE,${USED_OSG_PLUGINS}>")
-endif()
-
 if(USE_QT)
     set_property(TARGET components_qt PROPERTY AUTOMOC ON)
     set_property(TARGET components_qt PROPERTY AUTOUIC ON)
@@ -878,13 +876,10 @@ if(USE_QT)
 endif(USE_QT)
 
 if (MSVC AND PRECOMPILE_HEADERS_WITH_MSVC)
-    target_precompile_headers(components PUBLIC
-
-        <osg/State>
-        <osg/StateSet>
-        <osg/Node>
-        <osg/Drawable>
-        <osg/Camera>
+    if(NUMIDIUM_EDITOR_GRAPH)
+        target_precompile_headers(numidium-editor-graphics PRIVATE <osg/State> <osg/StateSet> <osg/Node> <osg/Drawable> <osg/Camera>)
+    endif()
+    target_precompile_headers(components PRIVATE
 
         <MyGUI_Widget.h>
 

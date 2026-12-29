@@ -40,7 +40,7 @@ namespace MWRender
         bool prepareEffects(VkExtent2D extent, bool drawMap);
         void attach(const SceneGraphs& graphs, vsg::RenderGraph& output);
         bool updateScene(Render::FrameTime time);
-        std::span<const vsg::vec3> lines() const;
+        const Render::DebugGeometry& debugGeometry() const;
         vsg::ref_ptr<vsg::Group> compute() const;
         vsg::ref_ptr<vsg::Group> root() const;
         vsg::ref_ptr<vsg::Camera> camera() const;

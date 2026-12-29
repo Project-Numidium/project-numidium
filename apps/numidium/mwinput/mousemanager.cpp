@@ -1,4 +1,5 @@
 #include "mousemanager.hpp"
+#include <components/misc/vector.hpp>
 
 #include <MyGUI_Button.h>
 #include <MyGUI_InputManager.h>
@@ -88,7 +89,7 @@ namespace MWInput
         }
 
         if (mMouseLookEnabled && !input->controlsDisabled())
-            mLookDelta += osg::Vec2f(static_cast<float>(arg.xrel), static_cast<float>(arg.yrel));
+            mLookDelta += Misc::Vec2f(static_cast<float>(arg.xrel), static_cast<float>(arg.yrel));
     }
 
     void MouseManager::mouseReleased(const SDL_MouseButtonEvent& arg, Uint8 id)
@@ -217,7 +218,7 @@ namespace MWInput
         if (xAxis == 0 && yAxis == 0)
             return;
 
-        mLookDelta += osg::Vec2f(xAxis, yAxis) * (dt * 1000.f);
+        mLookDelta += Misc::Vec2f(xAxis, yAxis) * (dt * 1000.f);
         MWBase::Environment::get().getInputManager()->resetIdleTime();
     }
 
@@ -247,7 +248,7 @@ namespace MWInput
             static_cast<int>(mGuiCursorX), static_cast<int>(mGuiCursorY), mMouseWheel);
     }
 
-    void MouseManager::setCursorPosition(const osg::Vec2f& position)
+    void MouseManager::setCursorPosition(const Misc::Vec2f& position)
     {
         const MyGUI::IntSize& viewSize = MyGUI::RenderManager::getInstance().getViewSize();
         mGuiCursorX = std::clamp(position.x(), 0.f, static_cast<float>(viewSize.width - 1));

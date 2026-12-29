@@ -2,12 +2,11 @@
 #define NUMIDIUM_COMPONENTS_NIF_COLLISIONLOADER_HPP
 
 #include <cassert>
+#include <components/misc/vector.hpp>
 #include <map>
 #include <memory>
 #include <set>
 #include <string>
-
-#include <osg/BoundingBox>
 
 #include <components/debug/debuglog.hpp>
 #include <components/nif/niffile.hpp>
@@ -16,7 +15,7 @@
 namespace Nif
 {
     // Split the scale from the basis without losing reflections in collision meshes.
-    osg::Vec3f extractCollisionScale(glm::mat4& matrix);
+    Misc::Vec3f extractCollisionScale(glm::mat4& matrix);
 
     struct NiAVObject;
     struct NiNode;

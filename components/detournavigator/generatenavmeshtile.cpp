@@ -11,7 +11,6 @@
 
 #include <DetourNavMesh.h>
 
-#include <osg/io_utils>
 
 #include <memory>
 #include <optional>

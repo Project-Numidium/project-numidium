@@ -207,6 +207,13 @@ namespace Resource
         float mMaxAnisotropy;
     };
 
+    void releaseEditorResources(const ResourceSystem& resources, osg::State* state)
+    {
+        for (auto* manager : resources.managers())
+            if (auto* cache = dynamic_cast<SceneResource*>(manager))
+                cache->releaseGLObjects(state);
+    }
+
     void ResourceSystem::initializeEditorScenes()
     {
         if (mEditorScenes)

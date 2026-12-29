@@ -1,4 +1,6 @@
 #include "class.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 
 #include <stdexcept>
 
@@ -38,13 +40,13 @@ namespace MWWorld
     {
     }
 
-    void Class::insertObject(
-        const Ptr& ptr, const std::string& mesh, const osg::Quat& rotation, MWPhysics::PhysicsSystem& physics) const
+    void Class::insertObject(const Ptr& ptr, const std::string& mesh, const Misc::Rotation& rotation,
+        MWPhysics::PhysicsSystem& physics) const
     {
     }
 
-    void Class::insertObjectPhysics(
-        const Ptr& ptr, const std::string& mesh, const osg::Quat& rotation, MWPhysics::PhysicsSystem& physics) const
+    void Class::insertObjectPhysics(const Ptr& ptr, const std::string& mesh, const Misc::Rotation& rotation,
+        MWPhysics::PhysicsSystem& physics) const
     {
     }
 
@@ -108,13 +110,13 @@ namespace MWWorld
         throw std::runtime_error("class does not have item health");
     }
 
-    bool Class::evaluateHit(const Ptr& ptr, Ptr& victim, osg::Vec3f& hitPosition) const
+    bool Class::evaluateHit(const Ptr& ptr, Ptr& victim, Misc::Vec3f& hitPosition) const
     {
         throw std::runtime_error("class cannot hit");
     }
 
     void Class::hit(const Ptr& ptr, float attackStrength, float attackWindUp, int type, const Ptr& victim,
-        const osg::Vec3f& hitPosition, bool success) const
+        const Misc::Vec3f& hitPosition, bool success) const
     {
         throw std::runtime_error("class cannot hit");
     }
@@ -195,9 +197,9 @@ namespace MWWorld
         throw std::runtime_error("movement settings not supported by class");
     }
 
-    osg::Vec3f Class::getRotationVector(const Ptr& ptr) const
+    Misc::Vec3f Class::getRotationVector(const Ptr& ptr) const
     {
-        return osg::Vec3f(0, 0, 0);
+        return Misc::Vec3f(0, 0, 0);
     }
 
     std::pair<std::vector<int>, bool> Class::getEquipmentSlots(const ConstPtr& ptr) const
@@ -304,7 +306,7 @@ namespace MWWorld
         return ESM::RefId();
     }
 
-    void Class::adjustScale(const MWWorld::ConstPtr& ptr, osg::Vec3f& scale, bool rendering) const {}
+    void Class::adjustScale(const MWWorld::ConstPtr& ptr, Misc::Vec3f& scale, bool rendering) const {}
 
     VFS::Path::NormalizedView Class::getModel(const MWWorld::ConstPtr& ptr) const
     {
@@ -531,9 +533,9 @@ namespace MWWorld
         throw std::runtime_error("class does not support armor ratings");
     }
 
-    osg::Vec4f Class::getEnchantmentColor(const MWWorld::ConstPtr& item) const
+    Misc::Vec4f Class::getEnchantmentColor(const MWWorld::ConstPtr& item) const
     {
-        osg::Vec4f result(1, 1, 1, 1);
+        Misc::Vec4f result(1, 1, 1, 1);
         const ESM::RefId& enchantmentName = item.getClass().getEnchantment(item);
         if (enchantmentName.empty())
             return result;

@@ -2,12 +2,7 @@
 #define MISC_MATHUTIL_H
 
 #include <components/misc/convert.hpp>
-
-#include <osg/Math>
-#include <osg/Matrixf>
-#include <osg/Quat>
-#include <osg/Vec2f>
-#include <osg/Vec3f>
+#include <components/misc/vector.hpp>
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -23,16 +18,16 @@ namespace Misc
     /// Normalizes given angle to the range [-PI, PI]. E.g. PI*3/2 -> -PI/2.
     inline double normalizeAngle(double angle)
     {
-        double fullTurns = angle / (2 * osg::PI) + 0.5;
-        return (fullTurns - floor(fullTurns) - 0.5) * (2 * osg::PI);
+        double fullTurns = angle / (2 * std::numbers::pi) + 0.5;
+        return (fullTurns - floor(fullTurns) - 0.5) * (2 * std::numbers::pi);
     }
 
     /// Rotates given 2d vector counterclockwise. Angle is in radians.
-    inline osg::Vec2f rotateVec2f(osg::Vec2f vec, float angle)
+    inline Misc::Vec2f rotateVec2f(Misc::Vec2f vec, float angle)
     {
         const float c = std::cos(angle);
         const float s = std::sin(angle);
-        return osg::Vec2f(c * vec.x() - s * vec.y(), s * vec.x() + c * vec.y());
+        return Misc::Vec2f(c * vec.x() - s * vec.y(), s * vec.x() + c * vec.y());
     }
 
     namespace Detail
@@ -40,20 +35,20 @@ namespace Misc
         // Keep these in double: near pitch = +/- pi/2, float gives errors of about 1e-3 rad.
         // Mismatched return type is *intentional* - OSG implicitly narrows Vec3d to Vec3f.
 
-        inline osg::Vec3f eulerAnglesXZ(const glm::dvec3& forward)
+        inline Misc::Vec3f eulerAnglesXZ(const glm::dvec3& forward)
         {
-            return osg::Vec3d(-std::asin(forward.z), 0, std::atan2(forward.x, forward.y));
+            return Misc::Vec3d(-std::asin(forward.z), 0, std::atan2(forward.x, forward.y));
         }
 
-        inline osg::Vec3f eulerAnglesZYX(const glm::dvec3& forward, const glm::dvec3& up)
+        inline Misc::Vec3f eulerAnglesZYX(const glm::dvec3& forward, const glm::dvec3& up)
         {
             const double y = -std::asin(up.x);
             const double x = std::atan2(up.y, up.z);
-            // osg::Quat::operator* composes in the reverse order of glm's. The osg original was
+            // Gameplay rotation composition composes in the reverse order of glm's. The osg original was
             // Quat(x, X) * Quat(y, Y), so the operands are swapped here.
             const glm::dquat q = glm::angleAxis(y, glm::dvec3(0, 1, 0)) * glm::angleAxis(x, glm::dvec3(1, 0, 0));
             const glm::dvec3 forwardZ = q * forward;
-            return osg::Vec3d(x, y, std::atan2(forwardZ.x, forwardZ.y));
+            return Misc::Vec3d(x, y, std::atan2(forwardZ.x, forwardZ.y));
         }
 
         inline glm::dvec3 forward(const glm::dquat& q)
@@ -78,67 +73,52 @@ namespace Misc
             return glm::normalize(glm::dvec3(m[2]));
         }
 
-        inline glm::dquat toDouble(const osg::Quat& q)
-        {
-            return glm::dquat(q.w(), q.x(), q.y(), q.z());
-        }
-
-        inline glm::dvec3 toDouble(const osg::Vec3f& v)
+        inline glm::dvec3 toDouble(const Misc::Vec3f& v)
         {
             return glm::dvec3(v.x(), v.y(), v.z());
         }
     }
 
-    inline osg::Vec3f toEulerAnglesXZ(const osg::Vec3f& forward)
+    inline Misc::Vec3f toEulerAnglesXZ(const Misc::Vec3f& forward)
     {
         return Detail::eulerAnglesXZ(Detail::toDouble(forward));
     }
 
-    inline osg::Vec3f toEulerAnglesXZ(const glm::quat& quat)
+    inline Misc::Vec3f toEulerAnglesXZ(const glm::quat& quat)
     {
         return Detail::eulerAnglesXZ(Detail::forward(glm::dquat(quat)));
     }
 
-    inline osg::Vec3f toEulerAnglesXZ(const osg::Quat& quat)
+    inline Misc::Vec3f toEulerAnglesXZ(const Misc::Rotation& quat)
     {
-        return Detail::eulerAnglesXZ(Detail::forward(Detail::toDouble(quat)));
+        return Detail::eulerAnglesXZ(Detail::forward(quat.value()));
     }
 
-    inline osg::Vec3f toEulerAnglesXZ(const glm::mat4& m)
+    inline Misc::Vec3f toEulerAnglesXZ(const glm::mat4& m)
     {
         return Detail::eulerAnglesXZ(Detail::forward(m));
     }
 
-    inline osg::Vec3f toEulerAnglesXZ(const osg::Matrixf& m)
-    {
-        return toEulerAnglesXZ(Misc::Convert::toGlm(m));
-    }
-
-    inline osg::Vec3f toEulerAnglesZYX(const osg::Vec3f& forward, const osg::Vec3f& up)
+    inline Misc::Vec3f toEulerAnglesZYX(const Misc::Vec3f& forward, const Misc::Vec3f& up)
     {
         return Detail::eulerAnglesZYX(Detail::toDouble(forward), Detail::toDouble(up));
     }
 
-    inline osg::Vec3f toEulerAnglesZYX(const glm::quat& quat)
+    inline Misc::Vec3f toEulerAnglesZYX(const glm::quat& quat)
     {
         const glm::dquat q(quat);
         return Detail::eulerAnglesZYX(Detail::forward(q), Detail::up(q));
     }
 
-    inline osg::Vec3f toEulerAnglesZYX(const osg::Quat& quat)
+    inline Misc::Vec3f toEulerAnglesZYX(const Misc::Rotation& quat)
     {
-        const glm::dquat q = Detail::toDouble(quat);
+        const glm::dquat q = quat.value();
         return Detail::eulerAnglesZYX(Detail::forward(q), Detail::up(q));
     }
 
-    inline osg::Vec3f toEulerAnglesZYX(const glm::mat4& m)
+    inline Misc::Vec3f toEulerAnglesZYX(const glm::mat4& m)
     {
         return Detail::eulerAnglesZYX(Detail::forward(m), Detail::up(m));
-    }
-
-    inline osg::Vec3f toEulerAnglesZYX(const osg::Matrixf& m)
-    {
-        return toEulerAnglesZYX(Misc::Convert::toGlm(m));
     }
 
     template <class T>

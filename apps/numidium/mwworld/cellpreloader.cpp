@@ -171,7 +171,7 @@ namespace MWWorld
         std::unique_ptr<Terrain::View> mTerrainView;
 
         // Keep the loaded objects alive for as long as this cell is preloaded. Two sets
-        // because the render-owned ones are still osg::Object; they merge once those move
+        // for render-owned assets
         // behind the render backend.
         std::set<std::shared_ptr<const void>> mPreloadedOwnedObjects;
     };

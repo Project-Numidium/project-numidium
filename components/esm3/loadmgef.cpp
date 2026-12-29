@@ -1,4 +1,5 @@
 #include "loadmgef.hpp"
+#include <components/misc/vector.hpp>
 
 #include "esmreader.hpp"
 #include "esmwriter.hpp"
@@ -790,11 +791,11 @@ namespace ESM
         mDescription.clear();
     }
 
-    osg::Vec4f MagicEffect::getColor() const
+    Misc::Vec4f MagicEffect::getColor() const
     {
-        osg::Vec4f color{ mData.mRed / 255.f, mData.mGreen / 255.f, mData.mBlue / 255.f, 1.f };
+        Misc::Vec4f color{ mData.mRed / 255.f, mData.mGreen / 255.f, mData.mBlue / 255.f, 1.f };
         if (mData.mFlags & NegativeLight)
-            return osg::Vec4f(1.f, 1.f, 1.f, 2.f) - color;
+            return Misc::Vec4f(1.f, 1.f, 1.f, 2.f) - color;
         return color;
     }
 

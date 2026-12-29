@@ -1,19 +1,17 @@
 // One controlled input stream, compiled against each reference separately.
 // Input is local desired velocity (after game rules), positions are at the feet.
 #include <Luau/Compiler.h>
-#include <lua.h>
-#include <lualib.h>
-#include <fstream>
-#include <iterator>
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 #include <components/network/content.hpp>
 #include <components/physics/backend/jolt/runtime.hpp>
 #include <components/physics/backend/jolt/scene.hpp>
 #include <components/physics/characterworld.hpp>
-#include <osg/Quat>
 #include <deque>
-
-
-#include <osg/Vec3f>
+#include <fstream>
+#include <iterator>
+#include <lua.h>
+#include <lualib.h>
 
 #include <algorithm>
 #include <chrono>
@@ -31,7 +29,7 @@
 
 namespace
 {
-    using Vec = osg::Vec3f;
+    using Vec = Misc::Vec3f;
     using Clock = std::chrono::steady_clock;
     constexpr float dt = 1.f / 60;
 
@@ -49,9 +47,9 @@ namespace
         Physics::Jolt::Scene mWorld;
         std::deque<Body> mHandles;
 
-        static osg::Quat rotation(osg::Vec3d axis, double angle) { return osg::Quat(angle, axis); }
+        static Misc::Rotation rotation(Misc::Vec3d axis, double angle) { return Misc::Rotation(angle, axis); }
 
-        Body& box(int id, osg::Vec3d center, osg::Vec3d half, osg::Quat q = {})
+        Body& box(int id, Misc::Vec3d center, Misc::Vec3d half, Misc::Rotation q = {})
         {
             Resource::CollisionShape shape;
             shape.mRoot = Physics::Box{ { float(half.x()), float(half.y()), float(half.z()) } };
@@ -59,10 +57,7 @@ namespace
                 { float(q.x()), float(q.y()), float(q.z()), float(q.w()) } }));
         }
 
-        void move(Body body, osg::Vec3d p)
-        {
-            mWorld.move(body, { float(p.x()), float(p.y()), float(p.z()) });
-        }
+        void move(Body body, Misc::Vec3d p) { mWorld.move(body, { float(p.x()), float(p.y()), float(p.z()) }); }
 
         auto cast(const Physics::Query& query) const { return mWorld.cast(query); }
     };

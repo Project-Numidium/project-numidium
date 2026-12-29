@@ -1,4 +1,5 @@
 #include "navmesh.hpp"
+#include <components/misc/vector.hpp>
 
 #include "detourdebugdraw.hpp"
 
@@ -6,7 +7,6 @@
 
 #include <DetourDebugDraw.h>
 
-#include <osg/Group>
 
 namespace
 {
@@ -266,17 +266,16 @@ namespace
 
 namespace SceneUtil
 {
-    osg::ref_ptr<osg::Group> createNavMeshTileGroup(const dtNavMesh& navMesh, const dtMeshTile& meshTile,
-        const DetourNavigator::Settings& settings, const osg::ref_ptr<osg::StateSet>& debugDrawStateSet,
-        unsigned char flags, unsigned minSalt, unsigned maxSalt)
+    std::shared_ptr<const Render::DebugGeometry> createNavMeshTileGroup(const dtNavMesh& navMesh,
+        const dtMeshTile& meshTile, const DetourNavigator::Settings& settings, unsigned char flags, unsigned minSalt,
+        unsigned maxSalt)
     {
         if (meshTile.header == nullptr)
             return nullptr;
 
-        osg::ref_ptr<osg::Group> group(new osg::Group);
+        auto group = std::make_shared<Render::DebugGeometry>();
         constexpr float shift = 10.0f;
-        DebugDraw debugDraw(
-            *group, debugDrawStateSet, osg::Vec3f(0, 0, shift), 1.0f / settings.mRecast.mRecastScaleFactor);
+        DebugDraw debugDraw(*group, Misc::Vec3f(0, 0, shift), 1.0f / settings.mRecast.mRecastScaleFactor);
         dtNavMeshQuery navMeshQuery;
         navMeshQuery.init(&navMesh, settings.mDetour.mMaxNavMeshQueryNodes);
         drawMeshTile(&debugDraw, navMesh, &navMeshQuery, &meshTile, flags, getHeat(meshTile.salt, minSalt, maxSalt));

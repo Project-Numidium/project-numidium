@@ -1,4 +1,5 @@
 #include "aitravel.hpp"
+#include <components/misc/vector.hpp>
 
 #include <algorithm>
 
@@ -20,7 +21,7 @@ namespace
 
     constexpr float TRAVEL_FINISH_TIME = 2.f;
 
-    bool isWithinMaxRange(const osg::Vec3f& pos1, const osg::Vec3f& pos2)
+    bool isWithinMaxRange(const Misc::Vec3f& pos1, const Misc::Vec3f& pos2)
     {
         // Maximum travel distance for vanilla compatibility.
         // Was likely meant to prevent NPCs walking into non-loaded exterior cells, but for some reason is used in
@@ -81,8 +82,8 @@ namespace MWMechanics
             && mechMgr->getGreetingState(actor) == GreetingState::InProgress)
             return false;
 
-        const osg::Vec3f actorPos(actor.getRefData().getPosition().asVec3());
-        const osg::Vec3f targetPos(mX, mY, mZ);
+        const Misc::Vec3f actorPos(actor.getRefData().getPosition().asVec3());
+        const Misc::Vec3f targetPos(mX, mY, mZ);
 
         stats.setMovementFlag(CreatureStats::Flag_Run, false);
         stats.setDrawState(DrawState::Nothing);
@@ -125,7 +126,7 @@ namespace MWMechanics
 
     void AiTravel::fastForward(const MWWorld::Ptr& actor, AiState& state)
     {
-        osg::Vec3f pos(mX, mY, mZ);
+        Misc::Vec3f pos(mX, mY, mZ);
         if (!isWithinMaxRange(pos, actor.getRefData().getPosition().asVec3()))
             return;
         // does not do any validation on the travel target (whether it's in air, inside collision geometry, etc),

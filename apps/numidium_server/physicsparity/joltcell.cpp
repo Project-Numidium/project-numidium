@@ -1,4 +1,6 @@
+#include <components/misc/bounds.hpp>
 #include <components/misc/convert.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <apps/numidium/mwphysics/clientqueries.hpp>
 #include <apps/numidium/mwphysics/occupancy.hpp>
@@ -53,9 +55,9 @@ namespace
         mesh->mVertices = { { 0, 0, 0 }, { 8, 0, 0 }, { 0, 4, 0 } };
         mesh->mTriangles = { { 0, 1, 2 } };
         auto source = std::make_shared<Resource::CollisionShape>();
-        source->mChildren.push_back({ mesh, Misc::Convert::toGlm(osg::Matrixf::translate(1, 0, 0)), { 1, 2, 1 }, 7 });
-        source->mChildren.push_back({ mesh, Misc::Convert::toGlm(osg::Matrixf::translate(0, 0, 3)), { 1, 1, 1 }, 8 });
-        source->mAvoid.push_back({ mesh, Misc::Convert::toGlm(osg::Matrixf::translate(0, 0, -4)) });
+        source->mChildren.push_back({ mesh, glm::translate(glm::mat4(1), glm::vec3(1, 0, 0)), { 1, 2, 1 }, 7 });
+        source->mChildren.push_back({ mesh, glm::translate(glm::mat4(1), glm::vec3(0, 0, 3)), { 1, 1, 1 }, 8 });
+        source->mAvoid.push_back({ mesh, glm::translate(glm::mat4(1), glm::vec3(0, 0, -4)) });
         source->mAnimatedShapes.emplace(7, 0);
         using Instance = Resource::CollisionShapeInstance;
         const auto first = std::make_shared<Instance>(source);
@@ -68,7 +70,7 @@ namespace
             || nav.mAvoid.mBounds(pose).zMin() != -3 || nav.mAvoid.mIdentity == nav.mSolid.mIdentity
             || nav.mSolid.mParts().at(1).mScale.y() != 4)
             throw std::runtime_error("Incorrect scaled collision placement");
-        const auto change = osg::Matrixf::translate(4, 0, 0);
+        const auto change = glm::translate(glm::mat4(1), glm::vec3(4, 0, 0));
         if (!first->animate(0, change, { 1, 1, 1 }) || first->animate(0, change, { 1, 1, 1 })
             || nav.mSolid.mBounds(pose).xMax() != 34 || nav.mSolid.mParts().at(1).mTransform[3].x != 8
             || second->bounds(pose).xMax() != 19 || source->mChildren[0].mTransform[3].x != 1)
@@ -76,10 +78,10 @@ namespace
         auto world = Jolt::createWorldQueries("overlay");
         const auto handle = world->add(42, *first->mGeometry, { { 10, 3, 5 } }, 2, Layer::World);
         const auto draw = [&] {
-            osg::BoundingBoxd bounds;
+            Misc::Boundsd bounds;
             world->debugTriangles([&](Point a, Point b, Point c) {
                 for (auto p : { a, b, c })
-                    bounds.expandBy(osg::Vec3d(p.mX, p.mY, p.mZ));
+                    bounds.expandBy(Misc::Vec3d(p.mX, p.mY, p.mZ));
             });
             return bounds;
         };
@@ -97,7 +99,7 @@ namespace
     {
         using namespace MWPhysics;
         using namespace Physics;
-        using Vec = osg::Vec3f;
+        using Vec = Misc::Vec3f;
         ClientQueries<int> registry(WorldQueries::create("worker-fixture"));
         int actor = 1, other = 2, wall = 3, floor = 4, projectile = 5, box = 6;
         Resource::CollisionShape shape;
@@ -201,7 +203,7 @@ namespace
         if (!proxy.intersects({ 13.01, 0, 0 }, 1) || proxy.intersects({ 13.021, 0, 0 }, 1)
             || !proxy.intersects({ 12, 1.9, 4 }, 0.01) || proxy.intersects({ 13, 2.9, 0 }, 1))
             throw std::runtime_error("Actor occupancy lost proxy padding or corner distance");
-        proxy.update({ 10, 0, 0 }, osg::Quat(0.5, osg::Vec3d(0, 0, 1)), { 2, 1.9, 4 });
+        proxy.update({ 10, 0, 0 }, Misc::Rotation(0.5, Misc::Vec3d(0, 0, 1)), { 2, 1.9, 4 });
         if (!proxy.intersects({ 13.686, 0, 0 }, 1) || proxy.intersects({ 13.687, 0, 0 }, 1))
             throw std::runtime_error("Incorrect rotated actor occupancy");
 

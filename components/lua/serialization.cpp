@@ -142,7 +142,7 @@ namespace LuaUtil
     static void serializeUserdata(
         BinaryData& out, lua_State* lua, int index, const UserdataSerializer* customSerializer)
     {
-        // Wire format is byte-identical to the pre-glm version. osg::Matrixf and glm::mat4
+        // Wire format is byte-identical to the pre-glm version. The former matrix type and glm::mat4
         // share the same 16-float memory image (osg row-major storage of a row-vector
         // transformation lands at the same positions as glm column-major storage of the
         // equivalent column-vector transformation), so writing glm's memory positions

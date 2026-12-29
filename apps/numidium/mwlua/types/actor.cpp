@@ -1,5 +1,6 @@
 #include "../nativefunction.hpp"
 #include "types.hpp"
+#include <components/misc/vector.hpp>
 
 #include <array>
 
@@ -391,7 +392,7 @@ namespace MWLua
                 return false;
 
             const int actorsProcessingRange = Settings::game().mActorsProcessingRange;
-            const osg::Vec3f playerPos = player.getRefData().getPosition().asVec3();
+            const Misc::Vec3f playerPos = player.getRefData().getPosition().asVec3();
 
             const float dist = (playerPos - target.getRefData().getPosition().asVec3()).length2();
             return dist <= (actorsProcessingRange * actorsProcessingRange);

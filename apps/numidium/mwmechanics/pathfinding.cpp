@@ -1,9 +1,9 @@
 #include "pathfinding.hpp"
+#include <components/misc/vector.hpp>
 
 #include <iterator>
 #include <limits>
 
-#include <osg/io_utils>
 
 #include <components/debug/debuglog.hpp>
 #include <components/detournavigator/debug.hpp>
@@ -37,7 +37,7 @@ namespace
         const DetourNavigator::AgentBounds mAgentBounds;
         const DetourNavigator::Flags mFlags;
 
-        bool operator()(const osg::Vec3f& start, const osg::Vec3f& end) const
+        bool operator()(const Misc::Vec3f& start, const Misc::Vec3f& end) const
         {
             const auto position = DetourNavigator::raycast(*mNavigator, mAgentBounds, start, end, mFlags);
             return position.has_value()
@@ -48,35 +48,35 @@ namespace
 
 namespace MWMechanics
 {
-    float getPathDistance(const MWWorld::Ptr& actor, const osg::Vec3f& lhs, const osg::Vec3f& rhs)
+    float getPathDistance(const MWWorld::Ptr& actor, const Misc::Vec3f& lhs, const Misc::Vec3f& rhs)
     {
         if (std::abs(lhs.z() - rhs.z()) > getHeight(actor) || canActorMoveByZAxis(actor))
             return distance(lhs, rhs);
         return distanceIgnoreZ(lhs, rhs);
     }
 
-    bool checkWayIsClear(const osg::Vec3f& from, const osg::Vec3f& to, float offsetXY)
+    bool checkWayIsClear(const Misc::Vec3f& from, const Misc::Vec3f& to, float offsetXY)
     {
-        osg::Vec3f dir = to - from;
+        Misc::Vec3f dir = to - from;
         dir.z() = 0;
         dir.normalize();
         float verticalOffset = 200; // instead of '200' here we want the height of the actor
-        const osg::Vec3f adjustedFrom = from + dir * offsetXY + osg::Z_AXIS * verticalOffset;
+        const Misc::Vec3f adjustedFrom = from + dir * offsetXY + Misc::Z_AXIS * verticalOffset;
 
         // cast up-down ray and find height of hit in world space
         float h = adjustedFrom.z()
             - MWBase::Environment::get().getWorld()->getDistToNearestRayHit(
-                adjustedFrom, -osg::Z_AXIS, verticalOffset + PATHFIND_Z_REACH + 1);
+                adjustedFrom, -Misc::Z_AXIS, verticalOffset + PATHFIND_Z_REACH + 1);
 
         return (std::abs(from.z() - h) <= PATHFIND_Z_REACH);
     }
 
-    void PathFinder::buildPathByPathgridImpl(const osg::Vec3f& startPoint, const osg::Vec3f& endPoint,
-        const PathgridGraph& pathgridGraph, std::back_insert_iterator<std::deque<osg::Vec3f>> out)
+    void PathFinder::buildPathByPathgridImpl(const Misc::Vec3f& startPoint, const Misc::Vec3f& endPoint,
+        const PathgridGraph& pathgridGraph, std::back_insert_iterator<std::deque<Misc::Vec3f>> out)
     {
         Navigation::buildPathgridRoute(
             startPoint, endPoint, pathgridGraph, Misc::makeCoordinateConverter(*mCell->getCell()),
-            [](const osg::Vec3f& from, const osg::Vec3f& to) {
+            [](const Misc::Vec3f& from, const Misc::Vec3f& to) {
                 return !MWBase::Environment::get()
                             .getWorld()
                             ->getRayCasting()
@@ -107,12 +107,12 @@ namespace MWMechanics
         if (mPath.empty())
             return 0.;
 
-        const osg::Vec3f dir = mPath.front() - osg::Vec3f(x, y, z);
+        const Misc::Vec3f dir = mPath.front() - Misc::Vec3f(x, y, z);
 
         return getXAngleToDir(dir);
     }
 
-    void PathFinder::update(const osg::Vec3f& position, float pointTolerance, float destinationTolerance,
+    void PathFinder::update(const Misc::Vec3f& position, float pointTolerance, float destinationTolerance,
         UpdateFlags updateFlags, const DetourNavigator::AgentBounds& agentBounds, DetourNavigator::Flags pathFlags)
     {
         if (mPath.empty())
@@ -125,17 +125,17 @@ namespace MWMechanics
             shortcut);
     }
 
-    void PathFinder::buildStraightPath(const osg::Vec3f& endPoint)
+    void PathFinder::buildStraightPath(const Misc::Vec3f& endPoint)
     {
         mPath.clear();
         mPath.push_back(endPoint);
         mConstructed = true;
     }
 
-    void PathFinder::buildPathByNavMesh(const MWWorld::ConstPtr& actor, const osg::Vec3f& startPoint,
-        const osg::Vec3f& endPoint, const DetourNavigator::AgentBounds& agentBounds, const DetourNavigator::Flags flags,
-        const DetourNavigator::AreaCosts& areaCosts, float endTolerance, PathType pathType,
-        std::span<const osg::Vec3f> checkpoints)
+    void PathFinder::buildPathByNavMesh(const MWWorld::ConstPtr& actor, const Misc::Vec3f& startPoint,
+        const Misc::Vec3f& endPoint, const DetourNavigator::AgentBounds& agentBounds,
+        const DetourNavigator::Flags flags, const DetourNavigator::AreaCosts& areaCosts, float endTolerance,
+        PathType pathType, std::span<const Misc::Vec3f> checkpoints)
     {
         mPath.clear();
 
@@ -152,10 +152,11 @@ namespace MWMechanics
         mConstructed = !mPath.empty();
     }
 
-    void PathFinder::buildPath(const MWWorld::ConstPtr& actor, const osg::Vec3f& startPoint, const osg::Vec3f& endPoint,
-        const PathgridGraph& pathgridGraph, const DetourNavigator::AgentBounds& agentBounds,
-        const DetourNavigator::Flags flags, const DetourNavigator::AreaCosts& areaCosts, float endTolerance,
-        PathType pathType, std::span<const osg::Vec3f> checkpoints)
+    void PathFinder::buildPath(const MWWorld::ConstPtr& actor, const Misc::Vec3f& startPoint,
+        const Misc::Vec3f& endPoint, const PathgridGraph& pathgridGraph,
+        const DetourNavigator::AgentBounds& agentBounds, const DetourNavigator::Flags flags,
+        const DetourNavigator::AreaCosts& areaCosts, float endTolerance, PathType pathType,
+        std::span<const Misc::Vec3f> checkpoints)
     {
         mPath.clear();
         mCell = actor.getCell();
@@ -190,10 +191,10 @@ namespace MWMechanics
     }
 
     DetourNavigator::Status PathFinder::buildPathByNavigatorImpl(const MWWorld::ConstPtr& actor,
-        const osg::Vec3f& startPoint, const osg::Vec3f& endPoint, const DetourNavigator::AgentBounds& agentBounds,
+        const Misc::Vec3f& startPoint, const Misc::Vec3f& endPoint, const DetourNavigator::AgentBounds& agentBounds,
         const DetourNavigator::Flags flags, const DetourNavigator::AreaCosts& areaCosts, float endTolerance,
-        PathType pathType, std::span<const osg::Vec3f> checkpoints,
-        std::back_insert_iterator<std::deque<osg::Vec3f>> out)
+        PathType pathType, std::span<const Misc::Vec3f> checkpoints,
+        std::back_insert_iterator<std::deque<Misc::Vec3f>> out)
     {
         const MWBase::World& world = *MWBase::Environment::get().getWorld();
         const DetourNavigator::Navigator& navigator = *world.getNavigator();
@@ -214,10 +215,10 @@ namespace MWMechanics
         return status;
     }
 
-    void PathFinder::buildLimitedPath(const MWWorld::ConstPtr& actor, const osg::Vec3f& startPoint,
-        const osg::Vec3f& endPoint, const PathgridGraph& pathgridGraph, const DetourNavigator::AgentBounds& agentBounds,
-        const DetourNavigator::Flags flags, const DetourNavigator::AreaCosts& areaCosts, float endTolerance,
-        PathType pathType)
+    void PathFinder::buildLimitedPath(const MWWorld::ConstPtr& actor, const Misc::Vec3f& startPoint,
+        const Misc::Vec3f& endPoint, const PathgridGraph& pathgridGraph,
+        const DetourNavigator::AgentBounds& agentBounds, const DetourNavigator::Flags flags,
+        const DetourNavigator::AreaCosts& areaCosts, float endTolerance, PathType pathType)
     {
         const auto navigator = MWBase::Environment::get().getWorld()->getNavigator();
         const auto maxDistance

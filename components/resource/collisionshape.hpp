@@ -1,6 +1,7 @@
 #ifndef NUMIDIUM_COMPONENTS_RESOURCE_COLLISIONSHAPE_HPP
 #define NUMIDIUM_COMPONENTS_RESOURCE_COLLISIONSHAPE_HPP
 
+#include <components/misc/vector.hpp>
 #include <components/physics/scenequery.hpp>
 #include <components/physics/trianglemesh.hpp>
 #include <components/vfs/pathutil.hpp>
@@ -18,8 +19,8 @@ namespace Resource
 {
     struct CollisionBox
     {
-        osg::Vec3f mExtents;
-        osg::Vec3f mCenter;
+        Misc::Vec3f mExtents;
+        Misc::Vec3f mCenter;
     };
 
     enum class VisualCollisionType
@@ -53,7 +54,7 @@ namespace Resource
         Shape mShape;
         // Keep the full normalized basis including reflections. A quaternion would lose negative winding.
         glm::mat4 mTransform{ 1.f };
-        osg::Vec3f mScale{ 1, 1, 1 };
+        Misc::Vec3f mScale{ 1, 1, 1 };
         int mRecordIndex = -1;
         std::uint32_t mMaterial = 0;
         Physics::Layer mLayer = Physics::Layer::World;

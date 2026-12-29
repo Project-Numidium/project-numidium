@@ -430,11 +430,11 @@ namespace MWRender
 
             std::unique_ptr<VsgFrames> mFrames;
             SceneResources mResources;
-            std::vector<std::pair<osg::ref_ptr<osg::Texture2D>, MapCapture::Receive>> mMapRequests;
+            std::vector<std::pair<Render::UiTexturePtr, MapCapture::Receive>> mMapRequests;
 
-            void captureTile(osg::Texture2D& texture, MapCapture::Receive receive) override
+            void captureTile(Render::UiTexturePtr texture, MapCapture::Receive receive) override
             {
-                mMapRequests.emplace_back(&texture, std::move(receive));
+                mMapRequests.emplace_back(std::move(texture), std::move(receive));
             }
 
             std::future<void> configure(VsgScene* scene, bool rebuild)

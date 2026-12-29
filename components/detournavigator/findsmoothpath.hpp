@@ -6,12 +6,12 @@
 #include "settings.hpp"
 #include "settingsutils.hpp"
 #include "status.hpp"
+#include <components/misc/vector.hpp>
 
 #include <DetourCommon.h>
 #include <DetourNavMesh.h>
 #include <DetourNavMeshQuery.h>
 
-#include <osg/Vec3f>
 
 #include <cassert>
 #include <functional>
@@ -21,15 +21,15 @@
 
 namespace DetourNavigator
 {
-    template <std::output_iterator<osg::Vec3f> OutputIterator>
+    template <std::output_iterator<Misc::Vec3f> OutputIterator>
     class FromNavMeshCoordinatesIterator
     {
     public:
         using iterator_category = std::output_iterator_tag;
-        using value_type = osg::Vec3f;
+        using value_type = Misc::Vec3f;
         using difference_type = std::ptrdiff_t;
-        using pointer = osg::Vec3f*;
-        using reference = osg::Vec3f&;
+        using pointer = Misc::Vec3f*;
+        using reference = Misc::Vec3f&;
 
         explicit FromNavMeshCoordinatesIterator(OutputIterator& impl, const RecastSettings& settings)
             : mImpl(impl)
@@ -52,7 +52,7 @@ namespace DetourNavigator
             return copy;
         }
 
-        FromNavMeshCoordinatesIterator& operator=(const osg::Vec3f& value)
+        FromNavMeshCoordinatesIterator& operator=(const Misc::Vec3f& value)
         {
             *mImpl.get() = fromNavMeshCoordinates(mSettings, value);
             return *this;
@@ -83,8 +83,8 @@ namespace DetourNavigator
     };
 
     inline std::optional<std::size_t> findPolygonPath(const dtNavMeshQuery& navMeshQuery, const dtPolyRef startRef,
-        const dtPolyRef endRef, const osg::Vec3f& startPos, const osg::Vec3f& endPos, const dtQueryFilter& queryFilter,
-        std::span<dtPolyRef> pathBuffer)
+        const dtPolyRef endRef, const Misc::Vec3f& startPos, const Misc::Vec3f& endPos,
+        const dtQueryFilter& queryFilter, std::span<dtPolyRef> pathBuffer)
     {
         int pathLen = 0;
         const auto status = navMeshQuery.findPath(startRef, endRef, startPos.ptr(), endPos.ptr(), &queryFilter,
@@ -96,9 +96,9 @@ namespace DetourNavigator
         return static_cast<std::size_t>(pathLen);
     }
 
-    Status makeSmoothPath(const dtNavMeshQuery& navMeshQuery, const osg::Vec3f& start, const osg::Vec3f& end,
+    Status makeSmoothPath(const dtNavMeshQuery& navMeshQuery, const Misc::Vec3f& start, const Misc::Vec3f& end,
         std::span<dtPolyRef> polygonPath, std::size_t polygonPathSize, std::size_t maxSmoothPathSize, bool skipFirst,
-        std::output_iterator<osg::Vec3f> auto& out)
+        std::output_iterator<Misc::Vec3f> auto& out)
     {
         assert(polygonPathSize <= polygonPath.size());
 
@@ -116,16 +116,16 @@ namespace DetourNavigator
         for (int i = skipFirst ? 1 : 0; i < cornersCount; ++i)
         {
             const auto* point = &cornerVertsBuffer[static_cast<std::size_t>(i) * 3];
-            *out++ = osg::Vec3f(point[0], point[1], point[2]);
+            *out++ = Misc::Vec3f(point[0], point[1], point[2]);
         }
 
         return Status::Success;
     }
 
-    Status findSmoothPath(const dtNavMeshQuery& navMeshQuery, const osg::Vec3f& halfExtents, const osg::Vec3f& start,
-        const osg::Vec3f& end, const Flags includeFlags, const AreaCosts& areaCosts, const DetourSettings& settings,
-        float endTolerance, const ToNavMeshCoordinatesSpan<const osg::Vec3f>& checkpoints,
-        std::output_iterator<osg::Vec3f> auto out)
+    Status findSmoothPath(const dtNavMeshQuery& navMeshQuery, const Misc::Vec3f& halfExtents, const Misc::Vec3f& start,
+        const Misc::Vec3f& end, const Flags includeFlags, const AreaCosts& areaCosts, const DetourSettings& settings,
+        float endTolerance, const ToNavMeshCoordinatesSpan<const Misc::Vec3f>& checkpoints,
+        std::output_iterator<Misc::Vec3f> auto out)
     {
         dtQueryFilter queryFilter;
         queryFilter.setIncludeFlags(includeFlags);
@@ -135,17 +135,17 @@ namespace DetourNavigator
         queryFilter.setAreaCost(AreaType_ground, areaCosts.mGround);
 
         constexpr float polyDistanceFactor = 4;
-        const osg::Vec3f polyHalfExtents = halfExtents * polyDistanceFactor;
+        const Misc::Vec3f polyHalfExtents = halfExtents * polyDistanceFactor;
 
-        osg::Vec3f startNavMeshPos;
+        Misc::Vec3f startNavMeshPos;
         dtPolyRef startRef = 0;
         if (const dtStatus status = navMeshQuery.findNearestPoly(
                 start.ptr(), polyHalfExtents.ptr(), &queryFilter, &startRef, startNavMeshPos.ptr());
             dtStatusFailed(status) || startRef == 0)
             return Status::StartPolygonNotFound;
 
-        osg::Vec3f endNavMeshPos;
-        const osg::Vec3f endPolyHalfExtents = polyHalfExtents + osg::Vec3f(endTolerance, endTolerance, endTolerance);
+        Misc::Vec3f endNavMeshPos;
+        const Misc::Vec3f endPolyHalfExtents = polyHalfExtents + Misc::Vec3f(endTolerance, endTolerance, endTolerance);
         dtPolyRef endRef;
         if (const dtStatus status = navMeshQuery.findNearestPoly(
                 end.ptr(), endPolyHalfExtents.ptr(), &queryFilter, &endRef, endNavMeshPos.ptr());
@@ -155,13 +155,13 @@ namespace DetourNavigator
         std::vector<dtPolyRef> polygonPath(settings.mMaxPolygonPathSize);
         std::span<dtPolyRef> polygonPathBuffer = polygonPath;
         dtPolyRef currentRef = startRef;
-        osg::Vec3f currentNavMeshPos = startNavMeshPos;
+        Misc::Vec3f currentNavMeshPos = startNavMeshPos;
         bool skipFirst = false;
 
         for (std::size_t i = 0; i < checkpoints.size(); ++i)
         {
-            const osg::Vec3f checkpointPos = checkpoints[i];
-            osg::Vec3f checkpointNavMeshPos;
+            const Misc::Vec3f checkpointPos = checkpoints[i];
+            Misc::Vec3f checkpointNavMeshPos;
             dtPolyRef checkpointRef;
             if (const dtStatus status = navMeshQuery.findNearestPoly(checkpointPos.ptr(), polyHalfExtents.ptr(),
                     &queryFilter, &checkpointRef, checkpointNavMeshPos.ptr());
@@ -200,7 +200,7 @@ namespace DetourNavigator
         if (*toEndPathSize == 0)
             return currentRef == endRef ? Status::Success : Status::PartialPath;
 
-        osg::Vec3f targetNavMeshPos;
+        Misc::Vec3f targetNavMeshPos;
         if (const dtStatus status = navMeshQuery.closestPointOnPoly(
                 polygonPath[*toEndPathSize - 1], end.ptr(), targetNavMeshPos.ptr(), nullptr);
             dtStatusFailed(status))

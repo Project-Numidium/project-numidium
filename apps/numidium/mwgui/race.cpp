@@ -1,4 +1,5 @@
 #include "race.hpp"
+#include <components/misc/vector.hpp>
 
 #include <MyGUI_Gui.h>
 #include <MyGUI_ITexture.h>
@@ -7,7 +8,6 @@
 #include <MyGUI_ScrollBar.h>
 #include <MyGUI_UString.h>
 
-#include <osg/Math>
 
 #include <components/debug/debuglog.hpp>
 #include <components/esm3/loadbody.hpp>
@@ -250,7 +250,7 @@ namespace MWGui
 
     void RaceDialog::onHeadRotate(MyGUI::ScrollBar* scroll, size_t position)
     {
-        float angle = (float(position) / (scroll->getScrollRange() - 1) - 0.5f) * osg::PIf * 2;
+        float angle = (float(position) / (scroll->getScrollRange() - 1) - 0.5f) * std::numbers::pi_v<float> * 2;
         mPreview->setAngle(angle);
 
         mCurrentAngle = angle;

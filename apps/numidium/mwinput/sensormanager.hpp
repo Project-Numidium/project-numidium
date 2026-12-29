@@ -2,11 +2,11 @@
 #define MWINPUT_MWSENSORMANAGER_H
 
 #include <array>
+#include <glm/mat4x4.hpp>
+#include <components/misc/vector.hpp>
 
 #include <SDL3/SDL_sensor.h>
 
-#include <osg/Matrixf>
-#include <osg/Vec3f>
 
 #include <components/sdlutil/events.hpp>
 #include <components/settings/settings.hpp>
@@ -45,8 +45,8 @@ namespace MWInput
         void updateSensors();
         void correctGyroscopeAxes();
 
-        osg::Matrixf mRotation;
-        osg::Vec3f mGyroValues;
+        glm::mat4 mRotation;
+        Misc::Vec3f mGyroValues;
         float mGyroUpdateTimer;
 
         SDL_Sensor* mGyroscope;

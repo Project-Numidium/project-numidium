@@ -1,4 +1,6 @@
 #include "aicast.hpp"
+#include <components/misc/vector.hpp>
+#include <glm/trigonometric.hpp>
 
 #include <components/misc/constants.hpp>
 
@@ -57,23 +59,23 @@ bool MWMechanics::AiCast::execute(const MWWorld::Ptr& actor, MWMechanics::Charac
         }
     }
 
-    osg::Vec3f targetPos = target.getRefData().getPosition().asVec3();
+    Misc::Vec3f targetPos = target.getRefData().getPosition().asVec3();
     // If the target of an on-target spell is an actor that is not the caster
     // the target position must be adjusted so that it's not casted at the actor's feet.
     if (target != actor && target.getClass().isActor())
     {
-        osg::Vec3f halfExtents = MWBase::Environment::get().getWorld()->getHalfExtents(target);
+        Misc::Vec3f halfExtents = MWBase::Environment::get().getWorld()->getHalfExtents(target);
         targetPos.z() += halfExtents.z() * 2 * Constants::TorsoHeight;
     }
 
-    osg::Vec3f actorPos = actor.getRefData().getPosition().asVec3();
-    osg::Vec3f halfExtents = MWBase::Environment::get().getWorld()->getHalfExtents(actor);
+    Misc::Vec3f actorPos = actor.getRefData().getPosition().asVec3();
+    Misc::Vec3f halfExtents = MWBase::Environment::get().getWorld()->getHalfExtents(actor);
     actorPos.z() += halfExtents.z() * 2 * Constants::TorsoHeight;
 
-    osg::Vec3f dir = targetPos - actorPos;
+    Misc::Vec3f dir = targetPos - actorPos;
 
-    bool turned = smoothTurn(actor, getZAngleToDir(dir), 2, osg::DegreesToRadians(3.f));
-    turned &= smoothTurn(actor, getXAngleToDir(dir), 0, osg::DegreesToRadians(3.f));
+    bool turned = smoothTurn(actor, getZAngleToDir(dir), 2, glm::radians(3.f));
+    turned &= smoothTurn(actor, getXAngleToDir(dir), 0, glm::radians(3.f));
 
     if (!turned)
         return false;

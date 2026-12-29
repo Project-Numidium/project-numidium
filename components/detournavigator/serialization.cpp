@@ -1,4 +1,5 @@
 #include "serialization.hpp"
+#include <components/misc/vector.hpp>
 
 #include "agentbounds.hpp"
 #include "dbrefgeometryobject.hpp"
@@ -28,19 +29,19 @@ namespace DetourNavigator
             using Serialization::Format<mode, Format<mode>>::operator();
 
             template <class Visitor>
-            void operator()(Visitor&& visitor, const osg::Vec2i& value) const
+            void operator()(Visitor&& visitor, const Misc::Vec2i& value) const
             {
                 visitor(*this, value.ptr(), 2);
             }
 
             template <class Visitor>
-            void operator()(Visitor&& visitor, const osg::Vec2f& value) const
+            void operator()(Visitor&& visitor, const Misc::Vec2f& value) const
             {
                 visitor(*this, value.ptr(), 2);
             }
 
             template <class Visitor>
-            void operator()(Visitor&& visitor, const osg::Vec3f& value) const
+            void operator()(Visitor&& visitor, const Misc::Vec3f& value) const
             {
                 visitor(*this, value.ptr(), 3);
             }

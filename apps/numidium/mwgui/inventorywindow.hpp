@@ -3,12 +3,12 @@
 
 #include "mode.hpp"
 #include "windowpinnablebase.hpp"
+#include <components/misc/vector.hpp>
 
 #include "../mwworld/ptr.hpp"
 
 #include <components/misc/notnullptr.hpp>
 
-#include <osg/Vec2i>
 
 #include <memory>
 
@@ -155,7 +155,7 @@ namespace MWGui
         void updateArmorRating();
 
         MyGUI::IntSize getPreviewViewportSize() const;
-        osg::Vec2i mapPreviewWindowToViewport(int x, int y) const;
+        Misc::Vec2i mapPreviewWindowToViewport(int x, int y) const;
 
         void adjustPanes();
 

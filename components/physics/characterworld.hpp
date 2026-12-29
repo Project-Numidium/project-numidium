@@ -3,6 +3,7 @@
 
 #include "character.hpp"
 #include "query.hpp"
+#include <components/misc/vector.hpp>
 
 #include <span>
 
@@ -26,8 +27,8 @@ namespace Physics
         {
         }
 
-        CharacterHit sweep(const osg::Vec3f& from, const osg::Vec3f& to, bool shortTrace = false) const override;
-        void penetrations(const osg::Vec3f& center, const PenetrationSink& emit) const override;
+        CharacterHit sweep(const Misc::Vec3f& from, const Misc::Vec3f& to, bool shortTrace = false) const override;
+        void penetrations(const Misc::Vec3f& center, const PenetrationSink& emit) const override;
         Point findSpawn(Point anchor, bool tryAnchor = false) const;
         // Find support under the original XY without searching for a different spawn point.
         std::optional<Point> settle(Point feet, float lift, float depth, float maxDiscrepancy) const;

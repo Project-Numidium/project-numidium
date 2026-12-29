@@ -1,10 +1,12 @@
 #include "sky.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
+#include <glm/trigonometric.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <random>
 
-#include <osg/Quat>
 
 #include <components/fallback/fallback.hpp>
 #include <components/resource/imagemanager.hpp>
@@ -62,24 +64,24 @@ namespace MWRender
             return model;
         }
 
-        osg::Vec3f cloudAxis(const osg::Vec3f& direction)
+        Misc::Vec3f cloudAxis(const Misc::Vec3f& direction)
         {
-            osg::Quat rotation;
+            Misc::Rotation rotation;
             if (direction.length2() > 0.f)
-                rotation.makeRotate(MWWorld::Weather::defaultDirection(), direction);
-            return rotation * osg::Vec3f(1, 0, 0);
+                rotation = Misc::Rotation::between(MWWorld::Weather::defaultDirection(), direction);
+            return rotation * Misc::Vec3f(1, 0, 0);
         }
 
-        ExteriorFrame::Moon moon(const MoonState& state, float size, const osg::Vec4f& tint, float glare)
+        ExteriorFrame::Moon moon(const MoonState& state, float size, const Misc::Vec4f& tint, float glare)
         {
             constexpr std::string_view phases[]{ "full", "three_wan", "half_wan", "one_wan", "new", "one_wax",
                 "half_wax", "three_wax" };
             if (state.mPhase == MoonState::Phase::Unspecified || size <= 0.f)
                 return {};
-            const auto rotation = osg::Quat(osg::DegreesToRadians(state.mRotationFromHorizon), osg::Vec3f(1, 0, 0))
-                * osg::Quat(osg::DegreesToRadians(state.mRotationFromNorth), osg::Vec3f(0, 0, 1));
-            const auto direction = rotation * osg::Vec3f(0, 1, 0);
-            const auto right = rotation * osg::Vec3f(1, 0, 0);
+            const auto rotation = Misc::Rotation(glm::radians(state.mRotationFromHorizon), Misc::Vec3f(1, 0, 0))
+                * Misc::Rotation(glm::radians(state.mRotationFromNorth), Misc::Vec3f(0, 0, 1));
+            const auto direction = rotation * Misc::Vec3f(0, 1, 0);
+            const auto right = rotation * Misc::Vec3f(1, 0, 0);
             // The original billboard is 450 units wide at a distance of 1000.
             return { phases[static_cast<size_t>(state.mPhase)],
                 { direction.x(), direction.y(), direction.z(), .45f * size / 115.f },
@@ -87,7 +89,7 @@ namespace MWRender
                 { tint.r(), tint.g(), tint.b(), state.mMoonAlpha * glare } };
         }
 
-        osg::Vec3f wrap(osg::Vec3f position, const osg::Vec3f& range)
+        Misc::Vec3f wrap(Misc::Vec3f position, const Misc::Vec3f& range)
         {
             for (int i = 0; i < 3; ++i)
                 if (range[i] > 0.f)
@@ -100,7 +102,7 @@ namespace MWRender
     {
         struct Drop
         {
-            osg::Vec3f mPosition;
+            Misc::Vec3f mPosition;
             float mAge, mSize;
         };
         std::minstd_rand mRandom;
@@ -121,15 +123,15 @@ namespace MWRender
             mRoot->setStaticModel(mModel, true);
         }
 
-        void update(const SkyManager& sky, float dt, const osg::Vec3f& movement)
+        void update(const SkyManager& sky, float dt, const Misc::Vec3f& movement)
         {
             auto& particles = *mModel->mScene.mNodes.front().mParticles;
             particles.clear();
-            const osg::Vec3f range(
+            const Misc::Vec3f range(
                 sky.mRainDiameter, sky.mRainDiameter, (sky.mRainMinHeight + sky.mRainMaxHeight) * .5f);
             const float angle = -std::atan(sky.mWindSpeed / 50.f);
             const float sine = std::sin(angle), cosine = std::cos(angle);
-            const osg::Vec3f velocity(0, sky.mRainSpeed * sine, -sky.mRainSpeed / cosine);
+            const Misc::Vec3f velocity(0, sky.mRainSpeed * sine, -sky.mRainSpeed / cosine);
             std::erase_if(mDrops, [&](Drop& d) {
                 d.mPosition = wrap(d.mPosition + velocity * dt - movement, range);
                 d.mAge += dt;
@@ -147,7 +149,7 @@ namespace MWRender
             mRemainder -= std::floor(mRemainder);
             for (size_t i = 0; i < count; ++i)
             {
-                osg::Vec3f position;
+                Misc::Vec3f position;
                 for (int axis = 0; axis < 3; ++axis)
                     position[axis] = (random(mRandom) - .5f) * range[axis];
                 mDrops.push_back({ position, 0.f, 5.f + 10.f * random(mRandom) });
@@ -164,7 +166,7 @@ namespace MWRender
         SceneUtil::ActorBindings mBindings;
         AnimationPose mPose;
         double mTime = 0.;
-        osg::Vec3f mOffset;
+        Misc::Vec3f mOffset;
 
         explicit WeatherEffect(const Resource::SceneModel& source)
             : mBindings(source.instantiate())
@@ -173,11 +175,11 @@ namespace MWRender
             mRoot->setNodeMask(Mask_WeatherParticles);
         }
 
-        void update(float dt, const osg::Vec3f& movement, bool occlusion, float opacity)
+        void update(float dt, const Misc::Vec3f& movement, bool occlusion, float opacity)
         {
             mTime += dt;
             mPose.update(mTime, glm::vec3(0), static_cast<float>(mTime));
-            const osg::Vec3f range(1024, 1024, 800);
+            const Misc::Vec3f range(1024, 1024, 800);
             if (occlusion)
                 mOffset = wrap(mOffset - mRoot->getAttitude().inverse() * movement, range);
             // Controllers regenerate sprites on every sample. Apply weather only to this frame's output.
@@ -188,7 +190,7 @@ namespace MWRender
                         auto& v = p.mPositionSize;
                         if (occlusion)
                         {
-                            const auto pos = wrap(osg::Vec3f(v[0], v[1], v[2]) + mOffset, range);
+                            const auto pos = wrap(Misc::Vec3f(v[0], v[1], v[2]) + mOffset, range);
                             v = { pos.x(), pos.y(), pos.z(), v[3] };
                         }
                         p.mColor[3] *= opacity;
@@ -272,7 +274,7 @@ namespace MWRender
         return mPrecipitationAlpha;
     }
 
-    void SkyManager::update(float duration, const osg::Vec3f& eye)
+    void SkyManager::update(float duration, const Misc::Vec3f& eye)
     {
         if (!mEnabled || !mCreated)
             return;
@@ -291,8 +293,8 @@ namespace MWRender
         if (mStarsOpacity > 0)
         {
             // morrowind rotates the stars counter-clockwise (from player pov) by 360 degrees every 4 days
-            const double rollAngle = timeManager.getGameTime() * osg::DegreesToRadians(-360.0) / (3600.0 * 96.0);
-            mStars->setAttitude(osg::Quat(rollAngle, osg::Vec3f(0, 0, 1)));
+            const double rollAngle = timeManager.getGameTime() * glm::radians(-360.0) / (3600.0 * 96.0);
+            mStars->setAttitude(Misc::Rotation(rollAngle, Misc::Vec3f(0, 0, 1)));
         }
         const auto movement = eye - mEye;
         mEye = eye;
@@ -353,9 +355,9 @@ namespace MWRender
         }
         if (mEffect)
         {
-            osg::Quat rotation;
+            Misc::Rotation rotation;
             if (weather.getIsStorm())
-                rotation.makeRotate(weather.getStormParticleRotation(), mStormParticleDirection);
+                rotation = Misc::Rotation::between(weather.getStormParticleRotation(), mStormParticleDirection);
             mEffect->mRoot->setAttitude(rotation);
         }
         mClouds = weather.mCloudTexture;
@@ -403,7 +405,7 @@ namespace MWRender
 
         if (!frame.mUnderwater)
         {
-            const osg::Vec4f white(1, 1, 1, 1);
+            const Misc::Vec4f white(1, 1, 1, 1);
             frame.mMoons[0] = moon(mMasser, Fallback::Map::getFloat("Moons_Masser_Size"), white, mGlare);
             frame.mMoons[1] = moon(mSecunda, Fallback::Map::getFloat("Moons_Secunda_Size"),
                 mRedMoon ? Fallback::Map::getColour("Moons_Script_Color") : white, mGlare);
@@ -440,7 +442,7 @@ namespace MWRender
         mSunVisible = false;
     }
 
-    void SkyManager::setSunDirection(const osg::Vec3f& direction)
+    void SkyManager::setSunDirection(const Misc::Vec3f& direction)
     {
         if (!mCreated)
             return;

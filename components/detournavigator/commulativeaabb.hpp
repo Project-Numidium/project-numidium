@@ -1,8 +1,7 @@
 #ifndef NUMIDIUM_COMPONENTS_DETOURNAVIGATOR_COMMULATIVEAABB_H
 #define NUMIDIUM_COMPONENTS_DETOURNAVIGATOR_COMMULATIVEAABB_H
 
-#include <osg/BoundingBox>
-
+#include <components/misc/bounds.hpp>
 #include <cstddef>
 
 namespace DetourNavigator
@@ -10,13 +9,13 @@ namespace DetourNavigator
     class CommulativeAabb
     {
     public:
-        explicit CommulativeAabb(std::size_t lastChangeRevision, const osg::BoundingBoxd& aabb);
+        explicit CommulativeAabb(std::size_t lastChangeRevision, const Misc::Boundsd& aabb);
 
-        bool update(std::size_t lastChangeRevision, const osg::BoundingBoxd& aabb);
+        bool update(std::size_t lastChangeRevision, const Misc::Boundsd& aabb);
 
     private:
         std::size_t mLastChangeRevision;
-        osg::BoundingBoxd mAabb;
+        Misc::Boundsd mAabb;
     };
 }
 

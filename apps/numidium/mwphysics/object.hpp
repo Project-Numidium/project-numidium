@@ -2,13 +2,14 @@
 #define NUMIDIUM_MWPHYSICS_OBJECT_H
 
 #include "collisionowner.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
 
-#include <osg/Matrixf>
 #include <components/physics/navigation.hpp>
 #include <components/physics/types.hpp>
 
@@ -32,25 +33,25 @@ namespace MWPhysics
     };
 
     using GetNodeTransformRelativeToBase
-        = std::function<std::optional<osg::Matrixf>(const MWWorld::Ptr& ptr, int nifRecordIndex)>;
+        = std::function<std::optional<glm::mat4>(const MWWorld::Ptr& ptr, int nifRecordIndex)>;
 
     class Object final : public CollisionOwner
     {
     public:
-        Object(const MWWorld::Ptr& ptr, std::shared_ptr<ObjectShape> shapeInstance,
-            osg::Quat rotation, int collisionType, PhysicsTaskScheduler* scheduler);
+        Object(const MWWorld::Ptr& ptr, std::shared_ptr<ObjectShape> shapeInstance, Misc::Rotation rotation,
+            int collisionType, PhysicsTaskScheduler* scheduler);
         ~Object() override;
 
         Physics::NavigationInstance navigationInstance() const;
         Physics::Transform queryTransform() const;
         const Resource::CollisionShape& queryGeometry();
-        osg::Matrixd navigationPose() const;
+        glm::dmat4 navigationPose() const;
         bool hasPhysicalCollision() const;
         float lowestPoint() const;
-        std::pair<osg::Vec3f, osg::Vec3f> doorConnectionPoints(float distance) const;
-        bool intersectsLocalBounds(const osg::Vec3f& from, const osg::Vec3f& to) const;
+        std::pair<Misc::Vec3f, Misc::Vec3f> doorConnectionPoints(float distance) const;
+        bool intersectsLocalBounds(const Misc::Vec3f& from, const Misc::Vec3f& to) const;
         void setScale(float scale);
-        void setRotation(osg::Quat quat);
+        void setRotation(Misc::Rotation quat);
         void updatePosition();
         void commitPositionChange();
         /// Return solid flag. Not used by the object itself, true by default.
@@ -67,9 +68,9 @@ namespace MWPhysics
     private:
         std::shared_ptr<ObjectShape> mShapeInstance;
         bool mSolid;
-        osg::Vec3d mScale;
-        osg::Vec3f mPosition;
-        osg::Quat mRotation;
+        Misc::Vec3d mScale;
+        Misc::Vec3f mPosition;
+        Misc::Rotation mRotation;
         bool mScaleUpdatePending = false;
         bool mTransformUpdatePending = false;
         mutable std::mutex mPositionMutex;

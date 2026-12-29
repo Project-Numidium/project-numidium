@@ -1,4 +1,5 @@
 #include "prediction.hpp"
+#include <components/misc/vector.hpp>
 
 #include "actorprotocol.hpp"
 
@@ -17,7 +18,7 @@ namespace Network
     {
     }
 
-    osg::Vec3f Prediction::displayPosition() const
+    Misc::Vec3f Prediction::displayPosition() const
     {
         return mPosition - mLastStep * static_cast<float>(mRemaining / movementSeconds) + mCorrection;
     }

@@ -1,5 +1,6 @@
 #include "mtphysics.hpp"
 #include "workerqueries.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/physics/worldqueries.hpp>
 
@@ -125,7 +126,7 @@ namespace
         return actorData.mPosition.z() < actorData.mSwimLevel;
     }
 
-    osg::Vec3f interpolateMovements(const MWPhysics::PtrHolder& ptr, float timeAccum, float physicsDt)
+    Misc::Vec3f interpolateMovements(const MWPhysics::PtrHolder& ptr, float timeAccum, float physicsDt)
     {
         const float interpolationFactor = std::clamp(timeAccum / physicsDt, 0.0f, 1.0f);
         return ptr.getPosition() * interpolationFactor + ptr.getPreviousPosition() * (1.f - interpolationFactor);
@@ -175,14 +176,14 @@ namespace
                 if (frameData.mWaterCollision && frameData.mPosition.z() < frameData.mWaterlevel
                     && MWPhysics::MovementSolver::canReachWater(*actor, frameData.mWaterlevel, *mStep))
                 {
-                    const auto offset = osg::Vec3f(0, 0, frameData.mWaterlevel - frameData.mPosition.z());
+                    const auto offset = Misc::Vec3f(0, 0, frameData.mWaterlevel - frameData.mPosition.z());
                     MWBase::Environment::get().getWorld()->moveObjectBy(actor->getPtr(), offset, false);
                     frameData.mPosition = actor->applyOffsetChange();
                 }
                 actor->updateCollisionObjectPosition();
                 frameData.mOldHeight = frameData.mPosition.z();
                 const auto rotation = actor->getPtr().getRefData().getPosition().asRotationVec3();
-                frameData.mRotation = osg::Vec2f(rotation.x(), rotation.z());
+                frameData.mRotation = Misc::Vec2f(rotation.x(), rotation.z());
                 frameData.mInertia = actor->getInertialForce();
                 frameData.mStuckFrames = actor->getStuckFrames();
                 frameData.mLastStuckPosition = actor->getLastStuckPosition();

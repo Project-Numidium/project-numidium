@@ -4,6 +4,7 @@
 #include <components/misc/framestats.hpp>
 
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace VFS
@@ -11,10 +12,6 @@ namespace VFS
     class Manager;
 }
 
-namespace osg
-{
-    class State;
-}
 
 namespace ToUTF8
 {
@@ -79,8 +76,7 @@ namespace Resource
 
         void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const;
 
-        /// Call releaseGLObjects for each resource manager.
-        void releaseGLObjects(osg::State* state);
+        std::span<BaseResourceManager* const> managers() const { return mResourceManagers; }
 
     private:
         std::unique_ptr<ImageManager> mImageManager;

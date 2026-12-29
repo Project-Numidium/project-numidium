@@ -1,7 +1,9 @@
 #ifndef NUMIDIUM_RESOURCE_COLLISIONSHAPEINSTANCE_HPP
 #define NUMIDIUM_RESOURCE_COLLISIONSHAPEINSTANCE_HPP
 
+#include <components/misc/bounds.hpp>
 #include <components/misc/convert.hpp>
+#include <glm/mat4x4.hpp>
 
 #include <components/physics/navigation.hpp>
 
@@ -14,33 +16,33 @@ namespace Resource
     class CollisionShapeInstance
     {
         std::shared_ptr<CollisionShape> mAnimated;
-        osg::BoundingBoxd mSolidBounds;
-        osg::BoundingBoxd mAvoidBounds;
+        Misc::Boundsd mSolidBounds;
+        Misc::Boundsd mAvoidBounds;
 
-        static osg::BoundingBoxd transform(const osg::BoundingBoxd& box, const glm::dmat4& pose)
+        static Misc::Boundsd transform(const Misc::Boundsd& box, const glm::dmat4& pose)
         {
-            osg::BoundingBoxd result;
+            Misc::Boundsd result;
             for (unsigned int i = 0; i < 8; ++i)
             {
                 const glm::dvec4 corner(Misc::Convert::toGlmDouble(box.corner(i)), 1.0);
-                result.expandBy(Misc::Convert::toOsg(glm::dvec3(pose * corner)));
+                result.expandBy(Misc::Convert::fromGlm(glm::dvec3(pose * corner)));
             }
             return result;
         }
 
-        static osg::BoundingBoxd meshBounds(const CollisionChild::Shape& shape)
+        static Misc::Boundsd meshBounds(const CollisionChild::Shape& shape)
         {
             // Both NIF children and the scene-graph fallback use indexed meshes.
             const auto& mesh = *std::get<std::shared_ptr<const Physics::TriangleMesh>>(shape);
-            osg::BoundingBoxd box;
+            Misc::Boundsd box;
             for (const auto& v : mesh.mVertices)
-                box.expandBy(osg::Vec3d(v));
+                box.expandBy(Misc::Vec3d(v));
             return box;
         }
 
-        static osg::BoundingBoxd compoundBounds(const std::vector<CollisionChild>& children)
+        static Misc::Boundsd compoundBounds(const std::vector<CollisionChild>& children)
         {
-            osg::BoundingBoxd result;
+            Misc::Boundsd result;
             for (const auto& child : children)
                 result.expandBy(transform(meshBounds(child.mShape),
                     glm::scale(glm::dmat4(child.mTransform), glm::dvec3(Misc::Convert::toGlm(child.mScale)))));
@@ -49,12 +51,12 @@ namespace Resource
 
         Physics::NavigationShape::Parts parts(bool avoid) const
         {
-            Physics::NavigationShape::Parts result{ { glm::dmat4(1.0), osg::Vec3d(mScale, mScale, mScale) } };
+            Physics::NavigationShape::Parts result{ { glm::dmat4(1.0), Misc::Vec3d(mScale, mScale, mScale) } };
             for (const auto& child : avoid ? mGeometry->mAvoid : mGeometry->mChildren)
             {
                 glm::dmat4 pose(child.mTransform);
                 pose[3] = glm::dvec4(glm::dvec3(pose[3]) * double(mScale), 1.0);
-                result.push_back({ pose, osg::Vec3d(child.mScale) * mScale });
+                result.push_back({ pose, Misc::Vec3d(child.mScale) * mScale });
             }
             return result;
         }
@@ -76,7 +78,7 @@ namespace Resource
 
         std::shared_ptr<const CollisionShape> mGeometry;
 
-        static osg::BoundingBoxd localBounds(const CollisionShape& shape)
+        static Misc::Boundsd localBounds(const CollisionShape& shape)
         {
             return shape.mRoot ? meshBounds(*shape.mRoot) : compoundBounds(shape.mChildren);
         }
@@ -85,12 +87,12 @@ namespace Resource
 
         void forgetNode(int record) { mAnimated->mAnimatedShapes.erase(record); }
 
-        bool animate(int index, const osg::Matrixf& matrix, const osg::Vec3f& scale)
+        bool animate(int index, const glm::mat4& matrix, const Misc::Vec3f& scale)
         {
             auto& child = mAnimated->mChildren.at(index);
-            if (child.mTransform == Misc::Convert::toGlm(matrix) && child.mScale == scale)
+            if (child.mTransform == matrix && child.mScale == scale)
                 return false;
-            child.mTransform = Misc::Convert::toGlm(matrix);
+            child.mTransform = matrix;
             child.mScale = scale;
             mSolidBounds = localBounds(*mGeometry);
             return true;
@@ -98,7 +100,7 @@ namespace Resource
 
         void setScale(double scale) { mScale = scale; }
 
-        osg::BoundingBoxd bounds(const glm::dmat4& pose, bool avoid = false) const
+        Misc::Boundsd bounds(const glm::dmat4& pose, bool avoid = false) const
         {
             return transform(avoid ? mAvoidBounds : mSolidBounds, glm::scale(pose, glm::dvec3(mScale)));
         }

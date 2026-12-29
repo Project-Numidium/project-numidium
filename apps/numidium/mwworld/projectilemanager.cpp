@@ -1,4 +1,6 @@
 #include "projectilemanager.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 
 #include <iomanip>
 #include <memory>
@@ -7,8 +9,6 @@
 
 #include "../mwrender/effectmanager.hpp"
 #include <components/sceneutil/placement.hpp>
-#include <osg/Matrix>
-#include <osg/Vec2f>
 
 #include <components/debug/debuglog.hpp>
 
@@ -78,7 +78,7 @@ namespace
 
     // Only lead on targets that are far enough away ( > 512 units) that have moved
     // more than 1 unit per frame. A high estimate of 30 fps is taken here
-    bool shouldLeadTarget(const osg::Vec3f& casterPos, const MWMechanics::MovingTarget& target)
+    bool shouldLeadTarget(const Misc::Vec3f& casterPos, const MWMechanics::MovingTarget& target)
     {
         constexpr float minLeadDistance = 512.f;
         constexpr float minLeadSpeed = 30.f * 30.f;
@@ -89,23 +89,24 @@ namespace
     // Predict where a moving target will be when a projectile launched from launchPos reaches it.
     // Like in Morrowind, the target is only led horizontally, but by its full speed,
     // so moving vertically (e.g. jumping) makes the lead longer.
-    osg::Vec3f predictHitPosition(
-        const osg::Vec3f& launchPos, const MWMechanics::MovingTarget& target, float projectileSpeed)
+    Misc::Vec3f predictHitPosition(
+        const Misc::Vec3f& launchPos, const MWMechanics::MovingTarget& target, float projectileSpeed)
     {
         // Morrowind overestimates the speed of a target it leads by this factor
         constexpr float targetSpeedMultiplier = 1.25f;
 
-        osg::Vec2f direction(target.mVelocity.x(), target.mVelocity.y());
+        Misc::Vec2f direction(target.mVelocity.x(), target.mVelocity.y());
         if (projectileSpeed <= 0.f || direction.normalize() <= 1e-6f)
             return target.mPosition;
 
-        const osg::Vec3f leadVelocity = osg::Vec3f(direction, 0.f) * target.mVelocity.length() * targetSpeedMultiplier;
+        const Misc::Vec3f leadVelocity
+            = Misc::Vec3f(direction, 0.f) * target.mVelocity.length() * targetSpeedMultiplier;
 
         // Estimate the flight time to the current position, then refine it once using the predicted position
-        osg::Vec3f predicted = target.mPosition;
+        Misc::Vec3f predicted = target.mPosition;
         for (int i = 0; i < 2; ++i)
         {
-            const osg::Vec2f offset(predicted.x() - launchPos.x(), predicted.y() - launchPos.y());
+            const Misc::Vec2f offset(predicted.x() - launchPos.x(), predicted.y() - launchPos.y());
             const float flightTime = offset.length() / projectileSpeed;
             predicted = target.mPosition + leadVelocity * flightTime;
         }
@@ -186,10 +187,10 @@ namespace
         return projectileEffects;
     }
 
-    osg::Vec4 getMagicBoltLightDiffuseColor(const ESM::EffectList& effects)
+    Misc::Vec4f getMagicBoltLightDiffuseColor(const ESM::EffectList& effects)
     {
         // Calculate combined light diffuse color from magical effects
-        osg::Vec4 lightDiffuseColor;
+        Misc::Vec4f lightDiffuseColor;
         for (const ESM::IndexedENAMstruct& enam : effects.mList)
         {
             const ESM::MagicEffect* magicEffect
@@ -202,7 +203,7 @@ namespace
         return lightDiffuseColor;
     }
 
-    osg::Quat lookAt(const osg::Vec3f& pos)
+    Misc::Rotation lookAt(const Misc::Vec3f& pos)
     {
         // Rotate the forward vector towards the position (used for gravity-affected projectiles)
         // Can't use Quat::makeRotate as the shortest angle contains undesirable local roll
@@ -210,19 +211,17 @@ namespace
         if (dist < 1e-4f)
             return {};
 
-        const osg::Vec3f dir = pos / dist;
-        osg::Vec3f right = dir ^ osg::Z_AXIS;
+        const Misc::Vec3f dir = pos / dist;
+        Misc::Vec3f right = dir ^ Misc::Z_AXIS;
         if (right.normalize() < 1e-4f)
-            right = osg::X_AXIS;
+            right = Misc::X_AXIS;
 
-        const osg::Vec3f up = right ^ dir;
+        const Misc::Vec3f up = right ^ dir;
 
-        osg::Matrixf mat(right.x(), right.y(), right.z(), 0.f, dir.x(), dir.y(), dir.z(), 0.f, up.x(), up.y(), up.z(),
-            0.f, 0.f, 0.f, 0.f, 1.f);
+        glm::mat4 mat(right.x(), right.y(), right.z(), 0.f, dir.x(), dir.y(), dir.z(), 0.f, up.x(), up.y(), up.z(), 0.f,
+            0.f, 0.f, 0.f, 1.f);
 
-        osg::Quat orient;
-        orient.set(mat);
-        return orient;
+        return Misc::Rotation(glm::quat_cast(glm::dmat4(mat)));
     }
 }
 
@@ -236,8 +235,8 @@ namespace MWWorld
     {
     }
 
-    void ProjectileManager::createModel(State& state, VFS::Path::NormalizedView model, const osg::Vec3f& pos,
-        const osg::Quat& orient, bool rotate, bool createLight, osg::Vec4 lightDiffuseColor,
+    void ProjectileManager::createModel(State& state, VFS::Path::NormalizedView model, const Misc::Vec3f& pos,
+        const Misc::Rotation& orient, bool rotate, bool createLight, Misc::Vec4f lightDiffuseColor,
         VFS::Path::NormalizedView texture)
     {
         state.mPosition = pos;
@@ -268,10 +267,10 @@ namespace MWWorld
     }
 
     void ProjectileManager::launchMagicBolt(const ESM::RefId& spellId, const Ptr& caster,
-        const osg::Vec3f& fallbackDirection, ESM::RefNum item,
+        const Misc::Vec3f& fallbackDirection, ESM::RefNum item,
         const std::optional<MWMechanics::MovingTarget>& movingTarget)
     {
-        osg::Vec3f pos = caster.getRefData().getPosition().asVec3();
+        Misc::Vec3f pos = caster.getRefData().getPosition().asVec3();
         if (caster.getClass().isActor())
         {
             // Note: we ignore the collision box offset, this is required to make some flying creatures work as
@@ -283,12 +282,12 @@ namespace MWWorld
         if (caster.getClass().isActor() && MWBase::Environment::get().getWorld()->isUnderwater(caster.getCell(), pos))
             return;
 
-        osg::Quat orient;
+        Misc::Rotation orient;
         if (caster.getClass().isActor())
-            orient = osg::Quat(caster.getRefData().getPosition().rot[0], osg::Vec3f(-1, 0, 0))
-                * osg::Quat(caster.getRefData().getPosition().rot[2], osg::Vec3f(0, 0, -1));
+            orient = Misc::Rotation(caster.getRefData().getPosition().rot[0], Misc::Vec3f(-1, 0, 0))
+                * Misc::Rotation(caster.getRefData().getPosition().rot[2], Misc::Vec3f(0, 0, -1));
         else
-            orient.makeRotate(osg::Vec3f(0, 1, 0), osg::Vec3f(fallbackDirection));
+            orient = Misc::Rotation::between(Misc::Vec3f(0, 1, 0), Misc::Vec3f(fallbackDirection));
 
         MagicBoltState state;
         state.mSpellId = spellId;
@@ -314,23 +313,23 @@ namespace MWWorld
 
         if (movingTarget.has_value() && caster.getClass().isActor())
         {
-            osg::Vec3f aimPosition = movingTarget->mPosition;
+            Misc::Vec3f aimPosition = movingTarget->mPosition;
             if (shouldLeadTarget(caster.getRefData().getPosition().asVec3(), *movingTarget))
             {
                 const float speed = getMagicBoltSpeed(state.mSpeed, caster, Settings::game().mNormaliseRaceSpeed);
                 aimPosition = predictHitPosition(pos, *movingTarget, speed);
             }
 
-            const osg::Vec3f direction = aimPosition - pos;
+            const Misc::Vec3f direction = aimPosition - pos;
             if (direction.length2() > 0)
-                orient.makeRotate(osg::Vec3f(0, 1, 0), direction);
+                orient = Misc::Rotation::between(Misc::Vec3f(0, 1, 0), direction);
         }
 
         const MWWorld::ESMStore& esmStore = *MWBase::Environment::get().getESMStore();
         MWWorld::ManualRef ref(esmStore, state.mIdMagic.at(0));
         MWWorld::Ptr ptr = ref.getPtr();
 
-        osg::Vec4 lightDiffuseColor = getMagicBoltLightDiffuseColor(state.mEffects);
+        Misc::Vec4f lightDiffuseColor = getMagicBoltLightDiffuseColor(state.mEffects);
 
         VFS::Path::Normalized model = ptr.getClass().getCorrectedModel(ptr);
         createModel(state, model, pos, orient, true, true, lightDiffuseColor, texture);
@@ -356,13 +355,13 @@ namespace MWWorld
         mMagicBolts.push_back(std::move(state));
     }
 
-    void ProjectileManager::launchProjectile(const Ptr& actor, const ConstPtr& projectile, const osg::Vec3f& pos,
-        const osg::Quat& orient, const Ptr& bow, float speed, float attackStrength, float attackWindUp)
+    void ProjectileManager::launchProjectile(const Ptr& actor, const ConstPtr& projectile, const Misc::Vec3f& pos,
+        const Misc::Rotation& orient, const Ptr& bow, float speed, float attackStrength, float attackWindUp)
     {
         ProjectileState state;
         state.mCaster = actor.getCellRef().getRefNum();
         state.mBowId = bow.getCellRef().getRefId();
-        state.mVelocity = orient * osg::Vec3f(0, 1, 0) * speed;
+        state.mVelocity = orient * Misc::Vec3f(0, 1, 0) * speed;
         state.mIdArrow = projectile.getCellRef().getRefId();
         state.mCasterHandle = actor;
         state.mAttackStrength = attackStrength;
@@ -372,7 +371,7 @@ namespace MWWorld
         MWWorld::Ptr ptr = ref.getPtr();
 
         const VFS::Path::Normalized model = ptr.getClass().getCorrectedModel(ptr);
-        createModel(state, model, pos, orient, false, false, osg::Vec4(0, 0, 0, 0));
+        createModel(state, model, pos, orient, false, false, Misc::Vec4f(0, 0, 0, 0));
         if (!ptr.getClass().getEnchantment(ptr).empty())
             state.mVisual->glow(ptr.getClass().getEnchantmentColor(ptr));
 
@@ -421,7 +420,7 @@ namespace MWWorld
 
             auto isCleanable = [](const ProjectileManager::State& state) -> bool {
                 const float farawayThreshold = 72000.0f;
-                osg::Vec3 playerPos = MWMechanics::getPlayer().getRefData().getPosition().asVec3();
+                Misc::Vec3f playerPos = MWMechanics::getPlayer().getRefData().getPosition().asVec3();
                 return (state.mPosition - playerPos).length2() >= farawayThreshold * farawayThreshold;
             };
 
@@ -461,9 +460,9 @@ namespace MWWorld
                 }
             }
 
-            osg::Quat orient = magicBoltState.mOrientation;
+            Misc::Rotation orient = magicBoltState.mOrientation;
             const float speed = getMagicBoltSpeed(magicBoltState.mSpeed, caster, normaliseRaceSpeed);
-            osg::Vec3f direction = orient * osg::Vec3f(0, 1, 0);
+            Misc::Vec3f direction = orient * Misc::Vec3f(0, 1, 0);
             direction.normalize();
             projectile->setVelocity(direction * speed);
 
@@ -495,7 +494,7 @@ namespace MWWorld
                 continue;
             // gravity constant - must be way lower than the gravity affecting actors, since we're not
             // simulating aerodynamics at all
-            projectileState.mVelocity -= osg::Vec3f(0, 0, Constants::GravityUnits * 0.1f) * duration;
+            projectileState.mVelocity -= Misc::Vec3f(0, 0, Constants::GravityUnits * 0.1f) * duration;
 
             projectile->setVelocity(projectileState.mVelocity);
 
@@ -583,8 +582,8 @@ namespace MWWorld
 
             assert(target != caster);
 
-            auto hitPos = !active ? osg::Vec3f(projectile->getHitPosition()) : pos;
-            auto hitNormal = osg::Vec3f(projectile->getHitNormal());
+            auto hitPos = !active ? Misc::Vec3f(projectile->getHitPosition()) : pos;
+            auto hitNormal = Misc::Vec3f(projectile->getHitNormal());
 
             if (projectile->getHitWater())
                 mRendering->emitWaterRipple(hitPos);
@@ -656,8 +655,8 @@ namespace MWWorld
 
             ESM::ProjectileState state;
             state.mId = projectile.mIdArrow;
-            state.mPosition = ESM::Vector3(osg::Vec3f(projectile.mPosition));
-            state.mOrientation = ESM::Quaternion(osg::Quat(projectile.mOrientation));
+            state.mPosition = ESM::Vector3(Misc::Vec3f(projectile.mPosition));
+            state.mOrientation = ESM::Quaternion(Misc::Rotation(projectile.mOrientation));
             state.mCaster = projectile.mCaster;
 
             state.mBowId = projectile.mBowId;
@@ -676,8 +675,8 @@ namespace MWWorld
 
             ESM::MagicBoltState state;
             state.mId = bolt.mIdMagic.at(0);
-            state.mPosition = ESM::Vector3(osg::Vec3f(bolt.mPosition));
-            state.mOrientation = ESM::Quaternion(osg::Quat(bolt.mOrientation));
+            state.mPosition = ESM::Vector3(Misc::Vec3f(bolt.mPosition));
+            state.mOrientation = ESM::Quaternion(Misc::Rotation(bolt.mOrientation));
             state.mCaster = bolt.mCaster;
             state.mItem = bolt.mItem;
             state.mSpellId = bolt.mSpellId;
@@ -706,7 +705,7 @@ namespace MWWorld
             state.mToDelete = false;
 
             VFS::Path::Normalized model;
-            std::optional<osg::Vec4f> glow;
+            std::optional<Misc::Vec4f> glow;
             try
             {
                 MWWorld::ManualRef ref(*MWBase::Environment::get().getESMStore(), esm.mId);
@@ -716,7 +715,7 @@ namespace MWWorld
                     glow = ptr.getClass().getEnchantmentColor(ptr);
 
                 state.mProjectileId
-                    = mPhysics->addProjectile(state.getCaster(), osg::Vec3f(esm.mPosition), model, false);
+                    = mPhysics->addProjectile(state.getCaster(), Misc::Vec3f(esm.mPosition), model, false);
             }
             catch (const std::exception& e)
             {
@@ -725,8 +724,8 @@ namespace MWWorld
                 return true;
             }
 
-            createModel(state, model, osg::Vec3f(esm.mPosition), osg::Quat(esm.mOrientation), false, false,
-                osg::Vec4(0, 0, 0, 0));
+            createModel(state, model, Misc::Vec3f(esm.mPosition), Misc::Rotation(esm.mOrientation), false, false,
+                Misc::Vec4f(0, 0, 0, 0));
 
             if (glow)
                 state.mVisual->glow(*glow);
@@ -777,10 +776,10 @@ namespace MWWorld
                 return true;
             }
 
-            osg::Vec4 lightDiffuseColor = getMagicBoltLightDiffuseColor(state.mEffects);
-            createModel(state, model, osg::Vec3f(esm.mPosition), osg::Quat(esm.mOrientation), true, true,
+            Misc::Vec4f lightDiffuseColor = getMagicBoltLightDiffuseColor(state.mEffects);
+            createModel(state, model, Misc::Vec3f(esm.mPosition), Misc::Rotation(esm.mOrientation), true, true,
                 lightDiffuseColor, texture);
-            state.mProjectileId = mPhysics->addProjectile(state.getCaster(), osg::Vec3f(esm.mPosition), model, true);
+            state.mProjectileId = mPhysics->addProjectile(state.getCaster(), Misc::Vec3f(esm.mPosition), model, true);
 
             MWBase::SoundManager* sndMgr = MWBase::Environment::get().getSoundManager();
             for (const auto& soundid : state.mSoundIds)

@@ -8,7 +8,6 @@
 #include "../mwscript/locals.hpp"
 #include "../mwworld/customdata.hpp"
 
-#include <osg/ref_ptr>
 
 #include <memory>
 #include <string>

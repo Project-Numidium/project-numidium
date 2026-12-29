@@ -1,7 +1,7 @@
 #ifndef NUMIDIUM_COMPONENTS_ESM_VECTOR3_H
 #define NUMIDIUM_COMPONENTS_ESM_VECTOR3_H
 
-#include <osg/Vec3f>
+#include <components/misc/vector.hpp>
 
 namespace ESM
 {
@@ -12,12 +12,12 @@ namespace ESM
 
         Vector3() = default;
 
-        Vector3(const osg::Vec3f& v)
+        Vector3(const Misc::Vec3f& v)
             : mValues{ v.x(), v.y(), v.z() }
         {
         }
 
-        operator osg::Vec3f() const { return osg::Vec3f(mValues[0], mValues[1], mValues[2]); }
+        operator Misc::Vec3f() const { return Misc::Vec3f(mValues[0], mValues[1], mValues[2]); }
     };
 }
 

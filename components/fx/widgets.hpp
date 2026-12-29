@@ -8,6 +8,7 @@
 #include <MyGUI_RTTI.h>
 #include <MyGUI_TextBox.h>
 #include <MyGUI_Widget.h>
+#include <components/misc/vector.hpp>
 
 #include <algorithm>
 #include <format>
@@ -15,9 +16,6 @@
 #include <string>
 #include <vector>
 
-#include <osg/Vec2f>
-#include <osg/Vec3f>
-#include <osg/Vec4f>
 
 #include "types.hpp"
 
@@ -224,15 +222,15 @@ namespace Fx
             int mLastPointerX{ 0 };
         };
 
-        class EditNumberFloat4 : public EditNumber<float, osg::Vec4f>
+        class EditNumberFloat4 : public EditNumber<float, Misc::Vec4f>
         {
             MYGUI_RTTI_DERIVED(EditNumberFloat4)
         };
-        class EditNumberFloat3 : public EditNumber<float, osg::Vec3f>
+        class EditNumberFloat3 : public EditNumber<float, Misc::Vec3f>
         {
             MYGUI_RTTI_DERIVED(EditNumberFloat3)
         };
-        class EditNumberFloat2 : public EditNumber<float, osg::Vec2f>
+        class EditNumberFloat2 : public EditNumber<float, Misc::Vec2f>
         {
             MYGUI_RTTI_DERIVED(EditNumberFloat2)
         };

@@ -2,6 +2,8 @@
 #define NUMIDIUM_TESTS_NAVIGATION_GEOMETRY_HPP
 
 #include <components/misc/convert.hpp>
+#include <components/misc/vector.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <components/resource/collisionshapeinstance.hpp>
 
@@ -10,7 +12,7 @@ namespace DetourNavigator::Tests
     // Keep the test inputs in model space. Recast consumes the indexed faces and placement separately.
     struct TestMesh : Physics::TriangleMesh
     {
-        void addTriangle(osg::Vec3f a, osg::Vec3f b, osg::Vec3f c)
+        void addTriangle(Misc::Vec3f a, Misc::Vec3f b, Misc::Vec3f c)
         {
             const auto base = static_cast<unsigned>(mVertices.size());
             mVertices.insert(mVertices.end(), { a, b, c });
@@ -28,7 +30,7 @@ namespace DetourNavigator::Tests
             mSource->mChildren.push_back({ std::make_shared<TestMesh>(mesh) });
         }
 
-        explicit GeometryFixture(osg::Vec3f half)
+        explicit GeometryFixture(Misc::Vec3f half)
         {
             auto mesh = std::make_shared<TestMesh>();
             for (int i = 0; i < 8; ++i)
@@ -59,14 +61,14 @@ namespace DetourNavigator::Tests
             mSource->mChildren.push_back({ mesh });
         }
 
-        void add(const osg::Matrixd& pose, const GeometryFixture& geometry)
+        void add(const glm::dmat4& pose, const GeometryFixture& geometry)
         {
             auto child = geometry.mSource->mChildren.at(0);
-            child.mTransform = glm::mat4(Misc::Convert::toGlmDouble(pose));
+            child.mTransform = glm::mat4(pose);
             mSource->mChildren.push_back(child);
         }
 
-        void setScale(osg::Vec3f scale) { mSource->mChildren.at(0).mScale = scale; }
+        void setScale(Misc::Vec3f scale) { mSource->mChildren.at(0).mScale = scale; }
 
         Physics::NavigationShape view(bool avoid = false) const
         {
@@ -77,7 +79,7 @@ namespace DetourNavigator::Tests
             result.mParts = [source = mSource, avoid] {
                 Physics::NavigationShape::Parts parts{ { {}, { 1, 1, 1 } } };
                 for (const auto& child : avoid ? source->mAvoid : source->mChildren)
-                    parts.push_back({ glm::dmat4(child.mTransform), osg::Vec3d(child.mScale) });
+                    parts.push_back({ glm::dmat4(child.mTransform), Misc::Vec3d(child.mScale) });
                 return parts;
             };
             result.mBounds = [source = mSource, avoid](const glm::dmat4& pose) {

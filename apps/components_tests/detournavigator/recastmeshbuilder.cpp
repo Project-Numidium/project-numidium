@@ -1,4 +1,9 @@
 #include "geometry.hpp"
+#include <components/misc/bounds.hpp>
+#include <components/misc/convert.hpp>
+#include <components/misc/vector.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <numbers>
 
 #include <components/misc/convert.hpp>
 
@@ -55,9 +60,9 @@ namespace
 
         DetourNavigatorRecastMeshBuilderTest()
         {
-            mBounds.mMin = osg::Vec2f(-std::numeric_limits<float>::max() * std::numeric_limits<float>::epsilon(),
+            mBounds.mMin = Misc::Vec2f(-std::numeric_limits<float>::max() * std::numeric_limits<float>::epsilon(),
                 -std::numeric_limits<float>::max() * std::numeric_limits<float>::epsilon());
-            mBounds.mMax = osg::Vec2f(std::numeric_limits<float>::max() * std::numeric_limits<float>::epsilon(),
+            mBounds.mMax = Misc::Vec2f(std::numeric_limits<float>::max() * std::numeric_limits<float>::epsilon(),
                 std::numeric_limits<float>::max() * std::numeric_limits<float>::epsilon());
         }
     };
@@ -68,30 +73,31 @@ namespace
         mesh->mVertices = { { -1, -1, 0 }, { 1, -1, 0 }, { 1, 1, 0 }, { -1, 1, 0 } };
         mesh->mTriangles = { { 0, 1, 2 }, { 0, 2, 3 } };
         auto source = std::make_shared<Resource::CollisionShape>();
-        source->mChildren.push_back({ mesh, Misc::Convert::toGlm(osg::Matrixf::translate(1, 2, 3)), { 2, 3, 1 }, 17 });
+        source->mChildren.push_back({ mesh, glm::translate(glm::mat4(1), glm::vec3(1, 2, 3)), { 2, 3, 1 }, 17 });
         source->mAnimatedShapes.emplace(17, 0);
-        source->mAvoid.push_back({ mesh, Misc::Convert::toGlm(osg::Matrixf::scale(-1, 1, 1)), { 1, 2, 1 }, 18 });
+        source->mAvoid.push_back({ mesh, glm::scale(glm::mat4(1), glm::vec3(-1, 1, 1)), { 1, 2, 1 }, 18 });
         const auto instance = std::make_shared<Resource::CollisionShapeInstance>(source);
         instance->setScale(2);
         const auto shapes = Resource::CollisionShapeInstance::navigation(instance);
-        const auto transform = osg::Matrixd::rotate(0.7, osg::Vec3d(0, 0, 1)) * osg::Matrixd::translate(7, -3, 5);
+        const auto transform = glm::translate(glm::dmat4(1), glm::dvec3(7, -3, 5))
+            * glm::rotate(glm::dmat4(1), 0.7, glm::dvec3(0, 0, 1));
         const auto compare = [&](const Physics::NavigationShape& view, AreaType area) {
             auto native = view;
             native.mSource.reset();
-            native.mTriangles = [&](const glm::dmat4& transform, osg::Vec2f low, osg::Vec2f high,
+            native.mTriangles = [&](const glm::dmat4& transform, Misc::Vec2f low, Misc::Vec2f high,
                                     const Physics::NavigationShape::Emit& emit) {
                 const auto& child = (view.mAvoid ? instance->mGeometry->mAvoid : instance->mGeometry->mChildren).at(0);
                 for (const auto& face : mesh->mTriangles)
                 {
                     Physics::NavigationShape::Triangle triangle;
-                    osg::BoundingBoxd bounds;
+                    Misc::Boundsd bounds;
                     for (int i = 0; i < 3; ++i)
                     {
                         const auto v = mesh->mVertices[face[i]];
-                        const osg::Vec3d scaled(
+                        const Misc::Vec3d scaled(
                             v.x() * child.mScale.x(), v.y() * child.mScale.y(), v.z() * child.mScale.z());
-                        const osg::Matrixd local(Misc::Convert::toOsg(child.mTransform));
-                        const auto point = ((scaled * local) * 2.) * osg::Matrixd(glm::value_ptr(transform));
+                        const glm::dvec3 local = glm::dmat4(child.mTransform) * glm::dvec4(scaled.mValue, 1.);
+                        const Misc::Vec3d point(glm::dvec3(transform * glm::dvec4(local * 2., 1.)));
                         triangle[2 - i] = point;
                         bounds.expandBy(point);
                     }
@@ -114,8 +120,9 @@ namespace
         };
         compare(shapes.mSolid, AreaType_ground);
         compare(shapes.mAvoid, AreaType_null);
-        instance->animate(
-            0, osg::Matrixf::rotate(0.5f, osg::Vec3f(1, 0, 0)) * osg::Matrixf::translate(5, 0, 7), { 2, 3, 1 });
+        instance->animate(0,
+            glm::translate(glm::mat4(1), glm::vec3(5, 0, 7)) * glm::rotate(glm::mat4(1), 0.5f, glm::vec3(1, 0, 0)),
+            { 2, 3, 1 });
         compare(shapes.mSolid, AreaType_ground);
         mBounds = { { 1000, 1000 }, { 1010, 1010 } };
         compare(shapes.mSolid, AreaType_ground);
@@ -133,11 +140,11 @@ namespace
     TEST_F(DetourNavigatorRecastMeshBuilderTest, add_bhv_triangle_mesh_shape)
     {
         TestMesh mesh;
-        mesh.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        mesh.addTriangle(Misc::Vec3f(-1, -1, 0), Misc::Vec3f(-1, 1, 0), Misc::Vec3f(1, -1, 0));
         GeometryFixture shape(mesh);
 
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(shape.view(), (osg::Matrixd::identity()), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (glm::dmat4(1.)), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
@@ -159,10 +166,11 @@ namespace
     TEST_F(DetourNavigatorRecastMeshBuilderTest, add_transformed_bhv_triangle_mesh_shape)
     {
         TestMesh mesh;
-        mesh.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        mesh.addTriangle(Misc::Vec3f(-1, -1, 0), Misc::Vec3f(-1, 1, 0), Misc::Vec3f(1, -1, 0));
         GeometryFixture shape(mesh);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(shape.view(), (osg::Matrixd::scale(1, 2, 3) * osg::Matrixd::translate(1, 2, 3)),
+        builder.addObject(shape.view(),
+            (glm::translate(glm::dmat4(1), glm::dvec3(1, 2, 3)) * glm::scale(glm::dmat4(1), glm::dvec3(1, 2, 3))),
             AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
@@ -187,7 +195,7 @@ namespace
         const std::array<double, 4> heightfieldData{ { 0, 0, 0, 0 } };
         GeometryFixture shape(2, heightfieldData.data(), 0);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(shape.view(), (osg::Matrixd::identity()), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (glm::dmat4(1.)), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
@@ -211,9 +219,9 @@ namespace
 
     TEST_F(DetourNavigatorRecastMeshBuilderTest, add_box_shape_should_produce_12_triangles)
     {
-        GeometryFixture shape(osg::Vec3f(1, 1, 2));
+        GeometryFixture shape(Misc::Vec3f(1, 1, 2));
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(shape.view(), (osg::Matrixd::identity()), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (glm::dmat4(1.)), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
@@ -289,18 +297,18 @@ namespace
     TEST_F(DetourNavigatorRecastMeshBuilderTest, add_compound_shape)
     {
         TestMesh mesh1;
-        mesh1.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        mesh1.addTriangle(Misc::Vec3f(-1, -1, 0), Misc::Vec3f(-1, 1, 0), Misc::Vec3f(1, -1, 0));
         GeometryFixture triangle1(mesh1);
-        GeometryFixture box(osg::Vec3f(1, 1, 2));
+        GeometryFixture box(Misc::Vec3f(1, 1, 2));
         TestMesh mesh2;
-        mesh2.addTriangle(osg::Vec3f(1, 1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        mesh2.addTriangle(Misc::Vec3f(1, 1, 0), Misc::Vec3f(-1, 1, 0), Misc::Vec3f(1, -1, 0));
         GeometryFixture triangle2(mesh2);
         GeometryFixture shape;
-        shape.add(osg::Matrixd::identity(), triangle1);
-        shape.add(osg::Matrixd::identity(), box);
-        shape.add(osg::Matrixd::identity(), triangle2);
+        shape.add(glm::dmat4(1.), triangle1);
+        shape.add(glm::dmat4(1.), box);
+        shape.add(glm::dmat4(1.), triangle2);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(shape.view(), (osg::Matrixd::identity()), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (glm::dmat4(1.)), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
@@ -394,12 +402,13 @@ namespace
     TEST_F(DetourNavigatorRecastMeshBuilderTest, add_transformed_compound_shape)
     {
         TestMesh mesh;
-        mesh.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        mesh.addTriangle(Misc::Vec3f(-1, -1, 0), Misc::Vec3f(-1, 1, 0), Misc::Vec3f(1, -1, 0));
         GeometryFixture triangle(mesh);
         GeometryFixture shape;
-        shape.add(osg::Matrixd::identity(), triangle);
+        shape.add(glm::dmat4(1.), triangle);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(shape.view(), (osg::Matrixd::scale(1, 2, 3) * osg::Matrixd::translate(1, 2, 3)),
+        builder.addObject(shape.view(),
+            (glm::translate(glm::dmat4(1), glm::dvec3(1, 2, 3)) * glm::scale(glm::dmat4(1), glm::dvec3(1, 2, 3))),
             AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
@@ -422,12 +431,14 @@ namespace
     TEST_F(DetourNavigatorRecastMeshBuilderTest, add_transformed_compound_shape_with_transformed_bhv_triangle_shape)
     {
         TestMesh mesh;
-        mesh.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        mesh.addTriangle(Misc::Vec3f(-1, -1, 0), Misc::Vec3f(-1, 1, 0), Misc::Vec3f(1, -1, 0));
         GeometryFixture triangle(mesh);
         GeometryFixture shape;
-        shape.add(osg::Matrixd::scale(1, 2, 3) * osg::Matrixd::translate(1, 2, 3), triangle);
+        shape.add(glm::translate(glm::dmat4(1), glm::dvec3(1, 2, 3)) * glm::scale(glm::dmat4(1), glm::dvec3(1, 2, 3)),
+            triangle);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(shape.view(), (osg::Matrixd::scale(1, 2, 3) * osg::Matrixd::translate(1, 2, 3)),
+        builder.addObject(shape.view(),
+            (glm::translate(glm::dmat4(1), glm::dvec3(1, 2, 3)) * glm::scale(glm::dmat4(1), glm::dvec3(1, 2, 3))),
             AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
@@ -450,11 +461,11 @@ namespace
     TEST_F(DetourNavigatorRecastMeshBuilderTest, without_bounds_add_bhv_triangle_shape_should_not_filter_by_bounds)
     {
         TestMesh mesh;
-        mesh.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
-        mesh.addTriangle(osg::Vec3f(-3, -3, 0), osg::Vec3f(-3, -2, 0), osg::Vec3f(-2, -3, 0));
+        mesh.addTriangle(Misc::Vec3f(-1, -1, 0), Misc::Vec3f(-1, 1, 0), Misc::Vec3f(1, -1, 0));
+        mesh.addTriangle(Misc::Vec3f(-3, -3, 0), Misc::Vec3f(-3, -2, 0), Misc::Vec3f(-2, -3, 0));
         GeometryFixture shape(mesh);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(shape.view(), (osg::Matrixd::identity()), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (glm::dmat4(1.)), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
@@ -484,14 +495,14 @@ namespace
 
     TEST_F(DetourNavigatorRecastMeshBuilderTest, with_bounds_add_bhv_triangle_shape_should_filter_by_bounds)
     {
-        mBounds.mMin = osg::Vec2f(-3, -3);
-        mBounds.mMax = osg::Vec2f(-2, -2);
+        mBounds.mMin = Misc::Vec2f(-3, -3);
+        mBounds.mMax = Misc::Vec2f(-2, -2);
         TestMesh mesh;
-        mesh.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
-        mesh.addTriangle(osg::Vec3f(-3, -3, 0), osg::Vec3f(-3, -2, 0), osg::Vec3f(-2, -3, 0));
+        mesh.addTriangle(Misc::Vec3f(-1, -1, 0), Misc::Vec3f(-1, 1, 0), Misc::Vec3f(1, -1, 0));
+        mesh.addTriangle(Misc::Vec3f(-3, -3, 0), Misc::Vec3f(-3, -2, 0), Misc::Vec3f(-2, -3, 0));
         GeometryFixture shape(mesh);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(shape.view(), (osg::Matrixd::identity()), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (glm::dmat4(1.)), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
@@ -513,15 +524,15 @@ namespace
     TEST_F(
         DetourNavigatorRecastMeshBuilderTest, with_bounds_add_rotated_by_x_bhv_triangle_shape_should_filter_by_bounds)
     {
-        mBounds.mMin = osg::Vec2f(-5, -5);
-        mBounds.mMax = osg::Vec2f(5, -2);
+        mBounds.mMin = Misc::Vec2f(-5, -5);
+        mBounds.mMax = Misc::Vec2f(5, -2);
         TestMesh mesh;
-        mesh.addTriangle(osg::Vec3f(0, -1, -1), osg::Vec3f(0, -1, -1), osg::Vec3f(0, 1, -1));
-        mesh.addTriangle(osg::Vec3f(0, -3, -3), osg::Vec3f(0, -3, -2), osg::Vec3f(0, -2, -3));
+        mesh.addTriangle(Misc::Vec3f(0, -1, -1), Misc::Vec3f(0, -1, -1), Misc::Vec3f(0, 1, -1));
+        mesh.addTriangle(Misc::Vec3f(0, -3, -3), Misc::Vec3f(0, -3, -2), Misc::Vec3f(0, -2, -3));
         GeometryFixture shape(mesh);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(
-            shape.view(), (osg::Matrixd::rotate(-osg::PI_4, osg::Vec3d(1, 0, 0))), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (glm::rotate(glm::dmat4(1), -(std::numbers::pi / 4), glm::dvec3(1, 0, 0))),
+            AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_THAT(recastMesh->getMesh().getVertices(),
             Pointwise(FloatNear(1e-5f),
@@ -544,15 +555,15 @@ namespace
     TEST_F(
         DetourNavigatorRecastMeshBuilderTest, with_bounds_add_rotated_by_y_bhv_triangle_shape_should_filter_by_bounds)
     {
-        mBounds.mMin = osg::Vec2f(-5, -5);
-        mBounds.mMax = osg::Vec2f(-3, 5);
+        mBounds.mMin = Misc::Vec2f(-5, -5);
+        mBounds.mMax = Misc::Vec2f(-3, 5);
         TestMesh mesh;
-        mesh.addTriangle(osg::Vec3f(-1, 0, -1), osg::Vec3f(-1, 0, 1), osg::Vec3f(1, 0, -1));
-        mesh.addTriangle(osg::Vec3f(-3, 0, -3), osg::Vec3f(-3, 0, -2), osg::Vec3f(-2, 0, -3));
+        mesh.addTriangle(Misc::Vec3f(-1, 0, -1), Misc::Vec3f(-1, 0, 1), Misc::Vec3f(1, 0, -1));
+        mesh.addTriangle(Misc::Vec3f(-3, 0, -3), Misc::Vec3f(-3, 0, -2), Misc::Vec3f(-2, 0, -3));
         GeometryFixture shape(mesh);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(
-            shape.view(), (osg::Matrixd::rotate(osg::PI_4, osg::Vec3d(0, 1, 0))), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (glm::rotate(glm::dmat4(1), (std::numbers::pi / 4), glm::dvec3(0, 1, 0))),
+            AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_THAT(recastMesh->getMesh().getVertices(),
             Pointwise(FloatNear(1e-5f),
@@ -575,15 +586,15 @@ namespace
     TEST_F(
         DetourNavigatorRecastMeshBuilderTest, with_bounds_add_rotated_by_z_bhv_triangle_shape_should_filter_by_bounds)
     {
-        mBounds.mMin = osg::Vec2f(-5, -5);
-        mBounds.mMax = osg::Vec2f(-1, -1);
+        mBounds.mMin = Misc::Vec2f(-5, -5);
+        mBounds.mMax = Misc::Vec2f(-1, -1);
         TestMesh mesh;
-        mesh.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
-        mesh.addTriangle(osg::Vec3f(-3, -3, 0), osg::Vec3f(-3, -2, 0), osg::Vec3f(-2, -3, 0));
+        mesh.addTriangle(Misc::Vec3f(-1, -1, 0), Misc::Vec3f(-1, 1, 0), Misc::Vec3f(1, -1, 0));
+        mesh.addTriangle(Misc::Vec3f(-3, -3, 0), Misc::Vec3f(-3, -2, 0), Misc::Vec3f(-2, -3, 0));
         GeometryFixture shape(mesh);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(
-            shape.view(), (osg::Matrixd::rotate(osg::PI_4, osg::Vec3d(0, 0, 1))), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (glm::rotate(glm::dmat4(1), (std::numbers::pi / 4), glm::dvec3(0, 0, 1))),
+            AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_THAT(recastMesh->getMesh().getVertices(),
             Pointwise(FloatNear(1e-5f),
@@ -606,14 +617,14 @@ namespace
     TEST_F(DetourNavigatorRecastMeshBuilderTest, flags_values_should_be_corresponding_to_added_objects)
     {
         TestMesh mesh1;
-        mesh1.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        mesh1.addTriangle(Misc::Vec3f(-1, -1, 0), Misc::Vec3f(-1, 1, 0), Misc::Vec3f(1, -1, 0));
         GeometryFixture shape1(mesh1);
         TestMesh mesh2;
-        mesh2.addTriangle(osg::Vec3f(-3, -3, 0), osg::Vec3f(-3, -2, 0), osg::Vec3f(-2, -3, 0));
+        mesh2.addTriangle(Misc::Vec3f(-3, -3, 0), Misc::Vec3f(-3, -2, 0), Misc::Vec3f(-2, -3, 0));
         GeometryFixture shape2(mesh2);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(shape1.view(), (osg::Matrixd::identity()), AreaType_ground, mObjectTransform);
-        builder.addObject(shape2.view(), (osg::Matrixd::identity()), AreaType_null, mObjectTransform);
+        builder.addObject(shape1.view(), (glm::dmat4(1.)), AreaType_ground, mObjectTransform);
+        builder.addObject(shape2.view(), (glm::dmat4(1.)), AreaType_null, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
@@ -644,21 +655,21 @@ namespace
     TEST_F(DetourNavigatorRecastMeshBuilderTest, add_water_then_get_water_should_return_it)
     {
         RecastMeshBuilder builder(mBounds);
-        builder.addWater(osg::Vec2i(1, 2), Water{ 1000, 300.0f });
+        builder.addWater(Misc::Vec2i(1, 2), Water{ 1000, 300.0f });
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(
-            recastMesh->getWater(), std::vector<CellWater>({ CellWater{ osg::Vec2i(1, 2), Water{ 1000, 300.0f } } }));
+            recastMesh->getWater(), std::vector<CellWater>({ CellWater{ Misc::Vec2i(1, 2), Water{ 1000, 300.0f } } }));
     }
 
     TEST_F(DetourNavigatorRecastMeshBuilderTest, add_bhv_triangle_mesh_shape_with_duplicated_vertices)
     {
         TestMesh mesh;
-        mesh.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
-        mesh.addTriangle(osg::Vec3f(1, 1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        mesh.addTriangle(Misc::Vec3f(-1, -1, 0), Misc::Vec3f(-1, 1, 0), Misc::Vec3f(1, -1, 0));
+        mesh.addTriangle(Misc::Vec3f(1, 1, 0), Misc::Vec3f(-1, 1, 0), Misc::Vec3f(1, -1, 0));
         GeometryFixture shape(mesh);
 
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(shape.view(), (osg::Matrixd::identity()), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (glm::dmat4(1.)), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
@@ -682,10 +693,10 @@ namespace
 
     TEST_F(DetourNavigatorRecastMeshBuilderTest, add_flat_heightfield_should_add_intersection)
     {
-        const osg::Vec2i cellPosition(0, 0);
+        const Misc::Vec2i cellPosition(0, 0);
         const int cellSize = 1000;
         const float height = 10;
-        mBounds.mMin = osg::Vec2f(100, 100);
+        mBounds.mMin = Misc::Vec2f(100, 100);
         RecastMeshBuilder builder(mBounds);
         builder.addHeightfield(cellPosition, cellSize, height);
         const auto recastMesh = std::move(builder).create(mVersion);
@@ -709,7 +720,7 @@ namespace
             7,
             8, // row 2
         } };
-        const osg::Vec2i cellPosition(0, 0);
+        const Misc::Vec2i cellPosition(0, 0);
         const int cellSize = 1000;
         const float minHeight = 0;
         const float maxHeight = 8;
@@ -743,7 +754,7 @@ namespace
             7,
             8, // row 2
         } };
-        const osg::Vec2i cellPosition(1, 2);
+        const Misc::Vec2i cellPosition(1, 2);
         const int cellSize = 1000;
         const float minHeight = 0;
         const float maxHeight = 8;
@@ -777,11 +788,11 @@ namespace
             7,
             8, // row 2
         } };
-        const osg::Vec2i cellPosition(0, 0);
+        const Misc::Vec2i cellPosition(0, 0);
         const int cellSize = 1000;
         const float minHeight = 0;
         const float maxHeight = 8;
-        mBounds.mMin = osg::Vec2f(750, 750);
+        mBounds.mMin = Misc::Vec2f(750, 750);
         RecastMeshBuilder builder(mBounds);
         builder.addHeightfield(cellPosition, cellSize, heights.data(), size, minHeight, maxHeight);
         const auto recastMesh = std::move(builder).create(mVersion);

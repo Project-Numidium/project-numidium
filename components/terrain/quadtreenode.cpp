@@ -1,4 +1,5 @@
 #include "quadtreenode.hpp"
+#include <components/misc/bounds.hpp>
 
 #include <cassert>
 
@@ -10,13 +11,13 @@
 namespace Terrain
 {
 
-    float distance(const osg::BoundingBox& box, const osg::Vec3f& v)
+    float distance(const Misc::Boundsf& box, const Misc::Vec3f& v)
     {
         if (box.contains(v))
             return 0;
         else
         {
-            osg::Vec3f maxDist(0, 0, 0);
+            Misc::Vec3f maxDist(0, 0, 0);
             if (v.x() < box.xMin())
                 maxDist.x() = box.xMin() - v.x();
             else if (v.x() > box.xMax())
@@ -76,7 +77,7 @@ namespace Terrain
             return nullptr;
     }
 
-    QuadTreeNode::QuadTreeNode(QuadTreeNode* parent, ChildDirection direction, float size, const osg::Vec2f& center)
+    QuadTreeNode::QuadTreeNode(QuadTreeNode* parent, ChildDirection direction, float size, const Misc::Vec2f& center)
         : mParent(parent)
         , mDirection(direction)
         , mValidBounds(false)
@@ -94,9 +95,9 @@ namespace Terrain
         return mNeighbours[dir];
     }
 
-    float QuadTreeNode::distance(const osg::Vec3f& v) const
+    float QuadTreeNode::distance(const Misc::Vec3f& v) const
     {
-        const osg::BoundingBox& box = getBoundingBox();
+        const Misc::Boundsf& box = getBoundingBox();
         return Terrain::distance(box, v);
     }
 
@@ -109,7 +110,7 @@ namespace Terrain
             getChild(i)->initNeighbours();
     }
 
-    void QuadTreeNode::traverseNodes(ViewData* vd, const osg::Vec3f& viewPoint, LodCallback* lodCallback)
+    void QuadTreeNode::traverseNodes(ViewData* vd, const Misc::Vec3f& viewPoint, LodCallback* lodCallback)
     {
         if (!hasValidBounds())
             return;
@@ -125,13 +126,13 @@ namespace Terrain
             vd->add(this);
     }
 
-    void QuadTreeNode::setBoundingBox(const osg::BoundingBox& boundingBox)
+    void QuadTreeNode::setBoundingBox(const Misc::Boundsf& boundingBox)
     {
         mBoundingBox = boundingBox;
         mValidBounds = boundingBox.valid();
     }
 
-    const osg::BoundingBox& QuadTreeNode::getBoundingBox() const
+    const Misc::Boundsf& QuadTreeNode::getBoundingBox() const
     {
         return mBoundingBox;
     }
@@ -141,7 +142,7 @@ namespace Terrain
         return mSize;
     }
 
-    const osg::Vec2f& QuadTreeNode::getCenter() const
+    const Misc::Vec2f& QuadTreeNode::getCenter() const
     {
         return mCenter;
     }

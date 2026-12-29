@@ -1,5 +1,6 @@
 #include "soundservice.hpp"
 #include "../animator.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/esm/refid.hpp>
 #include <components/lua/binding.hpp>
@@ -124,7 +125,7 @@ namespace LuaV2
             const auto [volume, pitch] = readVolumeAndPitch(state);
             if (!std::isfinite(point.mX) || !std::isfinite(point.mY) || !std::isfinite(point.mZ))
                 throw std::invalid_argument("Expected a finite sound position");
-            const osg::Vec3f position(point.mX, point.mY, point.mZ);
+            const Misc::Vec3f position(point.mX, point.mY, point.mZ);
             lua_pushboolean(state, !id.empty()
                 && MWBase::Environment::get().getSoundManager()->playSound3D(position, id, volume, pitch));
             return 1;

@@ -1,4 +1,6 @@
 #include "sceneview.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 #include <components/sceneutil/frameloop.hpp>
 
 #include "../mwbase/environment.hpp"
@@ -32,7 +34,7 @@ namespace LuaV2
     {
         Physics::Transform pose(const ESM::Position& position)
         {
-            const auto rotation = Misc::Convert::makeOsgQuat(position);
+            const auto rotation = Misc::Convert::makeRotation(position);
             return { { position.pos[0], position.pos[1], position.pos[2] },
                 { static_cast<float>(rotation.x()), static_cast<float>(rotation.y()), static_cast<float>(rotation.z()),
                     static_cast<float>(rotation.w()) } };
@@ -310,7 +312,7 @@ namespace LuaV2
                             << view.mFeet.mZ + view.mEyes << " yaw " << view.mInput.mYaw;
     }
 
-    void SceneView::advance(Client& client, float dt, std::span<const int> presses, osg::Vec2f look)
+    void SceneView::advance(Client& client, float dt, std::span<const int> presses, Misc::Vec2f look)
     {
         auto& view = *mImpl;
         if (view.waiting() || view.arrived())
@@ -407,12 +409,12 @@ namespace LuaV2
         view.mScene->drawCollision(*view.mQueries);
         view.camera();
         const auto& feet = view.mFeet;
-        const osg::Vec3f eyes(feet.mX, feet.mY, feet.mZ + view.mEyes);
-        const osg::Quat orientation
-            = osg::Quat(-view.mPitch, osg::Vec3f(1, 0, 0)) * osg::Quat(-view.mYaw, osg::Vec3f(0, 0, 1));
-        const auto forward = orientation * osg::Vec3f(0, 1, 0);
-        const auto up = orientation * osg::Vec3f(0, 0, 1);
-        const auto xyz = [](const osg::Vec3f& v) -> std::array<double, 3> { return { v.x(), v.y(), v.z() }; };
+        const Misc::Vec3f eyes(feet.mX, feet.mY, feet.mZ + view.mEyes);
+        const Misc::Rotation orientation
+            = Misc::Rotation(-view.mPitch, Misc::Vec3f(1, 0, 0)) * Misc::Rotation(-view.mYaw, Misc::Vec3f(0, 0, 1));
+        const auto forward = orientation * Misc::Vec3f(0, 1, 0);
+        const auto up = orientation * Misc::Vec3f(0, 0, 1);
+        const auto xyz = [](const Misc::Vec3f& v) -> std::array<double, 3> { return { v.x(), v.y(), v.z() }; };
         view.mScene->setCamera({ xyz(eyes), xyz(forward), xyz(up) }, view.mPresentation.mProjection);
         MWBase::Environment::get().getSoundManager()->setListenerPosDir(eyes, forward, up, false);
     }

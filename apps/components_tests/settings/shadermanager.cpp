@@ -1,4 +1,4 @@
-#include <components/serialization/osgyaml.hpp>
+#include <components/serialization/vectoryaml.hpp>
 #include <components/settings/shadermanager.hpp>
 #include <components/testing/util.hpp>
 
@@ -42,10 +42,11 @@ config:
 
         withSettingsFile(content, [](const auto& path) {
             EXPECT_TRUE(ShaderManager::get().load(path));
-            EXPECT_FALSE(ShaderManager::get().getValue<osg::Vec3f>("shader", "vec3_uniform").has_value());
-            EXPECT_TRUE(ShaderManager::get().setValue<osg::Vec3f>("shader", "vec3_uniform", osg::Vec3f(1, 2, 3)));
-            EXPECT_TRUE(ShaderManager::get().getValue<osg::Vec3f>("shader", "vec3_uniform").has_value());
-            EXPECT_EQ(ShaderManager::get().getValue<osg::Vec3f>("shader", "vec3_uniform").value(), osg::Vec3f(1, 2, 3));
+            EXPECT_FALSE(ShaderManager::get().getValue<Misc::Vec3f>("shader", "vec3_uniform").has_value());
+            EXPECT_TRUE(ShaderManager::get().setValue<Misc::Vec3f>("shader", "vec3_uniform", Misc::Vec3f(1, 2, 3)));
+            EXPECT_TRUE(ShaderManager::get().getValue<Misc::Vec3f>("shader", "vec3_uniform").has_value());
+            EXPECT_EQ(
+                ShaderManager::get().getValue<Misc::Vec3f>("shader", "vec3_uniform").value(), Misc::Vec3f(1, 2, 3));
             EXPECT_TRUE(ShaderManager::get().save());
         });
     }

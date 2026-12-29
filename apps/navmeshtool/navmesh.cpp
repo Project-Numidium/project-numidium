@@ -1,4 +1,5 @@
 #include "navmesh.hpp"
+#include <components/misc/vector.hpp>
 
 #include "worldspacedata.hpp"
 
@@ -19,7 +20,6 @@
 #include <components/sceneutil/workqueue.hpp>
 #include <components/sqlite3/transaction.hpp>
 
-#include <osg/Vec3f>
 
 #include <algorithm>
 #include <atomic>
@@ -585,7 +585,7 @@ namespace NavMeshTool
 
         if (mOptions.mRemoveUnusedTiles)
         {
-            osg::Vec2f low, high;
+            Misc::Vec2f low, high;
             if (data.mAabb.valid())
             {
                 low.set(static_cast<float>(data.mAabb.xMin()), static_cast<float>(data.mAabb.yMin()));

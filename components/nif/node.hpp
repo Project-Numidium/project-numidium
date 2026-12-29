@@ -1,12 +1,10 @@
 #ifndef NUMIDIUM_COMPONENTS_NIF_NODE_HPP
 #define NUMIDIUM_COMPONENTS_NIF_NODE_HPP
 
-#include <osg/Vec4f>
-
 #include <array>
+#include <components/misc/vector.hpp>
 #include <memory>
 #include <unordered_map>
-
 
 #include "base.hpp"
 
@@ -35,27 +33,27 @@ namespace Nif
 
         struct NiBoxBV
         {
-            osg::Vec3f mCenter;
+            Misc::Vec3f mCenter;
             Matrix3 mAxes;
-            osg::Vec3f mExtents;
+            Misc::Vec3f mExtents;
         };
 
         struct NiCapsuleBV
         {
-            osg::Vec3f mCenter, mAxis;
+            Misc::Vec3f mCenter, mAxis;
             float mExtent{ 0.f }, mRadius{ 0.f };
         };
 
         struct NiLozengeBV
         {
             float mRadius{ 0.f }, mExtent0{ 0.f }, mExtent1{ 0.f };
-            osg::Vec3f mCenter, mAxis0, mAxis1;
+            Misc::Vec3f mCenter, mAxis0, mAxis1;
         };
 
         struct NiHalfSpaceBV
         {
-            osg::Vec4f mPlane;
-            osg::Vec3f mOrigin;
+            Misc::Vec4f mPlane;
+            Misc::Vec3f mOrigin;
         };
 
         uint32_t mType{ BASE_BV };
@@ -88,7 +86,7 @@ namespace Nif
         // Node flags. Interpretation depends on the record type.
         uint32_t mFlags;
         NiTransform mTransform;
-        osg::Vec3f mVelocity;
+        Misc::Vec3f mVelocity;
         NiPropertyList mProperties;
         BoundingVolume mBounds;
         NiCollisionObjectPtr mCollision;
@@ -243,7 +241,7 @@ namespace Nif
             void read(NIFStream* nif);
         };
 
-        osg::Vec3f mLODCenter;
+        Misc::Vec3f mLODCenter;
         std::vector<LODRange> mLODLevels;
 
         void read(NIFStream* nif) override;
@@ -379,7 +377,7 @@ namespace Nif
 
     struct BSVertexData
     {
-        osg::Vec4f mVertex; // Bitangent X is stored in the fourth component
+        Misc::Vec4f mVertex; // Bitangent X is stored in the fourth component
         std::array<Misc::float16_t, 4> mHalfVertex; // Ditto
         std::array<Misc::float16_t, 2> mUV;
         std::array<std::uint8_t, 4> mNormal; // Bitangent Y is stored in the fourth component
@@ -418,7 +416,7 @@ namespace Nif
     struct BSDynamicTriShape : BSTriShape
     {
         uint32_t mDynamicDataSize;
-        std::vector<osg::Vec4f> mDynamicData;
+        std::vector<Misc::Vec4f> mDynamicData;
 
         void read(NIFStream* nif) override;
     };
@@ -501,7 +499,7 @@ namespace Nif
 
     struct BSOrderedNode : NiNode
     {
-        osg::Vec4f mAlphaSortBound;
+        Misc::Vec4f mAlphaSortBound;
         bool mStaticBound;
 
         void read(NIFStream* nif) override;

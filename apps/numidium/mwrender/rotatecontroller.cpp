@@ -1,13 +1,15 @@
 #include "rotatecontroller.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 
 namespace MWRender
 {
-    void RotateController::setOffset(const osg::Vec3f& offset)
+    void RotateController::setOffset(const Misc::Vec3f& offset)
     {
         mOffset = { offset.x(), offset.y(), offset.z() };
     }
 
-    void RotateController::setRotate(const osg::Quat& rotate)
+    void RotateController::setRotate(const Misc::Rotation& rotate)
     {
         mRotation = { rotate.w(), rotate.x(), rotate.y(), rotate.z() };
     }

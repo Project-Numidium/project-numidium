@@ -1,4 +1,5 @@
 #include "aicombataction.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/esm3/loadench.hpp>
 #include <components/esm3/loadmgef.hpp>
@@ -250,8 +251,8 @@ namespace MWMechanics
 
     float getDistanceMinusHalfExtents(const MWWorld::Ptr& actor1, const MWWorld::Ptr& actor2, bool minusZDist)
     {
-        osg::Vec3f actor1Pos = actor1.getRefData().getPosition().asVec3();
-        osg::Vec3f actor2Pos = actor2.getRefData().getPosition().asVec3();
+        Misc::Vec3f actor1Pos = actor1.getRefData().getPosition().asVec3();
+        Misc::Vec3f actor2Pos = actor2.getRefData().getPosition().asVec3();
 
         float dist = (actor1Pos - actor2Pos).length();
 

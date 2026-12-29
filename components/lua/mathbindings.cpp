@@ -159,7 +159,7 @@ namespace LuaUtil
             bind<+[](V a, V b) { return a / b; }>(lua, "ediv");
             if constexpr (std::is_same_v<V, Vec2>)
                 bind<+[](Vec2 v, float a) {
-                    return Misc::Convert::toGlm(Misc::rotateVec2f(Misc::Convert::toOsg(v), a));
+                    return Misc::Convert::toGlm(Misc::rotateVec2f(Misc::Convert::fromGlm(v), a));
                 }>(lua, "rotate");
             if constexpr (std::is_same_v<V, Vec3>)
                 bind<+[](Vec3 a, Vec3 b) { return glm::cross(a, b); }>(lua, "cross");

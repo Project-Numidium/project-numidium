@@ -3,6 +3,7 @@
 
 #include "route.hpp"
 #include "steering.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/physics/character.hpp>
 
@@ -53,9 +54,9 @@ namespace Navigation
         std::weak_ptr<const Navigator> mNavigator;
         Route mRoute;
         Obstacle mObstacle;
-        osg::Vec3f mGoal;
-        osg::Vec3f mPrevious;
-        osg::Vec2f mSmoothedVelocity;
+        Misc::Vec3f mGoal;
+        Misc::Vec3f mPrevious;
+        Misc::Vec2f mSmoothedVelocity;
         float mReaction = 0;
         bool mWandering = false;
     };
@@ -71,7 +72,7 @@ namespace Navigation
 
     struct Steering
     {
-        osg::Vec3f mVelocity;
+        Misc::Vec3f mVelocity;
         float mYaw;
     };
 
@@ -87,21 +88,19 @@ namespace Navigation
         ~Navigator();
 
         const Physics::CharacterSettings& shape() const;
-        Route findRoute(const osg::Vec3f& from, const osg::Vec3f& to, bool wander = false) const;
-        std::optional<osg::Vec3f> wanderPoint(
-            const osg::Vec3f& home, const osg::Vec3f& position, float radius, float random) const;
-        std::optional<Steering> steer(Agent& agent, const osg::Vec3f& position, float yaw, const osg::Vec3f& goal,
-            float speed, float duration, bool wander, TileQueue* queue = nullptr,
-            SteeringSettings settings = {}) const;
-        std::optional<osg::Vec3f> nextPoint(Agent& agent, const osg::Vec3f& position, const osg::Vec3f& goal,
-            float speed, float duration, bool wander, TileQueue* queue = nullptr,
-            SteeringSettings settings = {}) const;
+        Route findRoute(const Misc::Vec3f& from, const Misc::Vec3f& to, bool wander = false) const;
+        std::optional<Misc::Vec3f> wanderPoint(
+            const Misc::Vec3f& home, const Misc::Vec3f& position, float radius, float random) const;
+        std::optional<Steering> steer(Agent& agent, const Misc::Vec3f& position, float yaw, const Misc::Vec3f& goal,
+            float speed, float duration, bool wander, TileQueue* queue = nullptr, SteeringSettings settings = {}) const;
+        std::optional<Misc::Vec3f> nextPoint(Agent& agent, const Misc::Vec3f& position, const Misc::Vec3f& goal,
+            float speed, float duration, bool wander, TileQueue* queue = nullptr, SteeringSettings settings = {}) const;
 
     private:
         friend class TileQueue;
         // A missing result means tiles are pending. An empty route is a completed search.
         std::optional<Route> tryFindRoute(
-            const osg::Vec3f& from, const osg::Vec3f& to, bool wander, TileQueue* queue) const;
+            const Misc::Vec3f& from, const Misc::Vec3f& to, bool wander, TileQueue* queue) const;
         struct Impl;
         std::unique_ptr<Impl> mImpl;
     };

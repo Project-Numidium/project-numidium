@@ -1,6 +1,6 @@
 #include "controller.hpp"
 
-#include <components/misc/convert.hpp>
+#include <components/sceneutil/editorconvert.hpp>
 
 #include <osg/MatrixTransform>
 #include <osg/Texture2D>

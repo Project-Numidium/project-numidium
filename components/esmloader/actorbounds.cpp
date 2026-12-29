@@ -1,5 +1,6 @@
 #include "actorbounds.hpp"
 #include <components/luav2/sessionrules.hpp>
+#include <components/misc/vector.hpp>
 
 #include "cellindex.hpp"
 #include "worldcontent.hpp"
@@ -20,9 +21,9 @@ namespace EsmLoader
         struct ActorModels
         {
             const VFS::Manager& mVfs;
-            std::map<VFS::Path::Normalized, osg::Vec3f> mExtents;
+            std::map<VFS::Path::Normalized, Misc::Vec3f> mExtents;
 
-            osg::Vec3f read(std::string_view model, bool fallback = true)
+            Misc::Vec3f read(std::string_view model, bool fallback = true)
             {
                 const auto path = Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(model));
                 auto [it, inserted] = mExtents.try_emplace(path);

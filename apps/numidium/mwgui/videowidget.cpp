@@ -49,7 +49,7 @@ namespace MWGui
 
         mStream = std::make_shared<MyGUIPlatform::RgbaStream>();
         commitFrame();
-        auto nextTexture = std::make_unique<MyGUIPlatform::OSGTexture>(mStream);
+        auto nextTexture = std::make_unique<MyGUIPlatform::GuiTexture>(mStream);
         setRenderItemTexture(nextTexture.get());
         mTexture = std::move(nextTexture);
         // Both the widget and the video frame are Y-down, so this UV is not inverted

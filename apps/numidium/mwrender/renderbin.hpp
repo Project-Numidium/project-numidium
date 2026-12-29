@@ -8,15 +8,14 @@ namespace MWRender
     enum RenderBins
     {
         RenderBin_Sky = -1,
-        RenderBin_Default = 0, // osg::StateSet::OPAQUE_BIN
+        RenderBin_Default = 0,
         RenderBin_OpaqueResolve = 9,
-        RenderBin_DepthSorted = 10, // osg::StateSet::TRANSPARENT_BIN
+        RenderBin_DepthSorted = 10,
         RenderBin_OcclusionQuery = 11,
         RenderBin_FirstPerson = 12,
         RenderBin_SunGlare = 13,
         RenderBin_Distortion = 14,
     };
-
 }
 
 #endif

@@ -1,11 +1,10 @@
 #ifndef OPENW_MWORLD_CELL
 #define OPENW_MWORLD_CELL
 
-#include <osg/Vec2i>
-
 #include <components/esm/esmbridge.hpp>
 #include <components/esm/exteriorcelllocation.hpp>
 #include <components/esm/refid.hpp>
+#include <components/misc/vector.hpp>
 
 namespace ESM
 {
@@ -61,7 +60,7 @@ namespace MWWorld
         bool mHasWater;
         bool mNoSleep;
 
-        osg::Vec2i mGridPos;
+        Misc::Vec2i mGridPos;
         std::string mDisplayname; // How the game displays it
         std::string mNameID; // The name that will be used by the script and console commands
         ESM::RefId mRegion;

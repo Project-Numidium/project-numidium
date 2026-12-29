@@ -1,4 +1,5 @@
 #include "watersoundupdater.hpp"
+#include <components/misc/vector.hpp>
 
 #include "../mwbase/world.hpp"
 #include "../mwworld/cellstore.hpp"
@@ -6,7 +7,6 @@
 
 #include <components/esm3/loadcell.hpp>
 
-#include <osg/Vec3f>
 
 namespace MWSound
 {
@@ -35,7 +35,7 @@ namespace MWSound
         if (!cell.getCell()->hasWater())
             return 0.0f;
 
-        const osg::Vec3f pos = player.getRefData().getPosition().asVec3();
+        const Misc::Vec3f pos = player.getRefData().getPosition().asVec3();
         const float dist = std::abs(cell.getWaterLevel() - pos.z());
 
         if (cell.isExterior() && dist < mSettings.mNearWaterOutdoorTolerance)
@@ -54,7 +54,7 @@ namespace MWSound
                     const float terrainX = pos.x() - mSettings.mNearWaterRadius + x * step;
                     const float terrainY = pos.y() - mSettings.mNearWaterRadius + y * step;
                     const float height = world.getTerrainHeightAt(
-                        osg::Vec3f(terrainX, terrainY, 0.0f), cell.getCell()->getWorldSpace());
+                        Misc::Vec3f(terrainX, terrainY, 0.0f), cell.getCell()->getWorldSpace());
 
                     if (height < 0)
                         underwaterPoints++;

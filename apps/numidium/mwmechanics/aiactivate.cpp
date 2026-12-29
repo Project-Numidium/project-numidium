@@ -1,4 +1,5 @@
 #include "aiactivate.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/esm3/aisequence.hpp>
 
@@ -34,7 +35,7 @@ namespace MWMechanics
             return true;
 
         // Turn to target and move to it directly, without pathfinding.
-        const osg::Vec3f targetDir
+        const Misc::Vec3f targetDir
             = target.getRefData().getPosition().asVec3() - actor.getRefData().getPosition().asVec3();
 
         zTurn(actor, std::atan2(targetDir.x(), targetDir.y()), 0.f);

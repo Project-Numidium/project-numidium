@@ -5,15 +5,9 @@
 #include <components/detournavigator/guardednavmeshcacheitem.hpp>
 #include <components/detournavigator/navmeshcacheitem.hpp>
 #include <components/detournavigator/settings.hpp>
-#include <components/sceneutil/depth.hpp>
-#include <components/sceneutil/detourdebugdraw.hpp>
 #include <components/sceneutil/navmesh.hpp>
 #include <components/sceneutil/workqueue.hpp>
 
-#include <osg/BlendFunc>
-#include <osg/LineWidth>
-#include <osg/PositionAttitudeTransform>
-#include <osg/StateSet>
 
 #include <DetourNavMesh.h>
 
@@ -22,28 +16,6 @@
 
 namespace MWRender
 {
-    namespace
-    {
-        osg::ref_ptr<osg::StateSet> makeDebugDrawStateSet()
-        {
-            const osg::ref_ptr<osg::LineWidth> lineWidth = new osg::LineWidth();
-
-            const osg::ref_ptr<osg::BlendFunc> blendFunc = new osg::BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
-            const osg::ref_ptr<SceneUtil::AutoDepth> depth = new SceneUtil::AutoDepth;
-            depth->setWriteMask(false);
-
-            osg::ref_ptr<osg::StateSet> stateSet = new osg::StateSet;
-            stateSet->setMode(GL_BLEND, osg::StateAttribute::ON);
-            stateSet->setRenderingHint(osg::StateSet::TRANSPARENT_BIN);
-            stateSet->setAttributeAndModes(lineWidth);
-            stateSet->setAttributeAndModes(blendFunc);
-            stateSet->setAttributeAndModes(depth);
-
-            return stateSet;
-        }
-    }
-
     struct NavMesh::LessByTilePosition
     {
         bool operator()(const DetourNavigator::TilePosition& lhs,
@@ -64,8 +36,6 @@ namespace MWRender
         std::size_t mId;
         DetourNavigator::Version mVersion;
         const std::weak_ptr<DetourNavigator::GuardedNavMeshCacheItem> mNavMesh;
-        const osg::ref_ptr<osg::StateSet> mGroupStateSet;
-        const osg::ref_ptr<osg::StateSet> mDebugDrawStateSet;
         const DetourNavigator::Settings mSettings;
         std::map<DetourNavigator::TilePosition, Tile> mTiles;
         Settings::NavMeshRenderMode mMode;
@@ -77,14 +47,11 @@ namespace MWRender
 
         explicit CreateNavMeshTileGroups(std::size_t id, DetourNavigator::Version version,
             std::weak_ptr<DetourNavigator::GuardedNavMeshCacheItem> navMesh,
-            const osg::ref_ptr<osg::StateSet>& groupStateSet, const osg::ref_ptr<osg::StateSet>& debugDrawStateSet,
             const DetourNavigator::Settings& settings, const std::map<DetourNavigator::TilePosition, Tile>& tiles,
             Settings::NavMeshRenderMode mode)
             : mId(id)
             , mVersion(version)
             , mNavMesh(std::move(navMesh))
-            , mGroupStateSet(groupStateSet)
-            , mDebugDrawStateSet(debugDrawStateSet)
             , mSettings(settings)
             , mTiles(tiles)
             , mMode(mode)
@@ -141,7 +108,7 @@ namespace MWRender
                     && mMode != Settings::NavMeshRenderMode::UpdateFrequency)
                     continue;
 
-                osg::ref_ptr<osg::Group> group;
+                std::shared_ptr<const Render::DebugGeometry> group;
                 {
                     const auto navMesh = navMeshPtr->lockConst();
                     const dtMeshTile* meshTile = DetourNavigator::getTile(navMesh->getImpl(), position);
@@ -152,15 +119,13 @@ namespace MWRender
                         return;
 
                     group = SceneUtil::createNavMeshTileGroup(
-                        navMesh->getImpl(), *meshTile, mSettings, mDebugDrawStateSet, flags, minSalt, maxSalt);
+                        navMesh->getImpl(), *meshTile, mSettings, flags, minSalt, maxSalt);
                 }
                 if (group == nullptr)
                 {
                     removedTiles.push_back(position);
                     continue;
                 }
-                group->setNodeMask(Mask_Debug);
-                group->setStateSet(mGroupStateSet);
                 updatedTiles.emplace_back(position, Tile{ version, std::move(group) });
             }
 
@@ -184,12 +149,10 @@ namespace MWRender
         }
     };
 
-    NavMesh::NavMesh(const osg::ref_ptr<osg::Group>& root, const std::shared_ptr<SceneUtil::WorkQueue>& workQueue,
+    NavMesh::NavMesh(std::shared_ptr<Render::DebugOverlay> root, const std::shared_ptr<SceneUtil::WorkQueue>& workQueue,
         bool enabled, Settings::NavMeshRenderMode mode)
-        : mRootNode(root)
+        : mOverlay(root)
         , mWorkQueue(workQueue)
-        , mGroupStateSet(SceneUtil::makeDetourGroupStateSet())
-        , mDebugDrawStateSet(makeDebugDrawStateSet())
         , mEnabled(enabled)
         , mMode(mode)
         , mId(std::numeric_limits<std::size_t>::max())
@@ -251,7 +214,7 @@ namespace MWRender
                     const auto it = mTiles.find(position);
                     if (it == mTiles.end())
                         continue;
-                    mRootNode->removeChild(it->second.mGroup);
+                    mOverlay->erase(it->second.mGroup);
                     mTiles.erase(it);
                 }
 
@@ -260,12 +223,13 @@ namespace MWRender
                     const auto it = mTiles.find(position);
                     if (it == mTiles.end())
                     {
-                        mRootNode->addChild(tile.mGroup);
+                        mOverlay->insert(tile.mGroup);
                         mTiles.emplace_hint(it, position, std::move(tile));
                     }
                     else
                     {
-                        mRootNode->replaceChild(it->second.mGroup, tile.mGroup);
+                        mOverlay->erase(it->second.mGroup);
+                        mOverlay->insert(tile.mGroup);
                         std::swap(it->second, tile);
                     }
                 }
@@ -306,8 +270,7 @@ namespace MWRender
             return;
         }
 
-        auto workItem = std::make_shared<CreateNavMeshTileGroups>(
-            id, version, navMesh, mGroupStateSet, mDebugDrawStateSet, settings, mTiles, mMode);
+        auto workItem = std::make_shared<CreateNavMeshTileGroups>(id, version, navMesh, settings, mTiles, mMode);
         mWorkQueue->addWorkItem(workItem);
         mWorkItems.push_back(std::move(workItem));
     }
@@ -318,7 +281,7 @@ namespace MWRender
             workItem->abort();
         mWorkItems.clear();
         for (auto& [position, tile] : mTiles)
-            mRootNode->removeChild(tile.mGroup);
+            mOverlay->erase(tile.mGroup);
         mTiles.clear();
     }
 

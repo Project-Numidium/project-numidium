@@ -3,6 +3,7 @@
 
 #include "aitemporarybase.hpp"
 #include "typedaipackage.hpp"
+#include <components/misc/vector.hpp>
 
 #include <string>
 #include <string_view>
@@ -74,11 +75,11 @@ namespace MWMechanics
 
         void fastForward(const MWWorld::Ptr& actor, AiState& state) override;
 
-        osg::Vec3f getDestination() const override
+        Misc::Vec3f getDestination() const override
         {
             MWWorld::Ptr target = getTarget();
             if (target.isEmpty())
-                return osg::Vec3f(0, 0, 0);
+                return Misc::Vec3f(0, 0, 0);
 
             return target.getRefData().getPosition().asVec3();
         }

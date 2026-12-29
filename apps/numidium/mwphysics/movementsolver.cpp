@@ -1,4 +1,6 @@
 #include "movementsolver.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 
 #include <components/esm3/loadgmst.hpp>
 #include <components/misc/convert.hpp>
@@ -27,10 +29,10 @@ namespace MWPhysics
     namespace
     {
         Physics::CharacterHit traceActor(const WorkerQueries<PtrHolder>& step, const PtrHolder& actor,
-            const osg::Vec3f& from, const osg::Vec3f& to, bool shortTrace = false, bool ground = false)
+            const Misc::Vec3f& from, const Misc::Vec3f& to, bool shortTrace = false, bool ground = false)
         {
             return step.trace(actor, from, to, shortTrace, ground,
-                [&](const PtrHolder& owner, const osg::Vec3f& p, const osg::Vec3f& n) {
+                [&](const PtrHolder& owner, const Misc::Vec3f& p, const Misc::Vec3f& n) {
                     auto& projectile = static_cast<Projectile&>(const_cast<PtrHolder&>(owner));
                     if (projectile.isActive() && projectile.acceptsOwner(actor.identity()))
                         projectile.hitPlacement(step.placement(actor), p, n);
@@ -45,14 +47,14 @@ namespace MWPhysics
             {
             }
 
-            Physics::CharacterHit sweep(const osg::Vec3f& from, const osg::Vec3f& to, bool shortTrace) const override
+            Physics::CharacterHit sweep(const Misc::Vec3f& from, const Misc::Vec3f& to, bool shortTrace) const override
             {
                 return traceActor(*mActor.mStep, *mActor.mOwner, from, to, shortTrace);
             }
 
-            void penetrations(const osg::Vec3f& center, const Physics::PenetrationSink& emit) const override
+            void penetrations(const Misc::Vec3f& center, const Physics::PenetrationSink& emit) const override
             {
-                mActor.mStep->penetration(*mActor.mOwner, center, [&](const osg::Vec3f& n, float depth) {
+                mActor.mStep->penetration(*mActor.mOwner, center, [&](const Misc::Vec3f& n, float depth) {
                     emit({ n.x(), n.y(), n.z() }, depth);
                 });
             }
@@ -73,17 +75,17 @@ namespace MWPhysics
     bool MovementSolver::canReachWater(const Actor& actor, float level, const WorkerQueries<PtrHolder>& step)
     {
         const float half = actor.getHalfExtents().z();
-        const osg::Vec3f p = actor.getPosition();
+        const Misc::Vec3f p = actor.getPosition();
         return traceActor(step, actor, { p.x(), p.y(), p.z() + half }, { p.x(), p.y(), level + half }).mFraction >= 1;
     }
 
-    osg::Vec3f MovementSolver::traceDown(const MWWorld::Ptr& ptr, const osg::Vec3f& position, Actor* actor,
+    Misc::Vec3f MovementSolver::traceDown(const MWWorld::Ptr& ptr, const Misc::Vec3f& position, Actor* actor,
         float maxHeight, const WorkerQueries<PtrHolder>* step)
     {
-        osg::Vec3f offset = actor->getCollisionObjectPosition() - ptr.getRefData().getPosition().asVec3();
+        Misc::Vec3f offset = actor->getCollisionObjectPosition() - ptr.getRefData().getPosition().asVec3();
 
         const auto from = position + offset;
-        const auto to = from - osg::Vec3f(0, 0, maxHeight);
+        const auto to = from - Misc::Vec3f(0, 0, maxHeight);
         Physics::CharacterHit tracer;
         if (step)
             tracer = traceActor(*step, *actor, from, to, false, true);
@@ -96,7 +98,7 @@ namespace MWPhysics
 
         // Verify broken door destinations with the original feet ray and layer mask.
         bool hit = false;
-        osg::Vec3f point, normal;
+        Misc::Vec3f point, normal;
         if (step)
         {
             if (const auto ray = step->groundRay({ position.x(), position.y(), position.z() },
@@ -110,12 +112,12 @@ namespace MWPhysics
         if (hit && ((point - tracer.mEndPos + offset).length2() > 35 * 35 || !isWalkableSlope(tracer.mPlaneNormal)))
         {
             actor->setOnSlope(!isWalkableSlope(normal));
-            return point + osg::Vec3f(0.f, 0.f, sGroundOffset);
+            return point + Misc::Vec3f(0.f, 0.f, sGroundOffset);
         }
 
         actor->setOnSlope(!isWalkableSlope(tracer.mPlaneNormal));
 
-        return tracer.mEndPos - offset + osg::Vec3f(0.f, 0.f, sGroundOffset);
+        return tracer.mEndPos - offset + Misc::Vec3f(0.f, 0.f, sGroundOffset);
     }
 
     void MovementSolver::move(
@@ -126,8 +128,8 @@ namespace MWPhysics
         // Anything to collide with?
         if (actor.mSkipCollisionDetection)
         {
-            actor.mPosition += (osg::Quat(actor.mRotation.x(), osg::Vec3f(-1, 0, 0))
-                                   * osg::Quat(actor.mRotation.y(), osg::Vec3f(0, 0, -1)))
+            actor.mPosition += (Misc::Rotation(actor.mRotation.x(), Misc::Vec3f(-1, 0, 0))
+                                   * Misc::Rotation(actor.mRotation.y(), Misc::Vec3f(0, 0, -1)))
                 * actor.mMovement * time;
             return;
         }
@@ -152,7 +154,7 @@ namespace MWPhysics
         // Inert actors can be instructed to float to the surface.
         const bool floating = actor.mMovement.z() > 0 && actor.mInert && actor.mPosition.z() < actor.mSwimLevel;
         auto velocity = floating
-            ? osg::Vec3f(0, 0, 25)
+            ? Misc::Vec3f(0, 0, 25)
             : Physics::characterVelocity(motion, actor.mMovement, actor.mRotation.y(), actor.mRotation.x());
 
         // Now that we have the effective movement vector, apply wind forces to it

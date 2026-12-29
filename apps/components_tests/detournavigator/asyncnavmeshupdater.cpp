@@ -1,5 +1,8 @@
 #include "geometry.hpp"
 #include "settings.hpp"
+#include <components/misc/convert.hpp>
+#include <components/misc/vector.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <memory>
 
 #include <components/detournavigator/asyncnavmeshupdater.hpp>
@@ -25,7 +28,7 @@ namespace
     using namespace DetourNavigator::Tests;
 
     void addHeightFieldPlane(
-        TileCachedRecastMeshManager& recastMeshManager, const osg::Vec2i cellPosition = osg::Vec2i(0, 0))
+        TileCachedRecastMeshManager& recastMeshManager, const Misc::Vec2i cellPosition = Misc::Vec2i(0, 0))
     {
         const int cellSize = 8192;
         recastMeshManager.addHeightfield(cellPosition, cellSize, HeightfieldPlane{ 0 }, nullptr);
@@ -43,7 +46,7 @@ namespace
         std::fill(std::begin(objectTransform.mPosition.rot), std::end(objectTransform.mPosition.rot), 0.2f);
         objectTransform.mScale = 3.14f;
         const CollisionShape collisionShape(shape.view(), objectTransform);
-        recastMeshManager.addObject(id, collisionShape, osg::Matrixd::identity(), AreaType_ground, nullptr);
+        recastMeshManager.addObject(id, collisionShape, glm::dmat4(1.), AreaType_ground, nullptr);
     }
 
     struct DetourNavigatorAsyncNavMeshUpdaterTest : Test
@@ -54,7 +57,7 @@ namespace
         const AgentBounds mAgentBounds{ CollisionShapeType::Aabb, { 29, 29, 66 } };
         const TilePosition mPlayerTile{ 0, 0 };
         const ESM::RefId mWorldspace = ESM::RefId::stringRefId("sys::default");
-        const GeometryFixture mBox{ osg::Vec3d(100, 100, 20) };
+        const GeometryFixture mBox{ Misc::Vec3d(100, 100, 20) };
         Loading::Listener mListener;
     };
 
@@ -102,7 +105,7 @@ namespace
         updater.wait(WaitConditionType::allJobsDone, &mListener);
         ASSERT_NE(navMeshCacheItem->lockConst()->getImpl().getTileRefAt(0, 0, 0), 0u);
 
-        mRecastMeshManager.removeHeightfield(osg::Vec2i(0, 0), nullptr);
+        mRecastMeshManager.removeHeightfield(Misc::Vec2i(0, 0), nullptr);
         mRecastMeshManager.takeChangedTiles(nullptr);
         updater.post(mAgentBounds, navMeshCacheItem, mPlayerTile, mWorldspace, { { mPlayerTile, ChangeType::remove } });
         updater.wait(WaitConditionType::allJobsDone, &mListener);
@@ -292,7 +295,7 @@ namespace
         mRecastMeshManager.setWorldspace(mWorldspace, nullptr);
         for (int x = -1; x <= 1; ++x)
             for (int y = -1; y <= 1; ++y)
-                addHeightFieldPlane(mRecastMeshManager, osg::Vec2i(x, y));
+                addHeightFieldPlane(mRecastMeshManager, Misc::Vec2i(x, y));
         addObject(mBox, mRecastMeshManager);
         auto db = std::make_unique<NavMeshDb>(":memory:", 4097);
         NavMeshDb* const dbPtr = db.get();
@@ -512,7 +515,7 @@ namespace
 
     struct DetourNavigatorSpatialJobQueueTest : Test
     {
-        const AgentBounds mAgentBounds{ CollisionShapeType::Aabb, osg::Vec3f(1, 1, 1) };
+        const AgentBounds mAgentBounds{ CollisionShapeType::Aabb, Misc::Vec3f(1, 1, 1) };
         const std::shared_ptr<GuardedNavMeshCacheItem> mNavMeshCacheItemPtr;
         const std::weak_ptr<GuardedNavMeshCacheItem> mNavMeshCacheItem = mNavMeshCacheItemPtr;
         const ESM::RefId mWorldspace = ESM::RefId::stringRefId("worldspace");

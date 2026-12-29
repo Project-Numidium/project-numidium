@@ -24,9 +24,8 @@
 #ifndef NUMIDIUM_COMPONENTS_NIF_EFFECT_HPP
 #define NUMIDIUM_COMPONENTS_NIF_EFFECT_HPP
 
-#include <osg/Vec4f>
-
 #include "node.hpp"
+#include <components/misc/vector.hpp>
 
 namespace Nif
 {
@@ -42,9 +41,9 @@ namespace Nif
     struct NiLight : NiDynamicEffect
     {
         float mDimmer;
-        osg::Vec3f mAmbient;
-        osg::Vec3f mDiffuse;
-        osg::Vec3f mSpecular;
+        Misc::Vec3f mAmbient;
+        Misc::Vec3f mDiffuse;
+        Misc::Vec3f mSpecular;
 
         void read(NIFStream* nif) override;
     };
@@ -86,7 +85,7 @@ namespace Nif
         };
 
         Matrix3 mProjectionRotation;
-        osg::Vec3f mProjectionPosition;
+        Misc::Vec3f mProjectionPosition;
         uint32_t mFilterMode;
         NiSourceTexturePtr mTexture;
         uint16_t mMaxAnisotropy{ 0 };
@@ -94,7 +93,7 @@ namespace Nif
         TextureType mTextureType;
         CoordGenType mCoordGenType;
         uint8_t mEnableClipPlane;
-        osg::Vec4f mClipPlane;
+        Misc::Vec4f mClipPlane;
 
         void read(NIFStream* nif) override;
         void post(Reader& nif) override;

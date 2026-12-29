@@ -1,4 +1,5 @@
 #include "aipursue.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/esm3/aisequence.hpp>
 
@@ -53,8 +54,8 @@ namespace MWMechanics
         actor.getClass().getCreatureStats(actor).setDrawState(DrawState::Nothing);
 
         // Set the target destination
-        const osg::Vec3f dest = target.getRefData().getPosition().asVec3();
-        const osg::Vec3f actorPos = actor.getRefData().getPosition().asVec3();
+        const Misc::Vec3f dest = target.getRefData().getPosition().asVec3();
+        const Misc::Vec3f actorPos = actor.getRefData().getPosition().asVec3();
 
         const float pathTolerance = 100.f;
 

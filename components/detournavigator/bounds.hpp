@@ -1,14 +1,14 @@
 #ifndef NUMIDIUM_COMPONENTS_DETOURNAVIGATOR_BOUNDS_H
 #define NUMIDIUM_COMPONENTS_DETOURNAVIGATOR_BOUNDS_H
 
-#include <osg/Vec3f>
+#include <components/misc/vector.hpp>
 
 namespace DetourNavigator
 {
     struct Bounds
     {
-        osg::Vec3f mMin;
-        osg::Vec3f mMax;
+        Misc::Vec3f mMin;
+        Misc::Vec3f mMax;
     };
 
     inline bool isEmpty(const Bounds& value)

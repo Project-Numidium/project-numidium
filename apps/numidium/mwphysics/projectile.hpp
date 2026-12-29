@@ -2,20 +2,16 @@
 #define NUMIDIUM_MWPHYSICS_PROJECTILE_H
 
 #include <atomic>
+#include <components/misc/vector.hpp>
 #include <memory>
 #include <mutex>
 #include <optional>
-
 
 #include "collisionowner.hpp"
 
 #include <components/physics/types.hpp>
 
 
-namespace osg
-{
-    class Vec3f;
-}
 
 namespace MWPhysics
 {
@@ -25,7 +21,7 @@ namespace MWPhysics
     class Projectile final : public CollisionOwner
     {
     public:
-        Projectile(const MWWorld::Ptr& caster, const osg::Vec3f& position, float radius,
+        Projectile(const MWWorld::Ptr& caster, const Misc::Vec3f& position, float radius,
             PhysicsTaskScheduler* scheduler, PhysicsSystem* physicssystem);
         ~Projectile() override;
 
@@ -51,10 +47,11 @@ namespace MWPhysics
 
         std::uint64_t casterOwner() const;
         bool acceptsOwner(std::uint64_t target) const;
-        void hitPlacement(std::uint32_t placement, const osg::Vec3f& point, const osg::Vec3f& normal, bool water = false);
+        void hitPlacement(
+            std::uint32_t placement, const Misc::Vec3f& point, const Misc::Vec3f& normal, bool water = false);
 
-        osg::Vec3d getHitPosition() const { return mHitPosition; }
-        osg::Vec3d getHitNormal() const { return mHitNormal; }
+        Misc::Vec3d getHitPosition() const { return mHitPosition; }
+        Misc::Vec3d getHitNormal() const { return mHitNormal; }
 
     private:
 
@@ -65,8 +62,8 @@ namespace MWPhysics
         MWWorld::Ptr mCaster;
         std::uint64_t mCasterOwner = 0;
         std::optional<std::uint32_t> mHitPlacement;
-        osg::Vec3d mHitPosition;
-        osg::Vec3d mHitNormal;
+        Misc::Vec3d mHitPosition;
+        Misc::Vec3d mHitNormal;
         std::vector<std::uint64_t> mValidTargets;
 
         mutable std::mutex mMutex;

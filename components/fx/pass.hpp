@@ -1,17 +1,13 @@
 #ifndef NUMIDIUM_COMPONENTS_FX_PASS_HPP
 #define NUMIDIUM_COMPONENTS_FX_PASS_HPP
 
+#include "sampler.hpp"
 #include <array>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_set>
 
-#include <osg/BlendEquation>
-#include <osg/BlendFunc>
-#include <osg/Shader>
-#include <osg/Vec4f>
-#include <osg/ref_ptr>
 
 namespace Fx
 {
@@ -52,9 +48,9 @@ namespace Fx
 
         bool mCompiled;
 
-        osg::ref_ptr<osg::Shader> mVertex;
-        osg::ref_ptr<osg::Shader> mFragment;
-        osg::ref_ptr<osg::Shader> mCompute;
+        std::optional<std::string> mVertex;
+        std::optional<std::string> mFragment;
+        std::optional<std::string> mCompute;
 
         Type mType;
         Order mOrder;
@@ -66,9 +62,9 @@ namespace Fx
 
         std::string mTarget;
 
-        std::optional<osg::BlendFunc::BlendFuncMode> mBlendSource;
-        std::optional<osg::BlendFunc::BlendFuncMode> mBlendDest;
-        std::optional<osg::BlendEquation::Equation> mBlendEq;
+        std::optional<BlendFunc> mBlendSource;
+        std::optional<BlendFunc> mBlendDest;
+        std::optional<BlendEquation> mBlendEq;
     };
 }
 

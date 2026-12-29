@@ -5,18 +5,13 @@
 
 struct SDL_Surface;
 
-namespace osg
-{
-    class Image;
-}
+#include <components/render/texture.hpp>
 
 namespace SDLUtil
 {
     typedef std::unique_ptr<SDL_Surface, void (*)(SDL_Surface*)> SurfaceUniquePtr;
 
-    /// Convert an osg::Image to an SDL_Surface.
-    SurfaceUniquePtr imageToSurface(osg::Image* image, bool flip = false);
-
+    SurfaceUniquePtr imageToSurface(const Render::Texture& texture);
 }
 
 #endif

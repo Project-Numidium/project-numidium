@@ -2,15 +2,12 @@
 #define NUMIDIUM_COMPONENTS_SPT_FILE_HPP
 
 #include <array>
+#include <components/misc/vector.hpp>
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
-
-#include <osg/Vec2f>
-#include <osg/Vec3f>
-#include <osg/Vec4f>
 
 #include <components/files/istreamptr.hpp>
 
@@ -65,12 +62,12 @@ namespace Spt
     struct SPTLeafTextureMap
     {
         int8_t mMakeBlossom{};
-        osg::Vec3f mColor;
+        Misc::Vec3f mColor;
         float mOrientationVariance{};
         std::string mFilename;
-        osg::Vec3f mOrigin;
-        osg::Vec3f mSize;
-        osg::Vec3f mUnknown4006;
+        Misc::Vec3f mOrigin;
+        Misc::Vec3f mSize;
+        Misc::Vec3f mUnknown4006;
         float mUnknown4007{};
     };
 
@@ -96,10 +93,10 @@ namespace Spt
 
     struct SPTLightingMaterial
     {
-        osg::Vec3f mDiffuse;
-        osg::Vec3f mAmbient;
-        osg::Vec3f mSpecular;
-        osg::Vec3f mEmissive;
+        Misc::Vec3f mDiffuse;
+        Misc::Vec3f mAmbient;
+        Misc::Vec3f mSpecular;
+        Misc::Vec3f mEmissive;
         float mShine{};
 
         void read(SPTStream& stream);
@@ -155,7 +152,7 @@ namespace Spt
     {
         struct Quad
         {
-            osg::Vec2f mCorners[4];
+            Misc::Vec2f mCorners[4];
         };
 
         std::vector<Quad> mLeafQuads;
@@ -210,11 +207,11 @@ namespace Spt
     struct SPTCollisionObject
     {
         SPTCollisionType mType{};
-        osg::Vec3f mPosition;
+        Misc::Vec3f mPosition;
         float mRadius{};
         float mLength{};
-        osg::Vec3f mBoxMin;
-        osg::Vec3f mBoxMax;
+        Misc::Vec3f mBoxMin;
+        Misc::Vec3f mBoxMax;
     };
 
     struct SPTCollisionData
@@ -264,9 +261,9 @@ namespace Spt
 
     struct SPTShadowData
     {
-        osg::Vec3f mUnknown18002;
-        osg::Vec3f mUnknown18003;
-        osg::Vec3f mUnknown18004;
+        Misc::Vec3f mUnknown18002;
+        Misc::Vec3f mUnknown18003;
+        Misc::Vec3f mUnknown18004;
         std::string mSelfShadowMap;
 
         void read(SPTStream& stream);
@@ -284,7 +281,7 @@ namespace Spt
         std::string mFilename;
         uint8_t mUnknown20003{};
         uint8_t mUnknown20004{};
-        std::array<osg::Vec2f, 4> mTexCoords;
+        std::array<Misc::Vec2f, 4> mTexCoords;
 
         void read(SPTStream& stream);
     };
@@ -295,11 +292,11 @@ namespace Spt
         int32_t mUnknown7006{};
         uint8_t mUnknown7007{};
         uint8_t mUnknown7008{};
-        osg::Vec3f mUnknown7010;
+        Misc::Vec3f mUnknown7010;
         uint8_t mUnknown7011{};
         uint8_t mUnknown7012{};
         int32_t mUnknown7013{};
-        osg::Vec3f mUnknown7015;
+        Misc::Vec3f mUnknown7015;
         float mUnknown7016{};
     };
 
@@ -475,11 +472,11 @@ namespace Spt
 
     struct SPTLeafMeshVertex
     {
-        osg::Vec3f mPosition;
-        osg::Vec3f mNormal;
-        osg::Vec3f mBinormal;
-        osg::Vec3f mTangent;
-        osg::Vec2f mTexCoord;
+        Misc::Vec3f mPosition;
+        Misc::Vec3f mNormal;
+        Misc::Vec3f mBinormal;
+        Misc::Vec3f mTangent;
+        Misc::Vec2f mTexCoord;
     };
 
     struct SPTLeafMesh
@@ -514,7 +511,7 @@ namespace Spt
 
     struct SPTCollisionExtraData
     {
-        std::vector<osg::Vec3f> mObjects;
+        std::vector<Misc::Vec3f> mObjects;
 
         void read(SPTStream& stream);
     };

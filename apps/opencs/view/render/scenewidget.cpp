@@ -306,7 +306,7 @@ namespace CSVRender
     {
         // Since we're holding on to the resources past the existence of this graphics context, we'll need to manually
         // release the created objects
-        mResourceSystem->releaseGLObjects(mView->getCamera()->getGraphicsContext()->getState());
+        Resource::releaseEditorResources(*mResourceSystem, mView->getCamera()->getGraphicsContext()->getState());
     }
 
     osg::ref_ptr<osg::Geometry> SceneWidget::createGradientRectangle(QColor& bgColour, QColor& gradientColour)

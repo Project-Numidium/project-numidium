@@ -558,7 +558,7 @@ namespace MWLua
                 const auto value = LuaUtil::readMathValue<glm::vec2>(state, 1);
                 if (!value)
                     throw std::runtime_error("Expected a cursor position vector");
-                const auto position = Misc::Convert::toOsg(glm::vec2(Misc::FiniteVec2f(*value)));
+                const auto position = Misc::Convert::fromGlm(glm::vec2(Misc::FiniteVec2f(*value)));
                 manager(state).addAction(
                     [position] { MWBase::Environment::get().getInputManager()->setCursorPosition(position); });
                 return 0;

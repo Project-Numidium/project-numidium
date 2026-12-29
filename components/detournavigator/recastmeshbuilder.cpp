@@ -1,4 +1,6 @@
 #include "recastmeshbuilder.hpp"
+#include <components/misc/bounds.hpp>
+#include <glm/mat4x4.hpp>
 
 #include <components/misc/convert.hpp>
 
@@ -24,15 +26,15 @@ namespace DetourNavigator
         {
             if (const auto* terrain = std::get_if<Resource::Heightfield>(&shape))
                 return terrain->triangulate();
-            osg::BoundingBoxf bounds;
+            Misc::Boundsf bounds;
             if (const auto* hull = std::get_if<Resource::ConvexHull>(&shape))
             {
                 for (const auto& vertex : hull->mVertices)
-                    bounds.expandBy(Misc::Convert::toOsg(vertex));
+                    bounds.expandBy(Misc::Convert::fromGlm(vertex));
             }
             else
             {
-                osg::Vec3f half;
+                Misc::Vec3f half;
                 if (const auto* box = std::get_if<Physics::Box>(&shape))
                     half.set(box->mHalfExtents.mX, box->mHalfExtents.mY, box->mHalfExtents.mZ);
                 else if (const auto* sphere = std::get_if<Physics::Sphere>(&shape))
@@ -70,13 +72,13 @@ namespace DetourNavigator
         }
     }
 
-    Mesh makeMesh(std::vector<RecastMeshTriangle>&& triangles, const osg::Vec3f& shift)
+    Mesh makeMesh(std::vector<RecastMeshTriangle>&& triangles, const Misc::Vec3f& shift)
     {
-        std::vector<osg::Vec3f> uniqueVertices;
+        std::vector<Misc::Vec3f> uniqueVertices;
         uniqueVertices.reserve(3 * triangles.size());
 
         for (const RecastMeshTriangle& triangle : triangles)
-            for (const osg::Vec3f& vertex : triangle.mVertices)
+            for (const Misc::Vec3f& vertex : triangle.mVertices)
                 uniqueVertices.push_back(vertex);
 
         std::sort(uniqueVertices.begin(), uniqueVertices.end());
@@ -91,7 +93,7 @@ namespace DetourNavigator
         {
             areaTypes.push_back(triangle.mAreaType);
 
-            for (const osg::Vec3f& vertex : triangle.mVertices)
+            for (const Misc::Vec3f& vertex : triangle.mVertices)
             {
                 const auto it = std::lower_bound(uniqueVertices.begin(), uniqueVertices.end(), vertex);
                 assert(it != uniqueVertices.end());
@@ -105,7 +107,7 @@ namespace DetourNavigator
         std::vector<float> vertices;
         vertices.reserve(3 * uniqueVertices.size());
 
-        for (const osg::Vec3f& vertex : uniqueVertices)
+        for (const Misc::Vec3f& vertex : uniqueVertices)
         {
             vertices.push_back(vertex.x() + shift.x());
             vertices.push_back(vertex.y() + shift.y());
@@ -129,7 +131,7 @@ namespace DetourNavigator
         const double halfY = (rows - 1) * 0.5;
         const double centerZ = (double(heightfield.mMinHeight) + heightfield.mMaxHeight) * 0.5;
         const auto vertex = [&](std::size_t x, std::size_t y) {
-            return osg::Vec3f(static_cast<float>((x - halfX) * scale), static_cast<float>((y - halfY) * scale),
+            return Misc::Vec3f(static_cast<float>((x - halfX) * scale), static_cast<float>((y - halfY) * scale),
                 static_cast<float>(heightfield.mHeights[x + y * columns] - centerZ));
         };
         std::vector<RecastMeshTriangle> triangles;
@@ -144,13 +146,13 @@ namespace DetourNavigator
                 triangles.push_back({ AreaType_ground, { a, d, b } });
                 triangles.push_back({ AreaType_ground, { b, d, c } });
             }
-        const osg::Vec2f tileShift = osg::Vec2f(heightfield.mMinX, heightfield.mMinY) * scale;
-        const osg::Vec2f localShift
-            = osg::Vec2f(static_cast<float>(halfX * scale), static_cast<float>(halfY * scale)) + tileShift;
+        const Misc::Vec2f tileShift = Misc::Vec2f(heightfield.mMinX, heightfield.mMinY) * scale;
+        const Misc::Vec2f localShift
+            = Misc::Vec2f(static_cast<float>(halfX * scale), static_cast<float>(halfY * scale)) + tileShift;
         const float cellSize = static_cast<float>(heightfield.mCellSize);
-        const osg::Vec3f cellShift(heightfield.mCellPosition.x() * cellSize, heightfield.mCellPosition.y() * cellSize,
+        const Misc::Vec3f cellShift(heightfield.mCellPosition.x() * cellSize, heightfield.mCellPosition.y() * cellSize,
             (heightfield.mMinHeight + heightfield.mMaxHeight) * 0.5f);
-        return makeMesh(std::move(triangles), cellShift + osg::Vec3f(localShift.x(), localShift.y(), 0));
+        return makeMesh(std::move(triangles), cellShift + Misc::Vec3f(localShift.x(), localShift.y(), 0));
     }
 
     RecastMeshBuilder::RecastMeshBuilder(const TileBounds& bounds) noexcept
@@ -158,10 +160,10 @@ namespace DetourNavigator
     {
     }
 
-    void RecastMeshBuilder::addObject(const Physics::NavigationShape& shape, const osg::Matrixd& transform,
+    void RecastMeshBuilder::addObject(const Physics::NavigationShape& shape, const glm::dmat4& transform,
         AreaType areaType, const ObjectTransform& objectTransform)
     {
-        addGeometry(shape, Misc::Convert::toGlmDouble(transform), areaType, objectTransform);
+        addGeometry(shape, transform, areaType, objectTransform);
     }
 
     void RecastMeshBuilder::addGeometry(const Physics::NavigationShape& shape, const glm::dmat4& transform,
@@ -175,11 +177,11 @@ namespace DetourNavigator
             for (const auto& face : mesh.mTriangles)
             {
                 Physics::NavigationShape::Triangle vertices;
-                osg::BoundingBoxd bounds;
+                Misc::Boundsd bounds;
                 for (std::size_t i = 0; i < 3; ++i)
                 {
                     const auto& v = mesh.mVertices.at(face[i]);
-                    const auto point = Misc::Convert::toOsg(glm::dvec3(pose
+                    const auto point = Misc::Convert::fromGlm(glm::dvec3(pose
                         * glm::dvec4(v.x() * part.mScale.x(), v.y() * part.mScale.y(), v.z() * part.mScale.z(), 1.0)));
                     bounds.expandBy(point);
                     // Recast and the source mesh use opposite winding.
@@ -216,24 +218,24 @@ namespace DetourNavigator
         mSources.push_back({ shape.mSource, objectTransform, areaType });
     }
 
-    void RecastMeshBuilder::addWater(const osg::Vec2i& cellPosition, const Water& water)
+    void RecastMeshBuilder::addWater(const Misc::Vec2i& cellPosition, const Water& water)
     {
         mWater.push_back(CellWater{ cellPosition, water });
     }
 
-    void RecastMeshBuilder::addHeightfield(const osg::Vec2i& cellPosition, int cellSize, float height)
+    void RecastMeshBuilder::addHeightfield(const Misc::Vec2i& cellPosition, int cellSize, float height)
     {
         if (const auto intersection = getIntersection(mBounds, maxCellTileBounds(cellPosition, cellSize)))
             mFlatHeightfields.emplace_back(FlatHeightfield{ cellPosition, cellSize, height });
     }
 
-    void RecastMeshBuilder::addHeightfield(const osg::Vec2i& cellPosition, int cellSize, const float* heights,
+    void RecastMeshBuilder::addHeightfield(const Misc::Vec2i& cellPosition, int cellSize, const float* heights,
         std::size_t size, float minHeight, float maxHeight)
     {
         const auto intersection = getIntersection(mBounds, maxCellTileBounds(cellPosition, cellSize));
         if (!intersection.has_value())
             return;
-        const osg::Vec3f shift = getHeightfieldShift(cellPosition, cellSize, minHeight, maxHeight);
+        const Misc::Vec3f shift = getHeightfieldShift(cellPosition, cellSize, minHeight, maxHeight);
         const float stepSize = getHeightfieldScale(cellSize, size);
         const int halfCellSize = cellSize / 2;
         const auto local = [&](float v, float offset) { return (v - offset + halfCellSize) / stepSize; };

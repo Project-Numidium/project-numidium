@@ -1,11 +1,11 @@
 #ifndef NUMIDIUM_MWPHYSICS_PTRHOLDER_H
 #define NUMIDIUM_MWPHYSICS_PTRHOLDER_H
 
+#include <components/misc/vector.hpp>
 #include <components/physics/types.hpp>
 #include <mutex>
 #include <utility>
 
-#include <osg/Vec3d>
 
 
 #include "../mwworld/ptr.hpp"
@@ -15,7 +15,7 @@ namespace MWPhysics
     class PtrHolder
     {
     public:
-        explicit PtrHolder(const MWWorld::Ptr& ptr, const osg::Vec3f& position)
+        explicit PtrHolder(const MWWorld::Ptr& ptr, const Misc::Vec3f& position)
             : mPtr(ptr)
             , mSimulationPosition(position)
             , mPosition(position)
@@ -34,31 +34,31 @@ namespace MWPhysics
         // Owner identity survives reference replacement, but never address reuse.
         std::uint64_t identity() const { return mIdentity; }
 
-        void setVelocity(osg::Vec3f velocity) { mVelocity = velocity; }
+        void setVelocity(Misc::Vec3f velocity) { mVelocity = velocity; }
 
-        osg::Vec3f velocity() { return std::exchange(mVelocity, osg::Vec3f()); }
+        Misc::Vec3f velocity() { return std::exchange(mVelocity, Misc::Vec3f()); }
 
-        void setSimulationPosition(const osg::Vec3f& position) { mSimulationPosition = position; }
+        void setSimulationPosition(const Misc::Vec3f& position) { mSimulationPosition = position; }
 
-        osg::Vec3f getSimulationPosition() const { return mSimulationPosition; }
+        Misc::Vec3f getSimulationPosition() const { return mSimulationPosition; }
 
-        void setPosition(const osg::Vec3f& position)
+        void setPosition(const Misc::Vec3f& position)
         {
             mPreviousPosition = mPosition;
             mPosition = position;
         }
 
-        osg::Vec3d getPosition() const { return mPosition; }
+        Misc::Vec3d getPosition() const { return mPosition; }
 
-        osg::Vec3d getPreviousPosition() const { return mPreviousPosition; }
+        Misc::Vec3d getPreviousPosition() const { return mPreviousPosition; }
 
     protected:
         MWWorld::Ptr mPtr;
         const std::uint64_t mIdentity = Physics::allocateBodyGeneration();
-        osg::Vec3f mVelocity;
-        osg::Vec3f mSimulationPosition;
-        osg::Vec3d mPosition;
-        osg::Vec3d mPreviousPosition;
+        Misc::Vec3f mVelocity;
+        Misc::Vec3f mSimulationPosition;
+        Misc::Vec3d mPosition;
+        Misc::Vec3d mPreviousPosition;
     };
 }
 

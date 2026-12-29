@@ -24,10 +24,8 @@
 #ifndef NUMIDIUM_COMPONENTS_NIF_NIFTYPES_HPP
 #define NUMIDIUM_COMPONENTS_NIF_NIFTYPES_HPP
 
+#include <components/misc/vector.hpp>
 #include <glm/gtc/quaternion.hpp>
-#include <osg/Matrixf>
-#include <osg/Quat>
-#include <osg/Vec3f>
 
 // Common types used in NIF files
 
@@ -54,22 +52,12 @@ namespace Nif
             return true;
         }
 
-        osg::Matrixf toOsgMatrix() const
-        {
-            osg::Matrixf osgMat;
-
-            for (int i = 0; i < 3; ++i)
-                for (int j = 0; j < 3; ++j)
-                    osgMat(i, j) = mValues[j][i]; // NB: column/row major difference
-
-            return osgMat;
-        }
     };
 
     struct NiTransform
     {
         Matrix3 mRotation; // this can contain scale components too, including negative and nonuniform scales
-        osg::Vec3f mTranslation;
+        Misc::Vec3f mTranslation;
         float mScale;
 
         glm::mat4 matrix() const
@@ -82,42 +70,26 @@ namespace Nif
             return transform;
         }
 
-        osg::Matrixf toMatrix() const
-        {
-            const auto value = matrix();
-            return osg::Matrixf(&value[0][0]);
-        }
-
-        bool isIdentity() const { return mRotation.isIdentity() && mTranslation == osg::Vec3f() && mScale == 1.f; }
+        bool isIdentity() const { return mRotation.isIdentity() && mTranslation == Misc::Vec3f() && mScale == 1.f; }
 
         static const NiTransform& getIdentity()
         {
-            static const NiTransform identity = { Matrix3(), osg::Vec3f(), 1.0f };
+            static const NiTransform identity = { Matrix3(), Misc::Vec3f(), 1.0f };
             return identity;
         }
     };
 
     struct NiQuatTransform
     {
-        osg::Vec3f mTranslation;
+        Misc::Vec3f mTranslation;
         glm::dquat mRotation;
         float mScale;
 
-        osg::Matrixf toMatrix() const
-        {
-            osg::Matrixf transform(osg::Quat(mRotation.x, mRotation.y, mRotation.z, mRotation.w));
-            transform.setTrans(mTranslation);
-            for (int i = 0; i < 3; i++)
-                transform(i, i) *= mScale;
-
-            return transform;
-        }
-
-        bool isIdentity() const { return mTranslation == osg::Vec3f() && mRotation == glm::dquat() && mScale == 1.f; }
+        bool isIdentity() const { return mTranslation == Misc::Vec3f() && mRotation == glm::dquat() && mScale == 1.f; }
 
         static const NiQuatTransform& getIdentity()
         {
-            static const NiQuatTransform identity = { osg::Vec3f(), glm::dquat(), 1.f };
+            static const NiQuatTransform identity = { Misc::Vec3f(), glm::dquat(), 1.f };
             return identity;
         }
     };

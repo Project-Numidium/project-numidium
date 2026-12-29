@@ -245,6 +245,7 @@ target_link_libraries(numidium-cs-lib PUBLIC
     ${EXTERN_OSGQT_LIBRARY}
     Boost::program_options
     components_qt
+    numidium-editor-graphics
 )
 
 target_link_libraries(numidium-cs-lib PUBLIC Qt::Widgets Qt::Core Qt::Network OpenGL::GL Qt::OpenGL Qt::OpenGLWidgets Qt::Svg)

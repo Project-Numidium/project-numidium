@@ -2,6 +2,7 @@
 #define NUMIDIUM_MWRENDER_INTERIORSCENE_HPP
 
 #include <components/physics/types.hpp>
+#include <components/render/debuggeometry.hpp>
 #include <components/render/scene.hpp>
 #include <components/render/scenesource.hpp>
 #include <components/render/texture.hpp>
@@ -37,6 +38,7 @@ namespace MWRender
 {
     struct ExteriorFrame
     {
+        std::shared_ptr<const Render::DebugOverlay> mDebugOverlay;
         Terrain::QuadTreeWorld* mTerrain = nullptr;
         std::shared_ptr<Render::SceneSource> mWeather;
         bool mSkyEnabled = false;

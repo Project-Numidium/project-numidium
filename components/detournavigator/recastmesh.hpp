@@ -4,12 +4,11 @@
 #include "areatype.hpp"
 #include "objecttransform.hpp"
 #include "version.hpp"
+#include <components/misc/vector.hpp>
 #include <memory>
 
 #include <components/physics/navigation.hpp>
 
-#include <osg/Vec2i>
-#include <osg/Vec3f>
 
 #include <cstdint>
 #include <numeric>
@@ -61,7 +60,7 @@ namespace DetourNavigator
 
     struct CellWater
     {
-        osg::Vec2i mCellPosition;
+        Misc::Vec2i mCellPosition;
         Water mWater;
     };
 
@@ -71,19 +70,19 @@ namespace DetourNavigator
         return tie(lhs) < tie(rhs);
     }
 
-    inline osg::Vec2f getWaterShift2d(const osg::Vec2i& cellPosition, int cellSize)
+    inline Misc::Vec2f getWaterShift2d(const Misc::Vec2i& cellPosition, int cellSize)
     {
-        return osg::Vec2f((cellPosition.x() + 0.5f) * cellSize, (cellPosition.y() + 0.5f) * cellSize);
+        return Misc::Vec2f((cellPosition.x() + 0.5f) * cellSize, (cellPosition.y() + 0.5f) * cellSize);
     }
 
-    inline osg::Vec3f getWaterShift3d(const osg::Vec2i& cellPosition, int cellSize, float level)
+    inline Misc::Vec3f getWaterShift3d(const Misc::Vec2i& cellPosition, int cellSize, float level)
     {
-        return osg::Vec3f(getWaterShift2d(cellPosition, cellSize), level);
+        return Misc::Vec3f(getWaterShift2d(cellPosition, cellSize), level);
     }
 
     struct Heightfield
     {
-        osg::Vec2i mCellPosition;
+        Misc::Vec2i mCellPosition;
         int mCellSize;
         std::uint8_t mLength;
         float mMinHeight;
@@ -107,7 +106,7 @@ namespace DetourNavigator
 
     struct FlatHeightfield
     {
-        osg::Vec2i mCellPosition;
+        Misc::Vec2i mCellPosition;
         int mCellSize;
         float mHeight;
     };

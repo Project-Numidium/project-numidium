@@ -1,6 +1,7 @@
 #ifndef GAME_MWBASE_INPUTMANAGER_H
 #define GAME_MWBASE_INPUTMANAGER_H
 
+#include <components/misc/vector.hpp>
 #include <memory>
 #include <optional>
 #include <set>
@@ -9,7 +10,6 @@
 
 #include <SDL3/SDL_gamepad.h>
 #include <cstdint>
-#include <osg/Vec2f>
 
 namespace Loading
 {
@@ -74,8 +74,8 @@ namespace MWBase
 
         virtual void setCursorMode(CursorMode mode) = 0;
         virtual CursorMode getCursorMode() const = 0;
-        virtual void setCursorPosition(const osg::Vec2f& position) = 0;
-        virtual osg::Vec2f getCursorPosition() const = 0;
+        virtual void setCursorPosition(const Misc::Vec2f& position) = 0;
+        virtual Misc::Vec2f getCursorPosition() const = 0;
 
         virtual void processChangedSettings(const std::set<std::pair<std::string, std::string>>& changed) = 0;
 

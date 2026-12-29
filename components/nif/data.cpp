@@ -1,4 +1,5 @@
 #include "data.hpp"
+#include <components/misc/vector.hpp>
 
 #include <components/debug/debuglog.hpp>
 
@@ -26,7 +27,7 @@ namespace Nif
         {
             uint16_t mNumVertices;
 
-            void operator()(NIFStream& stream, std::vector<osg::Vec2f>& value) const
+            void operator()(NIFStream& stream, std::vector<Misc::Vec2f>& value) const
             {
                 stream.readVector(value, mNumVertices);
             }

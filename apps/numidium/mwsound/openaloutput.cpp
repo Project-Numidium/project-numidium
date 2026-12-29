@@ -2,6 +2,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <components/misc/vector.hpp>
 #include <condition_variable>
 #include <cstring>
 #include <memory>
@@ -1107,7 +1108,7 @@ namespace MWSound
     }
 
     void OpenALOutput::initCommon2D(
-        ALuint source, const osg::Vec3f& pos, ALfloat gain, ALfloat pitch, bool loop, bool useenv)
+        ALuint source, const Misc::Vec3f& pos, ALfloat gain, ALfloat pitch, bool loop, bool useenv)
     {
         alSourcef(source, AL_REFERENCE_DISTANCE, 1.0f);
         alSourcef(source, AL_MAX_DISTANCE, 1000.0f);
@@ -1144,7 +1145,7 @@ namespace MWSound
         alSource3f(source, AL_VELOCITY, 0.0f, 0.0f, 0.0f);
     }
 
-    void OpenALOutput::initCommon3D(ALuint source, const osg::Vec3f& pos, const osg::Vec3f& vel, ALfloat mindist,
+    void OpenALOutput::initCommon3D(ALuint source, const Misc::Vec3f& pos, const Misc::Vec3f& vel, ALfloat mindist,
         ALfloat maxdist, ALfloat gain, ALfloat pitch, bool loop, bool useenv)
     {
         alSourcef(source, AL_REFERENCE_DISTANCE, mindist);
@@ -1184,7 +1185,7 @@ namespace MWSound
         alSourcefv(source, AL_VELOCITY, vel.ptr());
     }
 
-    void OpenALOutput::updateCommon(ALuint source, const osg::Vec3f& pos, const osg::Vec3f& vel, ALfloat maxdist,
+    void OpenALOutput::updateCommon(ALuint source, const Misc::Vec3f& pos, const Misc::Vec3f& vel, ALfloat maxdist,
         ALfloat gain, ALfloat pitch, bool useenv)
     {
         if (useenv && mListenerEnv == Env_Underwater && !mWaterFilter)
@@ -1461,8 +1462,8 @@ namespace MWSound
         alcProcessContext(alcGetCurrentContext());
     }
 
-    void OpenALOutput::updateListener(
-        const osg::Vec3f& pos, const osg::Vec3f& atdir, const osg::Vec3f& updir, const osg::Vec3f& vel, Environment env)
+    void OpenALOutput::updateListener(const Misc::Vec3f& pos, const Misc::Vec3f& atdir, const Misc::Vec3f& updir,
+        const Misc::Vec3f& vel, Environment env)
     {
         if (mContext)
         {

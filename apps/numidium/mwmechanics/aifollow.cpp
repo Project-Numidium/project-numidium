@@ -1,4 +1,6 @@
 #include "aifollow.hpp"
+#include <components/misc/vector.hpp>
+#include <glm/trigonometric.hpp>
 
 #include <components/esm3/aisequence.hpp>
 #include <components/esm3/loadcell.hpp>
@@ -18,7 +20,7 @@
 
 namespace
 {
-    osg::Vec3f::value_type getHalfExtents(const MWWorld::ConstPtr& actor)
+    Misc::Vec3f::value_type getHalfExtents(const MWWorld::ConstPtr& actor)
     {
         if (actor.getClass().isNpc())
             return 64;
@@ -117,13 +119,13 @@ namespace MWMechanics
             return false;
         }
 
-        const osg::Vec3f actorPos(actor.getRefData().getPosition().asVec3());
-        const osg::Vec3f targetPos(target.getRefData().getPosition().asVec3());
-        const osg::Vec3f targetDir = targetPos - actorPos;
+        const Misc::Vec3f actorPos(actor.getRefData().getPosition().asVec3());
+        const Misc::Vec3f targetPos(target.getRefData().getPosition().asVec3());
+        const Misc::Vec3f targetDir = targetPos - actorPos;
 
         // In the original engine the first follower stays closer to the player than any subsequent followers.
         // Followers beyond the first usually attempt to stand inside each other.
-        osg::Vec3f::value_type floatingDistance = 0;
+        Misc::Vec3f::value_type floatingDistance = 0;
         auto followers = MWBase::Environment::get().getMechanicsManager()->getActorsFollowingByIndex(target);
         if (followers.size() >= 2 && followers.cbegin()->first != mFollowIndex)
         {
@@ -171,7 +173,7 @@ namespace MWMechanics
                 }
             }
 
-            osg::Vec3f finalPos(mX, mY, mZ);
+            Misc::Vec3f finalPos(mX, mY, mZ);
             if ((actorPos - finalPos).length2() < followDistance * followDistance) // Close-ish to final position
             {
                 if (actor.getCell()->isExterior()) // Outside?
@@ -201,7 +203,7 @@ namespace MWMechanics
         {
             float faceAngleRadians = std::atan2(targetDir.x(), targetDir.y());
 
-            if (!zTurn(actor, faceAngleRadians, osg::DegreesToRadians(45.f)))
+            if (!zTurn(actor, faceAngleRadians, glm::radians(45.f)))
             {
                 storage.mTargetAngleRadians = faceAngleRadians;
                 storage.mTurnActorToTarget = true;

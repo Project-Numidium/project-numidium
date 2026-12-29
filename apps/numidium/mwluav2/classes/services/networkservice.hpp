@@ -3,10 +3,10 @@
 
 #include "../ui.hpp"
 #include <components/luav2/world.hpp>
+#include <components/misc/vector.hpp>
 
 #include <filesystem>
 #include <optional>
-#include <osg/Vec2f>
 #include <span>
 
 namespace SceneUtil
@@ -61,7 +61,7 @@ namespace LuaV2
         void useReplicaScene(SceneUtil::FrameLoop& viewer);
         bool usesReplicaScene() const;
         std::optional<Physics::Hit> sceneCast(const Physics::Query& query) const;
-        void advanceScene(Client& client, float dt, std::span<const int> presses, osg::Vec2f look);
+        void advanceScene(Client& client, float dt, std::span<const int> presses, Misc::Vec2f look);
         bool enteringWorld() const;
         bool blocksLook() const;
         bool pauseRequested(const UiRuntime& ui) const;

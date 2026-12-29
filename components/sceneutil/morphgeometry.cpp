@@ -1,6 +1,6 @@
 #include "morphgeometry.hpp"
 
-#include <components/misc/convert.hpp>
+#include <components/sceneutil/editorconvert.hpp>
 
 namespace SceneUtil
 {

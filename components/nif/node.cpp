@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include <components/misc/vector.hpp>
 
 #include <glm/gtc/type_ptr.hpp>
 
@@ -30,8 +31,8 @@ namespace
         mesh.mVertices.reserve(data.size());
         for (const auto& elem : data)
         {
-            const osg::Vec3f vertex = fullPrecision ? Misc::Convert::makeOsgVec3f(elem.mVertex.ptr())
-                                                    : Misc::Convert::makeOsgVec3f(elem.mHalfVertex.data());
+            const Misc::Vec3f vertex = fullPrecision ? Misc::Convert::makeVec3f(elem.mVertex.ptr())
+                                                     : Misc::Convert::makeVec3f(elem.mHalfVertex.data());
             mesh.mVertices.push_back(vertex);
         }
         mesh.mTriangles.reserve(numIndices / 3);
@@ -106,7 +107,7 @@ namespace Nif
             }
             case HALFSPACE_BV:
             {
-                mHalfSpace.mPlane = nif->get<osg::Vec4f>();
+                mHalfSpace.mPlane = nif->get<Misc::Vec4f>();
                 if (nif->getVersion() >= NIFStream::generateVersion(4, 2, 1, 0))
                     nif->read(mHalfSpace.mOrigin);
                 break;

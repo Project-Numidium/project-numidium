@@ -173,7 +173,7 @@ namespace Network::Content
                 if ((!part.empty() && !append(matrix, part, socket, partTime, false))
                     || !append(matrix, actor, bone, time, true))
                     return std::nullopt;
-                const auto p = Misc::Convert::toOsg(glm::vec3(matrix[3]));
+                const auto p = Misc::Convert::fromGlm(glm::vec3(matrix[3]));
                 if (!std::isfinite(p.length2()))
                     return std::nullopt;
                 return LuaV2::Point{ p.x(), p.y(), p.z() };

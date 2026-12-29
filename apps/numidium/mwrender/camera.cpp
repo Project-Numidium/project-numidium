@@ -1,4 +1,6 @@
 #include "camera.hpp"
+#include <components/misc/rotation.hpp>
+#include <components/misc/vector.hpp>
 
 #include <components/misc/mathutil.hpp>
 #include <components/sceneutil/placement.hpp>
@@ -38,42 +40,42 @@ namespace MWRender
         , mRoll(0.f)
         , mCameraDistance(0.f)
         , mPreferredCameraDistance(0.f)
-        , mFocalPointCurrentOffset(osg::Vec2d())
-        , mFocalPointTargetOffset(osg::Vec2d())
+        , mFocalPointCurrentOffset(Misc::Vec2d())
+        , mFocalPointTargetOffset(Misc::Vec2d())
         , mFocalPointTransitionSpeedCoef(1.f)
         , mSkipFocalPointTransition(true)
         , mPreviousTransitionInfluence(0.f)
         , mShowCrosshair(false)
-        , mDeferredRotation(osg::Vec3f())
+        , mDeferredRotation(Misc::Vec3f())
         , mDeferredRotationDisabled(false)
     {
     }
 
     Camera::~Camera() = default;
 
-    osg::Vec3d Camera::calculateTrackedPosition() const
+    Misc::Vec3d Camera::calculateTrackedPosition() const
     {
         if (mMode == Mode::FirstPerson && mAnimation)
         {
             if (const auto view = mAnimation->getNodeWorldTransform("Camera"))
-                return view->getTrans();
+                return Misc::translation(*view);
             if (const auto head = mAnimation->getNodeWorldTransform("Head"))
-                return head->getTrans();
+                return Misc::translation(*head);
         }
         if (mTrackingPtr.isEmpty() || mMode == Mode::FirstPerson)
             return {};
         const auto* placement = mTrackingPtr.getRefData().getBaseNode();
         if (!placement)
             return {};
-        osg::Vec3d res(placement->getPosition());
+        Misc::Vec3d res(placement->getPosition());
         if (mMode != Mode::FirstPerson)
             res.z() += mHeight * mHeightScale;
         return res;
     }
 
-    osg::Vec3d Camera::getFocalPointOffset() const
+    Misc::Vec3d Camera::getFocalPointOffset() const
     {
-        osg::Vec3d offset;
+        Misc::Vec3d offset;
         offset.x() = mFocalPointCurrentOffset.x() * cos(mYaw);
         offset.y() = mFocalPointCurrentOffset.x() * sin(mYaw);
         offset.z() = mFocalPointCurrentOffset.y();
@@ -82,9 +84,9 @@ namespace MWRender
 
     Render::CameraView Camera::getRenderView() const
     {
-        osg::Quat orient = getOrient();
-        osg::Vec3d forward = orient * osg::Vec3d(0, 1, 0);
-        osg::Vec3d up = orient * osg::Vec3d(0, 0, 1);
+        Misc::Rotation orient = getOrient();
+        Misc::Vec3d forward = orient * Misc::Vec3d(0, 1, 0);
+        Misc::Vec3d up = orient * Misc::Vec3d(0, 0, 1);
 
         const auto& pos = mPosition;
         return { { pos.x(), pos.y(), pos.z() }, { forward.x(), forward.y(), forward.z() }, { up.x(), up.y(), up.z() } };
@@ -128,11 +130,11 @@ namespace MWRender
         updatePosition();
     }
 
-    osg::Vec3d Camera::calculateFirstPersonPosition(const osg::Vec3d& trackedPosition) const
+    Misc::Vec3d Camera::calculateFirstPersonPosition(const Misc::Vec3d& trackedPosition) const
     {
-        osg::Vec3d res = trackedPosition;
-        osg::Vec2f horizontalOffset
-            = Misc::rotateVec2f(osg::Vec2f(mFirstPersonOffset.x(), mFirstPersonOffset.y()), mYaw);
+        Misc::Vec3d res = trackedPosition;
+        Misc::Vec2f horizontalOffset
+            = Misc::rotateVec2f(Misc::Vec2f(mFirstPersonOffset.x(), mFirstPersonOffset.y()), mYaw);
         res.x() += horizontalOffset.x();
         res.y() += horizontalOffset.y();
         res.z() += mFirstPersonOffset.z();
@@ -157,8 +159,8 @@ namespace MWRender
         const auto* rayCasting = MWBase::Environment::get().getWorld()->getRayCasting();
 
         // Adjust focal point to prevent clipping.
-        osg::Vec3d focalOffset = getFocalPointOffset();
-        osg::Vec3d focal = mTrackedPosition + focalOffset;
+        Misc::Vec3d focalOffset = getFocalPointOffset();
+        Misc::Vec3d focal = mTrackedPosition + focalOffset;
         focalOffset.z() += 10.f; // Needed to avoid camera clipping through the ceiling because
                                  // character's head can be a bit higher than the collision area.
         double offsetLen = focalOffset.length();
@@ -176,24 +178,25 @@ namespace MWRender
 
         // Adjust camera distance.
         mCameraDistance = mPreferredCameraDistance;
-        osg::Quat orient
-            = osg::Quat(mPitch + mExtraPitch, osg::Vec3d(1, 0, 0)) * osg::Quat(mYaw + mExtraYaw, osg::Vec3d(0, 0, 1));
-        osg::Vec3d offset = orient * osg::Vec3d(0.f, -mCameraDistance, 0.f);
+        Misc::Rotation orient = Misc::Rotation(mPitch + mExtraPitch, Misc::Vec3d(1, 0, 0))
+            * Misc::Rotation(mYaw + mExtraYaw, Misc::Vec3d(0, 0, 1));
+        Misc::Vec3d offset = orient * Misc::Vec3d(0.f, -mCameraDistance, 0.f);
         MWPhysics::RayCastingResult result
             = rayCasting->castSphere(focal, focal + offset, cameraObstacleLimit, mCollisionType);
         if (result.mHit)
         {
             mCameraDistance = (result.mHitPos + result.mHitNormal * cameraObstacleLimit - focal).length();
-            offset = orient * osg::Vec3d(0.f, -mCameraDistance, 0.f);
+            offset = orient * Misc::Vec3d(0.f, -mCameraDistance, 0.f);
         }
 
         mPosition = focal + offset;
     }
 
-    osg::Quat Camera::getOrient() const
+    Misc::Rotation Camera::getOrient() const
     {
-        return osg::Quat(mRoll + mExtraRoll, osg::Vec3d(0, 1, 0)) * osg::Quat(mPitch + mExtraPitch, osg::Vec3d(1, 0, 0))
-            * osg::Quat(mYaw + mExtraYaw, osg::Vec3d(0, 0, 1));
+        return Misc::Rotation(mRoll + mExtraRoll, Misc::Vec3d(0, 1, 0))
+            * Misc::Rotation(mPitch + mExtraPitch, Misc::Vec3d(1, 0, 0))
+            * Misc::Rotation(mYaw + mExtraYaw, Misc::Vec3d(0, 0, 1));
     }
 
     void Camera::setMode(Mode newMode, bool force)
@@ -226,7 +229,7 @@ namespace MWRender
         }
     }
 
-    void Camera::setFocalPointTargetOffset(const osg::Vec2d& v)
+    void Camera::setFocalPointTargetOffset(const Misc::Vec2d& v)
     {
         mFocalPointTargetOffset = v;
         mPreviousTransitionSpeed = mFocalPointTransitionSpeed;
@@ -241,12 +244,12 @@ namespace MWRender
         if (mSkipFocalPointTransition)
         {
             mSkipFocalPointTransition = false;
-            mPreviousExtraOffset = osg::Vec2d();
+            mPreviousExtraOffset = Misc::Vec2d();
             mPreviousTransitionInfluence = 0.f;
             mFocalPointCurrentOffset = mFocalPointTargetOffset;
         }
 
-        osg::Vec2d oldOffset = mFocalPointCurrentOffset;
+        Misc::Vec2d oldOffset = mFocalPointCurrentOffset;
 
         if (mPreviousTransitionInfluence > 0)
         {
@@ -259,7 +262,7 @@ namespace MWRender
             mFocalPointCurrentOffset += mPreviousExtraOffset;
         }
 
-        osg::Vec2d delta = mFocalPointTargetOffset - mFocalPointCurrentOffset;
+        Misc::Vec2d delta = mFocalPointTargetOffset - mFocalPointCurrentOffset;
         if (delta.length2() > 0)
         {
             double coef = duration * (1.0 + 5.0 / delta.length()) * mFocalPointTransitionSpeedCoef
@@ -268,7 +271,7 @@ namespace MWRender
         }
         else
         {
-            mPreviousExtraOffset = osg::Vec2d();
+            mPreviousExtraOffset = Misc::Vec2d();
             mPreviousTransitionInfluence = 0.f;
         }
 
@@ -291,7 +294,7 @@ namespace MWRender
 
     void Camera::setSneakOffset(float offset)
     {
-        mAnimation->setFirstPersonOffset(osg::Vec3f(0, 0, -offset));
+        mAnimation->setFirstPersonOffset(Misc::Vec3f(0, 0, -offset));
     }
 
     void Camera::setYaw(float angle, bool force)
@@ -305,14 +308,14 @@ namespace MWRender
     void Camera::setPitch(float angle, bool force)
     {
         const float epsilon = 0.000001f;
-        float limit = static_cast<float>(osg::PI_2) - epsilon;
+        float limit = static_cast<float>((std::numbers::pi * .5)) - epsilon;
         if (!mLockPitch || force)
             mPitch = std::clamp(angle, -limit, limit);
         if (force)
             mLockPitch = true;
     }
 
-    void Camera::setStaticPosition(const osg::Vec3d& pos)
+    void Camera::setStaticPosition(const Misc::Vec3d& pos)
     {
         if (mMode != Mode::Static)
             throw std::runtime_error("setStaticPosition can be used only if camera is in Static mode");
@@ -362,7 +365,7 @@ namespace MWRender
         if (mMode != Mode::ThirdPerson || mTrackingPtr.isEmpty())
             return;
 
-        osg::Vec3f rot = mDeferredRotation;
+        Misc::Vec3f rot = mDeferredRotation;
         float delta = rot.normalize();
         delta = std::min(delta, (delta + 1.f) * 3 * dt);
         rot *= delta;
@@ -402,7 +405,7 @@ namespace MWRender
     {
         mSkipFocalPointTransition = true;
         mDeferredRotationDisabled = false;
-        mDeferredRotation = osg::Vec3f();
+        mDeferredRotation = Misc::Vec3f();
         rotateCameraToTrackingPtr();
     }
 
@@ -410,7 +413,7 @@ namespace MWRender
     {
         if (mMode == Mode::Static)
         {
-            mDeferredRotation = osg::Vec3f();
+            mDeferredRotation = Misc::Vec3f();
             return;
         }
         MWWorld::Ptr ptr = mTrackingPtr;

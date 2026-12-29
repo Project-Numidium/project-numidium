@@ -1,6 +1,7 @@
 #include "camerabindings.hpp"
 #include <components/render/scene.hpp>
 #include <glm/matrix.hpp>
+#include <glm/trigonometric.hpp>
 
 #include "nearbybindings.hpp"
 
@@ -144,7 +145,7 @@ namespace MWLua
 
         setFunction<+[](lua_State* state) -> int {
             const auto pos = checkVector<glm::vec3>(state, 1);
-            camera()->setStaticPosition(Misc::Convert::toOsg(pos));
+            camera()->setStaticPosition(Misc::Convert::fromGlm(pos));
             return 0;
         }>(lua, "setStaticPosition");
         setFunction<+[](lua_State* state) -> int {
@@ -183,7 +184,7 @@ namespace MWLua
         }>(lua, "setExtraRoll");
         setFunction<+[](lua_State* state) -> int {
             const auto v = checkVector<glm::vec2>(state, 1);
-            renderingManager()->setProjectionOffset(Misc::Convert::toOsg(v));
+            renderingManager()->setProjectionOffset(Misc::Convert::fromGlm(v));
             return 0;
         }>(lua, "setProjectionOffset");
         setFunction<+[](lua_State* state) -> int { return pushResult(state, -camera()->getExtraPitch()); }>(
@@ -209,7 +210,7 @@ namespace MWLua
         }>(lua, "getFirstPersonOffset");
         setFunction<+[](lua_State* state) -> int {
             const auto v = checkVector<glm::vec3>(state, 1);
-            camera()->setFirstPersonOffset(Misc::Convert::toOsg(v));
+            camera()->setFirstPersonOffset(Misc::Convert::fromGlm(v));
             return 0;
         }>(lua, "setFirstPersonOffset");
 
@@ -218,7 +219,7 @@ namespace MWLua
         }>(lua, "getFocalPreferredOffset");
         setFunction<+[](lua_State* state) -> int {
             const auto v = checkVector<glm::vec2>(state, 1);
-            camera()->setFocalPointTargetOffset(Misc::Convert::toOsg(v));
+            camera()->setFocalPointTargetOffset(Misc::Convert::fromGlm(v));
             return 0;
         }>(lua, "setFocalPreferredOffset");
         setFunction<+[](lua_State* state) -> int {
@@ -243,14 +244,14 @@ namespace MWLua
         }>(lua, "setCollisionType");
 
         setFunction<+[](lua_State* state) -> int {
-            return pushResult(state, osg::DegreesToRadians(Settings::camera().mFieldOfView));
+            return pushResult(state, glm::radians(Settings::camera().mFieldOfView.get()));
         }>(lua, "getBaseFieldOfView");
         setFunction<+[](lua_State* state) -> int {
-            return pushResult(state, osg::DegreesToRadians(renderingManager()->getFieldOfView()));
+            return pushResult(state, glm::radians(renderingManager()->getFieldOfView()));
         }>(lua, "getFieldOfView");
         setFunction<+[](lua_State* state) -> int {
             const auto v = checkFiniteFloat(state, 1);
-            renderingManager()->setFieldOfView(osg::RadiansToDegrees(v));
+            renderingManager()->setFieldOfView(glm::degrees(v));
             return 0;
         }>(lua, "setFieldOfView");
 

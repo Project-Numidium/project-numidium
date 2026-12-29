@@ -5,6 +5,7 @@
 #include "controller.hpp"
 #include "data.hpp"
 #include "node.hpp"
+#include <components/misc/vector.hpp>
 
 namespace Nif
 {
@@ -59,8 +60,8 @@ namespace Nif
         float mDecay{ 0.f };
         float mForce;
         ForceType mType;
-        osg::Vec3f mPosition;
-        osg::Vec3f mDirection;
+        Misc::Vec3f mPosition;
+        Misc::Vec3f mDirection;
 
         void read(NIFStream* nif) override;
     };
@@ -73,8 +74,8 @@ namespace Nif
         float mStartTime;
         DecayType mDecayType;
         SymmetryType mSymmetryType;
-        osg::Vec3f mPosition;
-        osg::Vec3f mDirection;
+        Misc::Vec3f mPosition;
+        Misc::Vec3f mDirection;
 
         void read(NIFStream* nif);
     };
@@ -91,10 +92,10 @@ namespace Nif
     // NiPinaColada
     struct NiPlanarCollider : NiParticleCollider
     {
-        osg::Vec2f mExtents;
-        osg::Vec3f mPosition;
-        osg::Vec3f mXVector, mYVector;
-        osg::Vec3f mPlaneNormal;
+        Misc::Vec2f mExtents;
+        Misc::Vec3f mPosition;
+        Misc::Vec3f mXVector, mYVector;
+        Misc::Vec3f mPlaneNormal;
         float mPlaneDistance;
 
         void read(NIFStream* nif) override;
@@ -103,7 +104,7 @@ namespace Nif
     struct NiSphericalCollider : NiParticleCollider
     {
         float mRadius;
-        osg::Vec3f mCenter;
+        Misc::Vec3f mCenter;
 
         void read(NIFStream* nif) override;
     };
@@ -111,7 +112,7 @@ namespace Nif
     struct NiParticleRotation : NiParticleModifier
     {
         uint8_t mRandomInitialAxis;
-        osg::Vec3f mInitialAxis;
+        Misc::Vec3f mInitialAxis;
         float mRotationSpeed;
 
         void read(NIFStream* nif) override;
@@ -126,10 +127,10 @@ namespace Nif
         std::vector<float> mSizes;
         std::vector<glm::dquat> mRotations;
         std::vector<float> mRotationAngles;
-        std::vector<osg::Vec3f> mRotationAxes;
+        std::vector<Misc::Vec3f> mRotationAxes;
 
         bool mHasTextureIndices{ false };
-        std::vector<osg::Vec4f> mSubtextureOffsets;
+        std::vector<Misc::Vec4f> mSubtextureOffsets;
         float mAspectRatio{ 1.f };
         uint16_t mAspectFlags{ 0 };
         float mAspectRatio2;
@@ -237,7 +238,7 @@ namespace Nif
     struct NiPSysBombModifier : NiPSysModifier
     {
         NiAVObjectPtr mBombObject;
-        osg::Vec3f mBombAxis;
+        Misc::Vec3f mBombAxis;
         float mRange;
         float mStrength;
         DecayType mDecayType;
@@ -265,7 +266,7 @@ namespace Nif
     struct NiPSysDragModifier : NiPSysModifier
     {
         NiAVObjectPtr mDragObject;
-        osg::Vec3f mDragAxis;
+        Misc::Vec3f mDragAxis;
         float mPercentage;
         float mRange;
         float mRangeFalloff;
@@ -277,7 +278,7 @@ namespace Nif
     struct NiPSysGravityModifier : NiPSysModifier
     {
         NiAVObjectPtr mGravityObject;
-        osg::Vec3f mGravityAxis;
+        Misc::Vec3f mGravityAxis;
         float mDecay;
         float mStrength;
         ForceType mForceType;
@@ -316,7 +317,7 @@ namespace Nif
         float mRotationAngleVariation;
         bool mRandomRotSpeedSign;
         bool mRandomAxis;
-        osg::Vec3f mAxis;
+        Misc::Vec3f mAxis;
 
         void read(NIFStream* nif) override;
     };
@@ -373,8 +374,8 @@ namespace Nif
 
     struct BSPSysRecycleBoundModifier : NiPSysModifier
     {
-        osg::Vec3f mBoundOffset;
-        osg::Vec3f mBoundExtents;
+        Misc::Vec3f mBoundOffset;
+        Misc::Vec3f mBoundExtents;
         NiAVObjectPtr mBoundObject;
 
         void read(NIFStream* nif) override;
@@ -396,7 +397,7 @@ namespace Nif
         float mColor1StartPercent;
         float mColor2EndPercent;
         float mColor2StartPercent;
-        std::vector<osg::Vec4f> mColors;
+        std::vector<Misc::Vec4f> mColors;
 
         void read(NIFStream* nif) override;
     };
@@ -437,7 +438,7 @@ namespace Nif
         float mDeclinationVariation;
         float mPlanarAngle;
         float mPlanarAngleVariation;
-        osg::Vec4f mInitialColor;
+        Misc::Vec4f mInitialColor;
         float mInitialRadius;
         float mRadiusVariation;
         float mLifespan;
@@ -477,7 +478,7 @@ namespace Nif
         NiAVObjectList mEmitterMeshes;
         uint32_t mInitialVelocityType;
         uint32_t mEmissionType;
-        osg::Vec3f mEmissionAxis;
+        Misc::Vec3f mEmissionAxis;
 
         void read(NIFStream* nif) override;
         void post(Reader& nif) override;
@@ -574,8 +575,8 @@ namespace Nif
     {
         float mWidth;
         float mHeight;
-        osg::Vec3f mXAxis;
-        osg::Vec3f mYAxis;
+        Misc::Vec3f mXAxis;
+        Misc::Vec3f mYAxis;
 
         void read(NIFStream* nif) override;
     };

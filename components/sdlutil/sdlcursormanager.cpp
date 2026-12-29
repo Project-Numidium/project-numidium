@@ -11,20 +11,9 @@
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_render.h>
 
-#include <osg/Geometry>
-#include <osg/GraphicsContext>
-#include <osg/Texture2D>
-#include <osg/Version>
-
 #include <components/debug/debuglog.hpp>
 
 #include "imagetosurface.hpp"
-
-#if defined(OSG_LIBRARY_STATIC) && (!defined(ANDROID) || OSG_VERSION_GREATER_THAN(3, 6, 5))
-// Sets the default windowing system interface according to the OS.
-// Necessary for OpenSceneGraph to do some things, like decompression.
-USE_GRAPHICSWINDOW()
-#endif
 
 namespace SDLUtil
 {
@@ -85,8 +74,8 @@ namespace SDLUtil
             SDL_SetCursor(fallback);
     }
 
-    void SDLCursorManager::createCursor(std::string_view name, double rotDegrees, osg::Image* image, int hotspotX,
-        int hotspotY, int cursorWidth, int cursorHeight)
+    void SDLCursorManager::createCursor(std::string_view name, double rotDegrees, const Render::Texture& image,
+        int hotspotX, int hotspotY, int cursorWidth, int cursorHeight)
     {
 #ifndef ANDROID
         _createCursorFromResource(name, rotDegrees, image, hotspotX, hotspotY, cursorWidth, cursorHeight);
@@ -103,26 +92,9 @@ namespace SDLUtil
     }
 
     SDLUtil::SurfaceUniquePtr decompress(
-        osg::ref_ptr<osg::Image> source, double rotDegrees, int cursorWidth, int cursorHeight)
+        const Render::Texture& source, double rotDegrees, int cursorWidth, int cursorHeight)
     {
-        int width = source->s();
-        int height = source->t();
-        bool useAlpha = source->isImageTranslucent();
-
-        osg::ref_ptr<osg::Image> decompressedImage = new osg::Image;
-        decompressedImage->setFileName(source->getFileName());
-        decompressedImage->allocateImage(width, height, 1, useAlpha ? GL_RGBA : GL_RGB, GL_UNSIGNED_BYTE);
-        for (int s = 0; s < width; ++s)
-            for (int t = 0; t < height; ++t)
-                decompressedImage->setColor(source->getColor(s, t, 0), s, t, 0);
-
-        SDL_Surface* cursorSurface = SDL_CreateSurfaceFrom(width, height,
-            useAlpha ? SDL_PIXELFORMAT_RGBA32 : SDL_PIXELFORMAT_RGB24, decompressedImage->data(),
-            static_cast<int>(decompressedImage->getRowSizeInBytes()));
-        if (cursorSurface == nullptr)
-            throw std::runtime_error(std::string("Failed to create cursor surface: ") + SDL_GetError());
-        SDLUtil::SurfaceUniquePtr cursorSurfacePtr(cursorSurface, SDL_DestroySurface);
-
+        auto cursorSurfacePtr = imageToSurface(source);
         SDLUtil::SurfaceUniquePtr targetSurface(
             SDL_CreateSurface(cursorWidth, cursorHeight, SDL_PIXELFORMAT_RGBA32),
             SDL_DestroySurface);
@@ -149,8 +121,8 @@ namespace SDLUtil
         return targetSurface;
     }
 
-    void SDLCursorManager::_createCursorFromResource(std::string_view name, double rotDegrees, osg::Image* image,
-        int hotspotX, int hotspotY, int cursorWidth, int cursorHeight)
+    void SDLCursorManager::_createCursorFromResource(std::string_view name, double rotDegrees,
+        const Render::Texture& image, int hotspotX, int hotspotY, int cursorWidth, int cursorHeight)
     {
         try
         {

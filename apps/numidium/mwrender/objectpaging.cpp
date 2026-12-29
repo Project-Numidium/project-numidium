@@ -1,4 +1,6 @@
 #include "objectpaging.hpp"
+#include <components/misc/bounds.hpp>
+#include <components/misc/rotation.hpp>
 
 #include <algorithm>
 #include <limits>
@@ -159,8 +161,8 @@ namespace MWRender
         }
     }
 
-    Terrain::ObjectPagePtr ObjectPaging::getChunk(float size, const osg::Vec2f& center, unsigned char /*lod*/,
-        unsigned int lodFlags, bool activeGrid, const osg::Vec3f& viewPoint)
+    Terrain::ObjectPagePtr ObjectPaging::getChunk(float size, const Misc::Vec2f& center, unsigned char /*lod*/,
+        unsigned int lodFlags, bool activeGrid, const Misc::Vec3f& viewPoint)
     {
         if (!mEnabled || (activeGrid && !mActiveGrid))
             return nullptr;
@@ -192,9 +194,9 @@ namespace MWRender
         {
             ESM::RefId mRefId;
             ESM::RefNum mRefNum;
-            osg::Vec3f mPosition;
-            osg::Vec3f mRotation;
-            osg::Vec3f mScale;
+            Misc::Vec3f mPosition;
+            Misc::Vec3f mRotation;
+            Misc::Vec3f mScale;
             // TES5, FO4
             bool mHasFullLOD = false;
             bool mIsLargeRef = false;
@@ -203,10 +205,11 @@ namespace MWRender
             float getMaxScale() const { return std::max(mScale.x(), std::max(mScale.y(), mScale.z())); }
         };
 
-        osg::Quat makeAttitude(const osg::Vec3f& rotation)
+        Misc::Rotation makeAttitude(const Misc::Vec3f& rotation)
         {
-            return osg::Quat(rotation.z(), osg::Vec3f(0, 0, -1)) * osg::Quat(rotation.y(), osg::Vec3f(0, -1, 0))
-                * osg::Quat(rotation.x(), osg::Vec3f(-1, 0, 0));
+            return Misc::Rotation(rotation.z(), Misc::Vec3f(0, 0, -1))
+                * Misc::Rotation(rotation.y(), Misc::Vec3f(0, -1, 0))
+                * Misc::Rotation(rotation.x(), Misc::Vec3f(-1, 0, 0));
         }
 
         PagedCellRef makePagedCellRef(const ESM::CellRef& value)
@@ -216,7 +219,7 @@ namespace MWRender
                 .mRefNum = value.mRefNum,
                 .mPosition = value.mPos.asVec3(),
                 .mRotation = value.mPos.asRotationVec3(),
-                .mScale = osg::Vec3f(value.mScale, value.mScale, value.mScale),
+                .mScale = Misc::Vec3f(value.mScale, value.mScale, value.mScale),
             };
         }
 
@@ -227,13 +230,13 @@ namespace MWRender
                 .mRefNum = value.mId,
                 .mPosition = value.mPos.asVec3(),
                 .mRotation = value.mPos.asRotationVec3(),
-                .mScale = osg::Vec3f(value.mScale, value.mScale, value.mScale),
+                .mScale = Misc::Vec3f(value.mScale, value.mScale, value.mScale),
                 .mHasFullLOD = value.isFlaggedHasFullLOD(),
             };
         }
 
         std::map<ESM::RefNum, PagedCellRef> collectESM3References(
-            float size, const osg::Vec2i& startCell, const MWWorld::ESMStore& store)
+            float size, const Misc::Vec2i& startCell, const MWWorld::ESMStore& store)
         {
             std::map<ESM::RefNum, PagedCellRef> refs;
             ESM::ReadersCache readers;
@@ -301,7 +304,7 @@ namespace MWRender
         }
 
         std::map<ESM::RefNum, PagedCellRef> collectESM4References(
-            float size, const osg::Vec2i& startCell, ESM::RefId worldspace)
+            float size, const Misc::Vec2i& startCell, ESM::RefId worldspace)
         {
             std::map<ESM::RefNum, PagedCellRef> refs;
             const auto& store = MWBase::Environment::get().getWorld()->getStore();
@@ -336,7 +339,7 @@ namespace MWRender
                         PagedCellRef pagedRef = makePagedCellRef(*ref4);
                         if (type == ESM::REC_TREE4)
                         {
-                            pagedRef.mScale = osg::componentMultiply(pagedRef.mScale,
+                            pagedRef.mScale = Misc::componentMultiply(pagedRef.mScale,
                                 MWClass::ESM4Impl::getTreeModelScale(*store.get<ESM4::Tree>().find(ref4->mBaseObj)));
                         }
                         pagedRef.mIsLargeRef = world != nullptr
@@ -351,9 +354,9 @@ namespace MWRender
     }
 
     Terrain::ObjectPagePtr ObjectPaging::createChunk(
-        float size, const osg::Vec2f& center, bool activeGrid, const osg::Vec3f& viewPoint, unsigned char lod)
+        float size, const Misc::Vec2f& center, bool activeGrid, const Misc::Vec3f& viewPoint, unsigned char lod)
     {
-        const osg::Vec2i startCell(static_cast<int>(std::floor(center.x() - size / 2.f)),
+        const Misc::Vec2i startCell(static_cast<int>(std::floor(center.x() - size / 2.f)),
             static_cast<int>(std::floor(center.y() - size / 2.f)));
         const MWBase::World& world = *MWBase::Environment::get().getWorld();
         const MWWorld::ESMStore& store = world.getStore();
@@ -384,11 +387,11 @@ namespace MWRender
             }
         }
 
-        const osg::Vec2f minBound = (center - osg::Vec2f(size / 2.f, size / 2.f));
-        const osg::Vec2f maxBound = (center + osg::Vec2f(size / 2.f, size / 2.f));
-        const osg::Vec2i floorMinBound(
+        const Misc::Vec2f minBound = (center - Misc::Vec2f(size / 2.f, size / 2.f));
+        const Misc::Vec2f maxBound = (center + Misc::Vec2f(size / 2.f, size / 2.f));
+        const Misc::Vec2i floorMinBound(
             static_cast<int>(std::floor(minBound.x())), static_cast<int>(std::floor(minBound.y())));
-        const osg::Vec2i ceilMaxBound(
+        const Misc::Vec2i ceilMaxBound(
             static_cast<int>(std::ceil(maxBound.x())), static_cast<int>(std::ceil(maxBound.y())));
         auto page = std::make_shared<Terrain::ObjectPage>();
         page->mRoot = std::make_shared<SceneUtil::Placement>();
@@ -402,7 +405,7 @@ namespace MWRender
         {
             if (size < 1.f)
             {
-                const osg::Vec3f cellPos = ref.mPosition / static_cast<float>(cellSize);
+                const Misc::Vec3f cellPos = ref.mPosition / static_cast<float>(cellSize);
                 if ((minBound.x() > floorMinBound.x() && cellPos.x() < minBound.x())
                     || (minBound.y() > floorMinBound.y() && cellPos.y() < minBound.y())
                     || (maxBound.x() < ceilMaxBound.x() && cellPos.x() >= maxBound.x())
@@ -522,7 +525,7 @@ namespace MWRender
                 page->mRoot->addChild(placement);
         }
 
-        const osg::Vec3f origin = osg::Vec3f(center.x(), center.y(), 0) * static_cast<float>(cellSize);
+        const Misc::Vec3f origin = Misc::Vec3f(center.x(), center.y(), 0) * static_cast<float>(cellSize);
         for (const auto& [source, instances] : billboards)
         {
             auto model = source->instantiate();
@@ -530,14 +533,14 @@ namespace MWRender
             auto mesh = std::make_shared<Render::Mesh>(*node.mMesh);
             mesh->mOrigins.clear();
             mesh->mAxes.clear();
-            osg::BoundingBox box;
+            Misc::Boundsf box;
             for (const auto* ref : instances)
             {
                 const auto position = ref->mPosition - origin;
-                const auto up = makeAttitude(ref->mRotation) * osg::Vec3f(0, 0, ref->mScale.z());
+                const auto up = makeAttitude(ref->mRotation) * Misc::Vec3f(0, 0, ref->mScale.z());
                 mesh->mOrigins.emplace_back(position.x(), position.y(), position.z(), ref->mScale.x());
                 mesh->mAxes.emplace_back(up.x(), up.y(), up.z());
-                box.expandBy(osg::BoundingSphere(position + up * .5f, ref->getMaxScale()));
+                box.expandSphere(position + up * .5f, ref->getMaxScale());
             }
             const auto c = box.center();
             mesh->mBounds = { { c.x(), c.y(), c.z() }, box.radius() };
@@ -555,9 +558,9 @@ namespace MWRender
 
     namespace
     {
-        osg::Vec2f clampToCell(const osg::Vec3f& cellPos, const osg::Vec2i& cell)
+        Misc::Vec2f clampToCell(const Misc::Vec3f& cellPos, const Misc::Vec2i& cell)
         {
-            return osg::Vec2f(std::clamp(cellPos.x(), static_cast<float>(cell.x()), cell.x() + 1.f),
+            return Misc::Vec2f(std::clamp(cellPos.x(), static_cast<float>(cell.x()), cell.x() + 1.f),
                 std::clamp(cellPos.y(), static_cast<float>(cell.y()), cell.y() + 1.f));
         }
 
@@ -565,7 +568,7 @@ namespace MWRender
         {
         public:
             explicit CollectIntersecting(
-                bool activeGridOnly, const osg::Vec3f& position, const osg::Vec2i& cell, ESM::RefId worldspace)
+                bool activeGridOnly, const Misc::Vec3f& position, const Misc::Vec2i& cell, ESM::RefId worldspace)
                 : mActiveGridOnly(activeGridOnly)
                 , mPosition(clampToCell(position / static_cast<float>(getCellSize(worldspace)), cell))
             {
@@ -584,20 +587,20 @@ namespace MWRender
         private:
             bool intersects(ChunkId id) const
             {
-                const osg::Vec2f center = std::get<0>(id);
+                const Misc::Vec2f center = std::get<0>(id);
                 const float halfSize = std::get<1>(id) / 2;
                 return mPosition.x() >= center.x() - halfSize && mPosition.y() >= center.y() - halfSize
                     && mPosition.x() <= center.x() + halfSize && mPosition.y() <= center.y() + halfSize;
             }
 
             bool mActiveGridOnly;
-            osg::Vec2f mPosition;
+            Misc::Vec2f mPosition;
             std::vector<ChunkId> mCollected;
         };
     }
 
     bool ObjectPaging::enableObject(
-        int type, ESM::RefNum refnum, const osg::Vec3f& pos, const osg::Vec2i& cell, bool enabled)
+        int type, ESM::RefNum refnum, const Misc::Vec3f& pos, const Misc::Vec2i& cell, bool enabled)
     {
         if (!typeFilter(type, false))
             return false;
@@ -621,7 +624,7 @@ namespace MWRender
         return true;
     }
 
-    bool ObjectPaging::blacklistObject(int type, ESM::RefNum refnum, const osg::Vec3f& pos, const osg::Vec2i& cell)
+    bool ObjectPaging::blacklistObject(int type, ESM::RefNum refnum, const Misc::Vec3f& pos, const Misc::Vec2i& cell)
     {
         if (!typeFilter(type, false))
             return false;
@@ -702,7 +705,7 @@ namespace MWRender
             {
                 if (!std::get<2>(chunkId))
                     return;
-                const osg::Vec2f& center = std::get<0>(chunkId);
+                const Misc::Vec2f& center = std::get<0>(chunkId);
                 const bool activeGrid = (center.x() > mActiveGrid.x() && center.y() > mActiveGrid.y()
                     && center.x() < mActiveGrid.z() && center.y() < mActiveGrid.w());
                 if (!activeGrid)
@@ -710,12 +713,12 @@ namespace MWRender
 
                 mOutput.insert(mOutput.end(), obj->mReferences.begin(), obj->mReferences.end());
             }
-            osg::Vec4i mActiveGrid;
+            Misc::Vec4i mActiveGrid;
             std::vector<ESM::RefNum>& mOutput;
         };
     }
 
-    void ObjectPaging::getPagedRefnums(const osg::Vec4i& activeGrid, std::vector<ESM::RefNum>& out)
+    void ObjectPaging::getPagedRefnums(const Misc::Vec4i& activeGrid, std::vector<ESM::RefNum>& out)
     {
         GetRefnumsFunctor grf(out);
         grf.mActiveGrid = activeGrid;

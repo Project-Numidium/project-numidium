@@ -1,5 +1,6 @@
 #include "movement.hpp"
 #include "sessionrules.hpp"
+#include <components/misc/vector.hpp>
 
 #include "call.hpp"
 #include "datatypes/math.hpp"
@@ -334,8 +335,8 @@ namespace LuaV2
         const Physics::SweepWorld terrain(cast, settings, {});
         const float halfHeight = settings.mHeight / 2;
         const auto check = [&](Point feet, bool integral) {
-            const osg::Vec3f from(feet.mX, feet.mY, anchor.mZ + settings.mSpawnLift + halfHeight);
-            const osg::Vec3f to(feet.mX, feet.mY, anchor.mZ - settings.mSpawnDrop + halfHeight);
+            const Misc::Vec3f from(feet.mX, feet.mY, anchor.mZ + settings.mSpawnLift + halfHeight);
+            const Misc::Vec3f to(feet.mX, feet.mY, anchor.mZ - settings.mSpawnDrop + halfHeight);
             const auto floor = terrain.sweep(from, to);
             if (floor.mFraction >= 1 || floor.mActor)
                 reject("no support below the marker");
@@ -364,7 +365,7 @@ namespace LuaV2
         // nearby and only if the authored start itself is structurally safe.
         if (actorId.empty())
         {
-            const osg::Vec3f from(start.mX, start.mY, start.mZ + halfHeight);
+            const Misc::Vec3f from(start.mX, start.mY, start.mZ + halfHeight);
             for (int ring = 1; ring <= 16 && ring * 2 * settings.mRadius <= settings.mOccupiedSpawnRadius; ++ring)
             {
                 for (int i = 0; i < 8 * ring; ++i)
@@ -376,7 +377,7 @@ namespace LuaV2
                         const auto feet = check({ std::round(start.mX + distance * std::cos(angle)),
                                                     std::round(start.mY + distance * std::sin(angle)), anchor.mZ },
                             true);
-                        const osg::Vec3f to(feet.mX, feet.mY, feet.mZ + halfHeight);
+                        const Misc::Vec3f to(feet.mX, feet.mY, feet.mZ + halfHeight);
                         if (!occupied(feet) && terrain.sweep(from, to).mFraction >= 1)
                             return feet;
                     }
@@ -414,7 +415,7 @@ namespace LuaV2
             motion.mIsOnSlope = contact == Physics::GroundContact::Steep;
             motion.mInertia.set(inertia.mX, inertia.mY, inertia.mZ);
 
-            osg::Vec3f local;
+            Misc::Vec3f local;
             float fatigue = -1;
             runProtected(mSimulate.state(), [&](lua_State* lua) {
                 mSimulate.push(lua);

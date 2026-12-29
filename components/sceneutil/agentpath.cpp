@@ -1,16 +1,16 @@
 #include "agentpath.hpp"
+#include <components/misc/vector.hpp>
 
 #include "detourdebugdraw.hpp"
 
 #include <components/detournavigator/recastparams.hpp>
 #include <components/detournavigator/settings.hpp>
-#include <components/sceneutil/material.hpp>
 
 #include <algorithm>
 
 namespace
 {
-    void drawAgent(duDebugDraw& debugDraw, const osg::Vec3f& pos, const float radius, const float height,
+    void drawAgent(duDebugDraw& debugDraw, const Misc::Vec3f& pos, const float radius, const float height,
         const float climb, const unsigned color)
     {
         debugDraw.depthMask(false);
@@ -36,15 +36,15 @@ namespace
 
 namespace SceneUtil
 {
-    osg::ref_ptr<osg::Group> createAgentPathGroup(const std::deque<osg::Vec3f>& path,
-        const DetourNavigator::AgentBounds& agentBounds, const osg::Vec3f& start, const osg::Vec3f& end,
-        const DetourNavigator::RecastSettings& settings, const osg::ref_ptr<osg::StateSet>& debugDrawStateSet)
+    std::shared_ptr<const Render::DebugGeometry> createAgentPathGroup(const std::deque<Misc::Vec3f>& path,
+        const DetourNavigator::AgentBounds& agentBounds, const Misc::Vec3f& start, const Misc::Vec3f& end,
+        const DetourNavigator::RecastSettings& settings)
     {
         using namespace DetourNavigator;
 
-        osg::ref_ptr<osg::Group> group(new osg::Group);
+        auto group = std::make_shared<Render::DebugGeometry>();
 
-        DebugDraw debugDraw(*group, debugDrawStateSet, osg::Vec3f(0, 0, 0), 1);
+        DebugDraw debugDraw(*group, Misc::Vec3f(0, 0, 0), 1);
 
         const auto agentRadius = DetourNavigator::getAgentRadius(agentBounds);
         const auto agentHeight = DetourNavigator::getAgentHeight(agentBounds);
@@ -59,12 +59,12 @@ namespace SceneUtil
 
         debugDraw.depthMask(false);
 
-        debugDraw.begin(osg::PrimitiveSet::LINE_STRIP, agentRadius * 0.5f);
-        debugDraw.vertex(osg::Vec3f(start.x(), start.z() + agentClimb, start.y()).ptr(), startColor);
-        std::for_each(path.begin(), path.end(), [&](const osg::Vec3f& v) {
-            debugDraw.vertex(osg::Vec3f(v.x(), v.z() + agentClimb, v.y()).ptr(), pathColor);
+        debugDraw.beginStrip();
+        debugDraw.vertex(Misc::Vec3f(start.x(), start.z() + agentClimb, start.y()).ptr(), startColor);
+        std::for_each(path.begin(), path.end(), [&](const Misc::Vec3f& v) {
+            debugDraw.vertex(Misc::Vec3f(v.x(), v.z() + agentClimb, v.y()).ptr(), pathColor);
         });
-        debugDraw.vertex(osg::Vec3f(end.x(), end.z() + agentClimb, end.y()).ptr(), endColor);
+        debugDraw.vertex(Misc::Vec3f(end.x(), end.z() + agentClimb, end.y()).ptr(), endColor);
         debugDraw.end();
 
         debugDraw.depthMask(true);
