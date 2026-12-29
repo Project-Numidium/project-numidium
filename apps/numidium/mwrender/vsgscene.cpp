@@ -179,6 +179,9 @@ namespace MWRender
         unsigned mSample = 0;
         bool mGridChanged = false;
         bool mIndirect = false;
+        bool mPaged = false;
+        vsg::ref_ptr<vsg::Group> mPageCompute;
+        vsg::ref_ptr<vsg::Group> mCompute = vsg::Group::create();
         vsg::ref_ptr<vsg::Camera> mCamera;
         vsg::ref_ptr<vsg::LookAt> mLook = vsg::LookAt::create();
         vsg::ref_ptr<vsg::vec4Array> mLights = vsg::vec4Array::create(static_cast<uint32_t>(5 + 2 * maxLights));
@@ -255,6 +258,7 @@ namespace MWRender
                 srgb ? 1.f : 0.f, 0.f };
             mModels
                 = std::make_unique<VsgModels>(vfs, meshes, placements, suffix, mLights, mIndirect ? mCamera : nullptr);
+            mCompute->addChild(mModels->compute());
             mRoot->addChild(mModels->root());
             mRoot->addChild(mTransientRoot);
         }
@@ -324,16 +328,32 @@ namespace MWRender
     }
 
     VsgScene::VsgScene(Resource::ResourceSystem& resources, const EsmLoader::CellContent& cell,
-        const EsmLoader::Interior& interior, std::string_view suffix, VkExtent2D extent, VkFormat format, bool indirect)
+        const EsmLoader::Interior& interior, std::string_view suffix, VkExtent2D extent, VkFormat format, bool indirect,
+        bool paged)
         : mImpl(std::make_unique<Impl>())
     {
         mImpl->mIndirect = indirect;
+        mImpl->mPaged = indirect && paged;
         mImpl->mVfs = resources.getVFS();
         mImpl->init(*resources.getVFS(), *resources.getNifFileManager(), cell.mCellName, cell.mPlacements, interior,
             suffix, extent, format);
     }
 
-    VsgScene::~VsgScene() = default;
+    // The shared graph belongs exclusively to the recording packet until its
+    // CPU traversal completes. The GPU lifetime is handled separately by slots.
+    void VsgScene::beforeWrite()
+    {
+        if (mRecording.valid())
+        {
+            mRecording.wait();
+            mRecording = {};
+        }
+    }
+
+    VsgScene::~VsgScene()
+    {
+        beforeWrite();
+    }
 
     bool VsgScene::hasModel(std::uint32_t id) const
     {
@@ -342,6 +362,7 @@ namespace MWRender
 
     void VsgScene::update(std::uint32_t id, bool enabled, const Physics::Transform& pose, float scale)
     {
+        beforeWrite();
         mImpl->mModels->update(id, enabled, pose, scale);
         if (const auto it = mImpl->mLightIndices.find(id); it != mImpl->mLightIndices.end())
         {
@@ -355,17 +376,20 @@ namespace MWRender
 
     void VsgScene::updateParts(std::uint32_t id, std::span<const Physics::RigidState> parts)
     {
+        beforeWrite();
         mImpl->mModels->updateParts(id, parts);
     }
 
     void VsgScene::setCamera(const Render::CameraView& view, const Render::Perspective& projection)
     {
+        beforeWrite();
         mImpl->setProjection(projection);
         mImpl->updateView(view);
     }
 
     void VsgScene::setEffects(std::shared_ptr<Render::SceneSource> effects)
     {
+        beforeWrite();
         auto& impl = *mImpl;
         if (!impl.mTransient && !effects)
             return;
@@ -379,6 +403,7 @@ namespace MWRender
 
     void VsgScene::setActors(std::shared_ptr<Render::SceneSource> actors)
     {
+        beforeWrite();
         if (!actors)
             throw std::invalid_argument("Missing actor scene source");
         if (!mImpl->mActors)
@@ -392,6 +417,7 @@ namespace MWRender
     void VsgScene::updateGrid(Resource::ResourceSystem& resources, const EsmLoader::CellContent& cell,
         const EsmLoader::Interior& lighting, std::string_view)
     {
+        beforeWrite();
         // Keep the page cache, actor instances and camera when the active grid moves.
         auto& impl = *mImpl;
         impl.mModels->populate(*resources.getNifFileManager(), cell.mPlacements);
@@ -406,6 +432,7 @@ namespace MWRender
 
     void VsgScene::setExterior(unsigned mask, const ExteriorFrame& frame, const EsmLoader::Interior& lighting)
     {
+        beforeWrite();
         auto& impl = *mImpl;
         auto& geometry = impl.mGeometry;
         geometry.mLines.clear();
@@ -433,6 +460,11 @@ namespace MWRender
         if (!impl.mExterior)
         {
             impl.mExterior = std::make_unique<VsgExterior>(*impl.mVfs, impl.mLights);
+            if (impl.mPaged)
+            {
+                impl.mPageCompute = impl.mExterior->enablePaging(impl.mCamera);
+                impl.mCompute->addChild(impl.mPageCompute);
+            }
             impl.mRoot->addChild(impl.mExterior->root());
         }
         if (frame.mWeather && !impl.mWeather)
@@ -476,6 +508,8 @@ namespace MWRender
         auto auxiliary = impl.mEffects.auxiliary();
         auxiliary.mMap = drawMap;
         impl.mModels->prepare(auxiliary);
+        if (impl.mExterior)
+            impl.mExterior->prepare(auxiliary);
         const bool hands = impl.mActors && !impl.mActors->firstPerson()->children.empty();
         if (hands)
         {
@@ -512,7 +546,7 @@ namespace MWRender
         }
     }
 
-    bool VsgScene::updateScene(Render::FrameTime time)
+    std::vector<VsgScene::Change> VsgScene::updateScene(Render::FrameTime time)
     {
         if (time.mAdvance)
             mImpl->mSimulationTime = time.mSimulation;
@@ -558,7 +592,34 @@ namespace MWRender
         }
         if (effects)
             Log(Debug::Verbose) << "VSG effect roots: " << mImpl->mTransient->root()->children.size();
-        return actors || pages || grid || weather || effects;
+        std::vector<Change> changes;
+        const auto add = [&](vsg::ref_ptr<vsg::Group> branch, vsg::ref_ptr<vsg::Group> compute = {}) {
+            if (branch)
+                changes.push_back({ branch, compute });
+        };
+        if (actors)
+        {
+            // The main view groups all actors. Auxiliary views reference the categories directly.
+            add(mImpl->mActors->root());
+            add(mImpl->mActors->characters());
+            add(mImpl->mActors->objects());
+            add(mImpl->mActors->player());
+            add(mImpl->mActors->firstPerson());
+        }
+        if (grid)
+            add(mImpl->mModels->root(), mImpl->mModels->compute());
+        if (pages)
+        {
+            add(mImpl->mExterior->objects(), mImpl->mPageCompute);
+            add(mImpl->mExterior->casters());
+            add(mImpl->mExterior->terrain());
+            add(mImpl->mExterior->sky());
+        }
+        if (weather)
+            add(mImpl->mWeather->root());
+        if (effects)
+            add(mImpl->mTransient->root());
+        return changes;
     }
 
     const Render::DebugGeometry& VsgScene::debugGeometry() const
@@ -568,6 +629,7 @@ namespace MWRender
 
     void VsgScene::drawCollision(const Physics::Scene& scene)
     {
+        beforeWrite();
         if (!mImpl->mDebug)
             return;
         auto& lines = mImpl->mGeometry.mLines;
@@ -580,7 +642,7 @@ namespace MWRender
 
     vsg::ref_ptr<vsg::Group> VsgScene::compute() const
     {
-        return mImpl->mModels->compute();
+        return mImpl->mCompute;
     }
 
     vsg::ref_ptr<vsg::Group> VsgScene::root() const
@@ -595,6 +657,7 @@ namespace MWRender
 
     void VsgScene::update(double seconds)
     {
+        beforeWrite();
         // Inspection controls only. VSG handles the camera viewport and aspect on resize.
         const auto* keys = SDL_GetKeyboardState(nullptr);
         const int yaw = keys[SDL_SCANCODE_RIGHT] - keys[SDL_SCANCODE_LEFT];

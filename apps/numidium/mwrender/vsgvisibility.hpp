@@ -6,6 +6,7 @@
 #include <array>
 #include <optional>
 #include <vsg/app/Camera.h>
+#include <vsg/maths/box.h>
 #include <vsg/nodes/VertexIndexDraw.h>
 #include <vsg/state/ComputePipeline.h>
 #include <vsg/state/DescriptorSet.h>
@@ -16,9 +17,13 @@ namespace MWRender
     {
         std::optional<vsg::mat4> mReflection;
         std::array<std::optional<vsg::mat4>, maxCascades> mCascades;
+        std::optional<float> mWaterHeight;
+        bool mAbove = false;
         bool mMap = false;
         bool operator==(const AuxiliaryViews&) const = default;
     };
+
+    vsg::dsphere worldBound(const vsg::dsphere& sphere, const vsg::dmat4& matrix);
 
     struct IndirectMesh final : vsg::Inherit<vsg::VertexIndexDraw, IndirectMesh>
     {
@@ -32,6 +37,7 @@ namespace MWRender
         VkDeviceSize mTransformOffset = 0, mCommandOffset = 0;
         VkDeviceSize mTransformStride = 0, mCommandStride = 0;
 
+        uint32_t mDrawCount = 1, mDrawLimit = 1;
         void occluders(const vsg::vec3Array& vertices, const vsg::ushortArray& elements, float winding);
         void record(vsg::CommandBuffer& command) const override;
     };
@@ -49,8 +55,16 @@ namespace MWRender
         struct Params
         {
             vsg::mat4 mClip;
-            uint32_t mBatches, mFaces, mPass, mTransformBase, mDrawBase;
+            uint32_t mBatches, mFaces, mPass, mTransformBase, mDrawBase, mPageCount, mInstanceCount, mView;
         };
+        struct Page
+        {
+            vsg::vec4 mSphere;
+            std::array<uint32_t, 12> mVisible{};
+        };
+        std::vector<Page> mPages;
+        std::vector<vsg::dbox> mBounds;
+        uint32_t mBatches = 0;
         vsg::ref_ptr<vsg::Camera> mCamera;
         vsg::mat4 mClip;
         AuxiliaryViews mAuxiliary;
@@ -70,6 +84,7 @@ namespace MWRender
     public:
         VsgVisibility(vsg::ref_ptr<vsg::Camera> camera, const VsgVisibility* previous);
         void prepare(const AuxiliaryViews& auxiliary);
+        void pageRun(IndirectMesh& draw, uint32_t page, uint32_t firstIndex, uint32_t indices, uint32_t count);
         void batch(IndirectMesh& mesh, uint32_t count);
         uint32_t add(const IndirectMesh& mesh, const vsg::dmat4& matrix);
         void update(uint32_t index, const vsg::dsphere& sphere, const vsg::dmat4& matrix, bool enabled);

@@ -1,4 +1,5 @@
 #include "vsgframe.hpp"
+#include <vsg/core/Exception.h>
 
 #include <components/debug/debuglog.hpp>
 #include <vsg/commands/Command.h>
@@ -103,6 +104,7 @@ namespace MWRender
         if (fence->wait(UINT64_MAX) != VK_SUCCESS)
             throw std::runtime_error("Vulkan frame did not complete");
         fence = {};
+        mSlots[slot].mRetired.clear();
         uint64_t ticks[3]{};
         if (mQueries
             && vkGetQueryPoolResults(
@@ -113,6 +115,15 @@ namespace MWRender
             mTotals[Gpu] += ((ticks[2] - ticks[0]) & mTimestampMask) * mPeriod;
             ++mGpuSamples;
         }
+    }
+
+    void VsgFrames::retire(std::vector<vsg::ref_ptr<vsg::Node>> resources)
+    {
+        // begin() has already waited for the current slot. The previous submission
+        // is the last possible reader of the detached command and descriptor objects.
+        auto& previous = mSlots[(mIndex + mSlots.size() - 1) % mSlots.size()];
+        if (previous.mFence)
+            previous.mRetired = std::move(resources);
     }
 
     void VsgFrames::drain()
@@ -194,6 +205,39 @@ namespace MWRender
         if (result == VK_SUCCESS)
             mSlots[mIndex].mFence = task.fence();
         return result;
+    }
+
+    std::shared_future<void> VsgFrames::enqueue(Packet packet, Result& result)
+    {
+        return mGraphics
+            .start(std::packaged_task([this, packet = std::move(packet), &result] {
+                for (const auto& task : packet.mTasks)
+                {
+                    for (const auto& graph : task->commandGraphs)
+                        graph->reset();
+                    const auto status = submit(*task, packet.mStamp);
+                    if (status != VK_SUCCESS)
+                        throw vsg::Exception{ "Vulkan queue submission failed", status };
+                }
+                mark(Submit);
+                result.mRebuild = false;
+                for (const auto& presentation : packet.mPresentations)
+                {
+                    const auto status = presentation->present();
+                    if (status == VK_SUBOPTIMAL_KHR || status == VK_ERROR_OUT_OF_DATE_KHR)
+                    {
+                        result.mRebuild = true;
+                        break;
+                    }
+                    if (status != VK_SUCCESS)
+                        throw vsg::Exception{ "Vulkan presentation failed", status };
+                }
+                mark(Present);
+                if (mProfile)
+                    result.mPresented = Clock::now();
+                finish(packet.mReadback);
+            }))
+            .share();
     }
 
     void VsgFrames::finish(bool capture)

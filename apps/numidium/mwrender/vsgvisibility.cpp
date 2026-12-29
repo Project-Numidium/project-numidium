@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <stdexcept>
 
+#include "paged_visibility.comp.hpp"
 #include "visibility.comp.hpp"
 
 namespace MWRender
@@ -70,8 +71,14 @@ namespace MWRender
         const auto offset = mTransformOffset + pass * mTransformStride;
         vkCmdBindVertexBuffers(cmd, 5, 1, &instances, &offset);
         vkCmdBindIndexBuffer(cmd, indices->buffer->vk(command.deviceID), indices->offset, indexType);
-        vkCmdDrawIndexedIndirect(cmd, mCommands->vk(command.deviceID), mCommandOffset + pass * mCommandStride, 1,
-            sizeof(VkDrawIndexedIndirectCommand));
+        constexpr auto stride = sizeof(VkDrawIndexedIndirectCommand);
+        for (uint32_t i = 0; i < mDrawCount;)
+        {
+            const auto count = std::min(mDrawLimit, mDrawCount - i);
+            vkCmdDrawIndexedIndirect(cmd, mCommands->vk(command.deviceID),
+                mCommandOffset + pass * mCommandStride + i * stride, count, stride);
+            i += count;
+        }
     }
 
     VsgVisibility::VsgVisibility(vsg::ref_ptr<vsg::Camera> camera, const VsgVisibility* previous)
@@ -79,6 +86,24 @@ namespace MWRender
         , mPipeline(previous ? previous->mPipeline : nullptr)
         , mOcclusion(!std::getenv("NUMIDIUM_VSG_NO_OCCLUSION"))
     {
+    }
+
+    void VsgVisibility::pageRun(
+        IndirectMesh& draw, uint32_t page, uint32_t firstIndex, uint32_t indices, uint32_t count)
+    {
+        if (mMeshes.empty() || mMeshes.back().get() != &draw)
+        {
+            mMeshes.emplace_back(&draw);
+            draw.mCommandOffset = mBatches * sizeof(VkDrawIndexedIndirectCommand);
+            draw.mDrawCount = 0;
+        }
+        ++draw.mDrawCount;
+        if (page >= mBounds.size())
+            mBounds.resize(page + 1);
+        const auto first = static_cast<uint32_t>(mInstances.size());
+        mInstances.resize(first + count);
+        // Consecutive starts delimit a run. firstInstance indexes the shared transform buffer.
+        mInstances[mBatches++].mBatch = vsg::uivec4(first, indices, firstIndex, page);
     }
 
     void VsgVisibility::batch(IndirectMesh& mesh, uint32_t count)
@@ -90,13 +115,21 @@ namespace MWRender
         mesh.mCommandOffset = mMeshes.size() * sizeof(VkDrawIndexedIndirectCommand);
         mesh.mTransformOffset = first * sizeof(vsg::mat4);
         mMeshes.emplace_back(&mesh);
+        ++mBatches;
     }
 
     uint32_t VsgVisibility::add(const IndirectMesh& mesh, const vsg::dmat4& matrix)
     {
         const auto index = mNext++;
         update(index, mesh.mSphere, matrix, true);
-        if (mOcclusion)
+        if (!mBounds.empty())
+        {
+            const auto& sphere = mInstances[index].mSphere;
+            auto& box = mBounds[mInstances[mBatches - 1].mBatch.w];
+            box.add(vsg::dvec3(sphere.xyz) - vsg::dvec3(sphere.w, sphere.w, sphere.w));
+            box.add(vsg::dvec3(sphere.xyz) + vsg::dvec3(sphere.w, sphere.w, sphere.w));
+        }
+        else if (mOcclusion)
             for (auto face : mesh.mFaces)
             {
                 if (mFaces.size() >= 32768)
@@ -107,13 +140,8 @@ namespace MWRender
         return index;
     }
 
-    void VsgVisibility::update(uint32_t index, const vsg::dsphere& sphere, const vsg::dmat4& matrix, bool enabled)
+    vsg::dsphere worldBound(const vsg::dsphere& sphere, const vsg::dmat4& matrix)
     {
-        auto& instance = mInstances[index];
-        const auto model = vsg::mat4(matrix);
-        if (!mInitial && model == instance.mMatrix && enabled == (instance.mSphere.w >= 0))
-            return;
-        instance.mMatrix = model;
         // Bound even nonuniform scales and shear with the largest absolute
         // row sum of M^T M (equal to scale squared for a rigid placement).
         const vsg::dvec3 axes[]{ vsg::dvec3(matrix[0].xyz), vsg::dvec3(matrix[1].xyz), vsg::dvec3(matrix[2].xyz) };
@@ -125,8 +153,18 @@ namespace MWRender
                 sum += std::abs(vsg::dot(a, b));
             factor = std::max(factor, sum);
         }
-        instance.mSphere
-            = vsg::vec4(vsg::dvec4(matrix * sphere.center, enabled ? sphere.radius * std::sqrt(factor) + .1 : -1.));
+        return vsg::dsphere(matrix * sphere.center, sphere.radius * std::sqrt(factor) + .1);
+    }
+
+    void VsgVisibility::update(uint32_t index, const vsg::dsphere& sphere, const vsg::dmat4& matrix, bool enabled)
+    {
+        auto& instance = mInstances[index];
+        const auto model = vsg::mat4(matrix);
+        if (!mInitial && model == instance.mMatrix && enabled == (instance.mSphere.w >= 0))
+            return;
+        instance.mMatrix = model;
+        const auto bound = worldBound(sphere, matrix);
+        instance.mSphere = vsg::vec4(vsg::dvec4(bound.center, enabled ? bound.radius : -1.));
         if (!mInitial)
             mDirty.push_back(index);
     }
@@ -136,6 +174,13 @@ namespace MWRender
         if (mSet || mMeshes.empty())
             return;
         static_assert(sizeof(Instance) == 96 && sizeof(IndirectMesh::Face) == 48);
+        static_assert(sizeof(Page) == 64 && scenePassCount <= 12);
+        for (const auto& box : mBounds)
+        {
+            const auto center = (box.min + box.max) * .5;
+            mPages.push_back({ vsg::vec4(vsg::dvec4(center, vsg::length(box.max - center) + .5)) });
+        }
+        mBounds.clear();
         mFaceCount = static_cast<uint32_t>(mFaces.size());
         vsg::DescriptorSetLayoutBindings bindings;
         vsg::Descriptors descriptors;
@@ -156,13 +201,16 @@ namespace MWRender
         // One allocation per output, with non-overlapping runs per view.
         // Switching effects does not invalidate the compiled model resources.
         const VkDeviceSize transformStride = mInstances.size() * sizeof(vsg::mat4);
-        const VkDeviceSize commandStride = mMeshes.size() * sizeof(VkDrawIndexedIndirectCommand);
+        const VkDeviceSize commandStride = mBatches * sizeof(VkDrawIndexedIndirectCommand);
         auto transforms = allocate(scenePassCount * transformStride, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
         auto commands = allocate(scenePassCount * commandStride, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
-        mDepth
-            = allocate(hierarchyBytes + mFaces.size() * sizeof(IndirectMesh::Face), VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        mDepth = allocate(
+            mPages.empty() ? hierarchyBytes + mFaces.size() * sizeof(IndirectMesh::Face) : mPages.size() * sizeof(Page),
+            VK_BUFFER_USAGE_TRANSFER_DST_BIT);
         for (auto& mesh : mMeshes)
         {
+            if (!mPages.empty())
+                mesh->mDrawLimit = context.device->getPhysicalDevice()->getProperties().limits.maxDrawIndirectCount;
             mesh->mCommandStride = commandStride;
             mesh->mTransformStride = transformStride;
             mesh->mTransforms = transforms;
@@ -174,14 +222,17 @@ namespace MWRender
             auto layout = vsg::PipelineLayout::create(vsg::DescriptorSetLayouts{ setLayout },
                 vsg::PushConstantRanges{ { VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Params) } });
             auto stage = vsg::ShaderStage::create(VK_SHADER_STAGE_COMPUTE_BIT, "main",
-                vsg::ShaderModule::SPIRV(std::begin(visibility_comp), std::end(visibility_comp)));
+                mPages.empty()
+                    ? vsg::ShaderModule::SPIRV(std::begin(visibility_comp), std::end(visibility_comp))
+                    : vsg::ShaderModule::SPIRV(std::begin(paged_visibility_comp), std::end(paged_visibility_comp)));
             mPipeline = vsg::ComputePipeline::create(layout.get(), stage.get());
         }
         mPipeline->compile(context);
         mSet = vsg::DescriptorSet::create(mPipeline->layout->setLayouts.front(), descriptors);
         mSet->compile(context);
-        Log(Debug::Verbose) << "VSG visibility: " << mInstances.size() << " placements in " << mMeshes.size()
-                            << " indirect batches, " << mFaceCount << " occluder triangles";
+        Log(Debug::Verbose) << "VSG visibility: " << mInstances.size() << " placements in " << mBatches
+                            << " indirect batches, " << mFaceCount << " occluder triangles, " << mPages.size()
+                            << " page bounds, " << mMeshes.size() << " draw groups";
     }
 
     void VsgVisibility::prepare(const AuxiliaryViews& auxiliary)
@@ -211,6 +262,8 @@ namespace MWRender
         if (mInitial)
         {
             upload(cmd, input, 0, mInstances.data(), mInstances.size() * sizeof(Instance));
+            if (!mPages.empty())
+                upload(cmd, depth, 0, mPages.data(), mPages.size() * sizeof(Page));
             upload(cmd, depth, hierarchyBytes, mFaces.data(), mFaces.size() * sizeof(IndirectMesh::Face));
             std::vector<IndirectMesh::Face>().swap(mFaces);
             mInitial = false;
@@ -237,35 +290,44 @@ namespace MWRender
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeline->vk(command.deviceID));
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
         static_assert(sizeof(Params) <= 128);
-        Params params{ mClip, static_cast<uint32_t>(mMeshes.size()), mFaceCount, 0, 0, 0 };
-        const uint32_t counts[]{ mFaceCount * 64u, 2048, 512, 128, params.mBatches };
-        for (params.mPass = mFaceCount ? 0 : 4; params.mPass < 5; ++params.mPass)
-        {
+        Params params{ mClip, mBatches, mFaceCount, 0, 0, 0, static_cast<uint32_t>(mPages.size()),
+            static_cast<uint32_t>(mInstances.size()), 0 };
+        auto dispatch = [&](uint32_t count) {
             vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
-            vkCmdDispatch(cmd, (counts[params.mPass] + 63) / 64, 1, 1);
-            if (params.mPass < 4)
+            vkCmdDispatch(cmd, (count + 63) / 64, 1, 1);
+        };
+        if (mFaceCount)
+        {
+            const uint32_t counts[]{ mFaceCount * 64u, 2048, 512, 128 };
+            for (params.mPass = 0; params.mPass < 4; ++params.mPass)
+            {
+                dispatch(counts[params.mPass]);
+                barrier(cmd, compute, VK_ACCESS_SHADER_WRITE_BIT, compute, readWrite);
+            }
+        }
+        // Cull pages once per view before any material reads its fine bounds.
+        // Auxiliary views never consult the main camera's occlusion pyramid.
+        for (params.mPass = mPages.empty() ? 4 : 0; params.mPass <= 4; params.mPass += 4)
+        {
+            const auto view = [&](const vsg::mat4& clip, uint32_t index) {
+                params.mClip = clip;
+                params.mView = index;
+                params.mFaces = index == 0 ? mFaceCount : 0;
+                params.mTransformBase = index * params.mInstanceCount;
+                params.mDrawBase = index * params.mBatches;
+                dispatch(params.mPass ? params.mBatches : params.mPageCount);
+            };
+            view(mClip, 0);
+            if (mAuxiliary.mReflection)
+                view(*mAuxiliary.mReflection, static_cast<uint32_t>(ScenePass::Reflection));
+            if (mAuxiliary.mMap)
+                view(vsg::mat4(0.f), static_cast<uint32_t>(ScenePass::Map));
+            for (unsigned i = 0; i < maxCascades; ++i)
+                if (mAuxiliary.mCascades[i])
+                    view(*mAuxiliary.mCascades[i], static_cast<uint32_t>(ScenePass::Shadow) + i);
+            if (!params.mPass)
                 barrier(cmd, compute, VK_ACCESS_SHADER_WRITE_BIT, compute, readWrite);
         }
-        // Auxiliary views never consult the eye's occlusion pyramid.
-        const auto compact = [&](const std::optional<vsg::mat4>& clip, ScenePass pass, unsigned layer = 0) {
-            if (!clip)
-                return;
-            const uint32_t index = static_cast<uint32_t>(pass) + layer;
-            params.mClip = *clip;
-            params.mPass = 4;
-            params.mFaces = 0;
-            params.mTransformBase = index * static_cast<uint32_t>(mInstances.size());
-            params.mDrawBase = index * params.mBatches;
-            vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
-            vkCmdDispatch(cmd, (params.mBatches + 63) / 64, 1, 1);
-        };
-        compact(mAuxiliary.mReflection, ScenePass::Reflection);
-        for (unsigned i = 0; i < maxCascades; ++i)
-            compact(mAuxiliary.mCascades[i], ScenePass::Shadow, i);
-        // All visible tiles share an unculled range. A zero clip matrix keeps
-        // every enabled instance, including those behind the player.
-        if (mAuxiliary.mMap)
-            compact(vsg::mat4(0.f), ScenePass::Map);
         barrier(cmd, compute, VK_ACCESS_SHADER_WRITE_BIT, graphics,
             VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT);
     }

@@ -580,6 +580,8 @@ namespace MWRender
         }
         if (mForegroundData)
         {
+            mAuxiliary.mWaterHeight = height;
+            mAuxiliary.mAbove = look.eye.z >= height;
             // Reflections and shadow maps keep their unsplit view of the scene.
             std::copy(view.begin(), view.end(), mForegroundData->begin());
             (*mForegroundData)[lighting].y = 1;

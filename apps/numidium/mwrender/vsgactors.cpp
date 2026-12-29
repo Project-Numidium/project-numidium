@@ -1,4 +1,5 @@
 #include "vsgactors.hpp"
+#include "vsgpages.hpp"
 #include "vsgviews.hpp"
 
 #include "vismask.hpp"
@@ -84,6 +85,7 @@ namespace MWRender
             bool mHands = false;
             bool mCast = true;
             bool mSkinned = false;
+            std::unique_ptr<PageInstance> mPage;
             vsg::ref_ptr<vsg::StateSwitch> mBindings;
             Render::TextureFrames mFrames;
             Render::TexturePtr mFixedBase;
@@ -219,6 +221,7 @@ namespace MWRender
         std::uint64_t mStarField = 0;
         float mStarOpacity = 0;
         bool mPaging = false;
+        std::unique_ptr<VsgPages> mPages;
         vsg::ref_ptr<vsg::ImageInfo> mSolid[2];
 
         explicit Impl(vsg::ref_ptr<vsg::vec4Array> lights)
@@ -365,7 +368,7 @@ namespace MWRender
             return bind;
         }
 
-        void create(Part& part, Render::ScenePath path)
+        void create(Part& part, Render::ScenePath path, bool cast)
         {
             const auto& geom = *path.back()->mMesh;
             const auto& skin = geom.mSkin;
@@ -374,9 +377,22 @@ namespace MWRender
             if (geom.mIndices.empty())
                 return;
             const auto count = static_cast<unsigned>(geom.mPositions.size());
+            auto surface = Render::resolveSurface(path);
+            if (mPages && cast && !skin && !morph && !surface.mBaseFrames && !surface.mEnvironmentFrames
+                && !(surface.mColors && surface.mColors->mDynamic) && !geom.mPositions.empty() && geom.mOrigins.empty()
+                && geom.mBounds.mRadius >= 0 && !path.back()->mParticles)
+            {
+                auto material = vsg::vec4Array::create(7U, vsg::vec4{});
+                updateMaterial(*material, surface, !geom.mColors.empty(), -1.f);
+                part.mPage = std::make_unique<PageInstance>();
+                part.mPage->mBlend
+                    = surface.mBlend.value_or(false) ? (surface.mAdditive.value_or(false) ? 2u : 1u) : 0u;
+                part.mPage->mGeometry = path.back()->mMesh;
+                part.mPage->mBinding = binding(part, surface, material, {});
+                return;
+            }
             auto indices = vsg::uintArray::create(static_cast<unsigned>(geom.mIndices.size()));
             std::copy(geom.mIndices.begin(), geom.mIndices.end(), indices->begin());
-            auto surface = Render::resolveSurface(path);
             part.mSkinned = skin.has_value();
             auto ranges = vsg::uivec2Array::create(count, vsg::uivec2(0, 0));
             unsigned instances = 1;
@@ -550,12 +566,19 @@ namespace MWRender
             if (inserted)
             {
                 if (node.mMesh)
-                    create(part, path);
+                    create(part, path, cast);
                 mChanged = true;
             }
             if (node.mParticles)
                 particles(part, path, *node.mParticles);
             mChanged |= part.mHands != hands || part.mCast != cast || part.mMask != path.front()->mMask;
+            if (part.mPage)
+            {
+                const auto transform = matrix<vsg::dmat4>(world);
+                mChanged |= part.mPage->mTransform != transform;
+                part.mPage->mTransform = transform;
+                part.mPage->mRegion = path.front()->mId;
+            }
             part.mGroup = path.front()->mId;
             part.mMask = path.front()->mMask;
             part.mHands = hands;
@@ -596,9 +619,20 @@ namespace MWRender
             mPlayer->children.clear();
             mFirstPerson->children.clear();
             mObjects->children.clear();
+            if (mPages)
+            {
+                std::vector<const PageInstance*> placements;
+                placements.reserve(mParts.size());
+                for (const auto& [key, part] : mParts)
+                    if (part.mPage)
+                        placements.push_back(part.mPage.get());
+                mPages->build(placements, *mRoot, *mObjects);
+            }
             size_t skins = 0, morphs = 0, rigid = 0;
             for (auto& [path, part] : mParts)
             {
+                if (part.mPage)
+                    ++rigid;
                 if (!part.mRoot)
                     continue;
                 // Cull a live actor and its attachments together. Paged
@@ -652,6 +686,22 @@ namespace MWRender
     {
     }
     VsgActors::~VsgActors() = default;
+
+    void VsgActors::enablePaging(vsg::ref_ptr<vsg::Camera> camera)
+    {
+        mImpl->mPages = std::make_unique<VsgPages>(camera, mImpl->mLayout);
+    }
+
+    void VsgActors::prepare(const AuxiliaryViews& views)
+    {
+        if (mImpl->mPages)
+            mImpl->mPages->prepare(views);
+    }
+
+    vsg::ref_ptr<vsg::Group> VsgActors::compute() const
+    {
+        return mImpl->mPages->compute();
+    }
 
     bool VsgActors::update(const Render::Hierarchy& scene, Mode mode, std::uint64_t stars, float opacity)
     {

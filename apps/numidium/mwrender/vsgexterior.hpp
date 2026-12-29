@@ -3,6 +3,7 @@
 
 #include "interiorscene.hpp"
 
+#include <vsg/app/Camera.h>
 #include <vsg/core/Array.h>
 #include <vsg/nodes/Group.h>
 #include <vsg/state/ImageInfo.h>
@@ -14,6 +15,7 @@ namespace VFS
 
 namespace MWRender
 {
+    struct AuxiliaryViews;
     class VsgExterior
     {
         struct Impl;
@@ -22,6 +24,8 @@ namespace MWRender
     public:
         VsgExterior(const VFS::Manager& vfs, vsg::ref_ptr<vsg::vec4Array> lights);
         ~VsgExterior();
+        vsg::ref_ptr<vsg::Group> enablePaging(vsg::ref_ptr<vsg::Camera> camera);
+        void prepare(const AuxiliaryViews& views);
         void setFrame(unsigned mask, const ExteriorFrame& frame);
         bool hasTerrain() const;
         void selectPages(const vsg::dvec3& eye, double referenceTime);

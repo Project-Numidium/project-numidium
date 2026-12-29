@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <vsg/app/Camera.h>
 #include <vsg/core/Array.h>
 #include <vsg/nodes/Group.h>
 
@@ -13,6 +14,7 @@ namespace Render
 
 namespace MWRender
 {
+    struct AuxiliaryViews;
     class VsgActors
     {
         struct Impl;
@@ -21,6 +23,9 @@ namespace MWRender
     public:
         explicit VsgActors(vsg::ref_ptr<vsg::vec4Array> lights);
         ~VsgActors();
+        void enablePaging(vsg::ref_ptr<vsg::Camera> camera);
+        void prepare(const AuxiliaryViews& views);
+        vsg::ref_ptr<vsg::Group> compute() const;
         enum class Mode
         {
             World,

@@ -20,6 +20,7 @@ namespace MWRender
         struct Slot
         {
             vsg::ref_ptr<vsg::Fence> mFence;
+            std::vector<vsg::ref_ptr<vsg::Node>> mRetired;
         };
         vsg::ref_ptr<vsg::Device> mDevice;
         std::array<Slot, 2> mSlots;
@@ -47,6 +48,7 @@ namespace MWRender
         static constexpr int shadowWorkers = 3;
         std::array<Recorder, 2 + shadowWorkers> mRecorders;
         bool mSerialViews;
+        Recorder mGraphics;
 
         void wait(unsigned slot);
 
@@ -72,6 +74,7 @@ namespace MWRender
         };
         VsgFrames(vsg::Window& window, int family);
         ~VsgFrames();
+        void retire(std::vector<vsg::ref_ptr<vsg::Node>> resources);
         void drain();
         unsigned begin();
         void mark(Stage stage);
@@ -84,6 +87,22 @@ namespace MWRender
         void attach(vsg::CommandGraph& graph, TimestampPoint point);
         VkResult submit(vsg::RecordAndSubmitTask& task, vsg::ref_ptr<vsg::FrameStamp> stamp);
         void finish(bool capture);
+
+        // At most one packet is recorded while the game starts its next simulation step.
+        // Acquiring the image and collecting input remain on the SDL thread.
+        struct Packet
+        {
+            vsg::ref_ptr<vsg::FrameStamp> mStamp;
+            vsg::RecordAndSubmitTasks mTasks;
+            vsg::Viewer::Presentations mPresentations;
+            bool mReadback;
+        };
+        struct Result
+        {
+            bool mRebuild = false;
+            Clock::time_point mPresented{};
+        };
+        std::shared_future<void> enqueue(Packet packet, Result& result);
     };
 }
 #endif

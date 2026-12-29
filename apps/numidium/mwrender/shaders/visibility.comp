@@ -11,9 +11,15 @@ layout(std430,binding=2) writeonly buffer Indirect { Draw draws[]; };
 // Reversed Z. Zero means unknown. Levels 128x64, 64x32, 32x16, 16x8.
 const ivec2 size = ivec2(128,64);
 const int offsets[4] = int[](0,8192,10240,10752);
+#ifdef PAGED
+struct Page { vec4 sphere; uint visible[12]; };
+layout(std430,binding=3) buffer Regions { Page pages[]; };
+#else
 layout(std430,binding=3) buffer Depth { uint z[10880]; Triangle triangles[]; };
-layout(push_constant) uniform Params { mat4 clip; uint batches, faces, pass, transformBase, drawBase; } pc;
+#endif
+layout(push_constant) uniform Params { mat4 clip; uint batches, faces, pass, transformBase, drawBase, pageCount, instanceCount, view; } pc;
 
+#ifndef PAGED
 float area(vec2 a, vec2 b) { return a.x*b.y-a.y*b.x; }
 
 // Rasterize only fully covered cells. A triangle crossing the eye or a clip
@@ -59,6 +65,8 @@ void reduceLevel(uint index, int level)
     z[offsets[level]+index] = min(min(z[i],z[i+1]),min(z[i+2*stride],z[i+2*stride+1]));
 }
 
+#endif
+
 bool visible(vec4 bound)
 {
     if (bound.w < 0) return false;
@@ -67,6 +75,7 @@ bool visible(vec4 bound)
     vec4 extent = bound.w * vec4(length(rows[0].xyz),length(rows[1].xyz),length(rows[2].xyz),length(rows[3].xyz));
     vec4 lo = p-extent, hi = p+extent;
     if (max(abs(p.x)-extent.x,abs(p.y)-extent.y) > hi.w || hi.z < 0 || lo.z > hi.w) return false;
+#ifndef PAGED
     if (pc.faces == 0 || lo.w <= 0 || hi.z >= lo.w) return true;
 
     vec2 lower = min(lo.xy/lo.w,lo.xy/hi.w);
@@ -82,11 +91,31 @@ bool visible(vec4 bound)
             if (uintBitsToFloat(z[offsets[level]+y*(size.x>>level)+x]) <= nearest*1.002+.000001)
                 return true;
     return false;
+#else
+    return true;
+#endif
 }
 
 void main()
 {
     uint i = gl_GlobalInvocationID.x;
+#ifdef PAGED
+    if (pc.pass == 0)
+    {
+        if (i < pc.pageCount)
+            pages[i].visible[pc.view] = uint(visible(pages[i].sphere));
+        return;
+    }
+    if (i >= pc.batches) return;
+    uvec4 run = objects[i].batch;
+    uint end = i+1 < pc.batches ? objects[i+1].batch.x : pc.instanceCount;
+    uint count = 0;
+    if (pages[run.w].visible[pc.view] != 0)
+        for (uint j=run.x; j<end; ++j)
+            if (visible(objects[j].sphere))
+                transforms[pc.transformBase+run.x+count++] = objects[j].model;
+    draws[pc.drawBase+i] = Draw(run.y,count,run.z,0,run.x);
+#else
     if (pc.pass == 0) { raster(gl_WorkGroupID.x); return; }
     if (pc.pass < 4) { reduceLevel(i,int(pc.pass)); return; }
     if (i >= pc.batches) return;
@@ -96,4 +125,5 @@ void main()
         if (visible(objects[j].sphere))
             transforms[pc.transformBase+batch.x+count++] = objects[j].model;
     draws[pc.drawBase+i] = Draw(batch.z,count,0,0,0);
+#endif
 }

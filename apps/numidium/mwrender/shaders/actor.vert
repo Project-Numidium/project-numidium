@@ -4,7 +4,11 @@ layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec4 color;
 layout(location=3) in vec2 uv;
+#ifdef PAGED
+layout(location=5) in mat4 model;
+#else
 layout(location=4) in uvec2 influences;
+#endif
 layout(set=1,binding=0) uniform Lighting { vec4 ambient, sun, directionCount, fog, range; } scene;
 layout(set=1,binding=1) uniform Material { vec4 diffuse, ambient, emissive, specular, flags, uvX, uvY; } material;
 layout(std430, set=1,binding=5) readonly buffer Palette { mat4 joints[]; };
@@ -19,6 +23,10 @@ void main()
 {
     vec4 vertex = vec4(position, 1.0);
     vec3 n = normal;
+#ifdef PAGED
+    mat4 view = matrices.modelView * model;
+#else
+    mat4 view = matrices.modelView;
     if (influences.y != 0)
     {
         mat4 skin = mat4(0.0);
@@ -48,14 +56,15 @@ void main()
         vertex.xyz = base.xyz + position.z*up + position.x*base.w*right;
         n = normalize(cross(right,up));
     }
-    vec4 eye = matrices.modelView * vertex;
+#endif
+    vec4 eye = view * vertex;
     if (material.uvY.z != 0.0)
     {
-        vec3 up = material.uvY.z > 1.5 ? normalize(matrices.modelView[2].xyz) : vec3(0,1,0);
+        vec3 up = material.uvY.z > 1.5 ? normalize(view[2].xyz) : vec3(0,1,0);
         vec3 right = cross(up,vec3(0,0,1));
         right = length(right) < .0001 ? vec3(1,0,0) : normalize(right);
-        float scale = length(matrices.modelView[0].xyz);
-        eye.xyz = matrices.modelView[3].xyz + scale * (vertex.x * right + vertex.z * up - vertex.y * cross(right,up));
+        float scale = length(view[0].xyz);
+        eye.xyz = view[3].xyz + scale * (vertex.x * right + vertex.z * up - vertex.y * cross(right,up));
     }
     gl_Position = matrices.projection * eye;
     if (material.flags.z < 0) gl_Position.z = 1e-8 * gl_Position.w;
@@ -63,7 +72,7 @@ void main()
     // Cofactors preserve the winding of mirrored parts and handle nonuniform actor scale.
     // The fragment shader orients the normal using gl_FrontFacing. UI targets retain
     // the bottom-left texture origin, reversing the winding relative to the main view.
-    mat3 m = mat3(matrices.modelView);
+    mat3 m = mat3(view);
     mat3 cofactor = mat3(cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1]));
     eyeNormal = (cofactor * n) * (matrices.projection[1][1] > 0.0 ? -1.0 : 1.0);
     tint = color;

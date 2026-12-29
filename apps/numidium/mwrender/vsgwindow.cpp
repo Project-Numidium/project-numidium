@@ -16,6 +16,7 @@
 #include <components/settings/values.hpp>
 
 #include <vsg/app/CommandGraph.h>
+#include <vsg/app/CompileManager.h>
 #include <vsg/app/RenderGraph.h>
 #include <vsg/app/View.h>
 #include <vsg/app/Viewer.h>
@@ -28,6 +29,7 @@
 #include <vsg/state/Buffer.h>
 #include <vsg/state/DescriptorImage.h>
 #include <vsg/vk/CommandBuffer.h>
+#include <vsg/vk/Context.h>
 #include <vsg/vk/DeviceFeatures.h>
 #include <vsg/vk/Fence.h>
 #include <vsg/vk/PhysicalDevice.h>
@@ -139,6 +141,12 @@ namespace MWRender
                     throw std::runtime_error("Vulkan rendering of game textures requires BC texture support");
                 traits->deviceFeatures = vsg::DeviceFeatures::create();
                 traits->deviceFeatures->get().textureCompressionBC = VK_TRUE;
+                const auto& available = adapter->getPhysicalDevice()->getFeatures();
+                if (client && available.multiDrawIndirect && available.drawIndirectFirstInstance)
+                {
+                    traits->deviceFeatures->get().multiDrawIndirect = VK_TRUE;
+                    traits->deviceFeatures->get().drawIndirectFirstInstance = VK_TRUE;
+                }
             }
             adapter->getOrCreateSwapchain();
             const auto& device = adapter->getPhysicalDevice()->getProperties();
@@ -151,25 +159,26 @@ namespace MWRender
 
         // Viewer::recordAndSubmit and present discard VkResult. Check each queue operation
         // explicitly so a failed presentation cannot count as a successful frame.
-        bool presentFrame(vsg::Viewer& viewer, VsgFrames* frames = nullptr)
+        void acquireFrame(vsg::Viewer& viewer)
         {
             if (!viewer.advanceToNextFrame())
                 throw std::runtime_error("VSG could not acquire the next swapchain image");
             viewer.handleEvents();
             viewer.update();
-            if (frames)
-                frames->mark(VsgFrames::Acquire);
+        }
+
+        bool presentFrame(vsg::Viewer& viewer)
+        {
+            acquireFrame(viewer);
             for (auto& task : viewer.recordAndSubmitTasks)
             {
                 for (auto& graph : task->commandGraphs)
                     graph->reset();
                 auto stamp = vsg::ref_ptr<vsg::FrameStamp>(viewer.getFrameStamp());
-                const auto result = frames ? frames->submit(*task, stamp) : task->submit(stamp);
+                const auto result = task->submit(stamp);
                 if (result != VK_SUCCESS)
                     throw vsg::Exception{ "Vulkan queue submission failed (" + std::to_string(result) + ")", result };
             }
-            if (frames)
-                frames->mark(VsgFrames::Submit);
             for (auto& presentation : viewer.presentations)
             {
                 const VkResult result = presentation->present();
@@ -437,9 +446,46 @@ namespace MWRender
                 mMapRequests.emplace_back(std::move(texture), std::move(receive));
             }
 
-            std::future<void> configure(VsgScene* scene, bool rebuild)
+            // Compile only changed branches in the contexts that actually consume them.
+            // This keeps the render pass, pipeline overrides and view-specific shader mask
+            // for maps, reflections, shadow cascades and the first-person view.
+            void compileBranches(const std::vector<VsgScene::Change>& changes)
             {
-                mFrames->drain();
+                for (const auto& change : changes)
+                {
+                    auto branch = vsg::Group::create();
+                    branch->addChild(change.mBranch);
+                    if (change.mCompute)
+                        branch->addChild(change.mCompute);
+                    const auto contains = [&](auto&& self, const vsg::Group& parent) -> bool {
+                        for (const auto& child : parent.children)
+                        {
+                            if (child.get() == change.mBranch.get())
+                                return true;
+                            if (const auto* nested = child->cast<vsg::Group>(); nested && self(self, *nested))
+                                return true;
+                        }
+                        return false;
+                    };
+                    auto result = mViewer->compileManager->compile(branch, [&](vsg::Context& context) {
+                        const auto view = context.view.ref_ptr();
+                        if (!view || !contains(contains, *view))
+                            return false;
+                        context.mask = view->mask;
+                        return true;
+                    });
+                    if (!result)
+                        throw std::runtime_error(result.message);
+                    vsg::updateViewer(*mViewer, result);
+                }
+                Log(Debug::Verbose) << "VSG incremental compile: " << changes.size() << " branches";
+            }
+
+            std::future<void> configure(VsgScene* scene, bool rebuild, std::vector<VsgScene::Change> changes = {})
+            {
+                if (rebuild)
+                    mFrames->drain();
+                mFrames->retire(std::move(mResources.mNodes));
                 mResources.mNodes.clear();
                 if (rebuild)
                 {
@@ -474,8 +520,10 @@ namespace MWRender
                 mDisplayed = scene ? scene->root() : vsg::ref_ptr<vsg::Group>{};
                 // The detached frame graph is read-only until the compile finishes.
                 // UI staging uses a separate context and does not mutate graph topology.
-                return std::async(std::launch::async, [this] {
-                    if (const auto result = mViewer->compile(); !result)
+                return std::async(std::launch::async, [this, rebuild, changes = std::move(changes)] {
+                    if (!rebuild)
+                        compileBranches(changes);
+                    else if (const auto result = mViewer->compile(); !result)
                         throw std::runtime_error(result.message);
                     mReflection->accept(mResources);
                     for (auto& shadow : mShadows)
@@ -492,20 +540,38 @@ namespace MWRender
             double mInputTotal = 0;
             unsigned mInputSamples = 0;
 
+            VsgFrames::Result mResult;
+            std::shared_future<void> mRecording;
+            std::chrono::steady_clock::time_point mPacketInput{};
+
+            void joinRecording()
+            {
+                if (!mRecording.valid())
+                    return;
+                auto completed = std::exchange(mRecording, {});
+                completed.get();
+                mRebuild = mResult.mRebuild;
+                if (!mRebuild)
+                    measureInput();
+                mResources.releaseSources(mAdapter->getDevice()->deviceID);
+            }
+
             void beforeInput() override
             {
                 if (mSingleFrame)
+                {
+                    joinRecording();
                     mFrames->drain();
+                }
                 if (mProfile)
                     mInputTime = std::chrono::steady_clock::now();
             }
 
             void measureInput()
             {
-                if (!mProfile || mInputTime == std::chrono::steady_clock::time_point{})
+                if (!mProfile || mPacketInput == std::chrono::steady_clock::time_point{})
                     return;
-                const auto elapsed = std::chrono::steady_clock::now() - mInputTime;
-                mInputTime = {};
+                const auto elapsed = mResult.mPresented - mPacketInput;
                 mInputTotal += std::chrono::duration<double, std::milli>(elapsed).count();
                 if (++mInputSamples == 120)
                     reportInput();
@@ -551,6 +617,21 @@ namespace MWRender
 
             ~ClientPresenter() override
             {
+                if (mRecording.valid())
+                {
+                    try
+                    {
+                        joinRecording();
+                    }
+                    catch (const vsg::Exception& e)
+                    {
+                        Log(Debug::Error) << "VSG last submission failed " << e.message;
+                    }
+                    catch (const std::exception& e)
+                    {
+                        Log(Debug::Error) << "VSG last submission failed " << e.what();
+                    }
+                }
                 reportInput();
                 if (mViewer)
                     mViewer->deviceWaitIdle();
@@ -564,7 +645,9 @@ namespace MWRender
                     mAdapter->surfaceFormat().format,
                     !std::getenv("NUMIDIUM_VSG_DIRECT")
                         && (mAdapter->getPhysicalDevice()->getQueueFamilyProperties().at(mGraph->queueFamily).queueFlags
-                            & VK_QUEUE_COMPUTE_BIT));
+                            & VK_QUEUE_COMPUTE_BIT),
+                    mAdapter->traits()->deviceFeatures->get().multiDrawIndirect
+                        && !std::getenv("NUMIDIUM_VSG_DIRECT_PAGES"));
             }
 
             void setEffects(std::shared_ptr<Render::SceneSource> effects) override
@@ -636,6 +719,7 @@ namespace MWRender
             void present(Render::FrameTime frameTime, bool uiOnly) override
             try
             {
+                joinRecording();
                 const auto size = pixelSize(mWindow);
                 if (!size.width || !size.height || (SDL_GetWindowFlags(mWindow) & SDL_WINDOW_MINIMIZED))
                 {
@@ -658,7 +742,7 @@ namespace MWRender
                 }
                 const auto slot = mFrames->begin();
                 const auto scene = uiOnly && !mSceneCapture ? nullptr : mActive.lock();
-                const bool partsChanged = scene && scene->updateScene(frameTime);
+                auto changes = scene ? scene->updateScene(frameTime) : std::vector<VsgScene::Change>{};
                 if (scene)
                     for (auto& request : mMapRequests)
                         mBatches.push_back({ .mTexture = request.first });
@@ -668,8 +752,8 @@ namespace MWRender
                 const bool rebuild
                     = passesChanged || previewsChanged || mDisplayed.get() != (scene ? scene->root().get() : nullptr);
                 std::future<void> compile;
-                if (partsChanged || rebuild)
-                    compile = configure(scene.get(), rebuild);
+                if (!changes.empty() || rebuild)
+                    compile = configure(scene.get(), rebuild, std::move(changes));
                 if (mSceneCapture)
                     mBatches.clear();
                 mPass->prepare(mBatches, mAdapter->extent2D(), scene.get(), slot);
@@ -705,15 +789,24 @@ namespace MWRender
                     capture = Capture::create(mAdapter);
                     mGraph->addChild(capture);
                 }
-                mRebuild = !presentFrame(*mViewer, mFrames.get());
-                mFrames->mark(VsgFrames::Present);
-                if (scene && !mSceneCapture && !mRebuild)
-                    measureInput();
-                mFrames->finish(capture.valid() || !copies.empty());
+                acquireFrame(*mViewer);
+                mFrames->mark(VsgFrames::Acquire);
+                const bool readback = capture.valid() || !copies.empty();
+                mPacketInput
+                    = scene && !mSceneCapture ? std::exchange(mInputTime, {}) : std::chrono::steady_clock::time_point{};
+                mRecording = mFrames->enqueue({ vsg::ref_ptr<vsg::FrameStamp>(mViewer->getFrameStamp()),
+                                                  mViewer->recordAndSubmitTasks, mViewer->presentations, readback },
+                    mResult);
+                if (scene)
+                    scene->seal(mRecording);
+                // An ordinary world packet can overlap input, AI, scripting and physics.
+                // Readbacks and loading/UI-only frames have synchronous consumers.
+                if (scene && !readback && !mSingleFrame)
+                    return;
+                joinRecording();
                 for (auto& copy : copies)
                     copy->finish(mAdapter->getDevice()->deviceID);
                 mGraph->children.resize(commands);
-                mResources.releaseSources(mAdapter->getDevice()->deviceID);
                 if (capture)
                 {
                     const auto path = test ? mScreenshots / ("vsg-ui-" + std::to_string(captureFrame) + ".bmp")

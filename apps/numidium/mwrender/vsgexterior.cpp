@@ -441,6 +441,17 @@ namespace MWRender
         return mImpl->mWorld != nullptr;
     }
 
+    vsg::ref_ptr<vsg::Group> VsgExterior::enablePaging(vsg::ref_ptr<vsg::Camera> camera)
+    {
+        mImpl->mObjects.enablePaging(camera);
+        return mImpl->mObjects.compute();
+    }
+
+    void VsgExterior::prepare(const AuxiliaryViews& views)
+    {
+        mImpl->mObjects.prepare(views);
+    }
+
     void VsgExterior::selectPages(const vsg::dvec3& eye, double referenceTime)
     {
         if (mImpl->mWorld)

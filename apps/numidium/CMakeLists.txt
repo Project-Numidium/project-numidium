@@ -204,6 +204,7 @@ if(BUILD_NUMIDIUM)
         mwrender/vsgeffects.cpp mwrender/vsgeffects.hpp
         mwrender/vsgexterior.cpp mwrender/vsgexterior.hpp
         mwrender/vsgactors.cpp mwrender/vsgactors.hpp
+        mwrender/vsgpages.cpp mwrender/vsgpages.hpp
         mwrender/vsgpreviews.cpp mwrender/vsgpreviews.hpp
         mwrender/vsgui.cpp mwrender/vsgui.hpp)
     set(environment_shaders
@@ -225,6 +226,15 @@ if(BUILD_NUMIDIUM)
         add_custom_command(OUTPUT "${output}"
             COMMAND "${NUMIDIUM_GLSLANG}" -V -DLOCAL_MAP=1 --vn "map_${surface}" -o "${output}" "${source}"
             DEPENDS "${source}" ${environment_shaders} "${NUMIDIUM_GLSLANG}" VERBATIM)
+        target_sources(numidium PRIVATE "${output}")
+    endforeach()
+    foreach(variant actor.vert visibility.comp)
+        string(REPLACE "." "_" symbol "${variant}")
+        set(source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/${variant}")
+        set(output "${CMAKE_CURRENT_BINARY_DIR}/paged_${variant}.hpp")
+        add_custom_command(OUTPUT "${output}"
+            COMMAND "${NUMIDIUM_GLSLANG}" -V -DPAGED=1 --vn "paged_${symbol}" -o "${output}" "${source}"
+            DEPENDS "${source}" "${NUMIDIUM_GLSLANG}" VERBATIM)
         target_sources(numidium PRIVATE "${output}")
     endforeach()
     set(indirect_vertex "${CMAKE_CURRENT_BINARY_DIR}/indirect.vert.hpp")

@@ -3,7 +3,9 @@
 
 #include "interiorscene.hpp"
 
+#include <future>
 #include <memory>
+#include <vector>
 #include <vsg/app/Camera.h>
 #include <vsg/app/CommandGraph.h>
 #include <vsg/app/RenderGraph.h>
@@ -18,13 +20,16 @@ namespace MWRender
     {
         struct Impl;
         std::unique_ptr<Impl> mImpl;
+        std::shared_future<void> mRecording;
+        void beforeWrite();
 
     public:
         VsgScene(const VsgOptions& options, VkExtent2D extent, VkFormat format);
         VsgScene(Resource::ResourceSystem& resources, const EsmLoader::CellContent& cell,
             const EsmLoader::Interior& interior, std::string_view normalSuffix, VkExtent2D extent, VkFormat format,
-            bool indirect);
+            bool indirect, bool paged);
         ~VsgScene() override;
+        void seal(std::shared_future<void> recording) { mRecording = std::move(recording); }
         bool hasModel(std::uint32_t id) const override;
         void update(std::uint32_t id, bool enabled, const Physics::Transform& pose, float scale) override;
         void updateParts(std::uint32_t id, std::span<const Physics::RigidState> parts) override;
@@ -39,7 +44,12 @@ namespace MWRender
         vsg::ref_ptr<vsg::Group> mapRoot() const;
         bool prepareEffects(VkExtent2D extent, bool drawMap);
         void attach(const SceneGraphs& graphs, vsg::RenderGraph& output);
-        bool updateScene(Render::FrameTime time);
+        struct Change
+        {
+            vsg::ref_ptr<vsg::Group> mBranch;
+            vsg::ref_ptr<vsg::Group> mCompute;
+        };
+        std::vector<Change> updateScene(Render::FrameTime time);
         const Render::DebugGeometry& debugGeometry() const;
         vsg::ref_ptr<vsg::Group> compute() const;
         vsg::ref_ptr<vsg::Group> root() const;
