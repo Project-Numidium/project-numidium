@@ -612,6 +612,8 @@ namespace MWRender
         {
             add(mImpl->mExterior->objects(), mImpl->mPageCompute);
             add(mImpl->mExterior->casters());
+            add(mImpl->mExterior->staticCasters());
+            mImpl->mEffects.invalidateShadows();
             add(mImpl->mExterior->terrain());
             add(mImpl->mExterior->sky());
         }

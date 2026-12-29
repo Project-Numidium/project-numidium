@@ -16,13 +16,35 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <set>
+#include <utility>
 
 #include "composite.frag.hpp"
 #include "composite.vert.hpp"
 
 namespace MWRender
 {
+    struct VsgEffects::ShadowCache
+    {
+        struct Layer
+        {
+            double mRadius = 0, mReach = 0;
+            vsg::dvec3 mCenter, mSun;
+            vsg::dmat4 mClip;
+            bool mDirty = true;
+        };
+        std::array<Layer, maxCascades> mLayers;
+        unsigned mHits = 0, mRequests = 0;
+    };
+
+    void VsgEffects::invalidateShadows()
+    {
+        if (mCache)
+            for (auto& layer : mCache->mLayers)
+                layer.mDirty = true;
+    }
+
     void addMapStage(vsg::ShaderStages& stages, bool terrain)
     {
         auto map = vsg::ShaderStage::create(VK_SHADER_STAGE_FRAGMENT_BIT, "main",
@@ -117,7 +139,8 @@ namespace MWRender
             image->arrayLayers = layers;
             image->format = VK_FORMAT_D32_SFLOAT;
             image->extent = { size, size, 1 };
-            image->usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+            image->usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+                | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
             image->compile(device);
             image->allocateAndBindMemory(device);
             auto view = vsg::ImageView::create(image, VK_IMAGE_ASPECT_DEPTH_BIT);
@@ -134,13 +157,20 @@ namespace MWRender
 
         // Attachments stay on the graphics queue. Before the next pass writes
         // them, wait for the last frame's fragment reads to finish.
+        enum class DepthPass
+        {
+            Clear,
+            Cache,
+            Overlay
+        };
+
         struct Target
         {
             vsg::ref_ptr<vsg::RenderGraph> mGraph = vsg::RenderGraph::create();
             Image mColor, mDepth;
 
             Target(vsg::Window& window, unsigned w, unsigned h, bool temporal = false, Image array = {},
-                unsigned layer = 0)
+                unsigned layer = 0, DepthPass mode = DepthPass::Clear)
             {
                 auto* device = window.getDevice().get();
                 const auto format = window.surfaceFormat().format;
@@ -184,6 +214,13 @@ namespace MWRender
                 auto depth = vsg::defaultDepthAttachment(VK_FORMAT_D32_SFLOAT);
                 depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
                 color.finalLayout = depth.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                if (mode == DepthPass::Cache)
+                    depth.finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+                if (mode == DepthPass::Overlay)
+                {
+                    depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+                    depth.initialLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+                }
                 vsg::SubpassDescription pass{};
                 vsg::RenderPass::Attachments attachments;
                 vsg::ImageViews images;
@@ -206,6 +243,17 @@ namespace MWRender
                 reuse.srcAccessMask = ready.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
                 reuse.dstAccessMask = ready.srcAccessMask
                     = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+                if (mode == DepthPass::Cache)
+                {
+                    reuse.srcStageMask = ready.dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
+                    reuse.srcAccessMask = ready.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                }
+                if (mode == DepthPass::Overlay)
+                {
+                    reuse.srcStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
+                    reuse.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                    reuse.dstAccessMask |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+                }
                 auto renderPass = vsg::RenderPass::create(device, attachments, vsg::RenderPass::Subpasses{ pass },
                     vsg::RenderPass::Dependencies{ reuse, ready });
                 mGraph->framebuffer = vsg::Framebuffer::create(renderPass, images, w, h, 1);
@@ -213,6 +261,43 @@ namespace MWRender
                 mGraph->windowResizeHandler = {};
                 mGraph->clearValues.resize(images.size());
                 mGraph->clearValues.back().depthStencil = { 0, 0 };
+            }
+        };
+
+        // Always visit the fixed geometry during compilation. Only the recording
+        // traversal can skip it. Seed a separate attachment so moving casters
+        // can never leave their old silhouettes in the cache.
+        struct ShadowSeed final : vsg::Inherit<vsg::Group, ShadowSeed>
+        {
+            Image mSource, mTarget;
+            unsigned mLayer;
+            std::shared_ptr<bool> mDirty;
+
+            void traverse(vsg::RecordTraversal& visitor) const override
+            {
+                if (std::exchange(*mDirty, false))
+                    vsg::Group::traverse(visitor);
+                auto& cmd = *visitor.getCommandBuffer();
+                const auto& from = *mSource->imageView->image;
+                const auto to = mTarget->imageView->image->vk(cmd.deviceID);
+                VkImageMemoryBarrier reset{};
+                reset.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+                reset.srcQueueFamilyIndex = reset.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                reset.image = to;
+                reset.subresourceRange = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, mLayer, 1 };
+                reset.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+                reset.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+                reset.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+                reset.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                vkCmdPipelineBarrier(cmd.vk(),
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT
+                        | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &reset);
+                VkImageCopy region{};
+                region.srcSubresource = region.dstSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, mLayer, 1 };
+                region.extent = from.extent;
+                vkCmdCopyImage(cmd.vk(), from.vk(cmd.deviceID), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, to,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
             }
         };
 
@@ -393,7 +478,7 @@ namespace MWRender
         // its texel scale. Extend towards the light to include off-screen casters.
         void fitCascades(const std::vector<vsg::ref_ptr<vsg::Camera>>& cameras, vsg::vec4Array& data,
             const vsg::dmat4& inverse, const vsg::dmat4& projection, vsg::dvec3 sun, unsigned resolution,
-            double nearPlane, double farPlane, AuxiliaryViews* culling)
+            double nearPlane, double farPlane, AuxiliaryViews* culling, auto* cache)
         {
             const auto& settings = Settings::shadows();
             const double limit = settings.mMaximumShadowMapDistance;
@@ -419,7 +504,31 @@ namespace MWRender
                 const double mid = (start + end) * .5;
                 const auto center = (inverse * vsg::dvec4(0., 0., -mid, 1.)).xyz;
                 const double radius = std::ceil(1.06 * std::hypot(end * x, end * y, end - mid));
-                const auto worldClip = shadowCamera(*cameras[i], center, sun, radius, reach, resolution);
+                vsg::dmat4 worldClip;
+                if (cache)
+                {
+                    auto& layer = cache->mLayers[i];
+                    // The slice sphere includes a 6% guard. Keep the original
+                    // light-space camera while the new slice still fits, with a
+                    // margin for filtering. Never sample cached depth with a new matrix.
+                    const bool hit = !layer.mDirty && layer.mRadius == radius && layer.mReach == reach
+                        && vsg::length(layer.mCenter - center) <= .04 * radius
+                        && vsg::length(layer.mSun - sun) <= .5 / resolution;
+                    if (!hit)
+                    {
+                        layer.mDirty = true;
+                        layer.mRadius = radius;
+                        layer.mReach = reach;
+                        layer.mCenter = center;
+                        layer.mSun = sun;
+                        layer.mClip = shadowCamera(*cameras[i], center, sun, radius, reach, resolution);
+                    }
+                    worldClip = layer.mClip;
+                    cache->mHits += hit;
+                    ++cache->mRequests;
+                }
+                else
+                    worldClip = shadowCamera(*cameras[i], center, sun, radius, reach, resolution);
                 if (culling)
                     culling->mCascades[i] = vsg::mat4(worldClip);
                 const auto clip = worldClip * inverse;
@@ -529,6 +638,11 @@ namespace MWRender
         if (changed)
         {
             mReflection = config.mReflection ? secondary(config.mReflection) : nullptr;
+            // Bound additional D32 memory to 64 MiB, including all layers.
+            const bool cache = config.mShadow && (config.mObjects || config.mTerrain)
+                && uint64_t(config.mShadow) * config.mShadow * config.mCascades * 4 <= 64ull * 1024 * 1024
+                && !std::getenv("NUMIDIUM_VSG_UNCACHED_SHADOWS");
+            mCache = cache ? std::make_shared<ShadowCache>() : nullptr;
             mCascades.clear();
             for (unsigned i = 0; i < config.mCascades; ++i)
                 mCascades.push_back(secondary(config.mShadow));
@@ -560,7 +674,13 @@ namespace MWRender
         {
             fitCascades(mCascades, view, inverse, projection, (inverse * vsg::dvec4(vsg::dvec3(lights[2].xyz), 0.)).xyz,
                 config.mShadow, perspective.nearDistance, perspective.farDistance,
-                config.mObjects ? &mAuxiliary : nullptr);
+                config.mObjects ? &mAuxiliary : nullptr, mCache.get());
+            if (mCache && mCache->mRequests >= 120 * config.mCascades)
+            {
+                if (std::getenv("NUMIDIUM_VSG_PROFILE"))
+                    Log(Debug::Info) << "VSG cached cascades: " << mCache->mHits << " of " << mCache->mRequests;
+                mCache->mHits = mCache->mRequests = 0;
+            }
         }
         view.dirty();
         if (!config.offscreen())
@@ -652,13 +772,19 @@ namespace MWRender
         if (config.mShadow)
         {
             shadows = shadowArray(window.getDevice().get(), config.mShadow, config.mCascades);
+            invalidateShadows();
             auto group = vsg::Group::create();
+            auto fixed = mCache ? vsg::Group::create() : group;
+            Image cached;
+            if (mCache)
+                cached = shadowArray(window.getDevice().get(), config.mShadow, config.mCascades);
             if (config.mTerrain)
-                group->addChild(exterior->terrain());
+                fixed->addChild(exterior->terrain());
             if (config.mObjects)
             {
                 group->addChild(models);
                 group->addChild(exterior->casters());
+                fixed->addChild(exterior->staticCasters());
             }
             if (config.mObjects && actors)
                 group->addChild(actors->objects());
@@ -677,12 +803,26 @@ namespace MWRender
             auto depth = vsg::DepthStencilState::create();
             for (unsigned layer = 0; layer < config.mCascades; ++layer)
             {
-                Target caster(window, config.mShadow, config.mShadow, false, shadows, layer);
-                auto view = sceneView(mCascades[layer], group, ScenePass::Shadow);
-                view->mask <<= layer;
-                view->overridePipelineStates = { blend, raster, depth };
-                caster.mGraph->addChild(view);
-                graphs.mShadows[layer % graphs.mShadows.size()]->addChild(caster.mGraph);
+                auto& graph = *graphs.mShadows[layer % graphs.mShadows.size()];
+                auto render = [&](vsg::ref_ptr<vsg::Group> geometry, Image target, DepthPass mode) {
+                    Target caster(window, config.mShadow, config.mShadow, false, target, layer, mode);
+                    auto view = sceneView(mCascades[layer], geometry, ScenePass::Shadow);
+                    view->mask <<= layer;
+                    view->overridePipelineStates = { blend, raster, depth };
+                    caster.mGraph->addChild(view);
+                    return caster.mGraph;
+                };
+                if (mCache)
+                {
+                    auto seed = ShadowSeed::create();
+                    seed->mDirty = std::shared_ptr<bool>(mCache, &mCache->mLayers[layer].mDirty);
+                    seed->mLayer = layer;
+                    seed->mSource = cached;
+                    seed->mTarget = shadows;
+                    seed->addChild(render(fixed, cached, DepthPass::Cache));
+                    graph.addChild(seed);
+                }
+                graph.addChild(render(group, shadows, mCache ? DepthPass::Overlay : DepthPass::Clear));
             }
         }
         if (mReflection)

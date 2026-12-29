@@ -36,6 +36,7 @@ namespace MWRender
         vsg::ref_ptr<vsg::Group> characters() const;
         vsg::ref_ptr<vsg::Group> player() const;
         vsg::ref_ptr<vsg::Group> firstPerson() const;
+        vsg::ref_ptr<vsg::Group> staticCasters() const;
         vsg::ref_ptr<vsg::Group> objects() const;
         // True only when the set of drawable parts changed and needs compilation.
         bool update(

@@ -472,6 +472,11 @@ namespace MWRender
     {
         return mImpl->mLand;
     }
+    vsg::ref_ptr<vsg::Group> VsgExterior::staticCasters() const
+    {
+        return mImpl->mObjects.staticCasters();
+    }
+
     vsg::ref_ptr<vsg::Group> VsgExterior::casters() const
     {
         return mImpl->mObjects.objects();

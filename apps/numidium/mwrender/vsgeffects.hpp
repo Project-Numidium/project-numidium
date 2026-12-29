@@ -2,6 +2,7 @@
 #define NUMIDIUM_MWRENDER_VSGEFFECTS_HPP
 
 #include "vsgvisibility.hpp"
+#include <memory>
 #include <vector>
 #include <vsg/state/ImageInfo.h>
 
@@ -36,6 +37,8 @@ namespace MWRender
             bool operator==(const Configuration&) const = default;
         } mConfig;
 
+        struct ShadowCache;
+        std::shared_ptr<ShadowCache> mCache;
         vsg::ref_ptr<vsg::Camera> mReflection;
         std::vector<vsg::ref_ptr<vsg::Camera>> mCascades;
         vsg::ref_ptr<vsg::vec4Array> mViewData, mMirrorData, mForegroundData;
@@ -46,6 +49,7 @@ namespace MWRender
         vsg::dvec3 mPreviousEye;
 
     public:
+        void invalidateShadows();
         bool prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::vec4Array& lights, const VsgExterior* exterior);
         const AuxiliaryViews& auxiliary() const { return mAuxiliary; }
         void attach(const SceneGraphs& graphs, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Camera> camera,

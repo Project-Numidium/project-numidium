@@ -202,6 +202,7 @@ namespace MWRender
         vsg::ref_ptr<vsg::Group> mCharacters = vsg::Group::create();
         vsg::ref_ptr<vsg::Group> mPlayer = vsg::Group::create();
         vsg::ref_ptr<vsg::Group> mFirstPerson = vsg::Group::create();
+        vsg::ref_ptr<vsg::Group> mStaticCasters = vsg::Group::create();
         vsg::ref_ptr<vsg::Group> mObjects = vsg::Group::create();
         vsg::ref_ptr<vsg::DescriptorBuffer> mLights;
         using Images = std::array<vsg::ref_ptr<vsg::ImageInfo>, 3>;
@@ -635,7 +636,8 @@ namespace MWRender
                 for (const auto& [key, part] : mParts)
                     if (part.mPage)
                         placements.push_back(part.mPage.get());
-                mPages->build(placements, *mRoot, *mObjects);
+                mStaticCasters->children.clear();
+                mPages->build(placements, *mRoot, *mStaticCasters);
             }
             size_t skins = 0, morphs = 0, rigid = 0;
             for (auto& [path, part] : mParts)
@@ -734,6 +736,11 @@ namespace MWRender
     {
         return mImpl->mPlayer;
     }
+    vsg::ref_ptr<vsg::Group> VsgActors::staticCasters() const
+    {
+        return mImpl->mStaticCasters;
+    }
+
     vsg::ref_ptr<vsg::Group> VsgActors::objects() const
     {
         return mImpl->mObjects;

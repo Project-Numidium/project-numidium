@@ -32,6 +32,7 @@ namespace MWRender
         bool update(unsigned frame);
         vsg::ref_ptr<vsg::Group> sky() const;
         vsg::ref_ptr<vsg::Group> terrain() const;
+        vsg::ref_ptr<vsg::Group> staticCasters() const;
         vsg::ref_ptr<vsg::Group> objects() const;
         vsg::ref_ptr<vsg::Group> casters() const;
         vsg::ref_ptr<vsg::ImageInfo> surfaceMap() const;
