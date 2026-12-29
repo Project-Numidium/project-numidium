@@ -49,7 +49,7 @@ The client publishes frozen snapshots through `PerformanceService` from `EngineR
 - F4 reports process resident memory where available, current cache entries, cumulative cache hit percentages, work queues and the active terrain and page selection. Resident memory is not GPU memory.
 - Run `scripts/test_vsg_diagnostics.py --numidium <client> --data <Morrowind Data Files> --oblivion <Oblivion Data>` to compare the closed, compact, graph, detailed and resources-only captures and measure pre-overlay, visible and post-overlay intervals. Run the SDL input test separately for key classification and repeat suppression.
 
-## Phases 6.6�6.9 � continuous exterior streaming
+## Phases 6.6–6.9 — continuous exterior streaming
 
 - **6.6.** Set `NUMIDIUM_STREAM_PROFILE=1` for inclusive wall times of at least 1 ms. The log distinguishes simulation ticks, scripts, actor placement, region loads and eviction, geometry, physics construction, client grid and cell work, terrain waits, navigation, scenery and background preparation. Nested spans overlap. The regular VSG profiler still measures compilation and GPU passes.
 - **6.7.** A session worker prepares static query scenes with the neighboring geometry needed for sweeps across seams. Only the simulation thread registers objects and applies current door positions, mechanisms and disabled bodies. Simulation never waits for a worker result. Missing or failed preparations use the authoritative on-demand path. Worlds with dynamic rigid bodies retain synchronous initialization.
@@ -66,9 +66,31 @@ The final forward run and 36-second out-and-back run recorded peak server ticks 
 
 The automated nighttime teleport route with effects completed 14 moves in 38.0 and 38.5 seconds, including the guild interior and return. Peak resident memory was 2,175 and 2,136 MiB. An earlier run returned to the interface after move nine with no cause in the log. The test now records disconnect reasons. Neither repeat reproduced the interruption.
 
+## Phases 7–9
+
+7. **Terrain passes.** Each region packs up to four blend maps into RGBA and binds four ordinary samplers. Additional layers use an additive depth-equal pass. Layers share lighting, shadows and fog while retaining per-layer output encoding. The initial Autosave selection had 1,138 layers in 353 passes. Stock Seyda Neen had 841 in 286. The fixed-angle check in `scripts/test_vsg_paging.py --check-indexed --check-occlusion` covers both material binding paths and compares against direct rendering. Comparing four batched captures against the pre-change build gave mean absolute RGB differences of 0.68, 0.22, 0.02 and 1.82 on a 0–255 scale. Water and actors vary with frame time.
+
+8. **GPU page reuse.** Each alternating scenery branch retains one selection of packed geometry keyed by ordered meshes, material slots and occluder flags. A cold branch shares immutable geometry with the active branch. Transform, command, placement, region and depth storage grow with headroom. Descriptors use logical byte ranges and mapped sort/readback storage stays private. Adjacent changed 4 KiB ranges in placement and occluder inputs share transfers. Many offsets can still change together when runs shift. Add `--check-reuse` to the streaming test above for page reuse counters.
+
+   A 256-pixel local map tile entering or leaving the minimap caused two complete graph recompilations during movement in `ai-tests/streaming-sv_kzkxp/`. Map targets now keep their compiled views and update their cameras. Four targets are reserved for tiles up to 512 pixels, with one retained for larger tiles. Large map requests can still grow the set. The pool belongs to the current scene.
+
+9. **Clustered lighting.** The CPU bins up to 128 visible point lights into 10 x 6 x 12 eye-space cells. World geometry, reflected views, terrain and water use the same masks. Ordinary forward lighting remains the default. The tested Autosave profile already enabled clustering. Morrowind's Luau v2 settings page hides classic falloff and maximum lights while clustering is active. The Luau method signature is unchanged. `scripts/test_vsg_interiors.py --check-clustered` compares fixed views against ordinary forward lighting with a 64-light budget. The Imperial Prison had six visible lights and Balmora's Guild of Mages had nine. Both scenes fit within the ordinary budget.
+
+### Autosave verification for phases 7–9
+
+Two isolated 16-second runs per build used the same Ascadian Isles save, run direction, settings and grid crossing from (0, -6) to (0, -7). The first 60 updates are excluded. These numbers pool sampled present intervals and can include repeated samples. The first final run overlapped the end of the preset test suite.
+
+| Build | Samples | Median | p95 | p99 | Peak | Peak compile wait |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| a5c614592f | 3,309 | 8.64 ms | 13.91 ms | 20.22 ms | 37.42 ms | 22.75 ms |
+| 471ea46a19 | 3,416 | 8.44 ms | 13.45 ms | 17.37 ms | 26.74 ms | 7.11 ms |
+
+Baseline logs are in `ai-tests/streaming-_g9yn5ch/` and `ai-tests/streaming-a7ihhlaj/`. Final logs are in `ai-tests/streaming-lia6t4_f/` and `ai-tests/streaming-3301rnru/`. Both final runs reused 49 of 49 geometry groups on the first scenery swap, then 675 of 736 groups and 75 of 75 device allocations on subsequent updates. Neither triggered another full graph rebuild during measured travel. Before the cold branch shared geometry, one interval reached 45.96 ms on update 90 in `ai-tests/streaming-3vqgl89c/`. The final route met the 33 ms target in these runs. Initial loading, longer routes and other profiles can behave differently.
+
+All 31 preset tests passed. The nighttime travel test with water and shadows completed 14 moves in 37.5 seconds with a peak working set of 2,204 MiB. Both interior lighting comparisons measured zero mean RGB error at sampled pixels. An isolated Luau menu check confirmed that changing the setting hides and restores both forward-only controls.
+
 ## Subsequent batches
 
-- **7–9.** Consolidate terrain material passes, update GPU page allocations incrementally, then implement clustered forward lighting.
 - **10–12.** Introduce linear HDR and tone mapping, ambient occlusion and contact shadows, then improve material response and shadow filtering.
 - **13–14.** Evaluate atmospheric lighting and finish performance, compatibility and visual checks.
 
