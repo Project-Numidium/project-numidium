@@ -55,6 +55,7 @@ namespace MWRender
         VFS::Path::Normalized mHeadModel;
         VFS::Path::Normalized mHairModel;
         ViewMode mViewMode;
+        bool mPartsPending = false;
         bool mShowWeapons;
         bool mShowCarriedLeft;
 
@@ -117,8 +118,10 @@ namespace MWRender
          * @param viewMode
          */
         NpcAnimation(const MWWorld::Ptr& ptr, std::shared_ptr<SceneUtil::Placement> parentNode,
-            Resource::ResourceSystem* resourceSystem, bool disableSounds = false, ViewMode viewMode = VM_Normal);
+            Resource::ResourceSystem* resourceSystem, bool disableSounds = false, ViewMode viewMode = VM_Normal,
+            bool deferParts = false);
         virtual ~NpcAnimation();
+        void updatePose(double time, unsigned frame) override;
 
         void enableHeadAnimation(bool enable) override;
 

@@ -37,6 +37,7 @@
 #include "apps/numidium/mwbase/environment.hpp"
 #include "apps/numidium/mwbase/world.hpp"
 #include "apps/numidium/mwclass/esm4base.hpp"
+#include "apps/numidium/mwworld/class.hpp"
 #include "apps/numidium/mwworld/esmstore.hpp"
 
 #include "vismask.hpp"
@@ -426,6 +427,11 @@ namespace MWRender
                 continue;
 
             const int type = store.findStatic(ref.mRefId);
+            // The mechanics controller requests a live animation at insertion, even
+            // for a currently static mesh. Paging it first would immediately evict
+            // its chunk and invalidate every terrain view for each such reference.
+            if (activeGrid && MWWorld::Class::get(type).useAnim())
+                continue;
             VFS::Path::Normalized model = getModel(type, ref.mRefId, store);
             if (model.empty())
                 continue;

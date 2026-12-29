@@ -111,7 +111,7 @@ namespace MWWorld
 
         std::optional<ChangeCellGridRequest> mChangeCellGridRequest;
         std::vector<ChangeCellGridRequest> mIncoming;
-        bool mYieldAfterLoad = false;
+        std::optional<double> mActivationDeadline;
         void streamGrid();
 
         void insertCell(CellStore& cell, Loading::Listener* loadingListener,

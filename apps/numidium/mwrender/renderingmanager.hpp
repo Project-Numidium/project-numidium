@@ -131,6 +131,7 @@ namespace MWRender
         void preloadCommonAssets(const MWWorld::WeatherStore&);
 
         double getReferenceTime() const;
+        double getElapsedFrameTime() const;
 
         void setNightEyeFactor(float factor);
 

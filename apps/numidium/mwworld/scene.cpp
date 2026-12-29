@@ -625,9 +625,20 @@ namespace MWWorld
             return;
         }
 
-        // Give submission of each new cell a frame before staging the next one.
-        if (std::exchange(mYieldAfterLoad, false))
+        // Give the previous submission a frame, then prefer an update that
+        // hasn't already spent its CPU budget catching up on simulation.
+        // Bound the wait so slower clients keep filling the outer ring.
+        constexpr double activationStartBudget = 0.005;
+        constexpr double maxDeferral = 0.050;
+        const double now = mRendering.getReferenceTime();
+        if (!mActivationDeadline)
+        {
+            mActivationDeadline = now + maxDeferral;
             return;
+        }
+        if (now < *mActivationDeadline && mRendering.getElapsedFrameTime() > activationStartBudget)
+            return;
+        mActivationDeadline.reset();
         const auto next = mIncoming.back();
         mIncoming.pop_back();
         if (!isCellInCollection(next.mCellIndex, mActiveCells))
@@ -635,7 +646,6 @@ namespace MWWorld
             auto guard = mNavigator.makeUpdateGuard();
             auto& cell = mWorld.getWorldModel().getExterior(next.mCellIndex);
             loadCell(cell, nullptr, next.mChangeEvent, next.mPosition, guard.get());
-            mYieldAfterLoad = true;
             Misc::StreamingProfile profile("client.navigation");
             mNavigator.update(mWorld.getPlayerPtr().getRefData().getPosition().asVec3(), guard.get());
             mCellLoaded = true;
@@ -647,7 +657,7 @@ namespace MWWorld
     {
         mChangeCellGridRequest.reset();
         mIncoming.clear();
-        mYieldAfterLoad = incremental;
+        mActivationDeadline.reset();
         Misc::StreamingProfile profile("client.grid");
         const int halfGridSize
             = isEsm4Ext(playerCellIndex.mWorldspace) ? Constants::ESM4CellGridRadius : Constants::CellGridRadius;
@@ -1247,6 +1257,9 @@ namespace MWWorld
 
         int cellSize = ESM::getCellSize(extWorldspace);
 
+        // A diagonal grid shift can activate corners beyond the distance threshold.
+        // Include the entire incoming strip while keeping the preload ring bounded.
+        const auto predictedGrid = gridCenterToBounds(getNewGridCenter(predictedPos));
         // The work queue is FIFO. Prefer the closest predicted edge over grid iteration order.
         std::vector<std::pair<float, ESM::ExteriorCellLocation>> candidates;
         for (int dx = -halfGridSizePlusOne; dx <= halfGridSizePlusOne; ++dx)
@@ -1266,7 +1279,9 @@ namespace MWWorld
                         std::abs(thisCellCenter.y() - predictedPos.y())));
                 float loadDist = cellSize / 2 + cellSize - mCellLoadingThreshold + mPreloadDistance;
 
-                if (dist < loadDist)
+                const bool incoming = cellIndex.mX >= predictedGrid.x() && cellIndex.mX < predictedGrid.z()
+                    && cellIndex.mY >= predictedGrid.y() && cellIndex.mY < predictedGrid.w();
+                if (incoming || dist < loadDist)
                     candidates.emplace_back((thisCellCenter - Misc::Vec2f(predictedPos.x(), predictedPos.y())).length2(),
                         cellIndex);
             }

@@ -326,7 +326,7 @@ namespace MWRender
 
         /// Must be thread safe
         virtual ~Animation();
-        void updatePose(double time, unsigned frame);
+        virtual void updatePose(double time, unsigned frame);
 
         const Resource::SceneModel* sceneModel() const { return mNativeModel.get(); }
         MWWorld::ConstPtr getPtr() const { return mPtr; }

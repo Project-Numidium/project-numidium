@@ -7,6 +7,7 @@
 #include <components/sceneutil/placement.hpp>
 #include <components/sceneutil/unrefqueue.hpp>
 
+#include "../mwworld/cellstore.hpp"
 #include "../mwworld/class.hpp"
 #include "../mwworld/ptr.hpp"
 
@@ -121,7 +122,8 @@ namespace MWRender
         }
         else
         {
-            auto anim = std::make_unique<NpcAnimation>(ptr, ptr.getRefData().placement(), mResourceSystem);
+            auto anim = std::make_unique<NpcAnimation>(ptr, ptr.getRefData().placement(), mResourceSystem, false,
+                NpcAnimation::VM_Normal, mWorldScene && ptr.getCell()->isExterior());
 
             NpcAnimation* listener = anim.get();
             if (mObjects.emplace(ptr.mRef, std::move(anim)).second)

@@ -286,6 +286,11 @@ namespace MWRender
         return mViewer->time().mReference;
     }
 
+    double RenderingManager::getElapsedFrameTime() const
+    {
+        return Misc::secondsBetween(mViewer->getStartTick(), Misc::FrameClock::now()) - getReferenceTime();
+    }
+
     void RenderingManager::setNightEyeFactor(float factor)
     {
         if (factor != mNightEyeFactor)

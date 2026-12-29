@@ -162,3 +162,25 @@ The remaining spikes coincide with activating five outer cells after entering th
 The preset passed 31 tests, the Luau definitions checked successfully and all 12 spec tests passed. The diagnostics run in `vsg-diagnostics-kangnab8` exercised Morrowind and the Imperial Prison, including profiles without the new fields, rejected negative, above-range and NaN values, and restored each game's profile. The title and exit dialog overlay also passed. Night travel with effects passed 14 moves in `vsg-exterior-ouos7tk2`. The direct, batched, bound-material and frustum-only comparisons passed in `vsg-paging-dxezs057`.
 
 The Seyda Neen scaled rendering test (`render-baseline-kx4jj_so`) ran HDR, three shadow cascades, water, temporal reconstruction, sky blending and post-processing together at 960 by 540. Screenshot readback coincided with a 200 ms interval. The `--no-frame-capture` repeat (`render-baseline-ftx10p22`) measured a 10.07 ms median and 15.63 ms peak.
+
+## Exterior activation follow-up
+
+At Arvel Plantation the diagnostic trace spent 12.3 ms setting up nine NPCs. The client now builds the skeleton immediately and defers body and clothing meshes while an exterior NPC is masked. Active-grid scenery also skips objects that will need a live animation controller. The preloader covers the predicted diagonal corners within the existing outer ring.
+
+Continuous travel gives each activation a submission frame. If the next frame has already spent over 5 ms on CPU work, the client can wait for a lighter frame until a 50 ms deadline. This applies only to the queued outer strip. Each cell still enters the world, physics, scripts and navigation together. Spawns and teleports remain synchronous. Server motion updates preserve event order and replication without copying the whole actor. Morrowind's Luau v2 combat module selects the groups it needs to tick.
+
+### Autosave measurements
+
+Use `scripts/test_vsg_streaming.py` with `--seconds 22 --min-activations 5 --check-reuse` on a copy of the same Pelagiad Autosave. The longer duration allows the five loads to finish. Compare only the interval from the first unload through four sampled presents after the final load. Every row below loaded Fields of Kummu, Arvel Plantation, the same two Ascadian Isles cells and Dren Plantation in order. The baseline is the 19-second normal logging run from phases 13–14. Times are milliseconds.
+
+| Run | Intervals | Median | Peak | Over 33.33 | Sum of intervals | Sum of client loads |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before, `m8b_rpd4` | 19 | 18.37 | 39.53 | 2 | 366.36 | 37.45 |
+| `lj613dk7` | 28 | 12.62 | 29.37 | 0 | 408.15 | 32.53 |
+| `melmdkyt` | 27 | 13.37 | 34.81 | 1 | 435.40 | 34.27 |
+| `6cw3f_3j` | 29 | 12.65 | 26.95 | 0 | 417.41 | 31.27 |
+| `qi29viyd` | 27 | 13.33 | 27.48 | 0 | 387.37 | 31.91 |
+
+Across the four updated runs the median transition frame was 13.06 ms. The single interval above 33.33 ms was between unloading and the first incoming load. The transition spanned more frames and took about 21–69 ms longer overall. The benchmark excludes a run that never activated the outer cells and earlier runs under heavy competing load. Different system loads and one normal baseline limit the comparison.
+
+The separate water crossing test `jzq7923j` peaked at 26.87 ms and passed the frame graph check. Night travel with effects passed ten moves in `vsg-exterior-sig9zd5g`. All 31 preset tests passed, including the new actor motion notification and replication checks.

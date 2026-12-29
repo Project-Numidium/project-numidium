@@ -90,6 +90,25 @@ end)
 """
 
 
+def activation_intervals(travel, require_complete=False):
+    """Measure the whole transition, including unloads and delayed presents after the last load."""
+    cells, intervals = [], []
+    started = False
+    end = 0
+    for line in travel.splitlines():
+        if " I] Unloading cell " in line:
+            started = True
+        elif " I] Loading cell " in line:
+            started = True
+            cells.append(line.split(" I] Loading cell ", 1)[1])
+            end = len(intervals) + 4
+        elif started and "STREAM_SAMPLE\t" in line:
+            intervals.append(float(line.split("STREAM_SAMPLE\t", 1)[1].split()[1]))
+    if require_complete and len(intervals) < end:
+        raise SystemExit("Travel ended before the last cell activation finished presenting")
+    return cells, intervals[:end]
+
+
 def run(args, output, profile):
     binary = args.numidium.resolve()
     data = profile / "user"
@@ -173,7 +192,17 @@ fallback=Movies_Company_Logo,missing.bik
             print(name, "median ms", round(statistics.median(values), 2))
     warmup, _, travel = text.partition("STREAM_SAMPLE\t")
     travel = travel.partition("STREAM_DONE")[0]
-    for stage in ("renderer.exterior", "worker.terrainTextures", "renderer.rebuild"):
+    loaded, intervals = activation_intervals(travel, require_complete=args.min_activations > 0)
+    if len(set(loaded)) < args.min_activations:
+        raise SystemExit(f"Only {len(set(loaded))} distinct cells activated after warm-up in {log}")
+    if "Warning: Tried to add " in travel and "to the scene twice" in travel:
+        raise SystemExit(f"Duplicate scene insertion during travel in {log}")
+    if intervals:
+        print("Activated cells", loaded)
+        print("Activation window peak ms", round(max(intervals), 2),
+              "over 33.33 ms", sum(value > 1000 / 30 for value in intervals))
+    for stage in ("client.load", "client.insert", "renderer.compileBranches",
+                  "renderer.exterior", "worker.terrainTextures", "renderer.rebuild"):
         times = re.findall(rf"Streaming {re.escape(stage)} ms=([\d.e+-]+)", travel)
         if times:
             print(stage, "peak logged ms after warm-up", round(max(map(float, times)), 2))
@@ -204,6 +233,8 @@ if __name__ == "__main__":
     parser.add_argument("--world", type=uuid.UUID, required=True)
     parser.add_argument("--snapshot", default="Autosave")
     parser.add_argument("--seconds", type=int, default=16)
+    parser.add_argument("--min-activations", type=int, default=0,
+                        help="Require at least this many distinct cell loads after warm-up during travel")
     parser.add_argument("--classic", action="store_true", help="Reset the lighting profile in the copied client")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--capture-views", action="store_true", help="Capture stationary views instead of timing travel")
@@ -211,6 +242,8 @@ if __name__ == "__main__":
     modes.add_argument("--check-water-crossing", action="store_true",
                        help="Require a route crossing the water surface without rebuilding the frame graph")
     options = parser.parse_args()
+    if options.min_activations < 0 or (options.capture_views and options.min_activations):
+        parser.error("--min-activations requires a nonnegative count and a travel run")
     root = Path(__file__).resolve().parents[1] / "ai-tests"
     root.mkdir(exist_ok=True)
     result = Path(tempfile.mkdtemp(prefix="streaming-", dir=root))

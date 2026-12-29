@@ -258,10 +258,11 @@ namespace MWRender
     }
 
     NpcAnimation::NpcAnimation(const MWWorld::Ptr& ptr, std::shared_ptr<SceneUtil::Placement> parentNode,
-        Resource::ResourceSystem* resourceSystem, bool disableSounds, ViewMode viewMode)
+        Resource::ResourceSystem* resourceSystem, bool disableSounds, ViewMode viewMode, bool deferParts)
         : ActorAnimation(ptr, std::move(parentNode), resourceSystem)
         , WeaponAnimation(static_cast<Animation&>(*this))
         , mViewMode(viewMode)
+        , mPartsPending(deferParts)
         , mShowWeapons(false)
         , mShowCarriedLeft(true)
         , mNpcType(getNpcType(ptr))
@@ -396,7 +397,8 @@ namespace MWRender
 
         setObjectRoot(smodel, true, false);
 
-        updateParts();
+        if (!mPartsPending)
+            updateParts();
 
         if (!base.empty())
             addAnimSource(base, smodel);
@@ -422,8 +424,27 @@ namespace MWRender
         return sheathedShieldMesh(shield, !mNpc->isMale());
     }
 
+    void NpcAnimation::updatePose(double time, unsigned frame)
+    {
+        // Mechanics sets the placement mask after creating the controller. Keep the
+        // skeleton available immediately and assemble the outfit before its first pose.
+        if (mPartsPending && mInsert->getNodeMask())
+        {
+            try
+            {
+                updateParts();
+            }
+            catch (const std::exception& error)
+            {
+                Log(Debug::Error) << "Failed to attach parts for " << mPtr.toString() << ": " << error.what();
+            }
+        }
+        Animation::updatePose(time, frame);
+    }
+
     void NpcAnimation::updateParts(unsigned hiddenSlots)
     {
+        mPartsPending = false;
         if (!mObjectRoot.get())
             return;
 
