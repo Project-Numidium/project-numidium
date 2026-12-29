@@ -116,7 +116,7 @@ namespace MWInput
                 windowManager->toggleDebugWindow();
                 break;
             case A_TogglePostProcessorHUD:
-                windowManager->togglePostProcessorHud();
+                // Old input profiles can still contain this action. F2 now belongs to the application UI.
                 break;
             case A_CycleSpellLeft:
                 if (checkAllowedToUseItems() && windowManager->isAllowed(MWGui::GW_Magic))

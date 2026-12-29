@@ -1,0 +1,268 @@
+local Services = Numidium.Services
+local Lighting = Services.LightingService
+local Shaders = Services.ShaderService
+
+local Profiles = {}
+Profiles.__index = Profiles
+
+local fields = {
+    {Id = 'Exposure', Label = 'Exposure', Minimum = 0.01, Maximum = 16, Step = 0.01},
+    {Id = 'SkyLight', Label = 'Sky light'},
+    {Id = 'SunScattering', Label = 'Sun scattering'},
+    {Id = 'AmbientOcclusion', Label = 'Ambient occlusion'},
+    {Id = 'ContactShadows', Label = 'Contact shadows'},
+    {Id = 'ShadowSoftness', Label = 'Shadow softness'},
+}
+
+local function Copy(profile)
+    local effects = {}
+
+    for i, pass in profile.Chain do
+        effects[i] = {Id = pass.Id, Values = table.clone(pass.Values or {})}
+    end
+
+    return {Lighting = table.clone(profile.Lighting), Chain = effects}
+end
+
+local function Bounded(value, field)
+    local n = tonumber(value)
+    return if n and n == n then math.clamp(n, field.Minimum, field.Maximum) else field.Default
+end
+
+function Profiles.new(defaults, effects)
+    local self = setmetatable({}, Profiles)
+    self.Default = {Lighting = defaults, Chain = effects or {}}
+    self.Fields = {}
+    self.Slots = {}
+    self.Applied = 0
+    self.Effects = {}
+    self.ById = {}
+
+    for i, definition in fields do
+        local field = table.clone(definition)
+        field.Minimum = field.Minimum or 0
+        field.Maximum = field.Maximum or 1
+        field.Step = field.Step or 0.01
+        field.Default = defaults[field.Id] or 0
+        self.Fields[i] = field
+    end
+
+    return self
+end
+
+-- The preset format is data only. Values are keyed by stable parameter IDs,
+-- so adding a control or reordering a shader's fields preserves old profiles.
+function Profiles:Encode()
+    local lines = {tostring(self.Applied)}
+
+    for index = 1, 3 do
+        local slot = self.Slots[index]
+
+        if slot then
+            table.insert(lines, 'slot ' .. index)
+
+            local function Values(values)
+                local keys = {}
+
+                for key in values do
+                    table.insert(keys, key)
+                end
+
+                table.sort(keys)
+
+                for _, key in keys do
+                    table.insert(lines, string.format('%s=%.9g', key, values[key]))
+                end
+            end
+
+            Values(slot.Lighting)
+
+            for _, pass in slot.Chain do
+                table.insert(lines, 'pass ' .. pass.Id)
+                Values(pass.Values)
+            end
+        end
+    end
+
+    return table.concat(lines, '\n')
+end
+
+function Profiles:Load()
+    local data = Shaders:GetPreferences() or ''
+    self.Slots = {}
+    self.Applied = tonumber(data:match('^([0-3])')) or 0
+    local slot, values
+
+    for line in data:gmatch('[^\n]+') do
+        local index = tonumber(line:match('^slot ([1-3])$'))
+        local id = line:match('^pass (.+)$')
+        local key, value = line:match('^([%w_]+)=(.+)$')
+
+        if index then
+            slot = {Lighting = table.clone(self.Default.Lighting), Chain = {}}
+            self.Slots[index] = slot
+            values = slot.Lighting
+        elseif slot and id and #slot.Chain < 8 then
+            values = {}
+            table.insert(slot.Chain, {Id = id, Values = values})
+        elseif values and key and tonumber(value) then
+            values[key] = tonumber(value)
+        end
+    end
+
+    if not self.Slots[self.Applied] then
+        self.Applied = 0
+    end
+
+    if self.Applied > 0 or #self.Default.Chain > 0 then
+        self:Refresh()
+        self:Select(self.Applied)
+    end
+end
+
+function Profiles:Refresh(force)
+    local list = Shaders:GetEffects(force)
+    local changed = #list ~= #self.Effects
+    local byId = {}
+
+    for _, effect in list do
+        local old = self.ById[effect.Id]
+        byId[effect.Id] = effect
+        changed = changed or not old or old.Revision ~= effect.Revision or old.Error ~= effect.Error
+    end
+
+    self.ById = byId
+    self.Effects = list
+    return changed
+end
+
+function Profiles:Normalize(profile)
+    profile = profile or self.Edit
+    local chain, used = {}, {}
+    self.Missing = nil
+
+    for _, field in self.Fields do
+        profile.Lighting[field.Id] = Bounded(profile.Lighting[field.Id], field)
+    end
+
+    for _, stage in {'hdr', 'display'} do
+        for _, pass in profile.Chain do
+            local effect = self.ById[pass.Id]
+
+            if not effect or not effect.Stage then
+                self.Missing = pass.Id
+            elseif effect.Stage == stage and not used[pass.Id] then
+                local values = {}
+
+                for _, field in effect.Parameters do
+                    values[field.Id] = Bounded(pass.Values[field.Id], field)
+                end
+
+                pass.Values = values
+                table.insert(chain, pass)
+                used[pass.Id] = true
+            end
+        end
+    end
+
+    profile.Chain = chain
+end
+
+function Profiles:Select(index)
+    self.Index = index
+    self.Edit = Copy(self.Slots[index] or self.Default)
+    self:Normalize()
+    self:Preview(false)
+end
+
+function Profiles:Preview(compare)
+    self.Comparing = compare
+    local profile = self.Edit
+
+    if compare then
+        profile = Copy(self.Default)
+        self:Normalize(profile)
+    end
+
+    Shaders:SetChain(profile.Chain)
+    Lighting:SetProfile(profile.Lighting)
+end
+
+function Profiles:Find(id)
+    for i, pass in self.Edit.Chain do
+        if pass.Id == id then
+            return i, pass
+        end
+    end
+
+    return nil, nil
+end
+
+function Profiles:Change()
+    if self.Index == 0 then
+        self.Index = 1
+
+        for i = 1, 3 do
+            if not self.Slots[i] then
+                self.Index = i
+                break
+            end
+        end
+    end
+
+    self:Preview(false)
+end
+
+function Profiles:Toggle(effect)
+    local index = self:Find(effect.Id)
+
+    if index then
+        table.remove(self.Edit.Chain, index)
+    elseif not effect.Stage then
+        return 'Correct the shader error before enabling it.'
+    elseif #self.Edit.Chain == 8 then
+        return 'Disable a pass before adding another.'
+    else
+        table.insert(self.Edit.Chain, {Id = effect.Id, Values = {}})
+    end
+
+    self:Normalize()
+    self:Change()
+end
+
+function Profiles:Move(id, step)
+    local index = self:Find(id)
+
+    if not index then
+        return
+    end
+
+    local chain = self.Edit.Chain
+    local other = chain[index + step]
+
+    if other and self.ById[id].Stage == self.ById[other.Id].Stage then
+        chain[index], chain[index + step] = other, chain[index]
+        self:Change()
+    end
+end
+
+function Profiles:Apply()
+    local oldSlot = self.Slots[self.Index]
+    local previous = self.Applied
+    self.Applied = self.Index
+
+    if self.Index > 0 then
+        self.Slots[self.Index] = Copy(self.Edit)
+    end
+
+    if not Shaders:SavePreferences(self:Encode()) then
+        self.Applied = previous
+        self.Slots[self.Index] = oldSlot
+        return false
+    end
+
+    self:Preview(false)
+    return true
+end
+
+return table.freeze(Profiles)

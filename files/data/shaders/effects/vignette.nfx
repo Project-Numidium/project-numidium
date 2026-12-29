@@ -1,0 +1,11 @@
+version: 1
+name: Vignette
+author: Numidium
+description: Gently darken the edges of the image.
+stage: display
+parameters:
+  - { id: amount, label: Strength, min: 0, max: 1, default: 0.28 }
+  - { id: radius, label: Radius, min: 0.05, max: 0.95, default: 0.4 }
+---
+vec2 position = uv * 2.0 - 1.0;
+return color * (1.0 - amount * smoothstep(radius, 1.5, length(position)));

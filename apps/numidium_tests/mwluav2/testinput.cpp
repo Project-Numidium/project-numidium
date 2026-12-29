@@ -159,7 +159,7 @@ namespace
         event = {};
         event.type = SDL_EVENT_KEY_DOWN;
         event.key.windowID = SDL_GetWindowID(window);
-        for (SDL_Scancode key : { SDL_SCANCODE_F3, SDL_SCANCODE_F4 })
+        for (SDL_Scancode key : { SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_F4 })
         {
             event.key.scancode = key;
             event.key.repeat = false;

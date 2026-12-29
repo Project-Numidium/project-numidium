@@ -7,7 +7,7 @@ namespace SDLUtil
 {
     constexpr bool isReservedKey(SDL_Scancode key)
     {
-        return key == SDL_SCANCODE_F3 || key == SDL_SCANCODE_F4 || key == SDL_SCANCODE_F10;
+        return key == SDL_SCANCODE_F2 || key == SDL_SCANCODE_F3 || key == SDL_SCANCODE_F4 || key == SDL_SCANCODE_F10;
     }
 }
 #endif

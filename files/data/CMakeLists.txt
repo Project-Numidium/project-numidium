@@ -294,6 +294,9 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/loading_screen.lua
     scripts/numidium-v2/diagnostics.v2.lua
     scripts/numidium-v2/ui/diagnostics.lua
+    scripts/numidium-v2/shaders.v2.lua
+    scripts/numidium-v2/ui/shaders.lua
+    scripts/numidium-v2/ui/shader_profiles.lua
     scripts/numidium-v2/startup.v2.lua
     scripts/numidium-v2/ui/components/button.lua
     scripts/numidium-v2/ui/components/text.lua
@@ -341,6 +344,8 @@ set(BUILTIN_DATA_FILES
     scripts/numidium/input/smoothmovement.lua
     scripts/numidium/input/gamepadcontrols.lua
     
+    shaders/effects/vignette.nfx
+    shaders/effects/balance.nfx
     shaders/adjustments.nfx
     shaders/bloomlinear.nfx
     shaders/debug.nfx

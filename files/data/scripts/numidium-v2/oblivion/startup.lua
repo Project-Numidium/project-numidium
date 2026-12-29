@@ -106,6 +106,24 @@ Startup.LightingProfile = table.freeze({
     SkyLight = 0.55,
 })
 
+function Startup.ShaderTheme()
+    local theme = require('scripts.numidium-v2.oblivion.ui.theme')
+    local colors = Numidium.Colors
+
+    return {
+        Title = 'Oblivion',
+        TextScale = 0.82,
+        Paper = theme.Paper.Source,
+        Panel = colors:FromHex('#f8e5c2'),
+        Text = colors:FromHex('#452616'),
+        Accent = theme.Normal,
+        Track = colors:FromHex('#e1c499'),
+        Line = colors:FromHex('#976236'),
+        Selected = colors:FromHex('#cfa87a'),
+        Play = function(cancel) theme.PlaySound(if cancel then theme.Sounds.Cancel else theme.Sounds.Accept) end,
+    }
+end
+
 function Startup.StartWorldUI()
     local HUD = require('scripts.numidium-v2.oblivion.ui.hud')
     local hud = HUD.new()

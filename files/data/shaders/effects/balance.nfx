@@ -1,0 +1,10 @@
+version: 1
+name: Color balance
+author: Numidium
+description: Adjust warm and cool tones before highlight compression.
+stage: hdr
+parameters:
+  - { id: warmth, label: Warmth, min: -1, max: 1, default: 0.15 }
+  - { id: tint, label: Tint, min: -1, max: 1, default: 0 }
+---
+return color * exp2(vec3(warmth, -tint, -warmth) * 0.5);

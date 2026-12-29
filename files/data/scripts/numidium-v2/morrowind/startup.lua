@@ -70,6 +70,22 @@ Startup.LightingProfile = table.freeze({
     SkyLight = 0.48,
 })
 
+function Startup.ShaderTheme()
+    local constants = require('scripts.numidium-v2.morrowind.ui.constants')
+    local colors = Numidium.Colors
+
+    return {
+        Title = 'Morrowind',
+        Panel = colors:FromHex('#100f0c'),
+        Text = constants.HeaderColor,
+        Accent = constants.TextColor,
+        Track = colors:FromHex('#33291b'),
+        Line = colors:FromHex('#80623d'),
+        Selected = colors:FromHex('#553d23'),
+        Play = function() Numidium.Services.SoundService.playSound('Menu Click') end,
+    }
+end
+
 function Startup.StartWorldUI()
     local WindowLayouts = require('scripts.numidium-v2.morrowind.ui.window_layouts')
 
