@@ -110,6 +110,11 @@ Run.PreRender:Connect(function(dt)
         assert(actor:GetAttribute('PlayerControlsDisabled') and actor:GetAttribute('PlayerLookingDisabled'))
         local light = {Color = Numidium.Vector3.new(1, 1, -1), Offset = Numidium.Vector3.new(0, 0, 0), Radius = 50}
         assert(not pcall(function() Services.CameraService:SetActorPreview({}, 0, 0, 0, 0, light) end))
+        local date = Services.TimeService:GetTime()
+        assert(date.Day == 27 and date.Month == 8 and date.Year == 433 and math.floor(date.Hour) == 1)
+        creation:BeginOrbit({DeviceId = 1, LocalX = 0})
+        creation:MoveOrbit({DeviceId = 1, LocalX = creation:Pixels(210)})
+        assert(math.abs(creation.Orbit - math.pi / 2) < 0.05)
         creation:OnInput('Escape')
         creation:OnInput('b')
         assert(creation.Capture and creation.Root.Visible)
@@ -123,9 +128,12 @@ Run.PreRender:Connect(function(dt)
         creation.Footer:FireActivated()
         assert(creation.Pending == 'Name')
         creation.Alert.Confirm:FireActivated()
-        creation.Entry.Text = 'Aelia'
+        creation.Entry.Text = 'Test'
         creation.Rows[1].Button:FireActivated()
         assert(creation.Page == 'Race' and #creation.Description.Text > 0)
+        assert(creation.Entry.Visible and creation.Header.Root.Enabled)
+        creation.Entry:Focus()
+        creation.Entry.Text = 'Aelia'
         local race = creation.Rows[2].Selector
         race:OnInput('Left')
         assert(creation.Race == 'High Elf')
@@ -230,9 +238,27 @@ Run.PreRender:Connect(function(dt)
         assert(creation.Capture and Services.UIService:IsInputCaptured())
         step = 5
     elseif step == 5 and actor:GetAttribute('CharacterName') then
-        assert(not creation.Capture and not creation.Root.Visible and not Services.UIService:IsInputCaptured())
+        local notice = opening.Notice
+        assert(not creation.Capture and notice.Capture and Services.UIService:IsInputCaptured())
+        assert(notice.Title.Text == 'Quest added' and notice.Name.Text == 'Tutorial')
+        assert(notice.Date.Text == '27th of Last Seed, 3E433')
+        assert(notice.Pause and string.find(notice.Body.Text, 'To move forward'))
+        notice:Enqueue('MQ01', 10, 'updated', 28, 8, 433)
+        notice:Enqueue('MQ01', 10, 'completed', 29, 8, 433)
+        sample = clock:GetAttribute('Seconds')
+        step = 5.1
+    elseif step == 5.1 then
+        assert(clock:GetAttribute('Seconds') == sample)
+        opening.Notice.Continue:FireActivated()
+        assert(not Services.UIService:IsInputCaptured())
         assert(not actor:GetAttribute('PlayerControlsDisabled') and not actor:GetAttribute('PlayerLookingDisabled'))
-        step = 5.5
+        step = 5.2
+    elseif step == 5.2 or step == 5.3 then
+        local notice = opening.Notice
+        assert(notice.Capture and notice.Pause)
+        assert(notice.Title.Text == (if step == 5.2 then 'Quest updated' else 'Quest completed'))
+        notice.Continue:FireActivated()
+        step = if step == 5.2 then 5.3 else 5.5
     elseif step == 5.5 and stage == 17 and opening.Action == 'Talk' then
         assert(actor:GetAttribute('Race') == 'Imperial' and actor:GetAttribute('Sex') == 'Female')
         assert(actor:GetAttribute('CharacterName') == 'Aelia')

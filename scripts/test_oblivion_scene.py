@@ -307,13 +307,17 @@ end)
 '''
 
 
-def finish_creation(profile):
+def finish_creation(profile, *, shared=False):
     # Follow the production UI through confirmation before testing movement or travel.
     startup = profile / "resources/vfs/scripts/numidium-v2/oblivion/startup.lua"
     confirm = '''
-    local creation = assert(hud.Opening.Creation)
+    local creation = hud.Opening.Creation
+    if not creation then
+        return
+    end
     assert(creation.Capture and Services.UIService:IsInputCaptured())
     local elapsed = 0
+    local submitted = false
     local connection
     connection = Services.RunService.PreRender:Connect(function(dt)
         elapsed += dt
@@ -321,7 +325,18 @@ def finish_creation(profile):
             return
         end
 
-        connection:Disconnect()
+        if hud.Opening.Notice.Capture then
+            if SHARED_WORLD then
+                assert(not hud.Opening.Notice.Pause)
+                print('QUEST_UNPAUSED')
+            end
+            hud.Opening.Notice.Continue:FireActivated()
+            connection:Disconnect()
+            return
+        elseif submitted then
+            return
+        end
+        submitted = true
         assert(creation.Capture and creation.Root.Visible and not hud.Root.Visible)
         creation.Entry.Text = 'Prisoner'
         creation.Footer:FireActivated()
@@ -329,6 +344,7 @@ def finish_creation(profile):
         assert(creation.Capture)
     end)
     '''
+    confirm = confirm.replace("SHARED_WORLD", str(shared).lower())
     startup.write_text(startup.read_text(encoding="utf-8").replace("    hud:Mount()", "    hud:Mount()\n" + confirm),
                        encoding="utf-8")
 

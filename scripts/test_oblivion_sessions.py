@@ -8,7 +8,7 @@ import sqlite3
 import subprocess
 import tempfile
 
-from test_oblivion_scene import prepare
+from test_oblivion_scene import finish_creation, prepare
 
 
 STARTUP = '''
@@ -344,6 +344,7 @@ def shared(binary, data, profile, renderer="vulkan", guest_renderer=None, second
         prepare(binary, data, folder, renderer=backend)
         scripts = folder / "resources/vfs/scripts/numidium-v2"
         (scripts / "world_ui.v2.lua").write_bytes((binary.parent / "resources/vfs/scripts/numidium-v2/world_ui.v2.lua").read_bytes())
+        finish_creation(folder, shared=True)
         startup = SHARED.replace("PORT_NUMBER", str(port)).replace("IS_GUEST", str(folder == guest).lower())
         (scripts / "startup.v2.lua").write_text(startup, encoding="utf-8")
 
@@ -371,6 +372,8 @@ def shared(binary, data, profile, renderer="vulkan", guest_renderer=None, second
             if len(processes) == 2 and all(process.poll() == 0 for process in processes.values()):
                 for folder, backend in backends.items():
                     text = log(folder)
+                    if text.count("QUEST_UNPAUSED") != 1:
+                        raise SystemExit(f"Expected one unpaused tutorial per character in {folder}")
                     if backend == "vulkan":
                         if ("VSG client scene: live interior" not in text or "VSG actor parts:" not in text
                                 or "VSG legacy depth" in text):
@@ -378,8 +381,13 @@ def shared(binary, data, profile, renderer="vulkan", guest_renderer=None, second
                     elif "VSG client UI ready" in text:
                         raise SystemExit(f"Expected an OpenGL client in {folder}")
                 if renderer == "vulkan":
-                    parts = [(int(s), int(r)) for s, r in re.findall(
-                        r"VSG actor parts: (\d+) skins, (\d+) rigid", log(host))]
+                    # The transient creation model leaves before the host accepts guests.
+                    before, _, after = log(host).partition("HOST_WAITING")
+                    pattern = r"VSG actor parts: (\d+) skins, (\d+) rigid"
+                    baseline = re.findall(pattern, before)[-1:]
+                    parts = [(int(s), int(r)) for s, r in baseline + re.findall(pattern, after)]
+                    if not baseline:
+                        raise SystemExit(f"Missing host actor baseline. See {host}")
                     # Require two complete join/leave cycles, allowing extra updates while assembling a peer.
                     joined = False
                     cycles = 0
