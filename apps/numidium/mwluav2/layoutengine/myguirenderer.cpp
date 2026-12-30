@@ -330,7 +330,8 @@ namespace LuaV2
             node.mDisplayedImage = image;
             mTextureChanged = true;
         }
-        if (textureChanged || (resized && node.mImageOverride))
+        const bool uvChanged = std::exchange(node.mUVChanged, false);
+        if (textureChanged || uvChanged || (resized && node.mImageOverride))
         {
             float u = 1.f;
             float v = 1.f;
@@ -338,8 +339,13 @@ namespace LuaV2
                 u = static_cast<float>(coord.width) / node.mImageOverride->getWidth();
             if (!live && node.mImageOverride && node.mTileVertical)
                 v = static_cast<float>(coord.height) / node.mImageOverride->getHeight();
-            node.mWidget->getSubWidgetMain()->_setUVSet(
-                node.mImage.mFlipY ? MyGUI::FloatRect(0.f, v, u, 0.f) : MyGUI::FloatRect(0.f, 0.f, u, v));
+            const float left = static_cast<float>(node.mUVOffset.x);
+            const float top = static_cast<float>(node.mUVOffset.y);
+            const float right = left + u * static_cast<float>(node.mUVSize.x);
+            const float bottom = top + v * static_cast<float>(node.mUVSize.y);
+            node.mWidget->getSubWidgetMain()->_setUVSet(node.mImage.mFlipY
+                    ? MyGUI::FloatRect(left, 1.f - top, right, 1.f - bottom)
+                    : MyGUI::FloatRect(left, top, right, bottom));
         }
     }
 

@@ -529,6 +529,7 @@ namespace LuaV2
         }
         mImpl->resize(viewer);
         draw();
+        client.camera().setSceneYaw(mImpl->mYaw);
     }
 
     void SceneView::draw()

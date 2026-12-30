@@ -261,6 +261,7 @@ namespace LuaV2
 
     void Client::endWorldUi()
     {
+        mCamera.setSceneYaw(std::nullopt);
         // Cancelling a prepared scene must preserve the title's input capture.
         if (mNetwork.usesReplicaScene() && !mUi.mWorldScope)
         {

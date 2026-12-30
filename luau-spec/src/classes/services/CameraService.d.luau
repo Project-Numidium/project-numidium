@@ -12,6 +12,8 @@ export type PreviewLight = {
 export type CameraService = {
     --- Native camera controls are absent when the session supplies its own scene.
     CurrentCamera: Camera?,
+    --- Session scene yaw for the rendered frame in radians, or nil when no session view is active.
+    GetSceneYaw: (self: CameraService) -> number?,
     --- Show a client-only actor using the session appearance policy. Offsets are relative to the camera in world units, yaw and optional horizontal camera orbit around the actor are in radians. Pass nil as attributes to clear both actor and light.
     SetActorPreview: (self: CameraService, attributes: {[string]: string | number | boolean}?, right: number?, forward: number?, height: number?, yaw: number?, light: PreviewLight?, orbit: number?) -> (),
     --- Receives the combined input for this frame before gameplay simulation.

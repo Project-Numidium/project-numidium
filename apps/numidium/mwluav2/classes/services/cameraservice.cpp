@@ -103,6 +103,8 @@ namespace LuaV2
             pushCurrentCamera(lua);
             lua_setfield(lua, -2, "CurrentCamera");
         }
+        lua_pushlightuserdata(lua, this);
+        setFunction<getSceneYaw>(lua, "GetSceneYaw", 1);
         setFunction<setPreview>(lua, "SetActorPreview");
         mLookInput.push(lua);
         lua_setfield(lua, -2, "LookInput");
@@ -110,6 +112,16 @@ namespace LuaV2
         setFunction<rotate>(lua, "Rotate", 1);
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, -2, "CameraService");
+    }
+
+    int CameraService::getSceneYaw(lua_State* lua)
+    {
+        const auto& service = *static_cast<CameraService*>(lua_touserdata(lua, lua_upvalueindex(1)));
+        if (service.mSceneYaw)
+            lua_pushnumber(lua, *service.mSceneYaw);
+        else
+            lua_pushnil(lua);
+        return 1;
     }
 
     int CameraService::rotate(lua_State* lua)

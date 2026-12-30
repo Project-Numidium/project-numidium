@@ -1168,6 +1168,10 @@ declare extern type ImageLabel extends Widget with
     ColorTint: Color
     --- Add alpha-weighted image color to the background instead of covering it. Defaults to false.
     Additive: boolean
+    --- Normalized top-left source coordinates before tiling. Components range from 0 to 1 and default to 0.
+    UVOffset: Vector2
+    --- Normalized source extent before tiling. Components range from 0 to 1 and default to 1.
+    UVSize: Vector2
     TileHorizontal: boolean
     TileVertical: boolean
 end
@@ -2285,6 +2289,8 @@ export type PreviewLight = {
 export type CameraService = {
     --- Native camera controls are absent when the session supplies its own scene.
     CurrentCamera: Camera?,
+    --- Session scene yaw for the rendered frame in radians, or nil when no session view is active.
+    GetSceneYaw: (self: CameraService) -> number?,
     --- Show a client-only actor using the session appearance policy. Offsets are relative to the camera in world units, yaw and optional horizontal camera orbit around the actor are in radians. Pass nil as attributes to clear both actor and light.
     SetActorPreview: (self: CameraService, attributes: {[string]: string | number | boolean}?, right: number?, forward: number?, height: number?, yaw: number?, light: PreviewLight?, orbit: number?) -> (),
     --- Receives the combined input for this frame before gameplay simulation.

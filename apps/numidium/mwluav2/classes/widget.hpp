@@ -8,6 +8,8 @@
 #include "services/cursorservice.hpp"
 #include "services/scriptsettingsservice.hpp"
 
+#include <glm/vec2.hpp>
+
 #include <memory>
 
 #include <components/misc/color.hpp>
@@ -162,6 +164,9 @@ namespace LuaV2
         bool mLooped = false;
         bool mStretchVideo = false;
         bool mSourceChanged = false;
+        glm::dvec2 mUVOffset{ 0.0 };
+        glm::dvec2 mUVSize{ 1.0 };
+        bool mUVChanged = false;
         bool mTileHorizontal = false;
         bool mTileVertical = false;
         bool mAdditive = false;

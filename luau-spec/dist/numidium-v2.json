@@ -11470,10 +11470,34 @@
           }
         },
         {
+          "name": "UVOffset",
+          "source": {
+            "file": "src/classes/ImageLabel.d.luau",
+            "line": 8
+          },
+          "description": "Normalized top-left source coordinates before tiling. Components range from 0 to 1 and default to 0.",
+          "type": {
+            "kind": "Reference",
+            "name": "Vector2"
+          }
+        },
+        {
+          "name": "UVSize",
+          "source": {
+            "file": "src/classes/ImageLabel.d.luau",
+            "line": 10
+          },
+          "description": "Normalized source extent before tiling. Components range from 0 to 1 and default to 1.",
+          "type": {
+            "kind": "Reference",
+            "name": "Vector2"
+          }
+        },
+        {
           "name": "TileHorizontal",
           "source": {
             "file": "src/classes/ImageLabel.d.luau",
-            "line": 7
+            "line": 11
           },
           "type": {
             "kind": "Primitive",
@@ -11484,7 +11508,7 @@
           "name": "TileVertical",
           "source": {
             "file": "src/classes/ImageLabel.d.luau",
-            "line": 8
+            "line": 12
           },
           "type": {
             "kind": "Primitive",
@@ -22201,10 +22225,28 @@
       ],
       "methods": [
         {
-          "name": "SetActorPreview",
+          "name": "GetSceneYaw",
           "source": {
             "file": "src/classes/services/CameraService.d.luau",
             "line": 16
+          },
+          "description": "Session scene yaw for the rendered frame in radians, or nil when no session view is active.",
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ]
+        },
+        {
+          "name": "SetActorPreview",
+          "source": {
+            "file": "src/classes/services/CameraService.d.luau",
+            "line": 18
           },
           "description": "Show a client-only actor using the session appearance policy. Offsets are relative to the camera in world units, yaw and optional horizontal camera orbit around the actor are in radians. Pass nil as attributes to clear both actor and light.",
           "parameters": [
@@ -22308,7 +22350,7 @@
           "name": "Rotate",
           "source": {
             "file": "src/classes/services/CameraService.d.luau",
-            "line": 20
+            "line": 22
           },
           "description": "Submit yaw and pitch deltas in radians once during LookInput.",
           "parameters": [
@@ -22336,7 +22378,7 @@
           "name": "LookInput",
           "source": {
             "file": "src/classes/services/CameraService.d.luau",
-            "line": 18
+            "line": 20
           },
           "description": "Receives the combined input for this frame before gameplay simulation.",
           "type": {

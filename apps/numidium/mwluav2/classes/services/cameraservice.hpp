@@ -28,6 +28,7 @@ namespace LuaV2
     class CameraService
     {
     public:
+        void setSceneYaw(std::optional<float> yaw) { mSceneYaw = yaw; }
         static const ActorPreview* preview(lua_State* lua);
         static void clearPreview(lua_State* lua);
         void registerService(lua_State* lua, bool nativeCamera);
@@ -35,6 +36,8 @@ namespace LuaV2
 
     private:
         static int setPreview(lua_State* lua);
+        std::optional<float> mSceneYaw;
+        static int getSceneYaw(lua_State* lua);
         static int rotate(lua_State* lua);
         RuntimeSignal mLookInput;
         bool mSampling = false;

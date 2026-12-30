@@ -9,6 +9,7 @@
 #include <MyGUI_IFont.h>
 #include <MyGUI_RenderManager.h>
 #include <components/lua/sharedvalues.hpp>
+#include <components/luav2/datatypes/math.hpp>
 #include <components/vfs/pathutil.hpp>
 
 namespace LuaV2
@@ -340,6 +341,8 @@ namespace LuaV2
                 lua_pushboolean(lua, node.mTileVertical);
             else if (key == "Additive" && node.mKind == WidgetKind::ImageLabel)
                 lua_pushboolean(lua, node.mAdditive);
+            else if ((key == "UVOffset" || key == "UVSize") && node.mKind == WidgetKind::ImageLabel)
+                Math::push(lua, key == "UVOffset" ? node.mUVOffset : node.mUVSize);
             else if (key == "ColorTint" && node.mKind == WidgetKind::ImageLabel)
                 LuaUtil::pushMathValue(lua, node.mColorTint);
             else if (key == "PlaybackState" && node.mKind == WidgetKind::VideoFrame)
@@ -467,6 +470,19 @@ namespace LuaV2
                 const bool value = checkBoolean(lua, 3);
                 node.mSourceChanged |= flag != value;
                 flag = value;
+                return 0;
+            }
+            else if ((key == "UVOffset" || key == "UVSize") && node.mKind == WidgetKind::ImageLabel)
+            {
+                const auto value = Math::read<Math::Vector2>(lua, 3);
+                if (!(value.x >= 0 && value.x <= 1 && value.y >= 0 && value.y <= 1))
+                    throw std::runtime_error("Image UV components must be between zero and one");
+                auto& field = key == "UVOffset" ? node.mUVOffset : node.mUVSize;
+                if (field != value)
+                {
+                    field = value;
+                    node.mUVChanged = true;
+                }
                 return 0;
             }
             else if (key == "ColorTint" && node.mKind == WidgetKind::ImageLabel)
