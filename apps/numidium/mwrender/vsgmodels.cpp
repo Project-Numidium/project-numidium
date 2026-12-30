@@ -12,6 +12,7 @@
 #include <components/nif/property.hpp>
 #include <components/nif/renderdata.hpp>
 #include <components/render/hierarchy.hpp>
+#include <components/resource/imagemanager.hpp>
 #include <components/resource/niffilemanager.hpp>
 
 #include <vsg/all.h>
@@ -141,8 +142,10 @@ namespace MWRender
 
         class Builder
         {
+            const VFS::Manager& mVfs;
             VsgTextures mTextures;
             std::string mNormalSuffix;
+            Resource::ImageManager* mAssets;
             bool mIndirect;
             vsg::ref_ptr<vsg::ShaderStage> mInstanced;
             vsg::ref_ptr<vsg::DescriptorBuffer> mLights;
@@ -151,7 +154,7 @@ namespace MWRender
             using Key = std::tuple<int, int, bool, bool, Nif::NiStencilProperty::DrawMode>;
             std::map<Key, vsg::ref_ptr<vsg::BindGraphicsPipeline>> mPipelines;
             using Material = std::tuple<const vsg::ImageInfo*, const vsg::ImageInfo*, const vsg::ImageInfo*,
-                std::array<uint32_t, 20>>;
+                const vsg::ImageInfo*, std::array<uint32_t, 20>>;
             std::map<Material, vsg::ref_ptr<vsg::BindDescriptorSet>> mMaterials;
             std::mutex mCacheMutex;
 
@@ -284,12 +287,27 @@ namespace MWRender
                     data[4].w += blendFactor(props.mAlpha->destinationBlendMode()) == VK_BLEND_FACTOR_ONE ? 8.f : 4.f;
                 if (props.blended() && props.mAlpha->noSorter())
                     data[4].w += 16.f; // This material bypasses the sorted transparency bin.
+                auto packed = mTextures.texture(nullptr, false);
+                if (base)
+                {
+                    if (const auto* path = std::get_if<std::string_view>(&base->mSource); path && !path->empty())
+                    {
+                        const auto name = Misc::ResourceHelpers::correctTexturePath(VFS::Path::Normalized(*path), mVfs);
+                        if (auto map = mTextures.materialMap(name.value(), base->mWrapS, base->mWrapT))
+                        {
+                            packed = map;
+                            data[4].w += 32.f;
+                        }
+                        if (mAssets && mAssets->isFoliage(name.value()))
+                            data[4].w += 64.f;
+                    }
+                }
                 if (!normal)
                     normal = mTextures.texture(nullptr, false);
                 // Key the exact shader payload, including alpha tests, glow and vertex color mode.
                 // Do not compare floats numerically or merge samplers with different wrapping.
-                Material key{ diffuse.get(), normal.get(), emission.get(), {} };
-                std::memcpy(std::get<3>(key).data(), values->dataPointer(), sizeof(std::get<3>(key)));
+                Material key{ diffuse.get(), normal.get(), emission.get(), packed.get(), {} };
+                std::memcpy(std::get<4>(key).data(), values->dataPointer(), sizeof(std::get<4>(key)));
                 auto state = vsg::StateGroup::create();
                 {
                     std::lock_guard lock(mCacheMutex);
@@ -299,7 +317,7 @@ namespace MWRender
                     {
                         vsg::Descriptors descriptors{ mLights, vsg::DescriptorBuffer::create(values, 1),
                             vsg::DescriptorImage::create(diffuse, 2), vsg::DescriptorImage::create(normal, 3),
-                            vsg::DescriptorImage::create(emission, 4) };
+                            vsg::DescriptorImage::create(emission, 4), vsg::DescriptorImage::create(packed, 7) };
                         binding = vsg::BindDescriptorSet::create(
                             VK_PIPELINE_BIND_POINT_GRAPHICS, mLayout.get(), 1, descriptors);
                     }
@@ -332,9 +350,11 @@ namespace MWRender
 
         public:
             Builder(const VFS::Manager& vfs, std::string_view normalSuffix, vsg::ref_ptr<vsg::vec4Array> lights,
-                bool indirect)
-                : mTextures(vfs)
+                bool indirect, Resource::ImageManager* assets)
+                : mVfs(vfs)
+                , mTextures(vfs)
                 , mNormalSuffix(normalSuffix)
+                , mAssets(assets)
                 , mIndirect(indirect)
                 , mInstanced(vsg::ShaderStage::create(VK_SHADER_STAGE_VERTEX_BIT, "main",
                       vsg::ShaderModule::SPIRV(std::begin(indirect_vert), std::end(indirect_vert))))
@@ -344,7 +364,9 @@ namespace MWRender
                 for (uint32_t i = 0; i < 5; ++i)
                     bindings.push_back(
                         { i, i < 2 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
-                            VK_SHADER_STAGE_FRAGMENT_BIT, nullptr });
+                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr });
+                bindings.push_back(
+                    { 7, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr });
                 mLayout = vsg::PipelineLayout::create(
                     vsg::DescriptorSetLayouts{ environmentLayout(), vsg::DescriptorSetLayout::create(bindings) },
                     vsg::PushConstantRanges{ { VK_SHADER_STAGE_VERTEX_BIT, 0, 128 } });
@@ -407,8 +429,8 @@ namespace MWRender
 
     VsgModels::VsgModels(const VFS::Manager& vfs, Resource::NifFileManager& files,
         std::span<const EsmLoader::Placement> placements, std::string_view normalSuffix,
-        vsg::ref_ptr<vsg::vec4Array> lights, vsg::ref_ptr<vsg::Camera> camera)
-        : mCache(std::make_unique<Cache>(vfs, normalSuffix, lights, camera.valid()))
+        vsg::ref_ptr<vsg::vec4Array> lights, vsg::ref_ptr<vsg::Camera> camera, Resource::ImageManager* assets)
+        : mCache(std::make_unique<Cache>(vfs, normalSuffix, lights, camera.valid(), assets))
         , mCamera(camera)
     {
         populate(files, placements);

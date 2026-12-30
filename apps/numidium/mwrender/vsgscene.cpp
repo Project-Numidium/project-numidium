@@ -148,6 +148,7 @@ namespace MWRender
 
     struct VsgScene::Impl
     {
+        Resource::ImageManager* mImages = nullptr;
         const VFS::Manager* mVfs = nullptr;
         VsgEffects mEffects;
         bool mSupportsHdr = false;
@@ -258,8 +259,8 @@ namespace MWRender
             const bool srgb = format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_R8G8B8A8_SRGB;
             data[4] = vsg::vec4{ mRoom.mFogNear, mRoom.mFogFar == 0 && mRoom.mFogNear == 0 ? 1e6f : mRoom.mFogFar,
                 srgb ? 1.f : 0.f, 0.f };
-            mModels
-                = std::make_unique<VsgModels>(vfs, meshes, placements, suffix, mLights, mIndirect ? mCamera : nullptr);
+            mModels = std::make_unique<VsgModels>(
+                vfs, meshes, placements, suffix, mLights, mIndirect ? mCamera : nullptr, mImages);
             mCompute->addChild(mModels->compute());
             mRoot->addChild(mModels->root());
             mRoot->addChild(mTransientRoot);
@@ -360,6 +361,7 @@ namespace MWRender
         mImpl->mIndirect = indirect;
         mImpl->mPaged = indirect && paged;
         mImpl->mDrawCount = drawCount;
+        mImpl->mImages = resources.getImageManager();
         mImpl->mVfs = resources.getVFS();
         mImpl->init(*resources.getVFS(), *resources.getNifFileManager(), cell.mCellName, cell.mPlacements, interior,
             suffix, extent, format);
@@ -434,7 +436,7 @@ namespace MWRender
             throw std::invalid_argument("Missing actor scene source");
         if (!mImpl->mActors)
         {
-            mImpl->mActors = std::make_unique<VsgActors>(mImpl->mLights);
+            mImpl->mActors = std::make_unique<VsgActors>(mImpl->mLights, mImpl->mImages);
             mImpl->mRoot->addChild(mImpl->mActors->root());
         }
         mImpl->mActorSource = std::move(actors);
@@ -480,12 +482,16 @@ namespace MWRender
         data[4].y = lighting.mFogFar;
         // The instanced groundcover vertex path uses the otherwise unused alpha and range components.
         data[0].w = frame.mWind;
+        auto& vegetation = data[lightingVectors - 1];
+        const auto& wind = frame.mCloudRotation;
+        vegetation.y = std::lerp(wind[0], wind[2], frame.mCloudBlend);
+        vegetation.z = std::lerp(wind[1], wind[3], frame.mCloudBlend);
         data[4].w = static_cast<float>(frame.mTime);
         if (!impl.mExterior && !frame.mTerrain && !frame.mSkyEnabled && !frame.mVisibleWater)
             return;
         if (!impl.mExterior)
         {
-            impl.mExterior = std::make_unique<VsgExterior>(*impl.mVfs, impl.mLights);
+            impl.mExterior = std::make_unique<VsgExterior>(*impl.mVfs, impl.mLights, impl.mImages);
             if (impl.mPaged)
             {
                 impl.mPageCompute = impl.mExterior->enablePaging(impl.mCamera, impl.mDrawCount);
@@ -548,6 +554,8 @@ namespace MWRender
         }
         // Sky draws also run outside litView, so send the target encoding with the fog.
         (*impl.mLights)[3].w = float(lighting.mExposure > 0);
+        (*impl.mLights)[lightingVectors - 1].x
+            = impl.mExterior && impl.mExterior->hasTerrain() ? lighting.mWindResponse : 0.f;
         impl.updateLights();
         if (impl.mExterior)
             impl.mExterior->setLighting(lighting);

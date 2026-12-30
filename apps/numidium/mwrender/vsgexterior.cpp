@@ -160,6 +160,9 @@ namespace MWRender
             {
                 auto& attachment = blend->attachments.front();
                 attachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+                // Opaque HDR alpha carries reflectivity. Additional terrain layers only add colour.
+                attachment.srcAlphaBlendFactor = additive ? VK_BLEND_FACTOR_ZERO : VK_BLEND_FACTOR_ONE;
+                attachment.dstAlphaBlendFactor = additive ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ZERO;
                 attachment.dstColorBlendFactor = additive ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ZERO;
             }
             auto depth = vsg::DepthStencilState::create();
@@ -215,10 +218,10 @@ namespace MWRender
         vsg::ref_ptr<vsg::vec4Array> mSkyData = vsg::vec4Array::create(14u);
         vsg::ref_ptr<vsg::vec4Array> mWaterData = vsg::vec4Array::create(39u);
 
-        Impl(const VFS::Manager& vfs, vsg::ref_ptr<vsg::vec4Array> lights)
+        Impl(const VFS::Manager& vfs, vsg::ref_ptr<vsg::vec4Array> lights, Resource::ImageManager* assets)
             : mTextures(vfs)
-            , mFront(std::make_unique<VsgActors>(lights))
-            , mBack(std::make_unique<VsgActors>(lights))
+            , mFront(std::make_unique<VsgActors>(lights, assets))
+            , mBack(std::make_unique<VsgActors>(lights, assets))
             , mLights(vsg::DescriptorBuffer::create(lights, 0))
         {
             vsg::DescriptorSetLayoutBindings bindings;
@@ -589,8 +592,9 @@ namespace MWRender
         }
     };
 
-    VsgExterior::VsgExterior(const VFS::Manager& vfs, vsg::ref_ptr<vsg::vec4Array> lights)
-        : mImpl(std::make_unique<Impl>(vfs, lights))
+    VsgExterior::VsgExterior(
+        const VFS::Manager& vfs, vsg::ref_ptr<vsg::vec4Array> lights, Resource::ImageManager* assets)
+        : mImpl(std::make_unique<Impl>(vfs, lights, assets))
     {
     }
 

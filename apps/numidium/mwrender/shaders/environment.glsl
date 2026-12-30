@@ -17,6 +17,9 @@ layout(set=0,binding=0) uniform ViewEnvironment
     vec4 air; // aerial perspective, low mist, camera elevation
     vec4 cloudShadow; // strength, cloud base relative to eye
     vec4 worldAxis[3];
+    vec4 surface; // accumulated rain, puddles, material response, parallax
+    vec4 leaves; // transmission, wrap light, screen/probe reflectivity
+    vec4 origin; // world camera, overhead depth layer (-1 when dry)
 } atmosphere;
 layout(set=0,binding=3) uniform sampler2D cloudSky;
 layout(set=0,binding=1) uniform sampler2DArray shadowDepth;

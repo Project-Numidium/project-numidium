@@ -1,4 +1,6 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "vegetation.glsl"
 layout(push_constant) uniform Matrices { mat4 projection; mat4 modelView; } matrices;
 layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
@@ -9,12 +11,11 @@ layout(location=5) in mat4 model;
 #else
 layout(location=4) in uvec2 influences;
 #endif
-layout(set=1,binding=0) uniform Lighting { vec4 ambient, sun, directionCount, fog, range; } scene;
 #ifdef INDEXED
 layout(location=4) in uint surfaceIndex;
 layout(location=5) flat out uint surfaceID;
 struct Surface { vec4 diffuse, ambient, emissive, specular, flags, uvX, uvY; };
-layout(std140,set=1,binding=1) uniform Table { Surface surfaces[32]; };
+layout(std140,set=1,binding=1) uniform Table { Surface surfaces[24]; };
 #define material surfaces[surfaceIndex]
 #else
 layout(set=1,binding=1) uniform Material { vec4 diffuse, ambient, emissive, specular, flags, uvX, uvY; } material;
@@ -68,6 +69,7 @@ void main()
         n = normalize(cross(right,up));
     }
 #endif
+    vertex.xyz = sway(vertex.xyz, position.z, material.flags.w);
     vec4 eye = view * vertex;
     if (material.uvY.z != 0.0)
     {

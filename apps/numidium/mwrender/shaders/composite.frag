@@ -406,6 +406,23 @@ float horizonOcclusion(vec2 center, vec2 size, vec3 eye, vec3 normal)
     return occlusion/(2*count);
 }
 
+vec3 depthNormal(vec2 center, vec2 size, vec3 eye)
+{
+    // Use the closer neighbour on each axis for a one-sided normal at
+    // silhouettes. Avoid crossing from a foreground surface into the sky.
+    vec2 dx = vec2(1/size.x,0), dy = vec2(0,1/size.y);
+    vec3 left = eye-eyeAt(center-dx,textureLod(worldDepth,center-dx,0).r);
+    vec3 right = eyeAt(center+dx,textureLod(worldDepth,center+dx,0).r)-eye;
+    vec3 up = eye-eyeAt(center-dy,textureLod(worldDepth,center-dy,0).r);
+    vec3 down = eyeAt(center+dy,textureLod(worldDepth,center+dy,0).r)-eye;
+    vec3 normal = cross(abs(up.z)<abs(down.z) ? up : down,abs(left.z)<abs(right.z) ? left : right);
+    normal *= inversesqrt(max(1e-12,dot(normal,normal)));
+    if (dot(normal,eye)>0) normal = -normal;
+    return normal;
+}
+
+#include "indirect.glsl"
+
 float nearbyShading(float depth)
 {
     vec2 strength = fx.reconstruction.zw;
@@ -417,16 +434,7 @@ float nearbyShading(float depth)
     fade *= smoothstep(0,2,min(min(center.x,1-center.x)*size.x,min(center.y,1-center.y)*size.y));
     if (fade <= 0) return 1;
 
-    // Use the closer neighbour on each axis for a one-sided normal at
-    // silhouettes. Avoid crossing from a foreground surface into the sky.
-    vec2 dx = vec2(1/size.x,0), dy = vec2(0,1/size.y);
-    vec3 left = eye-eyeAt(center-dx,textureLod(worldDepth,center-dx,0).r);
-    vec3 right = eyeAt(center+dx,textureLod(worldDepth,center+dx,0).r)-eye;
-    vec3 up = eye-eyeAt(center-dy,textureLod(worldDepth,center-dy,0).r);
-    vec3 down = eyeAt(center+dy,textureLod(worldDepth,center+dy,0).r)-eye;
-    vec3 normal = cross(abs(up.z)<abs(down.z) ? up : down,abs(left.z)<abs(right.z) ? left : right);
-    normal *= inversesqrt(max(1e-12,dot(normal,normal)));
-    if (dot(normal,eye)>0) normal = -normal;
+    vec3 normal = depthNormal(center,size,eye);
     float ao = 0;
     if (strength.x > 0 && fx.shading.x > 0)
         ao = 8*horizonOcclusion(center,size,eye,normal);
@@ -515,7 +523,9 @@ void main()
         gl_FragDepth = 0;
         if (stage == 8) outColor = fillFroxel();
         else if (stage == 9) outColor = integrateVolume();
-        else outColor = measureLight();
+        else if (stage == 10) outColor = measureLight();
+        else if (stage == 11) outColor = updateProbe();
+        else outColor = traceLighting();
         return;
     }
     if (stage == 7)
@@ -572,7 +582,11 @@ void main()
         rgb = mix(haze,rgb,transmission);
     }
     // Apply once, before the foreground transparent bin and tone mapping.
-    if (!surface) rgb *= nearbyShading(depth);
+    if (!surface)
+    {
+        if (fx.trace.x > 0 && depth > 0) rgb += resolveLighting(depth);
+        rgb *= nearbyShading(depth);
+    }
     if (fx.volume.z > 0) rgb = applyVolume(rgb,depth);
     gl_FragDepth = depth;
     outColor = vec4(stage == 1 ? rgb : post(rgb,depth),1);

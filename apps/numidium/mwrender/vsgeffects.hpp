@@ -28,10 +28,13 @@ namespace MWRender
             float mBias = 0, mSlope = 0;
             bool mCullFront = false;
             int mDetail = 0;
+            bool mRain = false;
             bool mWater = false, mObjects = false, mActors = false, mPlayer = false, mTerrain = false;
             bool mHdr = false;
             bool mBloom = false;
             bool mMeter = false;
+            bool mProbe = false;
+            unsigned mTraceQuality = 0;
             unsigned mCloudSize = 0;
             unsigned mVolumeQuality = 0;
             bool mSeparateDepth = false;
@@ -54,6 +57,7 @@ namespace MWRender
         vsg::ref_ptr<vsg::Camera> mReflection;
         unsigned mMirrorFrames = 0, mMirrorSkipped = 0;
         double mMirrorCoverage = 0;
+        vsg::ref_ptr<vsg::Camera> mRainCamera;
         std::vector<vsg::ref_ptr<vsg::Camera>> mCascades;
         vsg::ref_ptr<vsg::vec4Array> mViewData, mMirrorData, mForegroundData;
         vsg::ref_ptr<vsg::vec4Array> mData;

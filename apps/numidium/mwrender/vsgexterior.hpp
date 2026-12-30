@@ -13,6 +13,11 @@ namespace VFS
     class Manager;
 }
 
+namespace Resource
+{
+    class ImageManager;
+}
+
 namespace MWRender
 {
     struct AuxiliaryViews;
@@ -22,7 +27,8 @@ namespace MWRender
         std::unique_ptr<Impl> mImpl;
 
     public:
-        VsgExterior(const VFS::Manager& vfs, vsg::ref_ptr<vsg::vec4Array> lights);
+        VsgExterior(
+            const VFS::Manager& vfs, vsg::ref_ptr<vsg::vec4Array> lights, Resource::ImageManager* assets = nullptr);
         ~VsgExterior();
         vsg::ref_ptr<vsg::Group> enablePaging(
             vsg::ref_ptr<vsg::Camera> camera, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount);

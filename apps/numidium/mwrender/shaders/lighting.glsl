@@ -9,6 +9,7 @@ layout(set=1,binding=LIGHT_BINDING,std140) uniform Lighting
     vec4 lights[256];
     vec4 grid; // projection scales, columns, rows (zero for ordinary forward)
     uvec4 cells[720];
+    vec4 vegetation;
 } scene;
 
 struct LightList

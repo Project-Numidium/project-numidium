@@ -1,4 +1,6 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "vegetation.glsl"
 layout(push_constant) uniform Matrices { mat4 projection; mat4 modelView; } matrices;
 layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
@@ -14,13 +16,15 @@ layout(location=2) out vec4 tint;
 layout(location=3) out vec2 texCoord;
 layout(location=4) out vec2 glowCoord;
 
+layout(set=1,binding=1) uniform Material { vec4 diffuse, ambient, emissive, specular, flags; } material;
+
 void main()
 {
     mat4 view = matrices.modelView;
 #ifdef INDIRECT
     view *= model;
 #endif
-    vec4 eye = view * vec4(position, 1.0);
+    vec4 eye = view * vec4(sway(position, position.z, material.flags.w), 1.0);
     gl_Position = matrices.projection * eye;
     eyePosition = eye.xyz;
     eyeNormal = mat3(view) * normal;

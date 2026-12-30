@@ -118,6 +118,13 @@ namespace MWRender
         return glow ? mBlack : mWhite;
     }
 
+    VsgTextures::Image VsgTextures::materialMap(std::string_view base, bool wrapS, bool wrapT)
+    {
+        if (const auto image = mImages.materialMap(base))
+            return load(image->mName, wrapS, wrapT);
+        return {};
+    }
+
     VsgTextures::Image VsgTextures::normal(const Render::TextureView* base, std::string_view suffix)
     {
         if (base && !suffix.empty())

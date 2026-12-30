@@ -4,6 +4,11 @@
 #include <components/render/texture.hpp>
 #include <components/vfs/pathutil.hpp>
 
+#include <shared_mutex>
+#include <string>
+#include <string_view>
+#include <vector>
+
 #include "resourcemanager.hpp"
 
 namespace Resource
@@ -21,6 +26,13 @@ namespace Resource
         /// Returns the dummy image if the given image is not found.
         Render::TexturePtr getImage(VFS::Path::NormalizedView path, bool disableFlip = false);
 
+        // Rules apply when a world material is built, including background cell builds.
+        void setFoliagePatterns(std::vector<std::string> patterns);
+        bool isFoliage(std::string_view texture) const;
+
+        // Optional linear occlusion, roughness, metalness and height companion.
+        Render::TexturePtr materialMap(std::string_view base);
+
         Render::TexturePtr getWarningImage() const { return mWarningImage; }
 
         /// Populate a missing texture slot without shadowing installed overrides.
@@ -29,6 +41,8 @@ namespace Resource
         void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const override;
 
     private:
+        mutable std::shared_mutex mPatternMutex;
+        std::vector<std::string> mFoliagePatterns;
         Render::TexturePtr mWarningImage;
 
         ImageManager(const ImageManager&);

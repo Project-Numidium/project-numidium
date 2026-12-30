@@ -25,6 +25,7 @@ namespace Render
         float mCloudCoverage = 1;
         float mCloudDensity = 1;
         float mCloudShadows = 1;
+        float mSurfaceMoisture = 0;
         float mExposure = 1;
         float mSaturation = 1;
         float mTemperature = 0;
@@ -85,11 +86,24 @@ namespace Render
         float mCloudAltitude = 12000;
         int mVolumeQuality = 0;
         int mCloudQuality = 0;
+        float mWetness = 0;
+        float mPuddles = 0;
+        float mMaterialResponse = 0;
+        float mParallax = 0;
+        float mLeafTransmission = 0;
+        float mWindResponse = 0;
+        float mFoliageLight = 0;
+        float mReflections = 0;
+        float mReflectionProbe = 0;
+        float mIndirectLight = 0;
+        float mIrradiance = 0;
+        int mTraceQuality = 0;
         LightingEnvironment mEnvironment;
 
         LightingProfile resolved() const
         {
             LightingProfile result = *this;
+            result.mWetness *= mEnvironment.mSurfaceMoisture;
             if (mEnvironmentBlend <= 0 || mExposure <= 0)
                 return result;
             const auto adjust = [&](float value, float scale, float maximum = 1.f) {

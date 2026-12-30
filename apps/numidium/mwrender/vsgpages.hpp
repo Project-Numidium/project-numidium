@@ -25,7 +25,7 @@ namespace MWRender
     struct PageMaterial
     {
         std::array<vsg::vec4, 7> mData;
-        std::array<vsg::ref_ptr<vsg::ImageInfo>, 3> mTextures;
+        std::array<vsg::ref_ptr<vsg::ImageInfo>, 4> mTextures;
     };
 
     struct PageInstance
@@ -37,6 +37,7 @@ namespace MWRender
         uint64_t mRegion = 0;
         unsigned mBlend = 0;
         bool mSolid = false;
+        bool mFoliage = false;
         bool mFacing = false;
     };
 
@@ -51,7 +52,8 @@ namespace MWRender
             vsg::ref_ptr<vsg::DescriptorBuffer> lights, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount);
         ~VsgPages();
         void shareGeometry(const VsgPages& source);
-        void build(std::span<const PageInstance* const> placements, vsg::Group& root, vsg::Group& casters);
+        void build(
+            std::span<const PageInstance* const> placements, vsg::Group& root, vsg::Group& casters, vsg::Group& moving);
         void prepare(const AuxiliaryViews& views, unsigned slot);
         vsg::ref_ptr<vsg::Group> compute() const;
     };

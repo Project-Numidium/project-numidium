@@ -12,6 +12,11 @@ namespace Render
     struct Hierarchy;
 }
 
+namespace Resource
+{
+    class ImageManager;
+}
+
 namespace MWRender
 {
     struct AuxiliaryViews;
@@ -21,7 +26,7 @@ namespace MWRender
         std::unique_ptr<Impl> mImpl;
 
     public:
-        explicit VsgActors(vsg::ref_ptr<vsg::vec4Array> lights);
+        explicit VsgActors(vsg::ref_ptr<vsg::vec4Array> lights, Resource::ImageManager* assets = nullptr);
         ~VsgActors();
         void sharePageResources(const VsgActors& source);
         void enablePaging(vsg::ref_ptr<vsg::Camera> camera, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount);

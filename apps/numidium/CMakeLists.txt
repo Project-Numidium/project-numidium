@@ -212,6 +212,9 @@ if(BUILD_NUMIDIUM)
         mwrender/vsgpreviews.cpp mwrender/vsgpreviews.hpp
         mwrender/vsgui.cpp mwrender/vsgui.hpp)
     set(environment_shaders
+        "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/indirect.glsl"
+        "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/materials.glsl"
+        "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/vegetation.glsl"
         "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/environment.glsl"
         "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/scattering.glsl"
         "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/lighting.glsl"
@@ -242,7 +245,7 @@ if(BUILD_NUMIDIUM)
         set(output "${CMAKE_CURRENT_BINARY_DIR}/paged_${variant}.hpp")
         add_custom_command(OUTPUT "${output}"
             COMMAND "${NUMIDIUM_GLSLANG}" -V -DPAGED=1 --vn "paged_${symbol}" -o "${output}" "${source}"
-            DEPENDS "${source}" "${NUMIDIUM_GLSLANG}" VERBATIM)
+            DEPENDS "${source}" ${environment_shaders} "${NUMIDIUM_GLSLANG}" VERBATIM)
         target_sources(numidium PRIVATE "${output}")
     endforeach()
     function(numidium_indexed_shader name shader)
@@ -261,12 +264,12 @@ if(BUILD_NUMIDIUM)
     set(vertex_source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/interior.vert")
     add_custom_command(OUTPUT "${indirect_vertex}"
         COMMAND "${NUMIDIUM_GLSLANG}" -V -DINDIRECT=1 --vn indirect_vert -o "${indirect_vertex}" "${vertex_source}"
-        DEPENDS "${vertex_source}" "${NUMIDIUM_GLSLANG}" VERBATIM)
+        DEPENDS "${vertex_source}" ${environment_shaders} "${NUMIDIUM_GLSLANG}" VERBATIM)
     set(shadow_fragment "${CMAKE_CURRENT_BINARY_DIR}/shadow.frag.hpp")
     set(fragment_source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/interior.frag")
     add_custom_command(OUTPUT "${shadow_fragment}"
         COMMAND "${NUMIDIUM_GLSLANG}" -V -DDEPTH_ONLY=1 --vn shadow_frag -o "${shadow_fragment}" "${fragment_source}"
-        DEPENDS "${fragment_source}" "${NUMIDIUM_GLSLANG}" VERBATIM)
+        DEPENDS "${fragment_source}" ${environment_shaders} "${NUMIDIUM_GLSLANG}" VERBATIM)
     target_sources(numidium PRIVATE "${indirect_vertex}" "${shadow_fragment}")
     target_include_directories(numidium PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_link_libraries(numidium vsg::vsg)

@@ -16,12 +16,13 @@ layout(location=0) out vec4 outColor;
 #ifdef INDEXED
 layout(location=5) flat in uint surfaceID;
 struct Surface { vec4 diffuse, ambient, emissive, specular, flags, uvX, uvY; };
-layout(std140,set=1,binding=1) uniform Table { Surface surfaces[32]; };
+layout(std140,set=1,binding=1) uniform Table { Surface surfaces[24]; };
 layout(set=1,binding=2) uniform sampler2D textures[96];
 #define material surfaces[surfaceID]
-#define baseMap textures[nonuniformEXT(3u*surfaceID)]
-#define normalMap textures[nonuniformEXT(3u*surfaceID+1u)]
-#define glowMap textures[nonuniformEXT(3u*surfaceID+2u)]
+#define baseMap textures[nonuniformEXT(4u*surfaceID)]
+#define normalMap textures[nonuniformEXT(4u*surfaceID+1u)]
+#define packedMap textures[nonuniformEXT(4u*surfaceID+3u)]
+#define glowMap textures[nonuniformEXT(4u*surfaceID+2u)]
 #else
 layout(set=1,binding=1) uniform Material
 {
@@ -34,10 +35,32 @@ layout(set=1,binding=1) uniform Material
 layout(set=1,binding=2) uniform sampler2D baseMap;
 layout(set=1,binding=3) uniform sampler2D normalMap;
 layout(set=1,binding=4) uniform sampler2D glowMap;
+layout(set=1,binding=7) uniform sampler2D packedMap;
 #endif
 
 #if !defined(DEPTH_ONLY) && !defined(LOCAL_MAP)
 #include "environment.glsl"
+#include "materials.glsl"
+
+// Alpha in the linear ORMH companion is height (white at the top).
+// Use the original gradients through the march to keep mip choice stable.
+vec2 parallaxUV(vec3 v, vec2 du, vec2 dv, float strength)
+{
+    int count = int(mix(16,8,clamp(v.z,0,1)));
+    float stepSize = 1.0/count;
+    vec2 stepUV = v.xy / max(.27,v.z) * (.05*strength*stepSize);
+    vec2 p = texCoord;
+    float before = 1-textureGrad(packedMap,p,du,dv).a;
+    for (int i=1; i<=count; ++i)
+    {
+        p -= stepUV;
+        float after = 1-textureGrad(packedMap,p,du,dv).a - i*stepSize;
+        if (after <= 0)
+            return p + stepUV*clamp(-after/max(1e-5,before-after),0,1);
+        before = after;
+    }
+    return p;
+}
 #endif
 
 #if !defined(DEPTH_ONLY) && !defined(LOCAL_MAP)
@@ -135,8 +158,14 @@ void main()
     outColor = vec4(albedo.rgb * (.3 + .7 * max(dot(n, normalize(vec3(-.3,-.3,.7))),0)), albedo.a);
 #else
     vec3 geometric = normalize(mat3(atmosphere.toMain)*n);
-    vec4 bump = texture(normalMap, texCoord);
-    if (material.flags.z > 0.5)
+    int flags = int(material.flags.w);
+    bool mapped = (flags & 32) != 0;
+    bool foliage = (flags & 64) != 0;
+    float relief = mapped && material.flags.x == 0 && (flags & 12) == 0
+        ? atmosphere.surface.w * (1-smoothstep(350,1450,length(eyePosition))) : 0;
+    vec2 uv = texCoord;
+    vec4 bump = texture(normalMap, uv);
+    if (material.flags.z > 0.5 || relief > 0)
     {
         // Recover the tangent frame from the selected UV stream, including mirrored islands.
         vec3 x = cross(dy, n), y = cross(n, dx);
@@ -145,8 +174,19 @@ void main()
         float scale = max(dot(t,t), dot(b,b));
         if (scale > 1e-15)
         {
-            vec3 m = bump.xyz * 2.0 - 1.0;
-            n = normalize((m.x*t - m.y*b)*inversesqrt(scale) + m.z*n);
+            if (relief > 0)
+            {
+                vec3 v = normalize(-eyePosition);
+                vec3 tangent = vec3(vec2(dot(v,t),dot(v,b))*inversesqrt(scale),dot(v,n));
+                uv = parallaxUV(tangent,du,dv,relief);
+                base = textureGrad(baseMap,uv,du,dv);
+                bump = textureGrad(normalMap,uv,du,dv);
+            }
+            if (material.flags.z > 0.5)
+            {
+                vec3 m = bump.xyz * 2.0 - 1.0;
+                n = normalize((m.x*t - m.y*b)*inversesqrt(scale) + m.z*n);
+            }
         }
     }
     float gloss = material.specular.a;
@@ -157,7 +197,6 @@ void main()
     }
     n = mat3(atmosphere.toMain)*n;
     vec3 position = (atmosphere.toMain*vec4(eyePosition,1)).xyz;
-    int flags = int(material.flags.w);
     if ((flags & 12) != 0 && (flags & 16) == 0 && skipTransparent(eyePosition)) discard;
     int vertexMode = flags & 3;
     float alpha = base.a * material.diffuse.a * (vertexMode == 2 ? tint.a : 1.0);
@@ -166,8 +205,24 @@ void main()
     float cosine = max(dot(n,scene.directionCount.xyz),0);
     vec3 plane = mat3(atmosphere.toMain)*cross(dx,dy);
     plane = hdr() ? plane*inversesqrt(max(dot(plane,plane),1e-20)) : vec3(0);
-    vec3 sunlight = sceneColor(scene.sun.rgb) * (cosine > 0 ? visibility(position,geometric,plane) : 0);
-    vec3 lighting = sunlight * cosine;
+    vec2 wet = (flags & 12) == 0 ? rainFilm(position,geometric) : vec2(0);
+    float response = (flags & 8) == 0 ? atmosphere.surface.z : 0;
+    vec3 orm = vec3(1,gloss > 0 ? clamp(pow(2/(gloss+2),.25),.15,.9) : .78,0);
+    if (mapped && response > 0) orm = textureGrad(packedMap,uv,du,dv).rgb;
+    float roughness = mix(orm.y,min(orm.y,.35),wet.x)*(1-.58*wet.y);
+    vec3 f0 = mix(vec3(.04),sceneColor(base.rgb),orm.z);
+    float physical = max(wet.x,response);
+    float wrap = foliage ? atmosphere.leaves.y : 0;
+    float trans = foliage ? atmosphere.leaves.x : 0;
+    vec3 sunlight = sceneColor(scene.sun.rgb) * (cosine+wrap+trans > 0 ? visibility(position,geometric,plane) : 0);
+    float incidence = dot(n,scene.directionCount.xyz);
+    vec3 lighting = sunlight * max(0,(incidence+.35*wrap)/(1+.35*wrap));
+    if (trans > 0)
+    {
+        float forward = max(0,dot(-view,scene.directionCount.xyz));
+        lighting += sunlight * vec3(.86,1,.63) * trans * max(-incidence,0)*(.45+forward*forward);
+    }
+    vec3 brdf = physical > 0 ? sunlight*microfacet(n,scene.directionCount.xyz,view,f0,roughness) : vec3(0);
     vec3 spec = vec3(0);
     if (material.specular.a > 0 && cosine > 0)
         spec = sunlight*highlight(n,scene.directionCount.xyz,view,gloss);
@@ -185,7 +240,9 @@ void main()
         float fade = 1.0 - edge * edge;
         float attenuation = fade * fade / max(0.001, 3.0 * radiusFraction);
         vec3 power = lightPower(scene.lights[2*i+1].rgb) * attenuation;
-        lighting += power * max(dot(n,l),0.0);
+        lighting += power * (max(dot(n,l),0.0) + trans*.32*max(-dot(n,l),0.0));
+        if (physical > 0)
+            brdf += max(power,vec3(0))*microfacet(n,l,view,f0,roughness);
         if (material.specular.a > 0.0 && dot(n,l) > 0.0)
             spec += max(power,vec3(0)) * highlight(n,l,view,gloss);
         if (--remaining == 0) break;
@@ -194,7 +251,8 @@ void main()
     vec3 emission = material.emissive.rgb * material.emissive.a;
     if (vertexMode == 1) emission = tint.rgb;
     if (vertexMode == 2) surface *= sceneColor(tint.rgb);
-    vec3 glow = texture(glowMap,glowCoord).rgb;
+    surface *= mix(1,orm.x*(1-orm.z),response)*(1-.26*wet.x-.1*wet.y);
+    vec3 glow = texture(glowMap,glowCoord+(material.specular.a < 0 ? vec2(0) : uv-texCoord)).rgb;
     if (material.specular.a < 0.0) glow *= material.specular.rgb;
     // Vertex colour and environment maps share these inputs with lamps.
     // Only boost authored emission and glow maps, never their opacity.
@@ -202,7 +260,12 @@ void main()
     vec3 emitted = sceneColor(emission)*(vertexMode == 1 ? 1 : 1+boost);
     vec3 radiance = sceneColor(glow)*(material.specular.a < 0 ? 1 : 1+boost);
     vec3 rgb = sceneColor(base.rgb) * clampLighting(surface + emitted) + radiance;
-    rgb += spec * sceneColor(material.specular.rgb) * bump.a;
+    rgb += mix(spec * sceneColor(material.specular.rgb) * bump.a, brdf, physical);
+    if ((flags & 12) == 0 && atmosphere.leaves.z+atmosphere.leaves.w > 0)
+    {
+        float sheen = (1-roughness)*(1-roughness) * (orm.z+.5*physical) + .36*wet.y;
+        alpha = reflectionMask(sheen,dot(n,view));
+    }
     rgb = fogged(rgb,eyePosition,(flags & 8) != 0);
     outColor = vec4(rgb,alpha);
 #endif

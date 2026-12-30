@@ -5,6 +5,9 @@
 #include <components/misc/pathhelpers.hpp>
 #include <components/vfs/manager.hpp>
 
+#include <algorithm>
+#include <mutex>
+
 namespace Resource
 {
     ImageManager::ImageManager(const VFS::Manager* vfs, double expiryDelay)
@@ -55,6 +58,31 @@ namespace Resource
         }
         mCache->addEntryToObjectCache(key, result);
         return result;
+    }
+
+    void ImageManager::setFoliagePatterns(std::vector<std::string> patterns)
+    {
+        std::unique_lock lock(mPatternMutex);
+        mFoliagePatterns = std::move(patterns);
+    }
+
+    bool ImageManager::isFoliage(std::string_view texture) const
+    {
+        std::shared_lock lock(mPatternMutex);
+        return std::ranges::any_of(
+            mFoliagePatterns, [texture](const auto& token) { return texture.find(token) != std::string_view::npos; });
+    }
+
+    Render::TexturePtr ImageManager::materialMap(std::string_view base)
+    {
+        const auto dot = base.rfind('.');
+        if (dot == std::string_view::npos)
+            return {};
+        const VFS::Path::Normalized path(std::string(base.substr(0, dot)) + "_ormh.dds");
+        if (!mVFS->exists(path))
+            return {};
+        auto image = getImage(path);
+        return image == mWarningImage ? nullptr : image;
     }
 
     void ImageManager::reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const

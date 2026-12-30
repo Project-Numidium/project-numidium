@@ -102,7 +102,7 @@ namespace MWRender
         // Keep the view block in lockstep with environment.glsl.
         vsg::ref_ptr<vsg::vec4Array> viewData()
         {
-            auto data = vsg::vec4Array::create(17u + 4u * maxCascades, vsg::vec4{});
+            auto data = vsg::vec4Array::create(20u + 4u * maxCascades, vsg::vec4{});
             (*data)[0].w = -1;
             for (unsigned i = 0; i < 4; ++i)
                 (*data)[4 + i][i] = 1;
@@ -422,6 +422,8 @@ namespace MWRender
             Froxels,
             Integrate,
             Meter,
+            Probe,
+            Trace,
             Clouds
         };
 
@@ -700,6 +702,13 @@ namespace MWRender
         // reserved for the view model, even with post-processing disabled.
         config.mSeparateDepth = separateDepth;
         config.mHdr = profile.mExposure > 0;
+        if (config.mHdr
+            && (profile.mReflections > 0 || profile.mIndirectLight > 0 || profile.mReflectionProbe > 0
+                || profile.mIrradiance > 0))
+        {
+            config.mTraceQuality = profile.mTraceQuality;
+            config.mProbe = config.mTraceQuality && (profile.mReflectionProbe > 0 || profile.mIrradiance > 0);
+        }
         config.mBloom = config.mHdr && profile.mBloom > 0;
         config.mOutputWidth = extent.width;
         config.mOutputHeight = extent.height;
@@ -748,6 +757,14 @@ namespace MWRender
         const auto& fog = Settings::fog();
         const bool skyVisible = exterior && !exterior->sky()->children.empty();
         const bool outdoors = skyVisible && config.mHdr;
+        config.mRain = outside && outdoors && profile.mWetness > .001f;
+        if (config.mRain)
+        {
+            // Share the depth array and indirect draw slots with directional shadows.
+            if (!config.mShadow)
+                config.mShadow = 768;
+            config.mCascades = std::min<unsigned>(config.mCascades, maxCascades - 1);
+        }
         config.mMeter = config.mHdr
             && (profile.mEyeAdaptation > 0 || (outdoors && (profile.mSunGlare > 0 || profile.mLensFlare > 0)));
         if (outdoors)
@@ -775,6 +792,7 @@ namespace MWRender
                 && uint64_t(config.mShadow) * config.mShadow * config.mCascades * 4 <= 64ull * 1024 * 1024
                 && !std::getenv("NUMIDIUM_VSG_UNCACHED_SHADOWS");
             mCache = cache ? std::make_shared<ShadowCache>() : nullptr;
+            mRainCamera = config.mRain ? secondary(config.mShadow) : nullptr;
             mCascades.clear();
             for (unsigned i = 0; i < config.mCascades; ++i)
                 mCascades.push_back(secondary(config.mShadow));
@@ -791,7 +809,7 @@ namespace MWRender
                 params->properties.dataVariance = vsg::DYNAMIC_DATA;
                 mParameters.push_back(params);
             }
-            mData = vsg::vec4Array::create(28u);
+            mData = vsg::vec4Array::create(30u);
             mData->properties.dataVariance = vsg::DYNAMIC_DATA;
         }
         const float height = config.mWater ? (*exterior->water())[3].x : 0;
@@ -827,7 +845,20 @@ namespace MWRender
             profile.mCloudAltitude - float(look.eye.z), 0.f, 0.f);
         for (unsigned i = 0; i < 3; ++i)
             view[lighting + 6 + i] = vsg::vec4(inverse[i]);
-        if (config.mShadow)
+        view[lighting + 9] = vsg::vec4(
+            config.mRain ? profile.mWetness : 0.f, profile.mPuddles, profile.mMaterialResponse, profile.mParallax);
+        view[lighting + 10] = vsg::vec4(
+            profile.mLeafTransmission, profile.mFoliageLight, profile.mReflections, profile.mReflectionProbe);
+        view[lighting + 11] = vsg::vec4(vsg::vec3(look.eye), config.mRain ? float(config.mCascades) : -1.f);
+        if (mRainCamera)
+        {
+            const auto clip = shadowCamera(*mRainCamera, look.eye, { 0., 0., 1. }, 3000., 12000., config.mShadow);
+            mAuxiliary.mCascades[config.mCascades] = vsg::mat4(clip);
+            const auto eyeClip = clip * inverse;
+            for (unsigned i = 0; i < 4; ++i)
+                view[8 + 4 * config.mCascades + i] = vsg::vec4(eyeClip[i]);
+        }
+        if (config.mCascades)
         {
             fitCascades(mCascades, view, inverse, projection, (inverse * vsg::dvec4(vsg::dvec3(lights[2].xyz), 0.)).xyz,
                 config.mShadow, perspective.nearDistance, perspective.farDistance,
@@ -909,7 +940,7 @@ namespace MWRender
         for (unsigned i = 0; i < 4; ++i)
             data[14 + i] = vsg::vec4(reprojection[i]);
         data[18] = vsg::vec4(float(reuse), float(config.mWidth != extent.width), profile.mAmbientOcclusion,
-            config.mShadow && outside ? profile.mContactShadows : 0.f);
+            config.mCascades && outside ? profile.mContactShadows : 0.f);
         data[19] = vsg::vec4(
             profile.mOcclusionRadius, float(profile.mOcclusionSlices), profile.mContactLength, profile.mTemporalAA);
         data[20] = vsg::vec4(profile.mWaterAbsorption, profile.mWaveStrength, profile.mReflectionBlur,
@@ -939,6 +970,11 @@ namespace MWRender
         }
         data[27] = vsg::vec4(float(mWindOffset.x), float(mWindOffset.y), float(profile.mCloudQuality),
             .5f + float(jitter.x * config.mWidth) * .4f);
+        data[28]
+            = vsg::vec4(profile.mReflections, profile.mReflectionProbe, profile.mIndirectLight, profile.mIrradiance);
+        data[29] = vsg::vec4(float(config.mTraceQuality),
+            float(!changed && underwater == mPreviousUnderwater && vsg::length(look.eye - mPreviousEye) < 256.),
+            float(vsg::length(look.eye - mPreviousEye)), 0.f);
         mPreviousUnderwater = underwater;
         mPreviousClip = clip;
         mPreviousEye = look.eye;
@@ -1032,7 +1068,7 @@ namespace MWRender
         Image mirrorColor = world.mColor;
         if (config.mShadow)
         {
-            shadows = shadowArray(window.getDevice().get(), config.mShadow, config.mCascades);
+            shadows = shadowArray(window.getDevice().get(), config.mShadow, config.mCascades + unsigned(config.mRain));
             invalidateShadows();
             auto group = vsg::Group::create();
             auto fixed = mCache ? vsg::Group::create() : group;
@@ -1062,6 +1098,25 @@ namespace MWRender
             raster->depthBiasConstantFactor = -config.mBias;
             raster->depthBiasSlopeFactor = -config.mSlope;
             auto depth = vsg::DepthStencilState::create();
+            if (mRainCamera)
+            {
+                auto roofs = vsg::Group::create();
+                roofs->addChild(models);
+                roofs->addChild(exterior->terrain());
+                roofs->addChild(exterior->casters());
+                roofs->addChild(exterior->staticCasters());
+                if (actors)
+                    roofs->addChild(actors->objects());
+                Target rain(
+                    window, config.mShadow, config.mShadow, format, false, shadows, config.mCascades, DepthPass::Clear);
+                auto view = sceneView(mRainCamera, roofs, ScenePass::Shadow);
+                view->mask <<= config.mCascades;
+                auto coverage = vsg::RasterizationState::create();
+                coverage->cullMode = VK_CULL_MODE_NONE;
+                view->overridePipelineStates = { blend, coverage, depth };
+                rain.mGraph->addChild(view);
+                graphs.mShadows[config.mCascades % graphs.mShadows.size()]->addChild(rain.mGraph);
+            }
             for (unsigned layer = 0; layer < config.mCascades; ++layer)
             {
                 auto& graph = *graphs.mShadows[layer % graphs.mShadows.size()];
@@ -1128,7 +1183,7 @@ namespace MWRender
         mainView->bins.push_back(sorted);
         world.mGraph->addChild(mainView);
         graphs.mMain.addChild(world.mGraph);
-        Image medium, meter;
+        Image medium, meter, probe, indirect;
         if (config.mMeter)
         {
             (*mData)[25].w = 0;
@@ -1144,7 +1199,9 @@ namespace MWRender
                     vsg::DescriptorImage::create(lastDepth, 10),
                     vsg::DescriptorImage::create(bloom ? bloom : source.mColor, 11),
                     vsg::DescriptorImage::create(medium ? medium : source.mColor, 12),
-                    vsg::DescriptorImage::create(meter ? meter : source.mColor, 13) },
+                    vsg::DescriptorImage::create(meter ? meter : source.mColor, 13),
+                    vsg::DescriptorImage::create(probe ? probe : source.mColor, 14),
+                    vsg::DescriptorImage::create(indirect ? indirect : source.mColor, 15) },
                 stage);
         };
         auto screen = vsg::Camera::create(camera->projectionMatrix, camera->viewMatrix,
@@ -1154,6 +1211,28 @@ namespace MWRender
             target.mGraph->addChild(sceneView(viewport(w, h), pass));
             graphs.mMain.addChild(target.mGraph);
         };
+        if (config.mProbe)
+        {
+            // A world-aligned octahedral probe tracks the local environment across camera turns.
+            constexpr unsigned size = 64;
+            Target capture(window, size, size, format, true, {}, 0, DepthPass::None);
+            auto history = History::create(window.getDevice().get(), capture);
+            graphs.mMain.addChild(history);
+            (*mData)[29].y = 0;
+            mData->dirty();
+            probe = history->mColor.mPrevious;
+            atmosphericPass(capture, size, size, CompositeStage::Probe);
+            probe = capture.mColor;
+        }
+        if (const auto quality = config.mTraceQuality)
+        {
+            const unsigned divisor = 5 - quality;
+            const unsigned width = (config.mWidth + divisor - 1) / divisor;
+            const unsigned height = (config.mHeight + divisor - 1) / divisor;
+            Target rays(window, width, height, format, false, {}, 0, DepthPass::None);
+            atmosphericPass(rays, width, height, CompositeStage::Trace);
+            indirect = rays.mColor;
+        }
         if (const auto quality = config.mVolumeQuality)
         {
             // Store the view-aligned volume as a tiled 2D array of depth slices.
@@ -1174,7 +1253,8 @@ namespace MWRender
         const bool hdrEffects = !config.mPrograms.empty() && config.mPrograms.front()->mHdr;
         const bool displayEffects = !config.mPrograms.empty() && !config.mPrograms.back()->mHdr;
         // Split the combined shader at the tone mapper only when a linear input is needed.
-        const bool split = config.mWater || hdrEffects || config.mDetailFilter || config.mAccumulate;
+        const bool split
+            = config.mWater || config.mTraceQuality || hdrEffects || config.mDetailFilter || config.mAccumulate;
         if (split)
         {
             // VSG collects the visible transparent draws and their transforms once. Replay
@@ -1297,6 +1377,7 @@ namespace MWRender
                             << " temporal=" << config.mTemporal << " hdr=" << config.mHdr << " bloom=" << config.mBloom
                             << " accumulate=" << config.mAccumulate << " detailFilter=" << config.mDetailFilter
                             << " cloudSize=" << config.mCloudSize << " volumeQuality=" << config.mVolumeQuality
-                            << " meter=" << config.mMeter;
+                            << " meter=" << config.mMeter << " traceQuality=" << config.mTraceQuality
+                            << " probe=" << config.mProbe << " rain=" << config.mRain;
     }
 }

@@ -305,7 +305,7 @@ namespace MWRender
         vsg::ref_ptr<vsg::Camera> mCamera;
         vsg::ref_ptr<vsg::Group> mCompute = vsg::Group::create();
         vsg::ref_ptr<VsgVisibility> mVisibility;
-        static constexpr uint32_t tableSize = 32;
+        static constexpr uint32_t tableSize = 24;
         static constexpr unsigned indexedMode = 3;
         vsg::ref_ptr<vsg::PipelineLayout> mTableLayout;
         vsg::ref_ptr<vsg::DescriptorBuffer> mLights;
@@ -343,7 +343,7 @@ namespace MWRender
                     auto table = vsg::DescriptorSetLayout::create(
                         vsg::DescriptorSetLayoutBindings{ { 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, both, nullptr },
                             { 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, both, nullptr },
-                            { 2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, tableSize * 3, VK_SHADER_STAGE_FRAGMENT_BIT,
+                            { 2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, tableSize * 4, VK_SHADER_STAGE_FRAGMENT_BIT,
                                 nullptr } });
                     mTableLayout = vsg::PipelineLayout::create(
                         vsg::DescriptorSetLayouts{ environmentLayout(), table }, layout->pushConstantRanges);
@@ -391,14 +391,14 @@ namespace MWRender
         {
             auto data = vsg::vec4Array::create(tableSize * 7, vsg::vec4{});
             vsg::ImageInfoList textures;
-            textures.reserve(tableSize * 3);
+            textures.reserve(tableSize * 4);
             for (const auto* entry : entries)
             {
-                std::copy(entry->mData.begin(), entry->mData.end(), &(*data)[7 * (textures.size() / 3)]);
+                std::copy(entry->mData.begin(), entry->mData.end(), &(*data)[7 * (textures.size() / 4)]);
                 textures.insert(textures.end(), entry->mTextures.begin(), entry->mTextures.end());
             }
             // Fully populate the last table without requiring partially bound descriptors.
-            textures.resize(tableSize * 3, textures.front());
+            textures.resize(tableSize * 4, textures.front());
             return vsg::BindDescriptorSet::create(VK_PIPELINE_BIND_POINT_GRAPHICS, mTableLayout.get(), 1,
                 vsg::Descriptors{
                     mLights, vsg::DescriptorBuffer::create(data, 1), vsg::DescriptorImage::create(textures, 2) });
@@ -471,7 +471,8 @@ namespace MWRender
 
         // Share a geometry range across all placements of the same mesh. A material
         // binds once for all its pages. Split long runs to bound work per compute lane.
-        void build(std::span<const PageInstance* const> placements, vsg::Group& root, vsg::Group& casters)
+        void build(
+            std::span<const PageInstance* const> placements, vsg::Group& root, vsg::Group& casters, vsg::Group& moving)
         {
             decltype(mGeometry) next;
             size_t reused = 0;
@@ -493,7 +494,7 @@ namespace MWRender
                                     << " tables";
             // Order tables by slot, independent of the address of a newly
             // allocated descriptor. Unchanged runs then keep their GPU offsets.
-            using Material = std::tuple<unsigned, uint32_t, vsg::ref_ptr<vsg::StateCommand>>;
+            using Material = std::tuple<unsigned, uint32_t, vsg::ref_ptr<vsg::StateCommand>, bool>;
             std::map<Material, Meshes> materials;
             std::map<uint64_t, uint32_t> pages;
             for (const auto* instance : placements)
@@ -502,16 +503,16 @@ namespace MWRender
                     = pages.try_emplace(instance->mRegion, static_cast<uint32_t>(pages.size())).first->second;
                 const auto slot = instance->mMaterial ? slots.at(instance->mMaterial.get()) : 0;
                 const auto& binding = instance->mMaterial ? tables[slot / tableSize] : instance->mBinding;
-                materials[{ instance->mMaterial ? indexedMode : instance->mBlend, slot / tableSize, binding }]
-                         [{ instance->mGeometry.get(), slot % tableSize }][page]
-                             .push_back(instance);
+                materials[{ instance->mMaterial ? indexedMode : instance->mBlend, slot / tableSize, binding,
+                    instance->mFoliage }][{ instance->mGeometry.get(), slot % tableSize }][page]
+                    .push_back(instance);
             }
             mCompute->children.clear();
             mVisibility = VsgVisibility::create(mCamera, mVisibility.get(), mDrawCount);
             mCompute->addChild(mVisibility);
             for (const auto& [material, meshes] : materials)
             {
-                const auto& [mode, table, binding] = material;
+                const auto& [mode, table, binding, foliage] = material;
                 const bool indexed = mode == indexedMode;
                 GeometryKey layout;
                 for (const auto& [key, runs] : meshes)
@@ -589,7 +590,7 @@ namespace MWRender
                 }
                 else
                     root.addChild(state);
-                casters.addChild(state);
+                (foliage ? moving : casters).addChild(state);
             }
             mGeometry.swap(next);
             if (std::getenv("NUMIDIUM_STREAM_PROFILE"))
@@ -613,10 +614,11 @@ namespace MWRender
             mImpl->mGeometry = source.mImpl->mGeometry;
     }
 
-    void VsgPages::build(std::span<const PageInstance* const> placements, vsg::Group& root, vsg::Group& casters)
+    void VsgPages::build(
+        std::span<const PageInstance* const> placements, vsg::Group& root, vsg::Group& casters, vsg::Group& moving)
     {
         Misc::StreamingProfile profile("renderer.pages");
-        mImpl->build(placements, root, casters);
+        mImpl->build(placements, root, casters, moving);
     }
 
     void VsgPages::prepare(const AuxiliaryViews& views, unsigned slot)

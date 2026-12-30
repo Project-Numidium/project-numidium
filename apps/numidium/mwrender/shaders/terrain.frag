@@ -12,6 +12,7 @@ layout(set=1,binding=3) uniform sampler2D blendMap;
 
 #ifndef LOCAL_MAP
 #include "environment.glsl"
+#include "materials.glsl"
 #endif
 
 vec3 layerColor(vec3 value, vec3 scale, vec3 offset)
@@ -26,6 +27,7 @@ vec3 layerColor(vec3 value, vec3 scale, vec3 offset)
 void main()
 {
     // Larger LOD meshes share their stitched index buffer across the cell-sized material regions.
+    float coverage = 1;
     vec2 local = st * tile.uv.z - tile.uv.xy;
     vec2 tex = local * tile.uv.w;
     vec2 dx = dFdx(tex), dy = dFdy(tex);
@@ -64,6 +66,16 @@ void main()
     Fog fog = computeFog(eye,false,gl_FragCoord.xy*atmosphere.viewport.xy);
     vec3 scale = clampLighting(sceneColor(tint)*light)*fog.scale;
     vec3 offset = fog.offset;
+    vec2 wet = rainFilm(position,normal);
+    if (wet.x > 0)
+    {
+        vec3 v = normalize(-position);
+        vec3 sun = scene.directionCount.xyz;
+        scale *= 1-.27*wet.x-.12*wet.y;
+        offset += microfacet(normal,sun,v,vec3(.038),mix(.42,.17,wet.y))
+            * sceneColor(scene.sun.rgb) * (wet.x*fog.scale*visibility(position,normal,plane));
+        coverage = reflectionMask(.14*wet.x+.8*wet.y,dot(normal,v));
+    }
 #endif
     // Constant sampler indices also work without descriptor indexing.
     // Weight in the target space to match the additive overflow passes.
@@ -84,5 +96,5 @@ void main()
             color = vec3(1,1,0);
     }
 #endif
-    outColor = vec4(color,1);
+    outColor = vec4(color,coverage);
 }

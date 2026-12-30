@@ -15,6 +15,7 @@
 namespace Resource
 {
     class NifFileManager;
+    class ImageManager;
 }
 
 namespace VFS
@@ -62,7 +63,8 @@ namespace MWRender
     public:
         VsgModels(const VFS::Manager& vfs, Resource::NifFileManager& files,
             std::span<const EsmLoader::Placement> placements, std::string_view normalSuffix,
-            vsg::ref_ptr<vsg::vec4Array> lights, vsg::ref_ptr<vsg::Camera> camera);
+            vsg::ref_ptr<vsg::vec4Array> lights, vsg::ref_ptr<vsg::Camera> camera,
+            Resource::ImageManager* assets = nullptr);
         ~VsgModels();
         void populate(Resource::NifFileManager& files, std::span<const EsmLoader::Placement> placements);
         void prepare(const AuxiliaryViews& auxiliary, unsigned slot)
