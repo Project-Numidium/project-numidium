@@ -1,13 +1,13 @@
 layout(set=1,binding=0) uniform Frame
 {
     mat4 inverseView, view;
-    vec4 projection, offset, enabled, adjust, bloom, grade;
+    vec4 projection, offset, enabled, adjust, bloom, grade; // enabled.y is the mirror UV scale, zero if unavailable
     mat4 previousFromCurrent;
     vec4 reconstruction;
     vec4 shading; // AO radius, slice count, contact reach, temporal strength
     vec4 optics; // absorption, wave strength, reflection roughness, underwater haze
     vec4 detail; // spatial AA, sharpening, scaled world
-    vec4 jitter; // current raster displacement in normalized texture coordinates
+    vec4 jitter; // raster displacement (xy) and maximum wave displacement (z) in normalized view coordinates
     vec4 sun; // world direction, daylight visibility
     vec4 lens; // glare, flare, adaptation, elapsed seconds
     vec4 volume; // extinction, shafts, depth tile rows, history validity

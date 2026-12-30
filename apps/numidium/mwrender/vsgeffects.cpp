@@ -50,7 +50,8 @@ namespace MWRender
         if (mReflection)
         {
             const auto area = mReflection->viewportState->scissors.front().extent;
-            stats.mReflectionCoverage = double(area.width) * area.height / (mConfig.mReflection * mConfig.mReflection);
+            stats.mReflectionCoverage
+                = double(area.width) * area.height / (mConfig.mReflectionExtent * mConfig.mReflectionExtent);
         }
     }
 
@@ -468,11 +469,16 @@ namespace MWRender
                 Projection::create(), vsg::LookAt::create(), vsg::ViewportState::create(0, 0, size, size));
         }
 
+        // A unit wave normal displaces the sample by at most 10% of the view.
+        // Reserve four more texels for rough reflections and one for filtering.
+        constexpr double waveOffset = .1;
+        constexpr unsigned mirrorBorder = 5;
+
         // The composite reconstructs a world ray from UV. Its vertical
         // component is affine, so extrema of the visible water footprint
         // occur at corners and at the intersections with the four edges.
-        VkRect2D waterRegion(
-            const vsg::dmat4& inverse, const vsg::dmat4& projection, double height, unsigned size, float roughness)
+        VkRect2D waterRegion(const vsg::dmat4& inverse, const vsg::dmat4& projection, double height, unsigned size,
+            double scale, const vsg::dvec2& jitter)
         {
             const double dz = height - inverse[3].z;
             if (std::abs(dz) < .01 || std::getenv("NUMIDIUM_VSG_FULL_REFLECTION"))
@@ -486,6 +492,7 @@ namespace MWRender
             vsg::dvec2 lo(1, 1), hi(0, 0);
             auto include = [&](vsg::dvec2 p) {
                 p.x = 1 - p.x;
+                p = (p - vsg::dvec2(.5, .5)) * scale + vsg::dvec2(.5, .5);
                 for (unsigned i = 0; i < 2; ++i)
                 {
                     lo[i] = std::min(lo[i], p[i]);
@@ -496,7 +503,7 @@ namespace MWRender
             const vsg::dvec2 corners[] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
             for (unsigned i = 0; i < 4; ++i)
             {
-                const auto a = corners[i], b = corners[(i + 1) % 4];
+                const auto a = corners[i] - jitter, b = corners[(i + 1) % 4] - jitter;
                 const double from = depth(a), to = depth(b);
                 if (from >= lower && from <= upper)
                     include(a);
@@ -506,9 +513,7 @@ namespace MWRender
             }
             if (hi.x < lo.x)
                 return {};
-            // composite.frag offsets each axis by at most 0.1. Include
-            // filtering and rasterization margins, including on small RTTs.
-            const double margin = .1 * size + 2 + (roughness > 0 ? 4 : 0);
+            const double margin = waveOffset * scale * size + mirrorBorder;
             const int x = std::max(0, int(std::floor(lo.x * size - margin)));
             const int y = std::max(0, int(std::floor(lo.y * size - margin)));
             return { { x, y },
@@ -534,7 +539,7 @@ namespace MWRender
         };
 
         void mirrorCamera(vsg::Camera& camera, const vsg::LookAt& main, double height, vsg::dmat4 projection,
-            const VkRect2D& region, unsigned size)
+            const VkRect2D& region, unsigned size, double scale)
         {
             auto& look = static_cast<vsg::LookAt&>(*camera.viewMatrix);
             look.eye = main.eye;
@@ -546,6 +551,13 @@ namespace MWRender
             // Reflecting the basis reverses handedness. LookAt rebuilds the
             // horizontal axis, so the sampling pass flips U to compensate.
             projection[2][0] *= -1;
+            // Widen the complete frustum, including any off-axis shift, before
+            // choosing the far corner for the oblique clip plane.
+            for (unsigned i = 0; i < 4; ++i)
+            {
+                projection[i].x *= scale;
+                projection[i].y *= scale;
+            }
             // Replace the reverse-Z near plane with the water surface. Points
             // below the surface fail z <= w even for triangles crossing it.
             const auto plane = vsg::transpose(vsg::inverse(look.transform())) * vsg::dvec4(0, 0, 1, -height);
@@ -737,7 +749,12 @@ namespace MWRender
         {
             config.mDetail = shaderWater ? profile.mReflectionDetail : water.mReflectionDetail.get();
             if (config.mDetail > 0)
+            {
                 config.mReflection = std::clamp(water.mRttSize.get(), 1, 4096);
+                const unsigned padding
+                    = static_cast<unsigned>(std::ceil(waveOffset * config.mReflection)) + mirrorBorder;
+                config.mReflectionExtent = std::min(4096u, config.mReflection + 2 * padding);
+            }
         }
         const bool outside = exterior && exterior->hasTerrain();
         if (shadows.mEnableShadows && (outside || shadows.mEnableIndoorShadows))
@@ -788,7 +805,7 @@ namespace MWRender
         mConfig = config;
         if (changed)
         {
-            mReflection = config.mReflection ? secondary(config.mReflection) : nullptr;
+            mReflection = config.mReflection ? secondary(config.mReflectionExtent) : nullptr;
             // Bound additional D32 memory to 64 MiB, including all layers.
             const bool cache = config.mShadow && (config.mObjects || config.mTerrain)
                 && uint64_t(config.mShadow) * config.mShadow * config.mCascades * 4 <= 64ull * 1024 * 1024
@@ -890,18 +907,22 @@ namespace MWRender
         if (!config.offscreen())
             return changed;
         auto& data = *mData;
+        const auto rasterOffset = config.mAccumulate ? vsg::dvec2(jitter.x * .5, jitter.y * .5) : vsg::dvec2{};
+        double mirrorScale = 0;
         if (mReflection)
         {
-            const auto area = underwater
-                ? VkRect2D{}
-                : waterRegion(inverse, stable, height, config.mReflection, profile.mReflectionBlur);
+            // Preserve the requested texel density unless the padded image hits
+            // the allocation limit. The full sampling footprint must still fit.
+            const unsigned size = config.mReflectionExtent;
+            mirrorScale = std::min<double>(config.mReflection, (size - 2 * mirrorBorder) / (1 + 2 * waveOffset)) / size;
+            const auto area
+                = underwater ? VkRect2D{} : waterRegion(inverse, stable, height, size, mirrorScale, rasterOffset);
             // VSG pushes the camera's dynamic viewport when entering a View.
             // Set it on the camera so it also applies to bins and recompiled branches.
             mReflection->viewportState->set(area.offset.x, area.offset.y, area.extent.width, area.extent.height);
-            mirrorCamera(*mReflection, look, height, stable, area, config.mReflection);
+            mirrorCamera(*mReflection, look, height, stable, area, size, mirrorScale);
             mMirrorSkipped += area.extent.width == 0;
-            mMirrorCoverage
-                += double(area.extent.width) * area.extent.height / (config.mReflection * config.mReflection);
+            mMirrorCoverage += double(area.extent.width) * area.extent.height / (size * size);
             if (++mMirrorFrames == 120)
             {
                 if (std::getenv("NUMIDIUM_VSG_PROFILE"))
@@ -929,7 +950,8 @@ namespace MWRender
             (*mForegroundData)[lighting].y = 1;
             mForegroundData->dirty();
         }
-        if (mReflection && mReflection->viewportState->scissors.front().extent.width && config.mDetail >= 2)
+        const bool hasMirror = mReflection && mReflection->viewportState->scissors.front().extent.width;
+        if (hasMirror && config.mDetail >= 2)
             mAuxiliary.mReflection
                 = vsg::mat4(mReflection->projectionMatrix->transform() * mReflection->viewMatrix->transform());
         for (unsigned i = 0; i < 4; ++i)
@@ -940,8 +962,7 @@ namespace MWRender
         data[8] = vsg::vec4(vsg::dvec4(projection[0][0], projection[1][1], projection[3][2], -projection[2][2]));
         data[9] = vsg::vec4{ float(projection[2][0]), float(projection[2][1]), float(water.mSunlightScattering.get()),
             float(water.mWobblyShores.get()) };
-        data[10] = vsg::vec4{ float(config.mWater),
-            float(mReflection && mReflection->viewportState->scissors.front().extent.width),
+        data[10] = vsg::vec4{ float(config.mWater), hasMirror ? float(mirrorScale) : 0.f,
             float(shaderWater || (water.mShader && water.mRefraction)), float(water.mRainRippleDetail.get()) };
         const auto clip = stable * look.transform();
         const auto forward = look.center - look.eye;
@@ -962,7 +983,7 @@ namespace MWRender
         data[20] = vsg::vec4(profile.mWaterAbsorption, profile.mWaveStrength, profile.mReflectionBlur,
             underwater ? profile.mUnderwater : 0.f);
         data[21] = vsg::vec4(profile.mEdgeSmoothing, profile.mSharpness, float(upscale), 0);
-        data[22] = config.mAccumulate ? vsg::vec4(float(.5 * jitter.x), float(.5 * jitter.y), 0.f, 0.f) : vsg::vec4{};
+        data[22] = vsg::vec4(float(rasterOffset.x), float(rasterOffset.y), float(waveOffset), 0.f);
         data[30] = view[lighting + 12];
         const float daylight = air ? exterior->sunVisibility() : 0.f;
         data[23] = vsg::vec4(vsg::vec3(sun.xyz), std::clamp(daylight, 0.f, 1.f));
@@ -1159,7 +1180,7 @@ namespace MWRender
         }
         if (mReflection)
         {
-            Target reflection(window, config.mReflection, config.mReflection, format);
+            Target reflection(window, config.mReflectionExtent, config.mReflectionExtent, format);
             auto group = vsg::Group::create();
             group->addChild(exterior->sky());
             group->addChild(exterior->terrain());

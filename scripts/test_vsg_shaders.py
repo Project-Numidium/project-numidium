@@ -398,6 +398,26 @@ def check_transparency(profile):
             raise SystemExit(f"Excessive {name} on transparent geometry. See {profile}")
 
 
+def check_water_edge(profile):
+    # WaterEdge frames a dark reflected wall above a strip of reflected sky.
+    # The wall should reach the left edge with and without waves or blur.
+    for name, frame in (("Enhanced", 85), ("no blur", 205), ("no waves", 305)):
+        width, height, rgb = read_frame(next(profile.rglob(f"vsg-ui-{frame}.bmp")))
+
+        def strip(left, top, bottom):
+            return statistics.mean(c for x in range(left, left + max(1, width // 240))
+                                   for y in range(round(top * height), round(bottom * height)) for c in rgb(x, y))
+
+        edge = strip(0, .585, .748)
+        wall = strip(width // 40, .585, .748)
+        sky = strip(width // 40, .843, .907)
+        print("WaterEdge", name, "edge, wall and sky", round(edge, 2), round(wall, 2), round(sky, 2))
+        if sky - wall < 12:
+            raise SystemExit(f"Expected the reflected wall and sky in WaterEdge. Check the save and FOV in {profile}")
+        if abs(edge - wall) > 8:
+            raise SystemExit(f"Water reflection discontinuity at the left edge with {name}. See {profile}")
+
+
 def check_lanterns(profile):
     # Regions relative to the centre and height of the Lanterns save's 1920x1009 view.
     def red_channel(frame):
@@ -547,15 +567,19 @@ def run(args, folder, oblivion):
         command.append("--skip-menu")
     if args.benchmark:
         return benchmark(command, profile, env, entry, source, args.enhanced)
-    isolate = args.lanterns or args.transparency
+    isolate = args.lanterns or args.transparency or args.water_edge
     if args.capture or args.stability or args.materials or isolate:
         driver = STABILITY if args.stability else CAPTURE
         if args.materials:
             add_material_fixture(profile)
             driver = MATERIALS
         if isolate:
-            first, second = (("ReflectionProbe", "Reflections") if args.transparency
-                             else ("IndirectLight", "ContactShadows"))
+            if args.water_edge:
+                first, second = "ReflectionBlur", "WaveStrength"
+            elif args.transparency:
+                first, second = "ReflectionProbe", "Reflections"
+            else:
+                first, second = "IndirectLight", "ContactShadows"
             driver = ISOLATE.replace("FIRST_SETTING", first).replace("SECOND_SETTING", second)
         if args.stability or args.materials or isolate:
             with (scripts / "world_ui.v2.lua").open("a", encoding="utf8") as output:
@@ -597,6 +621,8 @@ def run(args, folder, oblivion):
         if isolate:
             if "NFX_PAUSED" not in text.partition("VSG captured UI frame 85")[0]:
                 raise SystemExit(f"Scene did not pause before the first capture. See {log}")
+            if args.water_edge:
+                return check_water_edge(profile)
             return check_transparency(profile) if args.transparency else check_lanterns(profile)
         if args.animated_water and not oblivion:
             reflections = re.findall(r"VSG effects: water=1 reflection=(\d+)", text)
@@ -669,17 +695,22 @@ if __name__ == "__main__":
     mode.add_argument("--transparency", action="store_true",
                       help="Check reflections with --snapshot InteriorLeaves or InteriorTapestry")
     mode.add_argument("--lanterns", action="store_true", help="Check bounce and contact shadows in the Lanterns save")
+    mode.add_argument("--water-edge", action="store_true", help="Check planar reflections in the WaterEdge save")
     mode.add_argument("--materials", action="store_true", help="Check parallax and rain in a Balmora street save")
     mode.add_argument("--capture", action="store_true", help="Capture Default, Enhanced and restored Default")
     parser.add_argument("--animated-water", action="store_true",
                         help="Start with simple water to verify Enhanced reflections and Default restoration")
     parser.add_argument("--profile", type=Path)
     parser.add_argument("--world", type=uuid.UUID)
-    parser.add_argument("--snapshot", help="Save name (defaults to FPSTest, or Lanterns with --lanterns)")
+    parser.add_argument("--snapshot", help="Save name (defaults to FPSTest, Lanterns or WaterEdge depending on mode)")
     parser.add_argument("--oblivion", type=Path, help="Oblivion Data directory")
     options = parser.parse_args()
     if options.transparency and (options.oblivion or not options.snapshot):
         parser.error("--transparency requires a Morrowind --snapshot of leaves or tapestry")
+    if options.water_edge and options.oblivion:
+        parser.error("--water-edge requires a Morrowind snapshot only")
+    if options.water_edge and options.snapshot is None:
+        options.snapshot = "WaterEdge"
     if options.snapshot is None:
         options.snapshot = "Lanterns" if options.lanterns else "FPSTest"
     if bool(options.profile) != bool(options.world) or not (options.world or options.oblivion):

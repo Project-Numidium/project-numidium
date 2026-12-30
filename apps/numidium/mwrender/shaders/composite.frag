@@ -106,29 +106,28 @@ vec3 water(vec3 camera, vec3 ray, float t, float depth, vec3 below)
     vec3 n = normalize((sum+ripple)*vec3(-bump,-bump,1));
     bool submerged = env.water.z > .5;
     float fresnel = clamp(fresnel_dielectric(dir,n,submerged ? 1/1.333 : 1.333),0,1);
-    vec2 distortion = n.xy*vec2(.1,-.1)*(1-.55*distant);
-    vec3 reflected = mix(sceneColor(scene.fog.rgb),sceneColor(env.sky.rgb),clamp(reflect(dir,n).z*2,0,1));
+    vec2 distortion = vec2(n.x,-n.y)*fx.jitter.z*(1-.55*distant);
+    vec3 reflected;
     if (fx.enabled.y>0)
     {
-        vec2 edge = min(uv,1-uv);
+        // The mirror camera covers the entire distorted footprint, including
+        // blur taps beyond the screen edges. Its horizontal axis is reversed.
         float rough = mix(fx.optics.z,.8,distant*.65);
-        vec2 coord = uv - fx.jitter.xy + distortion*mix(1,smoothstep(0,.08,min(edge.x,edge.y)),rough);
-        coord.x = 1-coord.x;
-        vec3 mirror = readTarget(textureLod(mirrorColor,coord,0).rgb);
+        vec2 coord = .5 + (uv - fx.jitter.xy + distortion - .5)*vec2(-1,1)*fx.enabled.y;
+        reflected = readTarget(textureLod(mirrorColor,coord,0).rgb);
         if (rough > 0)
         {
             // Average a small footprint in reflection texels, wider at grazing
-            // angles. Fade to the weather sky outside the valid mirror region.
+            // angles.
             vec2 d = (1+3*rough)*(1-.5*abs(dir.z))/textureSize(mirrorColor,0);
             vec3 blur = textureLod(mirrorColor,coord+d,0).rgb + textureLod(mirrorColor,coord-d,0).rgb
                 +textureLod(mirrorColor,coord+vec2(d.x,-d.y),0).rgb
                 +textureLod(mirrorColor,coord-vec2(d.x,-d.y),0).rgb;
-            mirror = mix(mirror,readTarget(blur*.25),rough);
-            vec2 margin = min(coord,1-coord);
-            mirror = mix(reflected,mirror,smoothstep(0,.018,min(margin.x,margin.y)));
+            reflected = mix(reflected,readTarget(blur*.25),rough);
         }
-        reflected = mirror;
     }
+    else
+        reflected = mix(sceneColor(scene.fog.rgb),sceneColor(env.sky.rgb),clamp(reflect(dir,n).z*2,0,1));
     reflected = reflected*fog.scale+fog.offset;
 
     // Geometry behind the surface already has distance and water-depth fog.

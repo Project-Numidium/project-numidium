@@ -23,7 +23,7 @@ namespace MWRender
         struct Configuration
         {
             unsigned mWidth = 0, mHeight = 0;
-            unsigned mReflection = 0, mShadow = 0;
+            unsigned mReflection = 0, mReflectionExtent = 0, mShadow = 0;
             unsigned mCascades = 0, mSkyWidth = 0, mSkyHeight = 0;
             float mBias = 0, mSlope = 0;
             bool mCullFront = false;
