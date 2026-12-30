@@ -42,6 +42,7 @@ Architectural Changes from OpenMW
 There are many to list, but here are some of the major ones:
 - Moved to SDL3 from SDL2
 - Migrated to Jolt from Bullet
+- Moved to Vulkan/VSG - OSG and OpenGL removed
 - LuaJIT and Sol to Luau
   - Migration from OpenMW's script contexts in favor of Server/Client contexts only
 - Project Numidium engine refactored to be Server/Client-aware engine architecture
@@ -51,7 +52,6 @@ There are many to list, but here are some of the major ones:
   - Luau v2 API in place and OOP focused with improved synchronization locations and entry points for same-frame UI/input updates
   - Game code refactored to be namespaces to specific games (when needed, for mechanics or UI components) or game agnostic
 - Multiplayer natively supported for all games (Morrowind, Oblivion, Fallout, etc.) via Steam's GameNetworkSockets
-- (TODO) Delete OpenGL forever. Move to Vulkan only
 
 Current Status
 --------------
