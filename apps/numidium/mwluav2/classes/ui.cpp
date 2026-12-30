@@ -1,3 +1,4 @@
+#include "services/playercontrolservice.hpp"
 #include "ui.hpp"
 
 #include "services/saveservice.hpp"
@@ -561,6 +562,8 @@ namespace LuaV2
     void UiRuntime::dispatchInput(lua_State* lua, bool loadingOnly)
     {
         auto events = mUserInput->takeEvents();
+        if (mActions && (loadingOnly || mUiService->modalRoot()))
+            mActions->releaseActions();
         if (events.empty())
             return;
         auto screens = mScreens;
@@ -569,6 +572,30 @@ namespace LuaV2
         {
             const auto previous = mUserInput->preferredInput();
             const auto changed = mUserInput->apply(event);
+            if (mActions && !mActions->mProfile.empty() && !loadingOnly)
+            {
+                const auto& raw = event.mRaw;
+                if (event.mConsumed || mUiService->modalRoot() || event.mSignal == InputSignal::FocusLost
+                    || event.mSignal == InputSignal::GamepadDisconnected)
+                    mActions->releaseActions();
+                else if (raw.type == SDL_EVENT_KEY_DOWN || raw.type == SDL_EVENT_KEY_UP)
+                {
+                    if (!raw.key.repeat)
+                        mActions->observeAction(std::string("Key:") + SDL_GetScancodeName(raw.key.scancode), raw.key.down);
+                }
+                else if (raw.type == SDL_EVENT_MOUSE_BUTTON_DOWN || raw.type == SDL_EVENT_MOUSE_BUTTON_UP)
+                    mActions->observeAction("Mouse:" + std::to_string(raw.button.button), raw.button.down);
+                else if (raw.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || raw.type == SDL_EVENT_GAMEPAD_BUTTON_UP)
+                {
+                    if (const auto* name = SDL_GetGamepadStringForButton(static_cast<SDL_GamepadButton>(raw.gbutton.button)))
+                        mActions->observeAction(std::string("Button:") + name, raw.gbutton.down);
+                }
+                else if (raw.type == SDL_EVENT_GAMEPAD_AXIS_MOTION)
+                {
+                    if (const auto* name = SDL_GetGamepadStringForAxis(static_cast<SDL_GamepadAxis>(raw.gaxis.axis)))
+                        mActions->observeAction(std::string("Axis:") + name, controllerAxisValue(raw.gaxis) > .5);
+                }
+            }
             // Reserved, non-repeating application shortcuts remain available during
             // a modal capture. Ordinary input stays confined to the focused scope.
             if (event.isReservedPress())

@@ -430,7 +430,7 @@ namespace LuaV2
             throw std::runtime_error("No interior presenter available");
         view.mScene = std::make_unique<MWRender::InteriorScene>(
             *presenter, resources, content, interior, view.mPresentation.mNormalMapPattern);
-        const auto policy = sessionRules(view.mReplica->mRecords)->mActorModels;
+        const auto& policy = sessionRules(view.mReplica->mRecords)->mActorModels;
         if (!policy.empty())
             client.runtime().withState([&](lua_State* lua) {
                 view.mActors
@@ -475,7 +475,17 @@ namespace LuaV2
         const bool gameplay = !MWBase::Environment::get().getWindowManager()->isGuiMode();
         state.mEnabled = gameplay && !disabled("PlayerControlsDisabled");
         state.mCameraEnabled = gameplay && !disabled("PlayerLookingDisabled");
+        state.mStance = view.mMovement.mStance == Stance::Weapon ? "Weapon"
+            : view.mMovement.mStance == Stance::Spell ? "Spell" : "Nothing";
+        state.mInStance = view.mMovement.mStance != Stance::Relaxed;
         auto input = client.controls().sample(state, presses, client.ui().mWorldInput.get()).value_or(Movement{});
+        if (const auto& actions = client.controls().actions())
+        {
+            input.mStance = actions->mStance.empty() ? view.mMovement.mStance
+                : actions->mStance == "Weapon" ? Stance::Weapon
+                : actions->mStance == "Spell" ? Stance::Spell : Stance::Relaxed;
+            input.mBlocking = actions->mBlocking;
+        }
         if (const auto scripted = session.takeMovementRequest())
             view.mScripted = scripted;
         if (!state.mEnabled)

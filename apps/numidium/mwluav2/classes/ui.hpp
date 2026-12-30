@@ -32,6 +32,7 @@ namespace LuaV2
     class CursorService;
     class LoadingService;
 
+    class PlayerControlService;
     class UiRuntime
     {
     public:
@@ -52,6 +53,7 @@ namespace LuaV2
         bool pauseRequested() const;
         void endWorld();
         std::filesystem::path mStartupScript;
+        PlayerControlService* mActions = nullptr;
         std::filesystem::path mUserData;
         bool mMultiplayer = false;
         std::unique_ptr<RuntimeSignal> mWorldInput;

@@ -65,6 +65,9 @@ namespace LuaV2
             throw std::runtime_error("RequestActions is available once per input step");
         luaL_checktype(lua, 2, LUA_TTABLE);
         ControlActions actions;
+        lua_rawgetfield(lua, 2, "Blocking");
+        if (!lua_isnil(lua, -1))
+            actions.mBlocking = checkBoolean(lua, -1);
         lua_rawgetfield(lua, 2, "Use");
         actions.mUse = checkBoolean(lua, -1);
         lua_rawgetfield(lua, 2, "UsePressed");
@@ -180,6 +183,26 @@ namespace LuaV2
         return mState && mState->mAlternateHeld.contains(name);
     }
 
+    void PlayerControlService::observeAction(std::string_view token, bool down)
+    {
+        for (auto& [id, action] : mProfile)
+        {
+            for (auto* binding : { &action.mKeyboard, &action.mController })
+            {
+                if (binding->mValue != token)
+                    continue;
+                action.mPressed |= down && !action.held();
+                binding->mHeld = down;
+            }
+        }
+    }
+
+    void PlayerControlService::releaseActions()
+    {
+        for (auto& [id, action] : mProfile)
+            action.mPressed = action.mKeyboard.mHeld = action.mController.mHeld = false;
+    }
+
     bool PlayerControlService::alternatePressed(std::string_view name) const
     {
         return mState && mState->mAlternatePressed.contains(name);
@@ -276,6 +299,8 @@ namespace LuaV2
         mState = nullptr;
         mSampling = false;
         mPresses = {};
+        for (auto& [id, action] : mProfile)
+            action.mPressed = false;
         return mRequest;
     }
 }

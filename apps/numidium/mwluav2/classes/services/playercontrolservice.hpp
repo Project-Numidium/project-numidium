@@ -4,6 +4,8 @@
 #include <components/luav2/movement.hpp>
 #include <components/luav2/signal.hpp>
 
+#include <filesystem>
+#include <map>
 #include <optional>
 #include <span>
 #include <set>
@@ -37,6 +39,7 @@ namespace LuaV2
     {
         std::string mStance;
         std::string mWindow;
+        bool mBlocking = false;
         bool mUse = false;
         bool mUsePressed = false;
         std::string mAttackType;
@@ -92,6 +95,22 @@ namespace LuaV2
         bool wasPressed(int id) const;
         bool alternateHeld(std::string_view name) const;
         bool alternatePressed(std::string_view name) const;
+        struct Action
+        {
+            struct Binding
+            {
+                std::string mDefault;
+                std::string mValue;
+                bool mHeld = false;
+            };
+            Binding mKeyboard, mController;
+            bool mPressed = false;
+            bool held() const { return mKeyboard.mHeld || mController.mHeld; }
+        };
+        std::map<std::string, Action, std::less<>> mProfile;
+        std::filesystem::path mBindingFile;
+        void observeAction(std::string_view token, bool down);
+        void releaseActions();
         const auto& actions() const { return mActions; }
 
     private:

@@ -17,18 +17,29 @@ EVENTS = """
 local elapsed = 0
 local previous = -1
 local toggle = false
-local function signal()
-    return {Connect = function(self, callback) self.Fire = callback end}
-end
-local events = {PointerDown = signal(), PointerUp = signal(), FocusLost = signal()}
+local phase = 0
+local changed = false
 local Actions = {
+    RegisterAction = function(_, id, key, button)
+        local input = Services.InputActionService
+        input:RegisterAction(id, key, button)
+        assert(input:GetActionBinding(id, 'Controller') == button)
+        input:SetActionBinding(id, 'KeyboardMouse', 'Key:F10')
+        assert(input:GetActionBinding(id, 'KeyboardMouse') == 'Key:F10')
+        input:SetActionBinding(id, 'KeyboardMouse', nil)
+        assert(input:GetActionBinding(id, 'KeyboardMouse') == key)
+    end,
     GetValue = function() return 0 end,
-    IsPressed = function() return false end,
-    WasPressed = function(_, action) return action == 'ToggleWeapon' and toggle end,
+    IsPressed = function(_, action) return action == 'Oblivion.Block' and (phase == 2 or phase == 6) end,
+    WasPressed = function(_, action)
+        if action == 'Oblivion.View' then return changed and (phase == 4 or phase == 7) end
+        return action == 'Oblivion.Ready' and toggle
+    end,
 }
 local function step(dt)
     elapsed += dt
-    local phase = math.floor(elapsed / 1.1)
+    phase = math.floor(elapsed / 1.1)
+    changed = previous ~= phase
     toggle = false
     if phase == previous then
         return
@@ -36,14 +47,6 @@ local function step(dt)
     print('POSE_STEP', phase)
     previous = phase
     toggle = phase == 1 or phase == 4 or phase == 5
-    if phase == 4 or phase == 7 then
-        events.PointerDown.Fire({ButtonName = 'Middle'})
-    end
-    if phase == 2 or phase == 6 then
-        events.PointerDown.Fire({ButtonName = 'Right'})
-    elseif phase == 3 or phase == 7 then
-        events.PointerUp.Fire({ButtonName = 'Right'})
-    end
 end
 """
 
@@ -51,11 +54,14 @@ end
 def check(binary, data, profile):
     prepare(binary, data, profile, skip_menu=True, travel=True)
     finish_creation(profile)
+    bindings = profile / "userdata/action-bindings.txt"
+    bindings.parent.mkdir(exist_ok=True)
+    sentinel = '"OtherGame.Action" "Key:H" "Button:east"'
+    bindings.write_text(sentinel + "\n", encoding="utf-8")
     controls = profile / "resources/vfs/scripts/numidium-v2/oblivion/player_controls.lua"
     script = controls.read_text(encoding="utf-8")
     script = script.replace("local Actions = Services.InputActionService", EVENTS)
-    script = script.replace("local input = Services.UserInputService", "local input = events")
-    script = script.replace("    if self.ToggleView or", "    step(state.DeltaTime)\n    if self.ToggleView or")
+    script = script.replace("    local ready =", "    step(state.DeltaTime)\n    local ready =")
     controls.write_text(script, encoding="utf-8")
 
     frames = ",".join(str(i) for i in range(10, 1250, 10))
@@ -66,6 +72,9 @@ def check(binary, data, profile):
         result = subprocess.run([binary, "--replace=config", "--config", profile, "--skip-menu"],
                                 env=env, cwd=profile, stdout=output, stderr=subprocess.STDOUT, timeout=90)
     text = log.read_text(encoding="utf-8", errors="replace")
+    saved = bindings.read_text(encoding="utf-8")
+    if sentinel not in saved or '"Oblivion.Ready" "Key:F" "Button:west"' not in saved:
+        raise SystemExit(f"Failed to persist independent game bindings. See {log}")
     sections = re.split(r"POSE_STEP\s+\d+", text)[1:]
     if result.returncode or len(sections) < 7 or " E] " in text or "Missing actor attachment" in text:
         raise SystemExit(f"Failed to run stance sequence. See {log}")
@@ -74,7 +83,7 @@ def check(binary, data, profile):
         captures = re.findall(r"VSG captured UI frame (\d+)", section)
         if not captures:
             raise SystemExit(f"Missing pose capture. See {log}")
-        frame = captures[len(captures) // 2]
+        frame = captures[3 * len(captures) // 4]
         w, h, rgb = read_frame(profile / "userdata/screenshots" / f"vsg-ui-{frame}.bmp")
         return [rgb(x, y) for y in range(h // 2, h, 3) for x in range(w // 5, 4 * w // 5, 3)]
 

@@ -207,6 +207,8 @@ namespace LuaV2
         bool skipMenu)
     {
         mUi.mUserData = userData;
+        mControls.mBindingFile = userData / "action-bindings.txt";
+        mUi.mActions = &mControls;
         mNetwork.initialize(files, mScripts->mContentNames, userData, mRuntime, mVfs, mRaycast);
         mLoading = std::make_unique<LoadingService>(mRuntime, mUi, skipMenu);
         mLoadingScreen = &screen;

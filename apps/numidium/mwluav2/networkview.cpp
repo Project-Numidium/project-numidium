@@ -1052,6 +1052,7 @@ namespace LuaV2
         state.mCurrentSpeed = mPrediction ? mPrediction->speed() : mLocalSpeed;
 
         state.mFightingEnabled = !disabled("PlayerFightingDisabled");
+        state.mThirdPerson = world.getCamera()->controller().mPrimary == MWRender::Camera::Mode::ThirdPerson;
         state.mStance = mStance;
         state.mInStance = mStance != "Nothing";
         auto input = client.controls().sample(state, presses, client.ui().mWorldInput.get()).value_or(Movement{});

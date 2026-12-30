@@ -8,6 +8,8 @@
 #include <MyGUI_LanguageManager.h>
 #include <algorithm>
 #include <utility>
+#include <fstream>
+#include <iomanip>
 
 namespace LuaV2
 {
@@ -17,6 +19,9 @@ namespace LuaV2
     namespace
     {
         void cacheBindings(BindingContext& context);
+        int registerAction(lua_State*);
+        int setActionBinding(lua_State*);
+        int getActionBinding(lua_State*);
         int isPressed(lua_State* lua);
         int wasPressed(lua_State* lua);
         int getValue(lua_State* lua);
@@ -33,7 +38,8 @@ namespace LuaV2
         lua_newtable(lua);
         lua_pushlightuserdata(lua, &controls);
         setFunction<isPressed>(lua, "IsPressed", 1);
-        setFunction<getValue>(lua, "GetValue");
+        lua_pushlightuserdata(lua, &controls);
+        setFunction<getValue>(lua, "GetValue", 1);
         lua_pushlightuserdata(lua, &controls);
         setFunction<wasPressed>(lua, "WasPressed", 1);
         setFunction<getBindableActions>(lua, "GetBindableActions");
@@ -45,6 +51,12 @@ namespace LuaV2
         lua_setfield(lua, -2, "BindingChanged");
         if (context.mApplication)
         {
+            lua_pushlightuserdata(lua, &controls);
+            setFunction<registerAction>(lua, "RegisterAction", 1);
+            lua_pushlightuserdata(lua, &controls);
+            setFunction<setActionBinding>(lua, "SetActionBinding", 1);
+            lua_pushlightuserdata(lua, &controls);
+            setFunction<getActionBinding>(lua, "GetActionBinding", 1);
             pushUserdata(lua, screenType, screen);
             setFunction<beginRebind>(lua, "BeginRebind", 1);
             setFunction<resetBindings>(lua, "ResetBindings");
@@ -113,6 +125,100 @@ namespace LuaV2
             return names;
         }();
 
+        PlayerControlService& profile(lua_State* lua)
+        {
+            return *static_cast<PlayerControlService*>(lua_touserdata(lua, lua_upvalueindex(1)));
+        }
+
+        bool readBindingSet(lua_State* lua, int index);
+
+        bool validToken(std::string_view token, bool keyboard)
+        {
+            return token.size() <= 80 && token.find_first_of("\r\n") == token.npos
+                && (token.empty() || (keyboard ? token.starts_with("Key:") || token.starts_with("Mouse:")
+                                               : token.starts_with("Button:") || token.starts_with("Axis:")));
+        }
+
+        using Overrides = std::map<std::string, std::pair<std::string, std::string>>;
+
+        Overrides readOverrides(const std::filesystem::path& path)
+        {
+            Overrides result;
+            std::ifstream input(path);
+            std::string name, key, pad;
+            while (input >> std::quoted(name) >> std::quoted(key) >> std::quoted(pad))
+                if (validToken(key, true) && validToken(pad, false))
+                    result[name] = { key, pad };
+            return result;
+        }
+
+        int registerAction(lua_State* lua)
+        {
+            auto& service = profile(lua);
+            const std::string id(checkString(lua, 2));
+            if (id.empty() || id.size() > 80 || id.find_first_of("\r\n") != id.npos
+                || service.mProfile.size() >= 128 || service.mProfile.contains(id))
+                throw std::invalid_argument("Invalid or duplicate profile action");
+            const std::string key(checkString(lua, 3)), pad(checkString(lua, 4));
+            if (!validToken(key, true) || !validToken(pad, false))
+                throw std::invalid_argument("Invalid default input token");
+            PlayerControlService::Action action{ { key, key }, { pad, pad } };
+            const auto overrides = readOverrides(service.mBindingFile);
+            if (const auto it = overrides.find(id); it != overrides.end())
+            {
+                action.mKeyboard.mValue = it->second.first;
+                action.mController.mValue = it->second.second;
+            }
+            service.mProfile.emplace(id, std::move(action));
+            return 0;
+        }
+
+        auto& binding(lua_State* lua)
+        {
+            auto& action = profile(lua).mProfile.at(std::string(checkString(lua, 2)));
+            return readBindingSet(lua, 3) ? action.mKeyboard : action.mController;
+        }
+
+        int getActionBinding(lua_State* lua)
+        {
+            pushString(lua, binding(lua).mValue);
+            return 1;
+        }
+
+        int setActionBinding(lua_State* lua)
+        {
+            auto& service = profile(lua);
+            auto updated = service.mProfile;
+            const bool keyboard = readBindingSet(lua, 3);
+            auto& action = updated.at(std::string(checkString(lua, 2)));
+            auto& target = keyboard ? action.mKeyboard : action.mController;
+            std::string token = lua_isnoneornil(lua, 4) ? target.mDefault : std::string(checkString(lua, 4));
+            if (!validToken(token, keyboard))
+                throw std::invalid_argument("Invalid input token");
+            for (auto& [id, entry] : updated)
+            {
+                auto& other = keyboard ? entry.mKeyboard : entry.mController;
+                if (&other != &target && !token.empty() && other.mValue == token)
+                    other.mValue = target.mValue;
+            }
+            target.mValue = std::move(token);
+            auto overrides = readOverrides(service.mBindingFile);
+            for (const auto& [id, entry] : updated)
+                overrides[id] = { entry.mKeyboard.mValue, entry.mController.mValue };
+            auto temporary = service.mBindingFile;
+            temporary += ".tmp";
+            std::ofstream out(temporary);
+            for (const auto& [id, pair] : overrides)
+                out << std::quoted(id) << ' ' << std::quoted(pair.first) << ' ' << std::quoted(pair.second) << '\n';
+            out.close();
+            if (!out)
+                throw std::runtime_error("Unable to save action bindings");
+            std::filesystem::rename(temporary, service.mBindingFile);
+            service.mProfile.swap(updated);
+            service.releaseActions();
+            return 0;
+        }
+
         int readAction(lua_State* lua)
         {
             const auto id = checkString(lua, 2);
@@ -124,6 +230,12 @@ namespace LuaV2
 
         int isPressed(lua_State* lua)
         {
+            const auto& registered = profile(lua).mProfile;
+            if (auto it = registered.find(checkString(lua, 2)); it != registered.end())
+            {
+                lua_pushboolean(lua, it->second.held());
+                return 1;
+            }
             const auto& controls = *static_cast<PlayerControlService*>(lua_touserdata(lua, lua_upvalueindex(1)));
             const auto id = readAction(lua);
             lua_pushboolean(lua, MWBase::Environment::get().getInputManager()->actionIsActive(id)
@@ -133,6 +245,12 @@ namespace LuaV2
 
         int wasPressed(lua_State* lua)
         {
+            const auto& registered = profile(lua).mProfile;
+            if (auto it = registered.find(checkString(lua, 2)); it != registered.end())
+            {
+                lua_pushboolean(lua, it->second.mPressed);
+                return 1;
+            }
             const auto& controls = *static_cast<PlayerControlService*>(lua_touserdata(lua, lua_upvalueindex(1)));
             const auto id = readAction(lua);
             lua_pushboolean(lua, controls.wasPressed(id) || controls.alternatePressed(actionNames[id]));
@@ -141,6 +259,12 @@ namespace LuaV2
 
         int getValue(lua_State* lua)
         {
+            const auto& registered = profile(lua).mProfile;
+            if (auto it = registered.find(checkString(lua, 2)); it != registered.end())
+            {
+                lua_pushnumber(lua, it->second.held());
+                return 1;
+            }
             const int id = readAction(lua);
             const auto value = MWBase::Environment::get().getInputManager()->getActionValue(id);
             const bool axis = id == MWInput::A_MoveForwardBackward || id == MWInput::A_MoveLeftRight

@@ -150,6 +150,7 @@ function PauseMenu:Open()
 end
 
 function PauseMenu:Close()
+    self.Binding = nil
     if self.Capture then
         if self.Modal then
             self.Modal:Close(false)
@@ -168,6 +169,50 @@ function PauseMenu:ShowQuit()
         {Text = Localize('ReturnToTitle'), Select = function() self:Confirm(false) end},
         {Text = Localize('ExitGame'), Select = function() self:Confirm(true) end},
     })
+end
+
+function PauseMenu:ShowBindings(set)
+    local actions = Services.InputActionService
+    local rows = {}
+
+    for _, name in {'Ready', 'Block', 'View'} do
+        local id = 'Oblivion.' .. name
+        local binding = actions:GetActionBinding(id, set)
+
+        table.insert(rows, {
+            Text = Localize('Bind' .. name) .. '  ' .. binding,
+            Select = function()
+                self.Binding = {Id = id, Set = set}
+                self.Menu:Show(Localize('BindPrompt'), {}, function()
+                    self.Binding = nil
+                    self:ShowBindings(set)
+                end)
+            end,
+        })
+    end
+
+    table.insert(rows, {
+        Text = Localize('BindReset'),
+        Select = function()
+            for _, name in {'Ready', 'Block', 'View'} do
+                actions:SetActionBinding('Oblivion.' .. name, set, nil)
+            end
+            self:ShowBindings(set)
+        end,
+    })
+    self.Menu:Show(Localize('Bind' .. set), rows, function() self:ShowOptions() end)
+end
+
+function PauseMenu:Bind(set, token)
+    local binding = self.Binding
+    if not binding or binding.Set ~= set then
+        return
+    end
+
+    self.Binding = nil
+    Services.InputActionService:SetActionBinding(binding.Id, set, token)
+    self.Menu:Close()
+    self:ShowBindings(set)
 end
 
 function PauseMenu:ShowOptions()
@@ -194,6 +239,9 @@ function PauseMenu:ShowOptions()
                 self:ShowOptions()
             end,
         })
+    end
+    for _, set in {'KeyboardMouse', 'Controller'} do
+        table.insert(rows, {Text = Localize('Bind' .. set), Select = function() self:ShowBindings(set) end})
     end
     self.Menu:Show(Localize('Options'), rows, nil, nil,
         string.format('%s  %.2f', Localize('PauseSensitivity'), input.CameraSensitivity), Localize('PauseReturn'))
@@ -262,8 +310,31 @@ function PauseMenu:Mount()
     end)
     Run.Stopping:Connect(function() self:Close() end)
     Run.PreRender:Connect(function() self:Resize() end)
-    Services.UserInputService.KeyDown:Connect(function(event) self:OnInput(event.ScanCodeName) end)
-    Services.UserInputService.GamepadButtonDown:Connect(function(event) self:OnInput(event.ButtonName) end)
+    local input = Services.UserInputService
+    input.KeyDown:Connect(function(event)
+        if self.Binding and event.ScanCodeName ~= 'Escape' then
+            self:Bind('KeyboardMouse', 'Key:' .. event.ScanCodeName)
+        else
+            self:OnInput(event.ScanCodeName)
+        end
+    end)
+    input.PointerDown:Connect(function(event)
+        if self.Binding then
+            self:Bind('KeyboardMouse', 'Mouse:' .. tostring(event.Button))
+        end
+    end)
+    input.GamepadButtonDown:Connect(function(event)
+        if self.Binding and event.ButtonName ~= 'start' then
+            self:Bind('Controller', 'Button:' .. event.ButtonName)
+        else
+            self:OnInput(event.ButtonName)
+        end
+    end)
+    input.GamepadAxisChanged:Connect(function(event)
+        if self.Binding and event.Value > 0.7 then
+            self:Bind('Controller', 'Axis:' .. event.AxisName)
+        end
+    end)
 end
 
 return table.freeze(PauseMenu)
