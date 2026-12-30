@@ -109,6 +109,12 @@ function WeatherLighting.Sample(state, progress, hour, result)
     end
 
     result.VolumetricFog *= 1 + 0.45 * dawn + 0.14 * dusk
+    -- The same air that obscures the horizon also catches local light.
+    local humidity = result.VolumetricFog
+    result.LocalScattering = math.clamp((0.68 + 0.54 * darkness) * humidity, 0.35, 2.2)
+    result.GroundMist = math.clamp((0.45 + dawn + 0.7 * darkness) * humidity, 0.25, 3)
+    result.RiverMist = math.clamp((0.6 + dawn + 0.55 * dusk + 1.65 * darkness) * humidity, 0.25, 3)
+    result.UnderwaterShafts = math.max(0.25, sky)
     result.SunShafts *= 1 + 0.94 * twilight
     result.SunGlare *= 1 + 0.65 * twilight
     result.SunScattering *= 1 + 0.43 * twilight

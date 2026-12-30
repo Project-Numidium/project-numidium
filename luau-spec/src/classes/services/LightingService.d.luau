@@ -1,3 +1,15 @@
+--- World-space capsule of illuminated fog. Equal endpoints create a sphere.
+export type LightVolume = {
+    Start: Vector3,
+    Finish: Vector3,
+    --- Radius in world units, 1 to 65536.
+    Radius: number,
+    --- Linear RGB components in [0, 1].
+    Color: Vector3,
+    --- Local extinction and in-scattering weight in [0, 1].
+    Density: number,
+}
+
 export type LightingProfile = {
     --- Strength of the environment’s low sun colors.
     Twilight: number?,
@@ -99,7 +111,25 @@ export type LightingProfile = {
     CloudDensity: number?,
     --- Base height in world units, 2000 to 64000. Defaults to 12000.
     CloudAltitude: number?,
-    --- Integer resolution and sampling tier, 0 (off) to 3.
+    --- Point light scattering, 0 to 1. Defaults to 0.
+    LocalScattering: number?,
+    --- Depth-based occlusion of local light and moon shafts, 0 to 1. Defaults to 0.
+    VolumeShadows: number?,
+    --- Forward scattering bias, 0 to 1. Defaults to 0.
+    Anisotropy: number?,
+    --- Interior dust density, 0 to 1. Defaults to 0.
+    InteriorScattering: number?,
+    --- Low lying mist near visible surfaces, 0 to 1. Defaults to 0.
+    GroundMist: number?,
+    --- Mist above the water plane, 0 to 1. Defaults to 0.
+    RiverMist: number?,
+    --- Scattering from visible moons, 0 to 1. Defaults to 0.
+    MoonShafts: number?,
+    --- Sun shafts below the water surface, 0 to 1. Defaults to 0.
+    UnderwaterShafts: number?,
+    --- Intensity of mod-supplied light volumes, 0 to 1. Defaults to 0.
+    LightVolumes: number?,
+    --- Shared volume tier from 0 (off) to 4 (Ultra).
     VolumeQuality: number?,
     --- Integer resolution and sampling tier, 0 (off) to 3.
     CloudQuality: number?,
@@ -133,6 +163,10 @@ export type LightingProfile = {
 
 --- Optional multipliers from 0.25 to 4, except Temperature (offset), moisture and the weights below.
 export type LightingEnvironment = {
+    LocalScattering: number?,
+    GroundMist: number?,
+    RiverMist: number?,
+    UnderwaterShafts: number?,
     --- Outdoor weights from 0 to 1. Omitted weights are zero. Applied through EnvironmentBlend.
     Twilight: number?,
     TwilightWarmth: number?,
@@ -162,6 +196,8 @@ export type LightingEnvironment = {
 }
 
 export type LightingService = {
+    --- CLIENT. Replace up to eight local volumes, or clear with nil. Independent of profile edits.
+    SetLightVolumes: (self: LightingService, volumes: {LightVolume}?) -> (),
     --- CLIENT. Set lowercase literal substrings of normalized foliage texture paths before loading a world.
     SetFoliagePatterns: (self: LightingService, patterns: {string}) -> (),
     --- CLIENT. Replace local environmental modifiers. Pass nil to clear them.

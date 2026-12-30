@@ -438,6 +438,7 @@ vec3 depthNormal(vec2 center, vec2 size, vec3 eye)
 }
 
 #include "indirect.glsl"
+#include "lightvolumes.glsl"
 
 float nearbyShading(float depth)
 {
@@ -563,6 +564,8 @@ void main()
         else if (stage == 10) outColor = measureLight();
         else if (stage == 11) outColor = updateProbe();
         else if (stage == 12) outColor = traceLighting();
+        else if (stage == 15) outColor = scatterGrid();
+        else if (stage == 16) outColor = integrateScatter();
         else outColor = areaEmitter();
         return;
     }
@@ -626,6 +629,7 @@ void main()
         rgb *= nearbyShading(depth);
     }
     if (fx.volume.z > 0) rgb = applyVolume(rgb,depth);
+    if (fx.media.x > 0) rgb = applyScatter(rgb,depth);
     gl_FragDepth = depth;
     outColor = vec4(stage == 1 ? rgb : post(rgb,depth),1);
 }

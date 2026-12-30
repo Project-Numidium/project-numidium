@@ -38,6 +38,7 @@ namespace MWRender
             unsigned mTraceQuality = 0;
             unsigned mCloudSize = 0;
             unsigned mVolumeQuality = 0;
+            bool mScatter = false, mSunVolume = false;
             bool mSeparateDepth = false;
             std::vector<std::shared_ptr<const EffectProgram>> mPrograms;
             bool mPost = false;

@@ -78,6 +78,15 @@ namespace LuaV2
             field("CloudCoverage", p.mCloudCoverage);
             field("CloudDensity", p.mCloudDensity);
             field("CloudAltitude", p.mCloudAltitude);
+            field("LocalScattering", p.mLocalScattering);
+            field("VolumeShadows", p.mVolumeShadows);
+            field("Anisotropy", p.mAnisotropy);
+            field("InteriorScattering", p.mInteriorScattering);
+            field("GroundMist", p.mGroundMist);
+            field("RiverMist", p.mRiverMist);
+            field("MoonShafts", p.mMoonShafts);
+            field("UnderwaterShafts", p.mUnderwaterShafts);
+            field("LightVolumes", p.mLightVolumes);
             field("VolumeQuality", p.mVolumeQuality);
             field("CloudQuality", p.mCloudQuality);
             field("Wetness", p.mWetness);
@@ -135,6 +144,50 @@ namespace LuaV2
             return 0;
         }
 
+        int setLightVolumes(lua_State* lua)
+        {
+            std::array<Render::LightVolume, Render::LightingProfile::maxVolumes> volumes{};
+            unsigned count = 0;
+            if (!lua_isnoneornil(lua, 2))
+            {
+                luaL_checktype(lua, 2, LUA_TTABLE);
+                count = lua_objlen(lua, 2);
+                if (count > volumes.size())
+                    throw std::invalid_argument("Too many light volumes");
+            }
+            // Validate the entire replacement before changing the current scene.
+            for (unsigned i = 0; i < count; ++i)
+            {
+                lua_rawgeti(lua, 2, i + 1);
+                luaL_checktype(lua, -1, LUA_TTABLE);
+                const auto vector = [lua](const char* name, float low, float high) {
+                    lua_getfield(lua, -1, name);
+                    const glm::vec3 value(Math::read<Math::Vector3>(lua, -1));
+                    lua_pop(lua, 1);
+                    for (int axis = 0; axis < 3; ++axis)
+                        if (!(value[axis] >= low && value[axis] <= high))
+                            throw std::invalid_argument("Light volume vector outside its range");
+                    return value;
+                };
+                auto& volume = volumes[i];
+                volume.mStart = vector("Start", -1e8f, 1e8f);
+                volume.mEnd = vector("Finish", -1e8f, 1e8f);
+                volume.mColor = vector("Color", 0.f, 1.f);
+                lua_getfield(lua, -1, "Radius");
+                volume.mRadius = static_cast<float>(Math::number(lua, -1));
+                lua_pop(lua, 1);
+                lua_getfield(lua, -1, "Density");
+                volume.mDensity = static_cast<float>(Math::number(lua, -1));
+                lua_pop(lua, 2);
+                if (!(volume.mRadius >= 1 && volume.mRadius <= 65536 && volume.mDensity >= 0 && volume.mDensity <= 1))
+                    throw std::invalid_argument("Invalid light volume radius or density");
+            }
+            auto& target = *static_cast<Render::LightingProfile*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            target.mVolumes = volumes;
+            target.mVolumeCount = count;
+            return 0;
+        }
+
         int setLightingEnvironment(lua_State* lua)
         {
             Render::LightingEnvironment environment;
@@ -156,6 +209,10 @@ namespace LuaV2
                 environment.mBloomThreshold = scale("BloomThreshold");
                 environment.mSunGlare = scale("SunGlare");
                 environment.mVolumetricFog = scale("VolumetricFog");
+                environment.mLocalScattering = scale("LocalScattering");
+                environment.mGroundMist = scale("GroundMist");
+                environment.mRiverMist = scale("RiverMist");
+                environment.mUnderwaterShafts = scale("UnderwaterShafts");
                 environment.mSunShafts = scale("SunShafts");
                 environment.mCloudCoverage = scale("CloudCoverage");
                 environment.mCloudDensity = scale("CloudDensity");
@@ -194,6 +251,8 @@ namespace LuaV2
         setFunction<getLightingProfile<false>>(lua, "GetProfile", 1);
         lua_pushlightuserdata(lua, &profile);
         setFunction<getLightingProfile<true>>(lua, "GetResolvedProfile", 1);
+        lua_pushlightuserdata(lua, &profile);
+        setFunction<setLightVolumes>(lua, "SetLightVolumes", 1);
         lua_pushlightuserdata(lua, &profile);
         setFunction<setLightingEnvironment>(lua, "SetEnvironment", 1);
         setFunction<setFoliagePatterns>(lua, "SetFoliagePatterns");
@@ -274,7 +333,16 @@ namespace LuaV2
                 profile.mCloudCoverage = read("CloudCoverage", true);
                 profile.mCloudDensity = read("CloudDensity", true);
                 profile.mCloudAltitude = read("CloudAltitude", true, 2000, 64000, 12000);
-                profile.mVolumeQuality = integer("VolumeQuality", 0, 3, 0);
+                profile.mLocalScattering = read("LocalScattering", true);
+                profile.mVolumeShadows = read("VolumeShadows", true);
+                profile.mAnisotropy = read("Anisotropy", true);
+                profile.mInteriorScattering = read("InteriorScattering", true);
+                profile.mGroundMist = read("GroundMist", true);
+                profile.mRiverMist = read("RiverMist", true);
+                profile.mMoonShafts = read("MoonShafts", true);
+                profile.mUnderwaterShafts = read("UnderwaterShafts", true);
+                profile.mLightVolumes = read("LightVolumes", true);
+                profile.mVolumeQuality = integer("VolumeQuality", 0, 4, 0);
                 profile.mCloudQuality = integer("CloudQuality", 0, 3, 0);
                 profile.mWetness = read("Wetness", true);
                 profile.mPuddles = read("Puddles", true);
@@ -301,6 +369,8 @@ namespace LuaV2
             }
             auto& target = *static_cast<Render::LightingProfile*>(lua_touserdata(lua, lua_upvalueindex(1)));
             profile.mEnvironment = target.mEnvironment;
+            profile.mVolumes = target.mVolumes;
+            profile.mVolumeCount = target.mVolumeCount;
             target = profile;
             return 0;
         }

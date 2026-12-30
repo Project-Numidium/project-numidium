@@ -220,6 +220,7 @@ if(BUILD_NUMIDIUM)
         "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/lighting.glsl"
         "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/frame.glsl"
         "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/volumes.glsl"
+        "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/lightvolumes.glsl"
         "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/rain.glsl"
         "${CMAKE_SOURCE_DIR}/files/shaders/lib/water/fresnel.glsl")
     foreach(shader particle.vert particle.frag clouds.frag composite.vert composite.frag visibility.comp terrain.vert terrain.frag atmosphere.vert atmosphere.frag actor.vert interior.vert interior.frag ui.vert ui.frag collision.vert collision.frag)

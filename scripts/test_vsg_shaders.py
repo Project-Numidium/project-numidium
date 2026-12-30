@@ -68,7 +68,7 @@ Services.RunService.PreRender:Connect(function(dt)
             assert(p.Edit.Lighting.TraceQuality == 3 and p.Edit.Lighting.Parallax == 0.75)
             assert(p.Edit.Lighting.CloudQuality == 3 and p.Edit.Lighting.VolumeQuality == 1)
             assert(math.abs(p.Edit.Lighting.AdaptationLimit - 1.22) < 0.001)
-            assert(p.Edit.Lighting.ShaftContrast == 0.5)
+            assert(p.Edit.Lighting.ShaftContrast == 0.5 and p.Edit.Lighting.LocalScattering == 0.5)
             assert(p.Edit.Lighting.CloudAltitude == 18500 and p.Edit.Lighting.SunShafts == 0.75)
             assert(math.abs(p.Edit.Lighting.Bloom - Game.EnhancedLighting.Bloom) < 0.001)
             panel.Slots[5]:FireActivated()
@@ -83,11 +83,13 @@ Services.RunService.PreRender:Connect(function(dt)
         assert(lighting:GetProfile().Contrast == 1 and lighting:GetProfile().Saturation == 1)
         for field, bad in {Filmic = 2, Temperature = -2, Contrast = 0, Bloom = 0/0, EmissiveBoost = 5,
             ReflectionDetail = 1.5, OcclusionSlices = 7, TemporalAA = 2, Sharpness = -1, WaterAbsorption = 1.1,
-            CloudQuality = 1.5, VolumeQuality = 4, CloudAltitude = 0, SunGlare = -1, EyeAdaptation = 1.5,
+            CloudQuality = 1.5, VolumeQuality = 5, CloudAltitude = 0, SunGlare = -1, EyeAdaptation = 1.5,
             CloudCoverage = 1.1, SunShafts = 2, VolumetricFog = 0/0, LensFlare = -1,
             TraceQuality = 2.5, Reflections = -1, IndirectLight = 2, Irradiance = 0/0, ReflectionProbe = 2,
             Twilight = -1, TwilightWarmth = 1.2, NightDarkness = 0/0, Moonlight = 2, LocalLightBoost = -1,
             ShaftContrast = 1.1, CloudRim = -1, SplitTone = 2, AdaptationLimit = 0.8,
+            LocalScattering = -1, GroundMist = 2, RiverMist = 0/0, Anisotropy = 1.1, LightVolumes = 10,
+            VolumeShadows = -1, InteriorScattering = 2, MoonShafts = -2, UnderwaterShafts = 5,
             Wetness = -1, Puddles = 2, MaterialResponse = 2, Parallax = -1,
             FoliageLight = -1, WindResponse = 2, LeafTransmission = -1} do
             local invalid = table.clone(Game.EnhancedLighting)
@@ -106,6 +108,17 @@ Services.RunService.PreRender:Connect(function(dt)
             rows[section] = (rows[section] or 0) + 1
             assert(rows[section] <= 6 and panel.Tabs[section], section)
         end
+        local v = Numidium.Vector3.new
+        local volume = {Start = v(1, 2, 3), Finish = v(1, 2, 3), Radius = 50, Color = v(1, 0.7, 0.1), Density = 0.4}
+        lighting:SetLightVolumes({volume})
+        assert(not pcall(function() lighting:SetLightVolumes(table.create(9, volume)) end))
+        volume.Radius = 0
+        assert(not pcall(function() lighting:SetLightVolumes({volume}) end))
+        volume.Radius = 40
+        volume.Color = v(-1, 0, 1)
+        assert(not pcall(function() lighting:SetLightVolumes({volume}) end))
+        lighting:SetLightVolumes(nil)
+        assert(not pcall(function() lighting:SetEnvironment({GroundMist = -1}) end))
         assert(not pcall(function() lighting:SetEnvironment({Twilight = 2}) end))
         assert(not pcall(function() lighting:SetEnvironment({Moonlight = -1}) end))
         assert(not pcall(function() lighting:SetEnvironment({Exposure = -1}) end))
@@ -133,6 +146,7 @@ Services.RunService.PreRender:Connect(function(dt)
             local dusk = weather.Sample(state, 0, 19.1, {})
             assert(day.Twilight == 0 and day.NightDarkness == 0)
             assert(midnight.NightDarkness == 1 and midnight.Exposure < day.Exposure)
+            assert(midnight.RiverMist > day.RiverMist and midnight.LocalScattering > day.LocalScattering)
             assert(midnight.Moonlight > 0 and midnight.LocalLightBoost > day.LocalLightBoost)
             assert(dawn.Twilight > 0.95 and dusk.Twilight > 0.95 and dawn.TwilightWarmth < dusk.TwilightWarmth)
             assert(weather.Sample(state, 1, 19.1, {}).Twilight < dusk.Twilight)
@@ -174,6 +188,8 @@ Services.RunService.PreRender:Connect(function(dt)
         panel.Tabs.Atmosphere:FireActivated()
     elseif frame == 47 then
         panel.Tabs.Volumes:FireActivated()
+    elseif frame == 49 then
+        panel.Tabs.Scattering:FireActivated()
     elseif frame == 50 then
         panel.Tabs.Shadows:FireActivated()
     elseif frame == 63 then
@@ -205,6 +221,7 @@ Services.RunService.PreRender:Connect(function(dt)
         p.Edit.Lighting.TraceQuality = 3
         p.Edit.Lighting.Parallax = 0.75
         p.Edit.Lighting.VolumeQuality = 1
+        p.Edit.Lighting.LocalScattering = 0.5
         p.Edit.Lighting.CloudQuality = 3
         p.Edit.Lighting.CloudAltitude = 18500
         p.Edit.Lighting.SunShafts = 0.75
@@ -418,6 +435,51 @@ def check_water_edge(profile):
             raise SystemExit(f"Water reflection discontinuity at the left edge with {name}. See {profile}")
 
 
+def check_mist(profile):
+    # WaterEdge aimed across the river. Compare identical paused frames with
+    # ground mist or river mist removed, keeping the rest of Enhanced active.
+    def sample(frame):
+        width, height, rgb = read_frame(next(profile.rglob(f"vsg-ui-{frame}.bmp")))
+
+        # Remove the broad brightness gradient. A displaced copy of the
+        # walkway creates a narrow horizontal rim on the wall above it.
+        step = max(1, round(.01 * height))
+        wall = [(sum(rgb(x, y)) - .5 * (sum(rgb(x, y - step)) + sum(rgb(x, y + step)))) / 3
+                for y in range(round(.555 * height), round(.606 * height), 2)
+                for x in range(round(.275 * width), round(.415 * width), 2)]
+        river = statistics.mean(sum(rgb(x, y)) / 3 for y in range(round(.86 * height), round(.94 * height), 2)
+                                for x in range(round(.09 * width), round(.43 * width), 2))
+        return wall, river
+
+    wall, water = sample(85)
+    no_ground, _ = sample(205)
+    _, no_river = sample(305)
+    ghost = statistics.quantiles([abs(a - b) for a, b in zip(wall, no_ground, strict=True)], n=20)[-1]
+    gain = water - no_river
+    print("WaterEdge displaced rim p95, river lift", round(ghost, 2), round(gain, 2))
+    if ghost > 6 or gain < 6:
+        raise SystemExit(f"Displaced ground haze or missing water mist. See {profile}")
+
+
+def check_volumes(profile):
+    # The same paused scene, exposure and light list, first lit, then without
+    # local in-scattering, then with local scattering but no occlusion.
+    def sample(frame):
+        width, height, rgb = read_frame(next(profile.rglob(f"vsg-ui-{frame}.bmp")))
+        return b"".join(rgb(x, y) for y in range(0, height, 3) for x in range(0, width, 3))
+
+    lit, dark, clear = map(sample, (85, 205, 305))
+    gains = [a - b for a, b in zip(lit, dark, strict=True)]
+    losses = [a - b for a, b in zip(clear, lit, strict=True)]
+    gain = statistics.quantiles(gains, n=100)[-1]
+    shadow = statistics.quantiles(losses, n=1000)[-1]
+    print(profile.name, "volumetric light p99", gain, "occlusion p99.9", shadow)
+    if gain < 2 or statistics.mean(gains) <= 0:
+        raise SystemExit(f"Expected a visible local scattering contribution. See {profile}")
+    if profile.name == "oblivion" and (shadow < 1 or statistics.mean(losses) <= 0):
+        raise SystemExit(f"Expected occlusion between the daylight source and the prison walls. See {profile}")
+
+
 def check_lanterns(profile):
     # Regions relative to the centre and height of the Lanterns save's 1920x1009 view.
     def red_channel(frame):
@@ -551,6 +613,10 @@ def run(args, folder, oblivion):
     else:
         loader = CLIENT.split("        elseif frame >= 4 then")[0]
         loader = loader.replace("SNAPSHOT", json.dumps(args.snapshot, ensure_ascii=False))
+        if args.mist:
+            loader += """        elseif frame >= 4 then
+            services.CameraService.CurrentCamera.Pitch = -0.06
+"""
         startup.write_text(loader + "        end\n    end)\nend)\n", encoding="utf8")
     entry = scripts / "shaders.v2.lua"
     source = entry.read_text(encoding="utf8")
@@ -567,14 +633,18 @@ def run(args, folder, oblivion):
         command.append("--skip-menu")
     if args.benchmark:
         return benchmark(command, profile, env, entry, source, args.enhanced)
-    isolate = args.lanterns or args.transparency or args.water_edge
+    isolate = args.lanterns or args.transparency or args.water_edge or args.mist or args.volumes
     if args.capture or args.stability or args.materials or isolate:
         driver = STABILITY if args.stability else CAPTURE
         if args.materials:
             add_material_fixture(profile)
             driver = MATERIALS
         if isolate:
-            if args.water_edge:
+            if args.volumes:
+                first, second = "LocalScattering", "VolumeShadows"
+            elif args.mist:
+                first, second = "GroundMist", "RiverMist"
+            elif args.water_edge:
                 first, second = "ReflectionBlur", "WaveStrength"
             elif args.transparency:
                 first, second = "ReflectionProbe", "Reflections"
@@ -596,7 +666,7 @@ def run(args, folder, oblivion):
         if " E] " in text or "NFX_CAPTURED" not in text or "bloom=1" not in text:
             raise SystemExit(f"Capture failed. See {log}")
         # The indoor transparency comparison fixes exposure and has no sun glare to meter.
-        if not args.transparency and "meter=1" not in text:
+        if not (args.transparency or args.volumes) and "meter=1" not in text:
             raise SystemExit(f"Enhanced exposure pass missing. See {log}")
         graphs = re.findall(r"VSG effects: .*?cloudSize=(\d+) volumeQuality=(\d+) meter=(\d+)", text)
         surface = re.findall(r"traceQuality=(\d+) probe=(\d+) rain=(\d+)", text)
@@ -608,7 +678,9 @@ def run(args, folder, oblivion):
             raise SystemExit(f"Rain passes active indoors. See {log}")
         if not args.stability and (not graphs or graphs[-1] != ("0", "0", "0")):
             raise SystemExit(f"Default did not release atmospheric passes. See {log}")
-        if oblivion and any(size != "0" or quality != "0" for size, quality, _ in graphs):
+        if "scatter=1" not in text or not any(int(q) for _, q, _ in graphs):
+            raise SystemExit(f"Missing local light volume. See {log}")
+        if oblivion and ("sunVolume=1" in text or any(size != "0" for size, _, _ in graphs)):
             raise SystemExit(f"Outdoor atmospheric passes in the prison. See {log}")
         if "VSG atmosphere: clouds=textures" in text and not any(
                 int(size) and int(quality) and int(meter) for size, quality, meter in graphs):
@@ -621,8 +693,12 @@ def run(args, folder, oblivion):
         if isolate:
             if "NFX_PAUSED" not in text.partition("VSG captured UI frame 85")[0]:
                 raise SystemExit(f"Scene did not pause before the first capture. See {log}")
+            if args.volumes:
+                return check_volumes(profile)
             if args.water_edge:
                 return check_water_edge(profile)
+            if args.mist:
+                return check_mist(profile)
             return check_transparency(profile) if args.transparency else check_lanterns(profile)
         if args.animated_water and not oblivion:
             reflections = re.findall(r"VSG effects: water=1 reflection=(\d+)", text)
@@ -695,6 +771,8 @@ if __name__ == "__main__":
     mode.add_argument("--transparency", action="store_true",
                       help="Check reflections with --snapshot InteriorLeaves or InteriorTapestry")
     mode.add_argument("--lanterns", action="store_true", help="Check bounce and contact shadows in the Lanterns save")
+    mode.add_argument("--volumes", action="store_true", help="Isolate local light shafts in Lanterns or the Imperial Prison")
+    mode.add_argument("--mist", action="store_true", help="Check river haze and displaced silhouettes in WaterEdge")
     mode.add_argument("--water-edge", action="store_true", help="Check planar reflections in the WaterEdge save")
     mode.add_argument("--materials", action="store_true", help="Check parallax and rain in a Balmora street save")
     mode.add_argument("--capture", action="store_true", help="Capture Default, Enhanced and restored Default")
@@ -707,12 +785,13 @@ if __name__ == "__main__":
     options = parser.parse_args()
     if options.transparency and (options.oblivion or not options.snapshot):
         parser.error("--transparency requires a Morrowind --snapshot of leaves or tapestry")
-    if options.water_edge and options.oblivion:
-        parser.error("--water-edge requires a Morrowind snapshot only")
-    if options.water_edge and options.snapshot is None:
-        options.snapshot = "WaterEdge"
+    if options.water_edge or options.mist:
+        if options.oblivion:
+            parser.error("WaterEdge checks require a Morrowind snapshot only")
+        if options.snapshot is None:
+            options.snapshot = "WaterEdge"
     if options.snapshot is None:
-        options.snapshot = "Lanterns" if options.lanterns else "FPSTest"
+        options.snapshot = "Lanterns" if options.lanterns or options.volumes else "FPSTest"
     if bool(options.profile) != bool(options.world) or not (options.world or options.oblivion):
         parser.error("Supply --profile and --world or --oblivion")
     if options.lanterns and options.oblivion:

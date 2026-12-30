@@ -134,7 +134,7 @@ function Shaders:Field(parent, y, field, values)
         if field.Id == 'ReflectionDetail' and field.Section == 'Water' then
             number.Text = reflectionLevels[value]
         elseif field.Id == 'CloudQuality' or field.Id == 'VolumeQuality' or field.Id == 'TraceQuality' then
-            number.Text = ({'Off', 'Low', 'Med', 'High'})[value + 1]
+            number.Text = ({'Off', 'Low', 'Med', 'High', 'Ultra'})[value + 1]
         elseif field.Integral or field.Id == 'CloudAltitude' then
             number.Text = tostring(value)
         else
@@ -345,7 +345,7 @@ function Shaders:Mount()
     local tabs = {
         {'Lighting', 72}, {'Shadows', 74}, {'Color', 50}, {'Glow', 48},
         {'Water', 55}, {'Detail', 58}, {'Effects', 67},
-        {'Atmosphere', 155}, {'Clouds', 139}, {'Volumes', 146},
+        {'Atmosphere', 122}, {'Clouds', 88}, {'Volumes', 101}, {'Scattering', 125},
         {'Materials', if cycle then 107 else 155},
         {'Foliage', if cycle then 95 else 139},
         {'Indirect', if cycle then 95 else 146},

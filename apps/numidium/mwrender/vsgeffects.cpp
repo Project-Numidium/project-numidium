@@ -426,7 +426,9 @@ namespace MWRender
             Probe,
             Trace,
             Emitters,
-            Clouds
+            Clouds,
+            ScatterGrid,
+            ScatterIntegrate
         };
 
         vsg::ref_ptr<vsg::StateGroup> composite(const vsg::Descriptors& descriptors, CompositeStage stage, const EffectProgram* program = nullptr)
@@ -792,10 +794,19 @@ namespace MWRender
         }
         config.mMeter = config.mHdr
             && (profile.mEyeAdaptation > 0 || (outdoors && (profile.mSunGlare > 0 || profile.mLensFlare > 0)));
+        // Keep the graph stable while weather, moon visibility and water crossings change.
+        config.mScatter = config.mHdr && profile.mVolumeQuality > 0
+            && (profile.mLocalScattering > 0 || (profile.mLightVolumes > 0 && profile.mVolumeCount)
+                || (!outdoors && profile.mInteriorScattering > 0)
+                || (outdoors
+                    && (profile.mGroundMist > 0 || profile.mMoonShafts > 0
+                        || (config.mWater && (profile.mRiverMist > 0 || profile.mUnderwaterShafts > 0)))));
+        config.mSunVolume
+            = outdoors && profile.mVolumeQuality > 0 && (profile.mVolumetricFog > 0 || profile.mSunShafts > 0);
+        if (config.mScatter || config.mSunVolume)
+            config.mVolumeQuality = profile.mVolumeQuality;
         if (outdoors)
         {
-            if (profile.mVolumetricFog > 0 || profile.mSunShafts > 0)
-                config.mVolumeQuality = profile.mVolumeQuality;
             if (profile.mCloudQuality || profile.mCloudShadows > 0)
                 config.mCloudSize = 192 + 224 * profile.mCloudQuality;
         }
@@ -834,13 +845,15 @@ namespace MWRender
                 params->properties.dataVariance = vsg::DYNAMIC_DATA;
                 mParameters.push_back(params);
             }
-            mData = vsg::vec4Array::create(31u);
+            mData = vsg::vec4Array::create(
+                34u + 3 * Render::LightingProfile::maxVolumes + std::tuple_size_v<VsgExterior::MistGrid>);
             mData->properties.dataVariance = vsg::DYNAMIC_DATA;
         }
         const float height = config.mWater ? (*exterior->water())[3].x : 0;
         mAuxiliary = {};
         const auto& look = static_cast<const vsg::LookAt&>(*camera.viewMatrix);
-        const auto inverse = vsg::inverse(look.transform());
+        const auto viewMatrix = look.transform();
+        const auto inverse = vsg::inverse(viewMatrix);
         const auto projection = camera.projectionMatrix->transform();
         // Only scene rasterization uses the subpixel offset. The accumulated
         // image and mirror both live on stable grids, including off-axis views.
@@ -857,7 +870,7 @@ namespace MWRender
         view[lighting] = vsg::vec4(float(Settings::shaders().mClampLighting.get()), config.mWater ? -1.f : 0.f,
             profile.mExposure, profile.mShadowSoftness);
         const auto sun = exterior ? exterior->sunScattering() : vsg::vec4{};
-        const auto direction = look.transform() * vsg::dvec4(vsg::dvec3(sun.xyz), 0.);
+        const auto direction = viewMatrix * vsg::dvec4(vsg::dvec3(sun.xyz), 0.);
         view[lighting + 1] = vsg::vec4(vsg::vec3(direction.xyz), sun.w);
         view[lighting + 2] = exterior ? exterior->skyLight() : vsg::vec4{};
         view[lighting + 3]
@@ -886,7 +899,7 @@ namespace MWRender
         if (air && profile.mMoonlight > 0)
         {
             const auto moon = exterior->moonlight();
-            const auto axis = look.transform() * vsg::dvec4(vsg::dvec3(moon.xyz), 0.);
+            const auto axis = viewMatrix * vsg::dvec4(vsg::dvec3(moon.xyz), 0.);
             view[lighting + 14] = vsg::vec4(vsg::vec3(axis.xyz), moon.w * profile.mMoonlight);
         }
         if (mRainCamera)
@@ -943,7 +956,7 @@ namespace MWRender
             mirror[lighting].y = 0;
             mirror[0].w = -1;
             mirror[2].w = 1;
-            const auto transform = look.transform() * vsg::inverse(mReflection->viewMatrix->transform());
+            const auto transform = viewMatrix * vsg::inverse(mReflection->viewMatrix->transform());
             for (unsigned i = 0; i < 4; ++i)
                 mirror[4 + i] = vsg::vec4(transform[i]);
             mirror.dirty();
@@ -964,14 +977,14 @@ namespace MWRender
         for (unsigned i = 0; i < 4; ++i)
         {
             data[i] = vsg::vec4(inverse[i]);
-            data[i + 4] = vsg::vec4(look.transform()[i]);
+            data[i + 4] = vsg::vec4(viewMatrix[i]);
         }
         data[8] = vsg::vec4(vsg::dvec4(projection[0][0], projection[1][1], projection[3][2], -projection[2][2]));
         data[9] = vsg::vec4{ float(projection[2][0]), float(projection[2][1]), float(water.mSunlightScattering.get()),
             float(water.mWobblyShores.get()) };
         data[10] = vsg::vec4{ float(config.mWater), hasMirror ? float(mirrorScale) : 0.f,
             float(shaderWater || (water.mShader && water.mRefraction)), float(water.mRainRippleDetail.get()) };
-        const auto clip = stable * look.transform();
+        const auto clip = stable * viewMatrix;
         const auto forward = look.center - look.eye;
         const bool cut = config.mAccumulate
             && (vsg::dot(forward, mPreviousForward) < .85 || std::abs(projection[1][1] - mPreviousScale) > .01);
@@ -998,7 +1011,34 @@ namespace MWRender
         mPreviousTime = time;
         data[24] = vsg::vec4(air ? profile.mSunGlare : 0.f, air ? profile.mLensFlare : 0.f, profile.mEyeAdaptation, dt);
         data[25] = vsg::vec4(air ? profile.mVolumetricFog : 0.f, air ? profile.mSunShafts : 0.f,
-            air && config.mVolumeQuality ? 1.f + 2.f * config.mVolumeQuality : 0.f, float(valid));
+            air && config.mSunVolume ? 1.f + 2.f * config.mVolumeQuality : 0.f, float(valid));
+        const bool submerged = underwater && config.mWater;
+        data[31] = vsg::vec4(profile.mLocalScattering, profile.mVolumeShadows, profile.mAnisotropy,
+            !outdoors && !submerged ? profile.mInteriorScattering : 0.f);
+        const bool ground = air && outside && config.mScatter && profile.mGroundMist > 0;
+        if (ground)
+        {
+            const auto& grid = exterior->mistGrid(look.eye);
+            std::copy(grid.begin(), grid.end(), &data[34 + 3 * Render::LightingProfile::maxVolumes]);
+        }
+        data[32] = vsg::vec4(ground ? profile.mGroundMist : 0.f, air && config.mWater ? profile.mRiverMist : 0.f,
+            air ? profile.mMoonShafts : 0.f, submerged && outside ? profile.mUnderwaterShafts : 0.f);
+        const float reach = submerged ? 1600.f : outdoors ? 8192.f : 2048.f;
+        const unsigned count = config.mScatter && profile.mLightVolumes > 0 ? profile.mVolumeCount : 0;
+        data[33] = vsg::vec4(config.mScatter ? 1.f + 2.f * config.mVolumeQuality : 0.f, std::min(reach, farPlane),
+            float(submerged), float(count));
+        for (unsigned i = 0; i < count; ++i)
+        {
+            const auto& source = profile.mVolumes[i];
+            const auto toEye = [&](glm::vec3 p) { return (viewMatrix * vsg::dvec4(p.x, p.y, p.z, 1.)).xyz; };
+            const auto start = toEye(source.mStart);
+            const auto delta = toEye(source.mEnd) - start;
+            const double length = vsg::length(delta);
+            data[34 + i * 3] = vsg::vec4(vsg::vec3(start), source.mRadius);
+            data[35 + i * 3] = vsg::vec4(vsg::vec3(delta / std::max(.0001, length)), float(length));
+            data[36 + i * 3]
+                = vsg::vec4(source.mColor.x, source.mColor.y, source.mColor.z, source.mDensity * profile.mLightVolumes);
+        }
         data[26]
             = vsg::vec4(profile.mCloudCoverage, profile.mCloudDensity, profile.mCloudAltitude, profile.mCloudLighting);
         if (outdoors)
@@ -1227,7 +1267,7 @@ namespace MWRender
         mainView->bins.push_back(sorted);
         world.mGraph->addChild(mainView);
         graphs.mMain.addChild(world.mGraph);
-        Image medium, meter, probe, indirect;
+        Image medium, meter, probe, indirect, scatter;
         if (config.mMeter)
         {
             (*mData)[25].w = 0;
@@ -1245,7 +1285,8 @@ namespace MWRender
                     vsg::DescriptorImage::create(medium ? medium : source.mColor, 12),
                     vsg::DescriptorImage::create(meter ? meter : source.mColor, 13),
                     vsg::DescriptorImage::create(probe ? probe : source.mColor, 14),
-                    vsg::DescriptorImage::create(indirect ? indirect : source.mColor, 15) },
+                    vsg::DescriptorImage::create(indirect ? indirect : source.mColor, 15),
+                    vsg::DescriptorImage::create(scatter ? scatter : source.mColor, 16) },
                 stage);
         };
         auto screen = vsg::Camera::create(camera->projectionMatrix, camera->viewMatrix,
@@ -1291,18 +1332,24 @@ namespace MWRender
         {
             // Store the view-aligned volume as a tiled 2D array of depth slices.
             // Integrate at reduced resolution and reconstruct against scene depth.
-            const unsigned spacing = 12 - 2 * quality;
+            const unsigned spacing = quality == 4 ? 5 : 12 - 2 * quality;
             const unsigned w = 4 * ((config.mWidth + spacing - 1) / spacing);
             const unsigned h = (1 + 2 * quality) * ((config.mHeight + spacing - 1) / spacing);
-            Target grid(window, w, h, format, false, {}, 0, DepthPass::None);
-            atmosphericPass(grid, w, h, CompositeStage::Froxels);
-            medium = grid.mColor;
-            const unsigned divisor = quality == 3 ? 2 : 4;
+            const unsigned divisor = quality >= 3 ? 2 : 4;
             const unsigned width = std::max(1u, config.mWidth / divisor);
             const unsigned height = std::max(1u, config.mHeight / divisor);
-            Target fog(window, width, height, format, false, {}, 0, DepthPass::None);
-            atmosphericPass(fog, width, height, CompositeStage::Integrate);
-            medium = fog.mColor;
+            const auto integrate = [&](Image& image, CompositeStage fill, CompositeStage resolve) {
+                Target grid(window, w, h, format, false, {}, 0, DepthPass::None);
+                atmosphericPass(grid, w, h, fill);
+                image = grid.mColor;
+                Target fog(window, width, height, format, false, {}, 0, DepthPass::None);
+                atmosphericPass(fog, width, height, resolve);
+                image = fog.mColor;
+            };
+            if (config.mSunVolume)
+                integrate(medium, CompositeStage::Froxels, CompositeStage::Integrate);
+            if (config.mScatter)
+                integrate(scatter, CompositeStage::ScatterGrid, CompositeStage::ScatterIntegrate);
         }
         const bool hdrEffects = !config.mPrograms.empty() && config.mPrograms.front()->mHdr;
         const bool displayEffects = !config.mPrograms.empty() && !config.mPrograms.back()->mHdr;
@@ -1430,6 +1477,7 @@ namespace MWRender
                             << config.mSkyHeight << " world=" << config.mWidth << "x" << config.mHeight
                             << " temporal=" << config.mTemporal << " hdr=" << config.mHdr << " bloom=" << config.mBloom
                             << " accumulate=" << config.mAccumulate << " detailFilter=" << config.mDetailFilter
+                            << " scatter=" << config.mScatter << " sunVolume=" << config.mSunVolume
                             << " cloudSize=" << config.mCloudSize << " volumeQuality=" << config.mVolumeQuality
                             << " meter=" << config.mMeter << " traceQuality=" << config.mTraceQuality
                             << " probe=" << config.mProbe << " rain=" << config.mRain;

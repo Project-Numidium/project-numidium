@@ -16,6 +16,12 @@ layout(set=1,binding=0) uniform Frame
     vec4 indirect; // screen specular, reflection probe, screen diffuse, diffuse probe
     vec4 trace; // quality, previous probe valid, camera travel
     vec4 cycle; // twilight, warmth, darkness, cloud rim
+    vec4 scatter; // local strength, shadow strength, anisotropy, indoor dust
+    vec4 mist; // ground, water, moon, submerged sunlight
+    vec4 media; // depth rows, range, underwater, number of placed volumes
+    vec4 sources[24]; // eye-space origin/radius, axis/length, linear color/density
+    vec4 groundGrid; // world XY origin, inverse spacing, width
+    vec4 heights[144]; // 24 x 24 terrain samples, packed four per vector
 } fx;
 #define LIGHT_BINDING 1
 #include "lighting.glsl"

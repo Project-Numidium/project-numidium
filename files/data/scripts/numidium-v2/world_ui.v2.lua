@@ -3,6 +3,7 @@ local LightingService = Numidium.Services.LightingService
 
 if LightingService then
     LightingService:SetEnvironment(nil)
+    LightingService:SetLightVolumes(nil)
     LightingService:SetProfile(if Game then Game.LightingProfile else nil)
 end
 

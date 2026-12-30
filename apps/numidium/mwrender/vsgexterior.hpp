@@ -3,6 +3,7 @@
 
 #include "interiorscene.hpp"
 
+#include <array>
 #include <vsg/app/Camera.h>
 #include <vsg/core/Array.h>
 #include <vsg/nodes/Group.h>
@@ -35,6 +36,10 @@ namespace MWRender
         void prepare(const AuxiliaryViews& views, unsigned slot);
         void setFrame(unsigned mask, const ExteriorFrame& frame);
         bool hasTerrain() const;
+        // First vector contains the grid origin, inverse spacing and width.
+        static constexpr int mistWidth = 24;
+        using MistGrid = std::array<vsg::vec4, 1 + mistWidth * mistWidth / 4>;
+        const MistGrid& mistGrid(const vsg::dvec3& eye) const;
         void setLighting(const Render::LightingProfile& profile);
         vsg::vec4 sunScattering() const;
         float sunVisibility() const;

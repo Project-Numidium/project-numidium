@@ -15,8 +15,12 @@ test('world lighting exposes a complete client profile', () => {
     assert.ok(member('Services', 'properties', 'LightingService'));
     assert.ok(member('LightingService', 'methods', 'SetProfile'));
     assert.ok(member('LightingService', 'methods', 'SetEnvironment'));
+    assert.ok(member('LightingService', 'methods', 'SetLightVolumes'));
+    for (const field of ['Start', 'Finish', 'Radius', 'Density', 'Color'])
+        assert.ok(member('LightVolume', 'properties', field));
     assert.ok(member('LightingService', 'methods', 'SetFoliagePatterns'));
     for (const field of ['SurfaceMoisture', 'Twilight', 'TwilightWarmth', 'NightDarkness', 'Moonlight',
+        'LocalScattering', 'GroundMist', 'RiverMist', 'UnderwaterShafts',
         'LocalLightBoost', 'EmissiveBoost', 'BloomThreshold'])
         assert.ok(member('LightingEnvironment', 'properties', field));
     for (const field of ['SunriseHour', 'SunsetHour', 'SunriseDuration', 'SunsetDuration'])
@@ -27,6 +31,8 @@ test('world lighting exposes a complete client profile', () => {
         'OcclusionRadius', 'OcclusionSlices', 'ContactLength', 'ReflectionDetail', 'WaterAbsorption', 'WaveStrength', 'ReflectionBlur', 'EdgeSmoothing', 'Sharpness',
         'NightDarkness', 'Moonlight', 'Twilight', 'TwilightWarmth', 'LocalLightBoost', 'ShaftContrast',
         'CloudRim', 'AdaptationLimit', 'SplitTone',
+        'LocalScattering', 'VolumeShadows', 'Anisotropy', 'InteriorScattering', 'GroundMist',
+        'RiverMist', 'MoonShafts', 'UnderwaterShafts', 'LightVolumes',
         'Underwater', 'TemporalAA', 'Penumbra', 'EnvironmentBlend',
         'SunGlare', 'LensFlare', 'EyeAdaptation', 'AirScattering', 'VolumetricFog', 'SunShafts', 'CloudShadows',
         'CloudLighting', 'CloudCoverage', 'CloudDensity', 'CloudAltitude', 'VolumeQuality', 'CloudQuality',

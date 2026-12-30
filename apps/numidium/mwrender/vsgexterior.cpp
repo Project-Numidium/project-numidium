@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <future>
 #include <map>
@@ -190,6 +191,7 @@ namespace MWRender
         vsg::dvec3 mEye{};
         std::future<void> mPending;
         Terrain::QuadTreeWorld* mWorld = nullptr;
+        MistGrid mMistGrid{};
         Terrain::PageSource mView;
         // Grid changes rebuild parent transforms even when the stitched terrain mesh is unchanged.
         std::map<std::uint64_t, vsg::ref_ptr<vsg::Node>> mTiles;
@@ -342,6 +344,7 @@ namespace MWRender
             if (mWorld != frame.mTerrain)
             {
                 mWorld = frame.mTerrain;
+                mMistGrid[0].w = 0;
                 mImmediate = true;
                 mStaged.clear();
                 mView.reset();
@@ -663,6 +666,36 @@ namespace MWRender
     vsg::vec4 VsgExterior::skyLight() const
     {
         return mImpl->mSkyLight;
+    }
+
+    const VsgExterior::MistGrid& VsgExterior::mistGrid(const vsg::dvec3& eye) const
+    {
+        // Anchor samples to the terrain lattice. Walking across a grid boundary
+        // only requires querying the newly visible row or column of heights.
+        constexpr float spacing = 384.f;
+        const float left = static_cast<float>(std::floor(eye.x / spacing) - mistWidth / 2) * spacing;
+        const float bottom = static_cast<float>(std::floor(eye.y / spacing) - mistWidth / 2) * spacing;
+        auto& grid = mImpl->mMistGrid;
+        const bool valid = grid[0].w != 0;
+        if (valid && grid[0].x == left && grid[0].y == bottom)
+            return grid;
+
+        const auto previous = grid;
+        const int dx = static_cast<int>((left - previous[0].x) / spacing);
+        const int dy = static_cast<int>((bottom - previous[0].y) / spacing);
+        grid[0] = vsg::vec4(left, bottom, 1.f / spacing, mistWidth);
+        for (int y = 0; y < mistWidth; ++y)
+        {
+            for (int x = 0; x < mistWidth; ++x)
+            {
+                float& height = grid[1 + (y * mistWidth + x) / 4][x % 4];
+                if (valid && x + dx >= 0 && x + dx < mistWidth && y + dy >= 0 && y + dy < mistWidth)
+                    height = previous[1 + ((y + dy) * mistWidth + x + dx) / 4][(x + dx) % 4];
+                else
+                    height = mImpl->mWorld->getHeightAt({ left + spacing * x, bottom + spacing * y, 0.f });
+            }
+        }
+        return grid;
     }
 
     bool VsgExterior::hasTerrain() const

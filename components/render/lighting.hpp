@@ -16,10 +16,22 @@
 
 namespace Render
 {
+    // A degenerate segment is a sphere. Longer segments describe a soft beam.
+    struct LightVolume
+    {
+        glm::vec3 mStart{}, mEnd{}, mColor{};
+        float mRadius = 0;
+        float mDensity = 0;
+    };
+
     // Local presentation modifiers stay separate from the saved user profile.
     struct LightingEnvironment
     {
         float mSunGlare = 1;
+        float mLocalScattering = 1;
+        float mGroundMist = 1;
+        float mRiverMist = 1;
+        float mUnderwaterShafts = 1;
         float mVolumetricFog = 1;
         float mSunShafts = 1;
         float mCloudCoverage = 1;
@@ -84,6 +96,18 @@ namespace Render
         float mLensFlare = 0;
         float mEyeAdaptation = 0;
         float mAirScattering = 0;
+        float mLocalScattering = 0;
+        float mVolumeShadows = 0;
+        float mAnisotropy = 0;
+        float mInteriorScattering = 0;
+        float mGroundMist = 0;
+        float mRiverMist = 0;
+        float mMoonShafts = 0;
+        float mUnderwaterShafts = 0;
+        float mLightVolumes = 0;
+        static constexpr unsigned maxVolumes = 8;
+        std::array<LightVolume, maxVolumes> mVolumes{};
+        unsigned mVolumeCount = 0;
         float mVolumetricFog = 0;
         float mSunShafts = 0;
         float mCloudShadows = 0;
@@ -132,6 +156,10 @@ namespace Render
                 return std::min(maximum, value * std::lerp(1.f, scale, mEnvironmentBlend));
             };
             result.mSunGlare = adjust(mSunGlare, mEnvironment.mSunGlare);
+            result.mLocalScattering = adjust(mLocalScattering, mEnvironment.mLocalScattering);
+            result.mGroundMist = adjust(mGroundMist, mEnvironment.mGroundMist);
+            result.mRiverMist = adjust(mRiverMist, mEnvironment.mRiverMist);
+            result.mUnderwaterShafts = adjust(mUnderwaterShafts, mEnvironment.mUnderwaterShafts);
             result.mVolumetricFog = adjust(mVolumetricFog, mEnvironment.mVolumetricFog);
             result.mSunShafts = adjust(mSunShafts, mEnvironment.mSunShafts);
             result.mCloudCoverage = adjust(mCloudCoverage, mEnvironment.mCloudCoverage);

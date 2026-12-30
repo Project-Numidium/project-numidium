@@ -350,6 +350,16 @@ if profile then
     profile.TraceQuality = 2
     profile.IndirectLight = 0.4
     profile.VolumetricFog = 0.35
+    profile.VolumeQuality = 4
+    profile.LocalScattering = 0.6
+    profile.LightVolumes = 0.8
+    lighting:SetLightVolumes({{
+        Start = Numidium.Vector3.new(0, 0, 100),
+        Finish = Numidium.Vector3.new(15, 0, 0),
+        Radius = 10,
+        Color = Numidium.Vector3.new(1, 0.8, 0.6),
+        Density = 0.4,
+    }})
     profile.SunGlare = 0.5
     profile.NightDarkness = 0.6
     profile.Moonlight = 0.7
