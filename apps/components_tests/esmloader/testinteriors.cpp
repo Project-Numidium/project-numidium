@@ -1185,6 +1185,17 @@ namespace
         send({ "Answer", "Finish" });
         check(stage() == 6 && actor->mState.mAttributes.at("CharacterName") == LuaV2::Value(std::string("Aelia")),
             "Repeated character generation or skipped audience");
+        const auto ready = readMovement(makeMovement({ 2, { .mRun = true, .mStance = LuaV2::Stance::Weapon,
+            .mThirdPerson = true, .mBlocking = true } }));
+        check(ready && ready->mInput.mBlocking && ready->mInput.mThirdPerson && ready->mInput.mRun
+                && ready->mInput.mStance == LuaV2::Stance::Weapon,
+            "Ready, block and third person did not survive movement replication");
+        session.stepPlayer(player->mActor.mId, *ready, scripts.movement(), movementSeconds);
+        check(actor->mState.mAttributes.at("Blocking") == LuaV2::Value(true)
+                && actor->mState.mAttributes.at("Running") == LuaV2::Value(true),
+            "Player movement flags were not published");
+        session.stepPlayer(player->mActor.mId, MovementIntent{ 3, {} }, scripts.movement(), movementSeconds);
+        check(actor->mState.mAttributes.at("Blocking") == LuaV2::Value(false), "Block stayed active after release");
         advance(10);
         // Simulate missing navigation for longer than the old teleport timeout.
         const auto navigation = graph->mNavigation;
@@ -1201,6 +1212,7 @@ namespace
         advance(17);
         const auto gate = graph->find(std::to_string(0x1fc44));
         check(gate->mState.mOpen && !gate->mState.mMotion, "Escort did not open the gate");
+        check(emperor->mState.mAttributes.at("Running") == LuaV2::Value(false), "Escort should default to walking");
         const auto* guest = session.createCharacter(AccountId::generate(), "Guest");
         check(guest != nullptr, "Guest could not join the audience");
         session.addPlayer(*guest);

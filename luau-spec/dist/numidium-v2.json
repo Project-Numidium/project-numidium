@@ -9446,7 +9446,7 @@
           }
         },
         {
-          "name": "ToggleSneak",
+          "name": "ThirdPerson",
           "source": {
             "file": "src/classes/ControlState.d.luau",
             "line": 30
@@ -9457,7 +9457,7 @@
           }
         },
         {
-          "name": "SmoothControllerMovement",
+          "name": "ToggleSneak",
           "source": {
             "file": "src/classes/ControlState.d.luau",
             "line": 31
@@ -9468,7 +9468,7 @@
           }
         },
         {
-          "name": "Grounded",
+          "name": "SmoothControllerMovement",
           "source": {
             "file": "src/classes/ControlState.d.luau",
             "line": 32
@@ -9479,7 +9479,7 @@
           }
         },
         {
-          "name": "Swimming",
+          "name": "Grounded",
           "source": {
             "file": "src/classes/ControlState.d.luau",
             "line": 33
@@ -9490,10 +9490,21 @@
           }
         },
         {
-          "name": "WalkSpeed",
+          "name": "Swimming",
           "source": {
             "file": "src/classes/ControlState.d.luau",
             "line": 34
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "WalkSpeed",
+          "source": {
+            "file": "src/classes/ControlState.d.luau",
+            "line": 35
           },
           "type": {
             "kind": "Primitive",
@@ -9504,7 +9515,7 @@
           "name": "RunSpeed",
           "source": {
             "file": "src/classes/ControlState.d.luau",
-            "line": 35
+            "line": 36
           },
           "type": {
             "kind": "Primitive",
@@ -16130,6 +16141,61 @@
             "kind": "Primitive",
             "name": "boolean"
           }
+        },
+        {
+          "name": "Stance",
+          "source": {
+            "file": "src/classes/MovementRequest.d.luau",
+            "line": 11
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Union",
+              "types": [
+                {
+                  "kind": "Literal",
+                  "value": "Nothing"
+                },
+                {
+                  "kind": "Literal",
+                  "value": "Weapon"
+                },
+                {
+                  "kind": "Literal",
+                  "value": "Spell"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Blocking",
+          "source": {
+            "file": "src/classes/MovementRequest.d.luau",
+            "line": 12
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          }
+        },
+        {
+          "name": "ThirdPerson",
+          "source": {
+            "file": "src/classes/MovementRequest.d.luau",
+            "line": 13
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          }
         }
       ],
       "methods": [],
@@ -20220,6 +20286,32 @@
       "events": [],
       "source": {
         "file": "src/classes/TES4SpellRecord.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "TES4WeaponRecord",
+      "kind": "Class",
+      "extends": "ItemRecord",
+      "properties": [
+        {
+          "name": "WeaponType",
+          "source": {
+            "file": "src/classes/TES4WeaponRecord.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/TES4WeaponRecord.d.luau",
         "line": 1
       }
     },

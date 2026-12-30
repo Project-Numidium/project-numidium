@@ -72,6 +72,7 @@ namespace LuaV2
         bool mEnabled = false;
         bool mSneaking = false;
         bool mAlwaysRun = false;
+        bool mThirdPerson = false;
         bool mToggleSneak = false;
         bool mSmoothMovement = true;
         bool mGrounded = true;

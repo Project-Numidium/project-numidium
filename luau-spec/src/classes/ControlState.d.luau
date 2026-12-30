@@ -27,6 +27,7 @@ export type ControlState = {
     Enabled: boolean,
     Sneaking: boolean,
     AlwaysRun: boolean,
+    ThirdPerson: boolean,
     ToggleSneak: boolean,
     SmoothControllerMovement: boolean,
     Grounded: boolean,

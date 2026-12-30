@@ -257,6 +257,7 @@ namespace LuaV2
             flag("Enabled", state.mEnabled);
             flag("Sneaking", state.mSneaking);
             flag("AlwaysRun", state.mAlwaysRun);
+            flag("ThirdPerson", state.mThirdPerson);
             flag("ToggleSneak", state.mToggleSneak);
             flag("SmoothControllerMovement", state.mSmoothMovement);
             flag("Grounded", state.mGrounded);

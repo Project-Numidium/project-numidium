@@ -948,6 +948,7 @@ export type ControlState = {
     Enabled: boolean,
     Sneaking: boolean,
     AlwaysRun: boolean,
+    ThirdPerson: boolean,
     ToggleSneak: boolean,
     SmoothControllerMovement: boolean,
     Grounded: boolean,
@@ -1619,6 +1620,9 @@ export type MovementRequest = {
     Jump: boolean,
     Run: boolean,
     Sneak: boolean,
+    Stance: ("Nothing" | "Weapon" | "Spell")?,
+    Blocking: boolean?,
+    ThirdPerson: boolean?,
 }
 
 -- src/classes/NPC.d.luau
@@ -2086,6 +2090,11 @@ end
 declare extern type TES4SpellRecord extends Record with
     --- Ordered effect codes and icon paths relative to the game's icon directory.
     read Effects: {{Code: string, Icon: string}}
+end
+
+-- src/classes/TES4WeaponRecord.d.luau
+declare extern type TES4WeaponRecord extends ItemRecord with
+    read WeaponType: number
 end
 
 -- src/classes/TES4WearableRecord.d.luau

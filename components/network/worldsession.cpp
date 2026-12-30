@@ -1468,6 +1468,8 @@ namespace Network
             const auto stance = movement.mStance == LuaV2::Stance::Weapon ? "Weapon"
                 : movement.mStance == LuaV2::Stance::Spell ? "Spell" : "Nothing";
             mObjects->setAttribute(object, "Stance", std::string(stance), true);
+            if (movement.mBlocking || object->mState.mAttributes.contains("Blocking"))
+                mObjects->setAttribute(object, "Blocking", movement.mBlocking, true);
         }
 
         const auto previous = actor;
@@ -1493,10 +1495,10 @@ namespace Network
             actor.mYaw = input->mInput.mYaw;
             actor.mPitch = input->mInput.mPitch;
         }
-        if (actor == previous)
-            return {};
         auto& saved = mIdentity.mPositions.at(active.mCharacter);
         const bool thirdPerson = input ? input->mInput.mThirdPerson : saved.mThirdPerson;
+        if (actor == previous && thirdPerson == saved.mThirdPerson)
+            return {};
         if (actor.mX != previous.mX || actor.mY != previous.mY || actor.mZ != previous.mZ
             || actor.mYaw != previous.mYaw || actor.mPitch != previous.mPitch || thirdPerson != saved.mThirdPerson)
             mChangedPositions.insert(active.mCharacter);

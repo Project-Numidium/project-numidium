@@ -8,4 +8,7 @@ export type MovementRequest = {
     Jump: boolean,
     Run: boolean,
     Sneak: boolean,
+    Stance: ("Nothing" | "Weapon" | "Spell")?,
+    Blocking: boolean?,
+    ThirdPerson: boolean?,
 }

@@ -57,6 +57,8 @@ namespace EsmLoader
                         return "TES4EyesRecord";
                     if constexpr (std::is_same_v<T, Armor> || std::is_same_v<T, Clothing>)
                         return "TES4WearableRecord";
+                    if constexpr (std::is_same_v<T, Weapon>)
+                        return "TES4WeaponRecord";
                     if constexpr (std::is_same_v<T, Sound>)
                         return "TES4SoundRecord";
                     return fallback;
@@ -79,7 +81,10 @@ namespace EsmLoader
             if constexpr (requires { value.mModel; })
                 record.mModel = value.mModel.getOriginal();
             if constexpr (std::is_same_v<T, Weapon>)
+            {
                 record.mFields["Icon"] = value.mIcon;
+                record.mFields["WeaponType"] = double(value.mData.type);
+            }
             if constexpr (std::is_same_v<T, Armor> || std::is_same_v<T, Clothing>)
             {
                 record.mModel = value.mModelMaleWorld.empty() ? value.mModelFemaleWorld.getOriginal()

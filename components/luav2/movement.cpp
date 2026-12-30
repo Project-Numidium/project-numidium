@@ -180,6 +180,25 @@ namespace LuaV2
         };
         Movement result{ axis("Forward"), axis("Right"), flag("Run"), flag("Sneak"), flag("Jump"), angle("Yaw"),
             angle("Pitch"), hasFacing };
+        lua_rawgetfield(lua, 2, "Stance");
+        if (!lua_isnil(lua, -1))
+        {
+            const auto stance = checkString(lua, -1);
+            if (stance == "Weapon")
+                result.mStance = Stance::Weapon;
+            else if (stance == "Spell")
+                result.mStance = Stance::Spell;
+            else if (stance != "Nothing")
+                throw std::invalid_argument("Invalid movement stance");
+        }
+        lua_pop(lua, 1);
+        for (auto [name, value] : { std::pair{ "ThirdPerson", &result.mThirdPerson }, { "Blocking", &result.mBlocking } })
+        {
+            lua_rawgetfield(lua, 2, name);
+            if (!lua_isnil(lua, -1))
+                *value = checkBoolean(lua, -1);
+            lua_pop(lua, 1);
+        }
         if (!result.valid())
             throw std::invalid_argument("Invalid movement angles");
         return result;

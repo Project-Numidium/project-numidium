@@ -40,6 +40,7 @@ namespace LuaV2
         Stance mStance = Stance::Relaxed;
         // Persist the player's preferred view independently of temporary camera modes.
         bool mThirdPerson = false;
+        bool mBlocking = false;
 
         bool valid() const;
     };
