@@ -1,4 +1,5 @@
 #include "cell.hpp"
+#include <components/esm4/loadregn.hpp>
 
 #include "esmstore.hpp"
 
@@ -51,7 +52,6 @@ namespace MWWorld
         , mGridPos(cell.mX, cell.mY)
         , mDisplayname(cell.mFullName)
         , mNameID(cell.mEditorId)
-        , mRegion(ESM::RefId()) // Unimplemented for now
         , mId(cell.mId)
         , mParent(cell.mParent)
         , mWaterHeight(cell.mWaterHeight)
@@ -71,6 +71,12 @@ namespace MWWorld
                     "Cell " + cell.mId.toDebugString() + " parent world " + mParent.toDebugString() + " is not found");
             mWaterHeight = world->mWaterLevel;
         }
+        const auto& regions = MWBase::Environment::get().getESMStore()->get<ESM4::Region>();
+        const auto lookup = [&](ESM::FormId id) { return regions.search(ESM::RefId(id)); };
+        if (const auto* region = ESM4::Region::select(cell.mRegions, ESM4::Region::RDAT_Map, lookup))
+            mRegion = ESM::RefId(region->mId);
+        if (const auto* region = ESM4::Region::select(cell.mRegions, ESM4::Region::RDAT_Sound, lookup))
+            mSoundRegion = ESM::RefId(region->mId);
         mDescription = getCellDescription(cell, world);
     }
 
@@ -84,6 +90,7 @@ namespace MWWorld
         , mDisplayname(cell.mName)
         , mNameID(cell.mName)
         , mRegion(cell.mRegion)
+        , mSoundRegion(cell.mRegion)
         , mId(cell.mId)
         , mParent(ESM::Cell::sDefaultWorldspaceId)
         , mWaterHeight(cell.mWater)

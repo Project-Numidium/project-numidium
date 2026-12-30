@@ -1,4 +1,5 @@
 #include "worldimp.hpp"
+#include <components/esm4/loadregn.hpp>
 #include <components/misc/bounds.hpp>
 #include <components/misc/rotation.hpp>
 #include <components/sceneutil/frameloop.hpp>
@@ -516,7 +517,11 @@ namespace MWWorld
                                          return !region->mName.empty() ? region->mName : region->mId.getRefIdString();
                                      return {};
                                  },
-                                 [&](const ESM4::Cell& cellIn) -> std::string_view { return {}; },
+                                 [&](const ESM4::Cell&) -> std::string_view {
+                                     if (const auto* region = mStore.get<ESM4::Region>().search(cell.getRegion()))
+                                         return region->mMapName;
+                                     return {};
+                                 },
                              },
                     cell);
             if (!regionName.empty())

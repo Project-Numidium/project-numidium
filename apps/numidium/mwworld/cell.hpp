@@ -41,6 +41,7 @@ namespace MWWorld
         bool hasWater() const { return mHasWater; }
         bool noSleep() const { return mNoSleep; }
         const ESM::RefId& getRegion() const { return mRegion; }
+        const ESM::RefId& getSoundRegion() const { return mSoundRegion; }
         std::string_view getNameId() const { return mNameID; }
         std::string_view getDisplayName() const { return mDisplayname; }
         std::string_view getDescription() const { return mDescription; }
@@ -64,6 +65,7 @@ namespace MWWorld
         std::string mDisplayname; // How the game displays it
         std::string mNameID; // The name that will be used by the script and console commands
         ESM::RefId mRegion;
+        ESM::RefId mSoundRegion;
         ESM::RefId mId;
         ESM::RefId mParent;
         float mWaterHeight;

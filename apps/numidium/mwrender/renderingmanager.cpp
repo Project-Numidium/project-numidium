@@ -1273,35 +1273,44 @@ namespace MWRender
     }
     bool RenderingManager::pagingEnableObject(int type, const MWWorld::ConstPtr& ptr, bool enabled)
     {
-        if (!ptr.isInCell() || !ptr.getCell()->isExterior() || !mObjectPaging)
+        if (!ptr.isInCell() || !ptr.getCell()->isExterior())
             return false;
-        if (mObjectPaging->enableObject(type, ptr.getCellRef().getRefNum(), ptr.getCellRef().getPosition().asVec3(),
+        auto& chunks = getWorldspaceChunkMgr(ptr.getCell()->getCell()->getWorldSpace());
+        if (!chunks.mObjectPaging)
+            return false;
+        if (chunks.mObjectPaging->enableObject(type, ptr.getCellRef().getRefNum(),
+                ptr.getCellRef().getPosition().asVec3(),
                 Misc::Vec2i(ptr.getCell()->getCell()->getGridX(), ptr.getCell()->getCell()->getGridY()), enabled))
         {
-            mTerrain->rebuildViews();
+            chunks.mTerrain->rebuildViews();
             return true;
         }
         return false;
     }
     void RenderingManager::pagingBlacklistObject(int type, const MWWorld::ConstPtr& ptr)
     {
-        if (!ptr.isInCell() || !ptr.getCell()->isExterior() || !mObjectPaging)
+        if (!ptr.isInCell() || !ptr.getCell()->isExterior())
+            return;
+        auto& chunks = getWorldspaceChunkMgr(ptr.getCell()->getCell()->getWorldSpace());
+        if (!chunks.mObjectPaging)
             return;
         ESM::RefNum refnum = ptr.getCellRef().getRefNum();
         if (!refnum.hasContentFile())
             return;
-        if (mObjectPaging->blacklistObject(type, refnum, ptr.getCellRef().getPosition().asVec3(),
+        if (chunks.mObjectPaging->blacklistObject(type, refnum, ptr.getCellRef().getPosition().asVec3(),
                 Misc::Vec2i(ptr.getCell()->getCell()->getGridX(), ptr.getCell()->getCell()->getGridY())))
-            mTerrain->rebuildViews();
+            chunks.mTerrain->rebuildViews();
     }
     bool RenderingManager::pagingUnlockCache()
     {
-        if (mObjectPaging && mObjectPaging->unlockCache())
-        {
-            mTerrain->rebuildViews();
-            return true;
-        }
-        return false;
+        bool changed = false;
+        for (auto& [id, chunks] : mWorldspaceChunks)
+            if (chunks.mObjectPaging && chunks.mObjectPaging->unlockCache())
+            {
+                chunks.mTerrain->rebuildViews();
+                changed = true;
+            }
+        return changed;
     }
     void RenderingManager::getPagedRefnums(const Misc::Vec4i& activeGrid, std::vector<ESM::RefNum>& out)
     {

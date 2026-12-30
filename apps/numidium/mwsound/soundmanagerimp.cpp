@@ -9,7 +9,6 @@
 #include <sstream>
 #include <unordered_map>
 
-
 #include <components/debug/debuglog.hpp>
 #include <components/esm3/loadcrea.hpp>
 #include <components/esm3/loaddial.hpp>
@@ -17,6 +16,8 @@
 #include <components/esm3/loadregn.hpp>
 #include <components/esm3/loadsndg.hpp>
 #include <components/esm3/loadsoun.hpp>
+#include <components/esm4/loadregn.hpp>
+#include <components/esm4/soundparams.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/rng.hpp>
 #include <components/sceneutil/textkeymap.hpp>
@@ -33,6 +34,7 @@
 #include "../mwworld/cellstore.hpp"
 #include "../mwworld/class.hpp"
 #include "../mwworld/esmstore.hpp"
+#include "../mwworld/timestamp.hpp"
 
 #include "../mwmechanics/actorutil.hpp"
 
@@ -997,12 +999,82 @@ namespace MWSound
         const MWWorld::ConstPtr player = world->getPlayerPtr();
         auto cell = player.getCell()->getCell();
 
+        if (cell->getSoundRegion().getIf<ESM::FormId>())
+        {
+            const auto& store = *MWBase::Environment::get().getESMStore();
+            const auto time = static_cast<unsigned>(world->getTimeStamp().getHour() * (256.f / 24.f)) % 256;
+            const auto weather = world->getCurrentWeatherScriptId();
+            const unsigned mask = weather >= 8 ? 8 : weather >= 4 ? 4 : weather >= 2 ? 2 : 1;
+            mRegionDelay -= duration;
+            bool random = mRegionDelay <= 0 && (!mCurrentRegionSound || !mOutput->isSoundPlaying(mCurrentRegionSound));
+            const unsigned conditions = mask << 8 | time;
+            if (!random && mLoopRegion == cell->getSoundRegion() && mLoopConditions == conditions)
+                return;
+            mLoopRegion = cell->getSoundRegion();
+            mLoopConditions = conditions;
+            const auto* region = store.get<ESM4::Region>().search(mLoopRegion);
+            if (random)
+                mRegionDelay = 5.f + 10.f * Misc::Rng::rollClosedProbability();
+            std::set<ESM::RefId> active;
+            if (region)
+                for (const auto& entry : region->mSounds)
+                {
+                    const ESM::RefId id(entry.mSound);
+                    const auto* sound = store.get<ESM4::Sound>().search(id);
+                    if (!sound || sound->mSoundFile.empty()
+                        || !entry.allowed(mask, time, sound->mData.startTime, sound->mData.stopTime))
+                        continue;
+                    const bool loop = sound->mData.flags & ESM4::Sound::Flag_Loop;
+                    if (loop)
+                    {
+                        active.insert(id);
+                        if (mRegionLoops.contains(id))
+                            continue;
+                    }
+                    else if (!random || Misc::Rng::rollClosedProbability() >= entry.mChance)
+                        continue;
+                    VFS::Path::Normalized path("sound");
+                    path /= std::string_view(sound->mSoundFile);
+                    if (path.value().ends_with('/'))
+                    {
+                        std::vector<VFS::Path::Normalized> files;
+                        for (const auto& variant : mVFS->getRecursiveDirectoryIterator(path.view()))
+                        {
+                            const auto ext = variant.extension().value();
+                            if (ext == "wav" || ext == "mp3" || ext == "ogg")
+                                files.push_back(variant);
+                        }
+                        if (files.empty())
+                            continue;
+                        path = files[Misc::Rng::rollDice(static_cast<int>(files.size()))];
+                    }
+                    if (!mVFS->exists(path))
+                        continue;
+                    const auto params = ESM4::soundParams(sound->mData);
+                    if (loop)
+                    {
+                        auto position = std::make_shared<Misc::Vec3f>();
+                        playSceneLoop(path, position, params.mVolume, params.mNear, params.mFar, false,
+                            sound->mData.flags & ESM4::Sound::Flag_EnvIgnored);
+                        mRegionLoops.emplace(id, std::move(position));
+                    }
+                    else
+                    {
+                        mCurrentRegionSound = playSound(path, params.mVolume, 1.f);
+                        random = false;
+                    }
+                }
+            std::erase_if(mRegionLoops, [&](const auto& item) { return !active.contains(item.first); });
+            return;
+        }
+        mLoopRegion = {};
+        mRegionLoops.clear();
         if (!cell->isExterior() && !cell->isQuasiExterior())
             return;
         if (mCurrentRegionSound && mOutput->isSoundPlaying(mCurrentRegionSound))
             return;
 
-        ESM::RefId next = mRegionSoundSelector.getNextRandom(duration, cell->getRegion());
+        ESM::RefId next = mRegionSoundSelector.getNextRandom(duration, cell->getSoundRegion());
         if (!next.empty())
             mCurrentRegionSound = playSound(next, 1.0f, 1.0f);
     }
@@ -1164,6 +1236,8 @@ namespace MWSound
                     mOutput->finishSound(sound);
                     if (sound == mUnderwaterSound)
                         mUnderwaterSound = nullptr;
+                    if (sound == mCurrentRegionSound)
+                        mCurrentRegionSound = nullptr;
                     if (sound == mNearWaterSound)
                         mNearWaterSound = nullptr;
                     mSoundBuffers.release(*sndidx->second);
@@ -1445,6 +1519,10 @@ namespace MWSound
                 mSoundBuffers.release(*sndbuf.second);
             }
         }
+        mLoopRegion = {};
+        mRegionLoops.clear();
+        mRegionDelay = 0;
+        mCurrentRegionSound = nullptr;
         mActiveSounds.clear();
         mUnderwaterSound = nullptr;
         mNearWaterSound = nullptr;

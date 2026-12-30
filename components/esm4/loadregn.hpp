@@ -27,7 +27,11 @@
 #ifndef ESM4_REGN_H
 #define ESM4_REGN_H
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -62,13 +66,49 @@ namespace ESM4
             std::uint16_t unknown;
         };
 
+#pragma pack(pop)
+
         struct RegionSound
         {
-            ESM::FormId32 sound;
-            std::uint32_t flags; // 0 pleasant, 1 cloudy, 2 rainy, 3 snowy
-            std::uint32_t chance;
+            ESM::FormId mSound;
+            std::uint32_t mFlags = 0;
+            bool allowed(unsigned weather, unsigned time, unsigned start, unsigned stop) const
+            {
+                if (mFlags && !(weather & mFlags))
+                    return false;
+                return start == stop || (start < stop ? time >= start && time < stop : time >= start || time < stop);
+            }
+            float mChance = 0;
         };
-#pragma pack(pop)
+
+        struct Area
+        {
+            std::uint32_t mFalloff = 0;
+            std::vector<std::array<float, 2>> mPoints;
+        };
+
+        // Each category has its own priority. An override outranks every normal entry.
+        std::array<std::optional<RegionData>, RDAT_Imposter + 1> mCategories;
+        template <class Lookup>
+        static const Region* select(std::span<const ESM::FormId> ids, RegionDataType category, Lookup lookup)
+        {
+            const Region* best = nullptr;
+            int rank = -1;
+            for (const auto id : ids)
+            {
+                const Region* region = lookup(id);
+                if (!region || !region->mCategories[category])
+                    continue;
+                const auto& data = *region->mCategories[category];
+                const int score = ((data.flag & 1) ? 256 : 0) + data.priority;
+                if (score > rank)
+                {
+                    rank = score;
+                    best = region;
+                }
+            }
+            return best;
+        }
 
         ESM::FormId mId; // from the header
         std::uint32_t mFlags; // from the header, see enum type RecordFlag for details
@@ -80,10 +120,7 @@ namespace ESM4
         std::string mShader; //?? ICON
         std::string mMapName;
 
-        std::uint32_t mEdgeFalloff;
-        std::vector<std::uint32_t> mRPLD; // unknown, point data?
-
-        RegionData mData;
+        std::vector<Area> mAreas;
         std::vector<RegionSound> mSounds;
 
         void load(ESM4::Reader& reader);

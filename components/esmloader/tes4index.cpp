@@ -20,6 +20,7 @@
 #include <components/esm4/loadmisc.hpp>
 #include <components/esm4/loadnpc.hpp>
 #include <components/esm4/loadrace.hpp>
+#include <components/esm4/loadregn.hpp>
 #include <components/esm4/loadsoun.hpp>
 #include <components/esm4/loadstat.hpp>
 #include <components/esm4/loadweap.hpp>
@@ -224,6 +225,70 @@ namespace EsmLoader
             records.insert(std::move(record));
         }
 
+        // Resolve cross-file region overrides only after all plugins have been read.
+        // Keep exterior metadata separate from the interior placement stream.
+        struct EnvironmentIndex
+        {
+            struct Exterior
+            {
+                ESM::FormId mWorld;
+                int mX, mY;
+                std::string mEditorId, mName;
+                std::vector<ESM::FormId> mRegions;
+            };
+            std::unordered_map<ESM::FormId, Region> mRegions;
+            std::unordered_map<ESM::FormId, Exterior> mCells;
+
+            void publish(const Tes4Index& index, LuaV2::RecordCatalog& records) const
+            {
+                static const LuaV2::RecordType regionType{ "REGN", "TES4RegionRecord", &LuaV2::recordBase };
+                static const LuaV2::RecordType cellType{ "CELL", "TES4ExteriorCellRecord", &LuaV2::recordBase };
+                for (const auto& [id, region] : mRegions)
+                {
+                    LuaV2::RecordDefinition record{ &regionType, index.key(id) };
+                    record.mName = region.mMapName;
+                    record.mFields["EditorId"] = region.mEditorId;
+                    if (region.mWorldId.mIndex)
+                        record.mFields["WorldspaceId"] = index.key(region.mWorldId);
+                    auto& sounds = record.mRows["Sounds"];
+                    for (const auto& sound : region.mSounds)
+                        if (!sound.mSound.isZeroOrUnset())
+                            sounds.push_back({ { "SoundId", index.key(sound.mSound) },
+                                { "WeatherFlags", double(sound.mFlags) }, { "Chance", double(sound.mChance) } });
+                    records.insert(std::move(record));
+                }
+                const auto lookup = [&](ESM::FormId id) -> const Region* {
+                    const auto it = mRegions.find(id);
+                    return it == mRegions.end() ? nullptr : &it->second;
+                };
+                for (const auto& [id, cell] : mCells)
+                {
+                    LuaV2::RecordDefinition record{ &cellType, index.key(id) };
+                    record.mName = cell.mName;
+                    record.mFields["EditorId"] = cell.mEditorId;
+                    record.mFields["GridX"] = double(cell.mX);
+                    record.mFields["GridY"] = double(cell.mY);
+                    record.mFields["WorldspaceId"] = index.key(cell.mWorld);
+                    auto& refs = record.mArrays["RegionIds"];
+                    for (const auto ref : cell.mRegions)
+                        if (!ref.isZeroOrUnset())
+                            refs.emplace_back(index.key(ref));
+                    const auto select = [&](Region::RegionDataType type, const char* field) {
+                        if (const auto* region = Region::select(cell.mRegions, type, lookup))
+                        {
+                            record.mFields[field] = index.key(region->mId);
+                            if (type == Region::RDAT_Map && record.mName.empty())
+                                record.mName = region->mMapName;
+                        }
+                    };
+                    select(Region::RDAT_Map, "MapRegionId");
+                    select(Region::RDAT_Sound, "SoundRegionId");
+                    select(Region::RDAT_Weather, "WeatherRegionId");
+                    records.insert(std::move(record));
+                }
+            }
+        };
+
         void readCell(Reader& reader, Tes4Index& index)
         {
             const auto id = reader.getFormIdFromHeader();
@@ -376,6 +441,7 @@ namespace EsmLoader
     {
         std::shared_ptr<Tes4Index> index;
         std::shared_ptr<LuaV2::RecordCatalog> records;
+        EnvironmentIndex environment;
         ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);
         for (std::size_t file = 0; file < files.size(); ++file)
         {
@@ -423,17 +489,55 @@ namespace EsmLoader
                 [&](Reader& source) {
                     if (progress && ++count % 1024 == 0)
                         progress(file, static_cast<float>(source.getFileOffset()) / source.getFileSize());
+                    const auto& header = source.hdr().record;
+                    if (header.typeId == REC_REGN || (header.typeId == REC_CELL && worldGroup))
+                    {
+                        const auto id = source.getFormIdFromHeader();
+                        if (header.flags & Rec_Deleted)
+                        {
+                            if (header.typeId == REC_REGN)
+                                environment.mRegions.erase(id);
+                            else
+                                environment.mCells.erase(id);
+                            return false;
+                        }
+                        source.getRecordData();
+                        if (header.typeId == REC_REGN)
+                        {
+                            Region region{};
+                            region.load(source);
+                            environment.mRegions.insert_or_assign(id, std::move(region));
+                        }
+                        else
+                        {
+                            Cell cell{};
+                            cell.load(source);
+                            if (cell.isExterior() && !source.currWorld().isZeroOrUnset())
+                                environment.mCells.insert_or_assign(id,
+                                    EnvironmentIndex::Exterior{ source.currWorld(), cell.mX, cell.mY,
+                                        std::move(cell.mEditorId), std::move(cell.mFullName),
+                                        std::move(cell.mRegions) });
+                        }
+                        return true;
+                    }
                     return readRecord(source, *index, *records, file, interiors, worldGroup);
                 },
                 [&](Reader& source) {
                     if (source.hdr().group.type == Grp_RecordType)
                         worldGroup = source.hdr().group.label.value == REC_WRLD;
+                    if (source.hdr().group.type == Grp_WorldChild)
+                    {
+                        auto id = ESM::FormId::fromUint32(source.hdr().group.label.value);
+                        source.adjustFormId(id);
+                        source.setCurrWorld(id);
+                    }
                 });
             if (progress)
                 progress(file, 1.f);
         }
         if (!index)
             return {};
+        environment.publish(*index, *records);
         for (const auto& [id, location] : index->mLocations)
             if (auto it = index->mInteriors.find(location.mCell); it != index->mInteriors.end())
                 it->second.mChildren.push_back(id);

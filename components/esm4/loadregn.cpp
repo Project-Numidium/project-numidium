@@ -35,6 +35,10 @@ void ESM4::Region::load(ESM4::Reader& reader)
 {
     mId = reader.getFormIdFromHeader();
     mFlags = reader.hdr().record.flags;
+    RegionData current{};
+    mCategories = {};
+    mSounds.clear();
+    mAreas.clear();
 
     while (reader.getSubRecordHeader())
     {
@@ -54,29 +58,26 @@ void ESM4::Region::load(ESM4::Reader& reader)
                 reader.getZString(mShader);
                 break;
             case ESM::fourCC("RPLI"):
-                reader.get(mEdgeFalloff);
+                reader.get(mAreas.emplace_back().mFalloff);
                 break;
             case ESM::fourCC("RPLD"):
-            {
-                mRPLD.resize(subHdr.dataSize / sizeof(std::uint32_t));
-                for (std::vector<std::uint32_t>::iterator it = mRPLD.begin(); it != mRPLD.end(); ++it)
+                if (mAreas.empty() || subHdr.dataSize % 8)
+                    throw std::runtime_error("Malformed REGN area");
+                for (unsigned i = 0; i < subHdr.dataSize; i += 8)
                 {
-                    reader.get(*it);
-#if 0
-                    std::string padding;
-                    padding.insert(0, reader.stackSize()*2, ' ');
-                    std::cout << padding  << "RPLD: 0x" << std::hex << *it << std::endl;
-#endif
+                    auto& point = mAreas.back().mPoints.emplace_back();
+                    reader.get(point[0]);
+                    reader.get(point[1]);
                 }
-
                 break;
-            }
             case ESM::fourCC("RDAT"):
-                reader.get(mData);
+                reader.get(current);
+                if (current.type < mCategories.size())
+                    mCategories[current.type] = current;
                 break;
             case ESM::fourCC("RDMP"):
             {
-                if (mData.type != RDAT_Map)
+                if (current.type != RDAT_Map)
                     throw std::runtime_error("REGN unexpected data type");
                 reader.getLocalizedString(mMapName);
                 break;
@@ -103,15 +104,26 @@ void ESM4::Region::load(ESM4::Reader& reader)
             }
             case ESM::fourCC("RDSD"): // Possibly the same as RDSA
             {
-                if (mData.type != RDAT_Sound)
+                if (current.type != RDAT_Sound)
                     throw std::runtime_error(
                         "ESM4::REGN::load - unexpected data type " + ESM::printName(subHdr.typeId));
 
-                std::size_t numSounds = subHdr.dataSize / sizeof(RegionSound);
-                mSounds.resize(numSounds);
-                for (std::size_t i = 0; i < numSounds; ++i)
-                    reader.get(mSounds.at(i));
-
+                if (subHdr.dataSize % 12)
+                    throw std::runtime_error("Malformed REGN sounds");
+                for (unsigned i = 0; i < subHdr.dataSize; i += 12)
+                {
+                    auto& sound = mSounds.emplace_back();
+                    reader.getFormId(sound.mSound);
+                    reader.get(sound.mFlags);
+                    if (reader.gameFormat() <= ESM::GameFormat::TES4)
+                    {
+                        std::uint32_t chance;
+                        reader.get(chance);
+                        sound.mChance = std::min(1.f, chance / 10000000.f);
+                    }
+                    else
+                        reader.get(sound.mChance);
+                }
                 break;
             }
             case ESM::fourCC("RDGS"): // Only in Oblivion? (ToddTestRegion1) // formId

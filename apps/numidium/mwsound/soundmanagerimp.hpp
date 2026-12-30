@@ -109,6 +109,10 @@ namespace MWSound
         VFS::Path::Normalized mNextMusic;
         bool mPlaybackPaused;
 
+        std::map<ESM::RefId, std::shared_ptr<Misc::Vec3f>> mRegionLoops;
+        ESM::RefId mLoopRegion;
+        unsigned mLoopConditions = 0;
+        float mRegionDelay = 0;
         RegionSoundSelector mRegionSoundSelector;
 
         float mTimePassed;
