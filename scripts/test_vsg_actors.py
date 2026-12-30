@@ -7,7 +7,7 @@ import re
 import subprocess
 import tempfile
 
-from test_oblivion_scene import prepare
+from test_oblivion_scene import finish_creation, prepare
 from test_vsg_interiors import read_frame
 
 
@@ -71,6 +71,7 @@ end)
 
 def check(binary, data, profile):
     prepare(binary, data, profile, skip_menu=True, travel=True, renderer="vulkan")
+    finish_creation(profile)
     (profile / "data/actor.nscripts").write_text("SERVER: actor.v2.lua\n", encoding="utf-8")
     (profile / "data/actor.v2.lua").write_text(SERVER, encoding="utf-8")
     with (profile / "numidium.cfg").open("a", encoding="utf-8") as config:
@@ -93,7 +94,8 @@ def check(binary, data, profile):
             and not path.endswith("/") for _, path, _ in loops) or (any(status == "1" for _, _, status in loops)
             and any(status == "0" for _, _, status in loops)):
         raise SystemExit(f"Incomplete prison ambience {loops}. See {log}")
-    visible, hidden, restored = [tuple(map(int, pair)) for pair in counts[:3]]
+    # The initial actor count includes the character creation preview.
+    visible, hidden, restored = [tuple(map(int, pair)) for pair in counts[-3:]]
     if (visible != restored or any(a <= b for a, b in zip(visible, hidden))
             or text.count("headhuman.egm vertices") < 6 or "earsdarkelf.egm vertices" not in text
             or "headhuman.egt age=" not in text or "detail=1" not in text or "Actor detail HairMorph" not in text

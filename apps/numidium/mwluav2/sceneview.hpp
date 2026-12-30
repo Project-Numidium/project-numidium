@@ -32,7 +32,7 @@ namespace LuaV2
         std::optional<Physics::Hit> cast(const Physics::Query& query) const;
 
     private:
-        void draw();
+        void draw(Client& client);
         struct Impl;
         std::unique_ptr<Impl> mImpl;
     };

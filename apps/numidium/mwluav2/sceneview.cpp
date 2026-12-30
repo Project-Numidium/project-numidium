@@ -283,8 +283,8 @@ namespace LuaV2
                     const auto eye = glm::dvec3(mFeet.mX, mFeet.mY, mFeet.mZ + mEyes) + mOrbitOffset;
                     const auto camera
                         = glm::rotate(glm::translate(glm::dmat4(1.), eye), -double(mYaw), glm::dvec3(0, 0, 1));
-                    mActors->update(
-                        lua, *mReplica, mCell, mActor, dt, glm::rotate(camera, -double(mPitch), glm::dvec3(1, 0, 0)));
+                    mActors->update(lua, *mReplica, mCell, mActor, dt, 1. / Network::replicationHz,
+                        glm::rotate(camera, -double(mPitch), glm::dvec3(1, 0, 0)));
                 });
             for (auto& [id, entry] : mPlacements)
             {
@@ -436,7 +436,7 @@ namespace LuaV2
         view.mScene->attach();
         client.ui().mMultiplayer = !view.mSession.isSinglePlayer();
         client.startWorldUi(view.mReplica, view.mSession.assignment()->mCharacter.toString(), {}, {});
-        draw();
+        draw(client);
         // Direct entry can bypass the transition out of a title input capture.
         const auto& environment = MWBase::Environment::get();
         if (!environment.getWindowManager()->isGuiMode())
@@ -528,11 +528,10 @@ namespace LuaV2
             }
         }
         mImpl->resize(viewer);
-        draw();
-        client.camera().setSceneYaw(mImpl->mYaw);
+        draw(client);
     }
 
-    void SceneView::draw()
+    void SceneView::draw(Client& client)
     {
         auto& view = *mImpl;
         const auto& actor = view.actor();
@@ -564,6 +563,7 @@ namespace LuaV2
         const auto up = orientation * Misc::Vec3f(0, 0, 1);
         const auto xyz = [](const Misc::Vec3f& v) -> std::array<double, 3> { return { v.x(), v.y(), v.z() }; };
         view.mScene->setCamera({ xyz(eyes), xyz(forward), xyz(up) }, view.mPresentation.mProjection);
+        client.camera().setSceneYaw(view.mYaw);
         MWBase::Environment::get().getSoundManager()->setListenerPosDir(eyes, forward, up, false);
     }
 

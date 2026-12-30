@@ -285,7 +285,7 @@ if(NOT TARGET pugixml::pugixml)
     set_property(SOURCE asset/collada.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${assimp_source}/contrib/pugixml/src")
 endif()
 
-add_component_dir (render scene actor image texture hierarchy rig uitexture debuggeometry lighting)
+add_component_dir (render scene actor actormotion image texture hierarchy rig uitexture debuggeometry lighting)
 
 add_component_dir(sceneutil
     actorbindings placement workqueue detourdebugdraw navmesh agentpath animblendrules recastmesh
@@ -294,7 +294,7 @@ add_component_dir(sceneutil
 
 add_component_dir (nif
     renderdata
-    base collisionloader havokcollision controller data effect extra niffile nifkey animation egm facegen nifstream niftypes node parent particle physics property record recordptr texture
+    base collisionloader havokcollision controller data effect extra niffile nifkey animation locomotion egm facegen nifstream niftypes node parent particle physics property record recordptr texture
     )
 
 add_component_dir (toutf8

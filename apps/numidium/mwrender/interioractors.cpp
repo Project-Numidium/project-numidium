@@ -11,10 +11,12 @@
 #include <components/nif/animation.hpp>
 #include <components/nif/egm.hpp>
 #include <components/nif/facegen.hpp>
+#include <components/nif/locomotion.hpp>
 #include <components/nif/materialrules.hpp>
 #include <components/nif/node.hpp>
 #include <components/nif/property.hpp>
 #include <components/nif/renderdata.hpp>
+#include <components/render/actormotion.hpp>
 #include <components/render/hierarchy.hpp>
 #include <components/resource/imagemanager.hpp>
 #include <components/resource/niffilemanager.hpp>
@@ -310,11 +312,16 @@ namespace MWRender
             size_t mRoot = Render::NoParent;
             glm::dvec3 mScale{ 1. };
             LuaV2::Attributes mAppearance;
-            glm::dvec3 mFeet{};
+            Render::ActorMotion mMotion;
+            std::vector<glm::mat4> mBlendFrom;
+            std::string mAction;
+            double mSpeed = 0;
+            double mTurn = 0;
+            float mBlend = 1;
+            bool mDistanceDriven = false;
             std::vector<glm::mat4> mLocal, mWorld;
             std::vector<Instance> mParts;
             float mTime = 0;
-            float mWalking = 0;
         };
     }
 
@@ -333,8 +340,10 @@ namespace MWRender
         RegistryRef mResolve;
         std::string mHead;
         std::vector<Render::Joint> mJoints;
-        Nif::ActorClip mIdle;
-        Nif::ActorClip mWalk;
+        RegistryRef mSelectMotion;
+        std::map<std::string, Nif::LocomotionClip, std::less<>> mClips;
+        double mSnapDistance = 0;
+        float mBlendSeconds = 0;
         std::map<std::string, Actor> mActors;
 
         Impl(Resource::ResourceSystem& resources, Render::Hierarchy& parent)
@@ -763,14 +772,60 @@ namespace MWRender
             }
         }
 
-        void pose(Actor& actor, const Nif::ActorClip& clip)
+        void pose(lua_State* lua, Actor& actor, const Render::ActorMotion::Step& step, float dt)
         {
-            for (const auto& [name, channel] : clip.mTracks)
+            // Filter velocity for gait selection only. The stride clock uses real displayed distance.
+            const double response = dt > 0 ? 1 - std::exp(-2 * dt / mBlendSeconds) : 0;
+            if (step.mReset)
+                actor.mSpeed = actor.mTurn = 0;
+            else if (dt > 0)
+            {
+                actor.mSpeed = std::lerp(actor.mSpeed, step.mDistance / dt, response);
+                actor.mTurn = std::lerp(actor.mTurn, step.mTurn / dt, response);
+            }
+
+            StackGuard guard(lua);
+            mSelectMotion.push(lua);
+            lua_pushnumber(lua, actor.mSpeed);
+            lua_pushnumber(lua, actor.mTurn);
+            pushString(lua, actor.mAction);
+            call(lua, 3, 2);
+            const auto action = checkString(lua, -2);
+            const auto it = mClips.find(action);
+            if (it == mClips.end())
+                throw std::invalid_argument("Unknown actor motion: " + std::string(action));
+            const auto& clip = it->second;
+            const bool driven = checkBoolean(lua, -1) && clip.mStride > 0;
+            if (step.mReset || actor.mAction != action)
+            {
+                const bool transition = !step.mReset && !actor.mAction.empty();
+                if (transition)
+                    actor.mBlendFrom = actor.mLocal;
+                actor.mBlend = transition ? 0.f : 1.f;
+                // Keep foot phase when changing between distance-driven cycles.
+                if (transition && driven && actor.mDistanceDriven)
+                    actor.mTime *= clip.mClip.mDuration / mClips.at(actor.mAction).mClip.mDuration;
+                else if (step.mReset || !actor.mAction.empty())
+                    actor.mTime = 0;
+                actor.mAction = action;
+            }
+            actor.mDistanceDriven = driven;
+            const auto duration = clip.mClip.mDuration;
+            const double advance = driven ? step.mDistance * duration / (clip.mStride * actor.mScale.y) : dt;
+            actor.mTime = static_cast<float>(std::fmod(actor.mTime + advance, duration));
+            actor.mBlend = std::min(1.f, actor.mBlend + dt / mBlendSeconds);
+
+            for (size_t i = 0; i < mJoints.size(); ++i)
+                actor.mLocal[i] = mJoints[i].mBind;
+            for (const auto& [name, channel] : clip.mClip.mTracks)
                 if (const auto bone = mBones.find(name); bone != mBones.end())
                 {
                     auto& local = actor.mLocal[bone->second];
                     local = clip.sample(channel, actor.mTime, local);
                 }
+            if (actor.mBlend < 1)
+                for (size_t i = 0; i < mJoints.size(); ++i)
+                    actor.mLocal[i] = Render::blendJoint(actor.mBlendFrom[i], actor.mLocal[i], actor.mBlend);
             for (size_t i = 0; i < mJoints.size(); ++i)
             {
                 const auto parent = mJoints[i].mParent;
@@ -825,8 +880,31 @@ namespace MWRender
         mImpl->mJoints = Nif::describeSkeleton(*files.get(skeleton));
         for (size_t i = 0; i < mImpl->mJoints.size(); ++i)
             mImpl->mBones.emplace(Misc::StringUtils::lowerCase(mImpl->mJoints[i].mName), i);
-        mImpl->mIdle.load(files.get(asset(field(lua, "Idle"))));
-        mImpl->mWalk.load(files.get(asset(field(lua, "Walk"))));
+        const auto root = Misc::StringUtils::lowerCase(field(lua, "MotionRoot"));
+        const auto positive = [&](const char* key) {
+            lua_rawgetfield(lua, -1, key);
+            const float value = static_cast<float>(checkNumber(lua, -1));
+            lua_pop(lua, 1);
+            if (!std::isfinite(value) || value <= 0)
+                throw std::invalid_argument(std::string("Invalid actor motion parameter: ") + key);
+            return value;
+        };
+        mImpl->mBlendSeconds = positive("BlendSeconds");
+        mImpl->mSnapDistance = positive("SnapDistance");
+        lua_rawgetfield(lua, -1, "Motions");
+        lua_pushnil(lua);
+        while (lua_next(lua, -2))
+        {
+            const std::string name(checkString(lua, -2));
+            mImpl->mClips[name].load(files.get(asset(checkString(lua, -1))), root);
+            lua_pop(lua, 1);
+        }
+        lua_pop(lua, 1);
+        lua_rawgetfield(lua, -1, "SelectMotion");
+        if (!lua_isfunction(lua, -1))
+            throw std::invalid_argument("Expected an actor motion selector");
+        mImpl->mSelectMotion = RegistryRef(lua, -1);
+        lua_pop(lua, 1);
         mImpl->mHead = head;
         lua_rawgetfield(lua, -1, "Resolve");
         if (!lua_isfunction(lua, -1))
@@ -837,7 +915,7 @@ namespace MWRender
     InteriorActors::~InteriorActors() = default;
 
     void InteriorActors::update(lua_State* lua, const LuaV2::World& replica, std::string_view cell,
-        std::string_view local, float dt, const glm::dmat4& camera)
+        std::string_view local, float dt, double snapshotInterval, const glm::dmat4& camera)
     {
         auto& view = *mImpl;
         const auto* preview = LuaV2::CameraService::preview(lua);
@@ -908,23 +986,16 @@ namespace MWRender
                     camera, glm::dvec3(preview->mRight, preview->mForward, preview->mHeight * actor.mScale.z));
                 view.mParent.mNodes[actor.mRoot].mLocal
                     = glm::scale(glm::rotate(placement, preview->mYaw + preview->mOrbit, glm::dvec3(0, 0, 1)), actor.mScale);
-                actor.mTime += dt;
-                view.pose(actor, view.mIdle);
+                view.pose(lua, actor, {}, dt);
                 continue;
             }
             const auto& p = state.mPosition;
-            const glm::dvec3 feet(p.mX, p.mY, p.mZ);
-            const auto delta = actor.mFeet - feet;
-            if (!added && glm::dot(delta, delta) > 0.01)
-                actor.mWalking = 0.12f;
-            else
-                actor.mWalking -= dt;
-            actor.mFeet = feet;
-            view.mParent.mNodes[actor.mRoot].mLocal = glm::scale(
-                glm::rotate(glm::translate(glm::dmat4(1.), feet), -double(state.mRotation.mZ), glm::dvec3(0, 0, 1)),
-                actor.mScale);
-            actor.mTime += dt;
-            view.pose(actor, actor.mWalking > 0 ? view.mWalk : view.mIdle);
+            const auto step = actor.mMotion.advance({ p.mX, p.mY, p.mZ }, state.mRotation.mZ, state.mTravelSequence,
+                dt, snapshotInterval, view.mSnapDistance);
+            const auto placement = glm::translate(glm::dmat4(1.), actor.mMotion.mFeet);
+            view.mParent.mNodes[actor.mRoot].mLocal
+                = glm::scale(glm::rotate(placement, -actor.mMotion.mYaw, glm::dvec3(0, 0, 1)), actor.mScale);
+            view.pose(lua, actor, step, dt);
         }
         std::erase_if(view.mActors, [&](const auto& entry) {
             if (visible.contains(entry.first))

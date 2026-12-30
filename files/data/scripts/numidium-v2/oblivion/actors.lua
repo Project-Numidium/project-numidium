@@ -192,8 +192,28 @@ return {
     FaceControls = 'facegen/si.ctl',
     Skeleton = 'characters/_male/skeleton.nif',
     HeadBone = 'Bip01 Head',
-    Idle = 'characters/_male/idle.kf',
-    Walk = 'characters/_male/walkforward.kf',
+    MotionRoot = 'Bip01',
+    BlendSeconds = 0.16,
+    SnapDistance = 128,
+    Motions = {
+        Idle = 'characters/_male/idle.kf',
+        Walk = 'characters/_male/walkforward.kf',
+        Run = 'characters/_male/walkfastforward.kf',
+        Left = 'characters/_male/walkturnleft.kf',
+        Right = 'characters/_male/walkturnright.kf',
+    },
+    SelectMotion = function(speed, turn, previous)
+        -- Hysteresis prevents alternating clips near a gait threshold.
+        if speed > (if previous == 'Run' then 132 else 145) then
+            return 'Run', true
+        elseif speed > (if previous == 'Walk' then 2 else 5) then
+            return 'Walk', true
+        elseif math.abs(turn) > 0.3 then
+            return if turn < 0 then 'Left' else 'Right', false
+        end
+
+        return 'Idle', false
+    end,
     Textures = {
         ['textures/facegen/ears/human/earshuman.dds'] = 'textures/characters/imperial/earshuman.dds',
         ['textures/grey.dds'] = 'textures/characters/hair/grey.dds',

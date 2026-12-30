@@ -28,7 +28,7 @@ namespace MWRender
             lua_State* lua, std::string_view policy, Resource::ResourceSystem& resources, Render::Hierarchy& parent);
         ~InteriorActors();
         void update(lua_State* lua, const LuaV2::World& replica, std::string_view cell, std::string_view local,
-            float dt, const glm::dmat4& camera);
+            float dt, double snapshotInterval, const glm::dmat4& camera);
 
     private:
         struct Impl;
