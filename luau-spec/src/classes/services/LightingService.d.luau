@@ -139,11 +139,11 @@ export type LightingProfile = {
     InteriorFill: number?,
     --- Minimum interior ambient channel before the fill multiplier, 0 to 1.
     InteriorFloor: number?,
-    --- World-space indirect diffuse strength in interiors, 0 to 3. Requires BounceQuality.
+    --- World-space indirect diffuse strength for interiors and exteriors, 0 to 3. Requires BounceQuality.
     WorldBounce: number?,
     --- Amount of world-space bounce reaching volumetric media, 0 to 1.
     BounceScattering: number?,
-    --- Interior irradiance grid quality, integer 0 (off) to 3 (fine).
+    --- Directional irradiance grid quality, integer 0 (off) to 3 (fine).
     BounceQuality: number?,
     --- Override the point light radius multiplier (1 to 100). Zero uses the graphics setting.
     LightRadiusScale: number?,

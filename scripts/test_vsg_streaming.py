@@ -208,7 +208,7 @@ end)
                 raise SystemExit(f"Unrecognized movement module at {old}")
             text = text.replace(old, new)
         controls.write_text(text, encoding="utf8")
-    verbose = args.check_water_crossing or args.check_perspective or args.check_map_recompile
+    verbose = args.check_bounce or args.check_water_crossing or args.check_perspective or args.check_map_recompile
     env = dict(os.environ, NUMIDIUM_DEBUG_LEVEL="VERBOSE" if verbose else "INFO",
                NUMIDIUM_STREAM_PROFILE="1",
                TEMP=str(profile), TMP=str(profile))
@@ -222,6 +222,11 @@ end)
                        stdout=stream, stderr=subprocess.STDOUT, timeout=args.seconds * 2 + 90, check=True)
     text = log.read_text(encoding="utf8", errors="replace")
     cells = re.findall(r"STREAM_CELL\s+([\d,-]+)\s+(\d+)", text)
+    if args.check_bounce:
+        updates = re.findall(r"VSG bounce grid: (\d+) triangles, spacing=(\d+) lights=\d+ scroll=(\d)", text)
+        if not updates or "VSG terrain:" not in text or not any(int(n) and scroll == "1" for n, _, scroll in updates):
+            raise SystemExit(f"No incremental exterior irradiance updates during travel. See {log}")
+        print("GI full builds", sum(s == "0" for _, _, s in updates), "scrolls", sum(s == "1" for _, _, s in updates))
     if args.capture_views:
         if not cells or "STREAM_DONE" not in text or " E] " in text:
             raise SystemExit(f"Could not capture views. See {log}")
@@ -334,10 +339,15 @@ if __name__ == "__main__":
                        help="Switch perspective 60 times after warm-up and check renderer and skeleton reuse")
     modes.add_argument("--check-map-recompile", action="store_true",
                        help="Switch shader presets before streaming new objects and drawing a later minimap tile")
+    modes.add_argument("--check-bounce", action="store_true", help="Require incremental exterior GI during travel")
     modes.add_argument("--check-reuse", action="store_true", help="Require repeated paged scenery updates")
     modes.add_argument("--check-water-crossing", action="store_true",
                        help="Require a route crossing the water surface without rebuilding the frame graph")
     options = parser.parse_args()
+    if options.check_bounce:
+        if options.classic:
+            parser.error("--check-bounce requires Enhanced")
+        options.enhanced = True
     if options.check_perspective and options.seconds < 13:
         parser.error("--check-perspective requires at least 13 seconds")
     if options.min_activations < 0 or ((options.capture_views or options.check_perspective) and options.min_activations):

@@ -503,7 +503,11 @@ Services.RunService.PreRender:Connect(function()
     if offset == 0 or offset >= 200 then
         profile.BounceQuality = if block < 4 then block else 7 - block
         local delta = if offset >= 200 then math.sin(offset * 0.08) * 0.15 else 0
-        profile.InteriorReach = Game.LightingProfile.InteriorReach + delta
+        if Game.LightingProfile.InteriorReach then
+            profile.InteriorReach = Game.LightingProfile.InteriorReach + delta
+        else
+            profile.LightRadiusScale = 1.5 + delta
+        end
         lighting:SetProfile(profile)
     end
     if offset % 200 >= 70 then
@@ -517,7 +521,14 @@ end)
 
 
 def check_bounce(profile, text):
-    if "NFX_PAUSED" not in text or not all(f"spacing={size} " in text for size in (64, 48, 32)):
+    caches = {int(n): int(b) for n, b in re.findall(r"VSG GI cache: rays=(\d+) bytes=(\d+)", text)}
+    if sorted(caches) != [16, 32, 64] or not caches[16] < caches[32] < caches[64]:
+        raise SystemExit(f"Missing tier-specific GI caches in {profile}")
+    outside = profile.name == "morrowind"
+    if outside and "VSG terrain:" not in text:
+        raise SystemExit(f"Expected exterior terrain in {profile}")
+    sizes = (128, 96, 64) if outside else (64, 48, 32)
+    if "NFX_PAUSED" not in text or not all(f"spacing={size} " in text for size in sizes):
         raise SystemExit(f"Missing world-space quality tiers in {profile}")
     rows = re.findall(r"BOUNCE_FRAME\s+(\d)\s+(\w+)\s+([0-9.e+-]+)", text)
     for tier in "0123":
@@ -852,7 +863,7 @@ def run(args, folder, oblivion):
         (profile / "data/midnight.v2.lua").write_text(MIDNIGHT, encoding="utf8")
         with (profile / "numidium.cfg").open("a", encoding="utf8") as output:
             output.write("\ncontent=midnight.nscripts\n")
-    if args.spotlights or oblivion:
+    if args.spotlights or oblivion or args.bounce:
         settings = profile / "settings.cfg"
         config = settings.read_text(encoding="utf8")
         if args.bounce:
@@ -917,7 +928,7 @@ def run(args, folder, oblivion):
         with log.open("w", encoding="utf8") as stream:
             subprocess.run(command, cwd=profile, env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=120, check=True)
         text = log.read_text(encoding="utf8", errors="replace")
-        if " E] " in text or "NFX_CAPTURED" not in text or "bloom=1" not in text:
+        if " E] " in text or "NFX_CAPTURED" not in text or (not args.bounce and "bloom=1" not in text):
             raise SystemExit(f"Capture failed. See {log}")
         if args.bounce:
             return check_bounce(profile, text)
@@ -1033,7 +1044,7 @@ if __name__ == "__main__":
                       help="Check reflections with --snapshot InteriorLeaves or InteriorTapestry")
     mode.add_argument("--spotlights", action="store_true", help="Check Balmora lanterns at midnight in FPSTest")
     mode.add_argument("--lanterns", action="store_true", help="Check bounce and contact shadows in the Lanterns save")
-    mode.add_argument("--bounce", action="store_true", help="Isolate world-space diffuse transport in the prison")
+    mode.add_argument("--bounce", action="store_true", help="Isolate world-space transport in the prison or a Morrowind exterior")
     mode.add_argument("--volumes", action="store_true", help="Isolate local light shafts in Lanterns or the Imperial Prison")
     mode.add_argument("--mist", action="store_true", help="Check river haze and displaced silhouettes in WaterEdge")
     mode.add_argument("--water-edge", action="store_true", help="Check planar reflections in the WaterEdge save")
@@ -1048,8 +1059,6 @@ if __name__ == "__main__":
     options = parser.parse_args()
     if options.spotlights and options.oblivion:
         parser.error("--spotlights requires a Morrowind FPSTest snapshot only")
-    if options.bounce and (not options.oblivion or options.world):
-        parser.error("--bounce requires an Oblivion data directory only")
     if options.transparency and (options.oblivion or not options.snapshot):
         parser.error("--transparency requires a Morrowind --snapshot of leaves or tapestry")
     if options.water_edge or options.mist:

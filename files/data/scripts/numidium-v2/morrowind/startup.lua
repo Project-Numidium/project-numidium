@@ -67,6 +67,9 @@ Startup.FoliagePatterns = table.freeze({
 })
 
 Startup.LightingProfile = table.freeze({
+    -- Keep world-space lighting opt-in for existing profiles.
+    WorldBounce = 0.7,
+    BounceQuality = 0,
     Exposure = 1.1,
     AmbientOcclusion = 0.55,
     ContactShadows = 0.28,
@@ -125,6 +128,8 @@ for key, value in {
     FoliageLight = 0.45,
     Reflections = 0.64,
     ReflectionProbe = 0.53,
+    BounceQuality = 2,
+    BounceScattering = 0.3,
     IndirectLight = 0.42,
     Irradiance = 0.24,
     TraceQuality = 1,

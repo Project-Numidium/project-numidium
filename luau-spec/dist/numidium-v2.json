@@ -26773,7 +26773,7 @@
             "file": "src/classes/services/LightingService.d.luau",
             "line": 143
           },
-          "description": "World-space indirect diffuse strength in interiors, 0 to 3. Requires BounceQuality.",
+          "description": "World-space indirect diffuse strength for interiors and exteriors, 0 to 3. Requires BounceQuality.",
           "type": {
             "kind": "Optional",
             "value": {
@@ -26803,7 +26803,7 @@
             "file": "src/classes/services/LightingService.d.luau",
             "line": 147
           },
-          "description": "Interior irradiance grid quality, integer 0 (off) to 3 (fine).",
+          "description": "Directional irradiance grid quality, integer 0 (off) to 3 (fine).",
           "type": {
             "kind": "Optional",
             "value": {
