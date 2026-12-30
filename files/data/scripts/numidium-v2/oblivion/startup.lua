@@ -106,6 +106,29 @@ Startup.LightingProfile = table.freeze({
     SkyLight = 0.55,
 })
 
+local enhanced = table.clone(Startup.LightingProfile)
+
+for key, value in {
+    Exposure = 1.32,
+    Filmic = 0.8,
+    Contrast = 1,
+    Saturation = 1.13,
+    Temperature = 0.02,
+    ShadowLift = 0.22,
+    BounceLight = 0.32,
+    SpecularResponse = 0.65,
+    AerialPerspective = 0.32,
+    HeightFog = 0.18,
+    EmissiveBoost = 1.4,
+    Bloom = 0.14,
+    BloomThreshold = 0.85,
+    BloomRadius = 0.72,
+} do
+    enhanced[key] = value
+end
+
+Startup.EnhancedLighting = table.freeze(enhanced)
+
 function Startup.ShaderTheme()
     local theme = require('scripts.numidium-v2.oblivion.ui.theme')
     local colors = Numidium.Colors

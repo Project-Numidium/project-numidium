@@ -12,6 +12,19 @@ local fields = {
     {Id = 'AmbientOcclusion', Label = 'Ambient occlusion'},
     {Id = 'ContactShadows', Label = 'Contact shadows'},
     {Id = 'ShadowSoftness', Label = 'Shadow softness'},
+    {Id = 'Filmic', Label = 'Filmic curve', Section = 'Color'},
+    {Id = 'Contrast', Label = 'Contrast', Section = 'Color', Minimum = 0.5, Maximum = 1.5, Default = 1},
+    {Id = 'Saturation', Label = 'Saturation', Section = 'Color', Maximum = 2, Default = 1},
+    {Id = 'Temperature', Label = 'Warmth', Section = 'Color', Minimum = -1},
+    {Id = 'ShadowLift', Label = 'Shadow detail', Section = 'Color'},
+    {Id = 'BounceLight', Label = 'Indirect light', Section = 'Atmosphere'},
+    {Id = 'SpecularResponse', Label = 'Specular response', Section = 'Atmosphere'},
+    {Id = 'AerialPerspective', Label = 'Aerial perspective', Section = 'Atmosphere'},
+    {Id = 'HeightFog', Label = 'Low mist', Section = 'Atmosphere'},
+    {Id = 'EmissiveBoost', Label = 'Emission boost', Section = 'Glow', Maximum = 4},
+    {Id = 'Bloom', Label = 'Bloom intensity', Section = 'Glow'},
+    {Id = 'BloomThreshold', Label = 'Threshold', Section = 'Glow', Maximum = 4, Default = 1},
+    {Id = 'BloomRadius', Label = 'Radius', Section = 'Glow', Default = 0.5},
 }
 
 local function Copy(profile)
@@ -29,9 +42,10 @@ local function Bounded(value, field)
     return if n and n == n then math.clamp(n, field.Minimum, field.Maximum) else field.Default
 end
 
-function Profiles.new(defaults, effects)
+function Profiles.new(defaults, effects, enhanced)
     local self = setmetatable({}, Profiles)
     self.Default = {Lighting = defaults, Chain = effects or {}}
+    self.Enhanced = {Lighting = enhanced or defaults, Chain = effects or {}}
     self.Fields = {}
     self.Slots = {}
     self.Applied = 0
@@ -43,7 +57,7 @@ function Profiles.new(defaults, effects)
         field.Minimum = field.Minimum or 0
         field.Maximum = field.Maximum or 1
         field.Step = field.Step or 0.01
-        field.Default = defaults[field.Id] or 0
+        field.Default = defaults[field.Id] or field.Default or 0
         self.Fields[i] = field
     end
 
@@ -90,7 +104,7 @@ end
 function Profiles:Load()
     local data = Shaders:GetPreferences() or ''
     self.Slots = {}
-    self.Applied = tonumber(data:match('^([0-3])')) or 0
+    self.Applied = tonumber(data:match('^([0-4])')) or 0
     local slot, values
 
     for line in data:gmatch('[^\n]+') do
@@ -110,7 +124,7 @@ function Profiles:Load()
         end
     end
 
-    if not self.Slots[self.Applied] then
+    if self.Applied ~= 4 and not self.Slots[self.Applied] then
         self.Applied = 0
     end
 
@@ -170,7 +184,7 @@ end
 
 function Profiles:Select(index)
     self.Index = index
-    self.Edit = Copy(self.Slots[index] or self.Default)
+    self.Edit = Copy(if index == 4 then self.Enhanced else self.Slots[index] or self.Default)
     self:Normalize()
     self:Preview(false)
 end
@@ -199,7 +213,7 @@ function Profiles:Find(id)
 end
 
 function Profiles:Change()
-    if self.Index == 0 then
+    if self.Index == 0 or self.Index == 4 then
         self.Index = 1
 
         for i = 1, 3 do
@@ -251,7 +265,7 @@ function Profiles:Apply()
     local previous = self.Applied
     self.Applied = self.Index
 
-    if self.Index > 0 then
+    if self.Index > 0 and self.Index < 4 then
         self.Slots[self.Index] = Copy(self.Edit)
     end
 

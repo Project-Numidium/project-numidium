@@ -70,6 +70,29 @@ Startup.LightingProfile = table.freeze({
     SkyLight = 0.48,
 })
 
+local enhanced = table.clone(Startup.LightingProfile)
+
+for key, value in {
+    Exposure = 1.52,
+    Filmic = 1,
+    Contrast = 1.05,
+    Saturation = 1.22,
+    Temperature = -0.12,
+    ShadowLift = 0.34,
+    BounceLight = 0.55,
+    SpecularResponse = 0.7,
+    AerialPerspective = 0.55,
+    HeightFog = 0.27,
+    EmissiveBoost = 1.8,
+    Bloom = 0.19,
+    BloomThreshold = 0.8,
+    BloomRadius = 0.78,
+} do
+    enhanced[key] = value
+end
+
+Startup.EnhancedLighting = table.freeze(enhanced)
+
 function Startup.ShaderTheme()
     local constants = require('scripts.numidium-v2.morrowind.ui.constants')
     local colors = Numidium.Colors

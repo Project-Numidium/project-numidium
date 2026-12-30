@@ -11,13 +11,13 @@ local Shaders = {}
 Shaders.__index = Shaders
 
 local width, height = 484, 570
-local slots = {'Default', 'Custom 1', 'Custom 2', 'Custom 3'}
+local slots = {'Default', 'Custom 1', 'Custom 2', 'Custom 3', 'Enhanced'}
 
 function Shaders.new(game)
     local self = setmetatable({}, Shaders)
-    self.Profiles = Profiles.new(game.LightingProfile, game.DefaultEffects)
+    self.Profiles = Profiles.new(game.LightingProfile, game.DefaultEffects, game.EnhancedLighting)
     self.Game = game
-    self.Custom = false
+    self.Section = 'Lighting'
     self.Effect = 1
     self.Page = 1
 
@@ -185,7 +185,7 @@ function Shaders:Status(message)
         self.Message.Text = 'Unavailable effect skipped: ' .. p.Missing
     else
         local count = #p.Edit.Chain
-        self.Message.Text = string.format('Previewing %s   /   %d active %s', slots[p.Index + 1], count, if count == 1 then 'pass' else 'passes')
+        self.Message.Text = string.format('Previewing %s   /   %d custom %s', slots[p.Index + 1], count, if count == 1 then 'effect' else 'effects')
     end
 end
 
@@ -268,14 +268,20 @@ function Shaders:Draw(message)
 
     self.PassTime = nil
     self.Body = self:Place(UI.Frame.new(), self.Root, 18, 154, 448, 295)
-    self.Lighting.SetSelected(not self.Custom)
-    self.Effects.SetSelected(self.Custom)
+    for name, button in self.Tabs do
+        button.SetSelected(self.Section == name)
+    end
 
-    if self.Custom then
+    if self.Section == 'Effects' then
         self:ShowEffect()
     else
-        for i, field in self.Profiles.Fields do
-            self:Field(self.Body, (i - 1) * 48, field, self.Profiles.Edit.Lighting)
+        local y = 0
+
+        for _, field in self.Profiles.Fields do
+            if (field.Section or 'Lighting') == self.Section then
+                self:Field(self.Body, y, field, self.Profiles.Edit.Lighting)
+                y += 48
+            end
         end
     end
 
@@ -312,22 +318,26 @@ function Shaders:Mount()
     self:Label(self.Root, 18, 39, 448, 20, self.Style.Title .. '   /   Local presets', 15).TextColor = self.Style.Accent
     self.Slots = {}
 
-    for i, name in slots do
-        self.Slots[i] = self:Button(self.Root, 18 + (i - 1) * 113, 66, 109, name, function()
+    for column, i in {1, 5, 2, 3, 4} do
+        self.Slots[i] = self:Button(self.Root, 18 + (column - 1) * 90, 66, 87, slots[i], function()
             self.Profiles:Select(i - 1)
             self:Draw()
         end)
     end
 
-    self.Lighting = self:Button(self.Root, 18, 108, 151, 'Lighting', function()
-        self.Custom = false
-        self:Draw()
-    end)
-    self.Effects = self:Button(self.Root, 175, 108, 173, 'Custom effects', function()
-        self.Custom = true
-        self:Draw()
-    end)
-    self:Button(self.Root, 354, 108, 112, 'Reload', function() self:Reload(true) end)
+    self.Tabs = {}
+    local x = 18
+
+    for _, tab in {{'Lighting', 78}, {'Color', 57}, {'Atmosphere', 101}, {'Glow', 54}, {'Effects', 69}} do
+        local name = tab[1]
+        self.Tabs[name] = self:Button(self.Root, x, 108, tab[2], name, function()
+            self.Section = name
+            self:Draw()
+        end)
+        x += tab[2] + 4
+    end
+
+    self:Button(self.Root, x, 108, 69, 'Reload', function() self:Reload(true) end)
     self:Box(self.Root, 18, 451, 448, 1, self.Style.Line)
     self.Message = self:Label(self.Root, 18, 457, 448, 27, '', 16)
     self.Compare = self:Button(self.Root, 18, 489, 109, 'Compare', function()
@@ -346,7 +356,7 @@ function Shaders:Mount()
     self:Label(self.Root, 18, 526, 448, 29, 'Apply saves changes.  F2 or Esc discards edits.', 16)
     self:Draw()
     self.Capture = Services.UIService:CaptureInput(self.Root, {
-        InitialFocus = self.Lighting.Root,
+        InitialFocus = self.Tabs[self.Section].Root,
         CursorMode = Numidium.Enum.CursorMode.Free,
         Pause = true,
     })
