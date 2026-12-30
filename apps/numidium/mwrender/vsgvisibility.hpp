@@ -126,6 +126,7 @@ namespace MWRender
         void pageRun(
             IndirectMesh& draw, uint32_t page, uint32_t firstIndex, uint32_t indices, uint32_t count, bool blend);
         void batch(IndirectMesh& mesh, uint32_t count);
+        const vsg::mat4& transform(uint32_t index) const { return mInstances[index].mMatrix; }
         uint32_t add(const IndirectMesh& mesh, const vsg::dmat4& matrix);
         void update(uint32_t index, const vsg::dsphere& sphere, const vsg::dmat4& matrix, bool enabled);
         void compile(vsg::Context& context) override;

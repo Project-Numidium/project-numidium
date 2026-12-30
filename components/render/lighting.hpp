@@ -143,6 +143,12 @@ namespace Render
         float mEyeAdaptation = 0;
         float mAirScattering = 0;
         std::shared_ptr<const LightOverrides> mLightOverrides;
+        float mInteriorReach = 1;
+        float mInteriorFill = 1;
+        float mInteriorFloor = 0;
+        float mWorldBounce = 0;
+        float mBounceScattering = 0;
+        int mBounceQuality = 0;
         // Zero keeps the user radius and the inverse-distance lighting model.
         float mLightRadiusScale = 0;
         float mQuadraticAttenuation = 0;

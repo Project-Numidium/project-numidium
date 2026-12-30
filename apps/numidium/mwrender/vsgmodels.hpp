@@ -1,6 +1,7 @@
 #ifndef NUMIDIUM_MWRENDER_VSGMODELS_HPP
 #define NUMIDIUM_MWRENDER_VSGMODELS_HPP
 
+#include "vsgbounce.hpp"
 #include "vsgvisibility.hpp"
 #include <components/esmloader/worldcontent.hpp>
 #include <functional>
@@ -36,6 +37,7 @@ namespace MWRender
             IndirectMesh* mMesh;
             std::function<vsg::dmat4(float)> mMotion;
             uint32_t mTriangles;
+            std::shared_ptr<const BounceMesh> mBounce;
         };
         struct Instance
         {
@@ -71,6 +73,7 @@ namespace MWRender
             Resource::ImageManager* assets = nullptr);
         ~VsgModels();
         void populate(Resource::NifFileManager& files, std::span<const EsmLoader::Placement> placements);
+        void gather(VsgBounce& field) const;
         void animate(float time);
         void prepare(const AuxiliaryViews& auxiliary, unsigned slot)
         {

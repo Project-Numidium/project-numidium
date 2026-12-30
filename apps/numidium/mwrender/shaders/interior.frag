@@ -279,6 +279,7 @@ void main()
     }
     else if (material.specular.a > 0 && cosine > 0)
         spec = sunlight*highlight(n,scene.directionCount.xyz,view,gloss);
+    lighting += surfaceBounce(position,n);
     int remaining = int(scene.sun.w);
     LightList candidates = lightsAt(position);
     for (int i=nextLight(candidates); i<int(scene.directionCount.w); i=nextLight(candidates))

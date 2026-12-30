@@ -102,7 +102,17 @@ Startup.FoliagePatterns = table.freeze({
 })
 
 Startup.LightingProfile = table.freeze({
-    -- Use the authored light pools and the quadratic attenuation of the original game.
+    -- Extend the room lights beyond the authored cutoff without changing their colours.
+    InteriorFill = 1.3,
+    InteriorFloor = 0.085,
+    WorldBounce = 1.15,
+    BounceQuality = 2,
+    BounceScattering = 0.42,
+    VolumeQuality = 1,
+    LocalScattering = 0.32,
+    InteriorScattering = 0.25,
+    VolumeShadows = 0.7,
+    InteriorReach = 1.35,
     LightRadiusScale = 1,
     QuadraticAttenuation = 16,
     FlickerMovement = 8,
@@ -139,6 +149,7 @@ for key, value in {
     CloudCoverage = 0.48,
     CloudDensity = 0.52,
     CloudAltitude = 16000,
+    BounceQuality = 3,
     VolumeQuality = 2,
     LocalScattering = 0.56,
     VolumeShadows = 0.9,

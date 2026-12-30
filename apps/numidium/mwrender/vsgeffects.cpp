@@ -88,7 +88,8 @@ namespace MWRender
             { 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
             { 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
             { 2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
-            { 3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr } });
+            { 3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+            { 4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr } });
     }
 
     namespace
@@ -116,7 +117,8 @@ namespace MWRender
         }
 
         vsg::ref_ptr<vsg::BindDescriptorSet> environmentBinding(
-            vsg::ref_ptr<vsg::vec4Array> data, Image shadows, Image sky, Image clouds = {})
+            vsg::ref_ptr<vsg::vec4Array> data, Image shadows, Image sky, Image clouds = {},
+            vsg::ref_ptr<vsg::DescriptorBuffer> field = {})
         {
             // Vulkan requires valid descriptors even when an effect is disabled.
             const auto fallback = [](VkImageViewType type) {
@@ -131,14 +133,17 @@ namespace MWRender
                 vsg::Descriptors{ vsg::DescriptorBuffer::create(data, 0),
                     vsg::DescriptorImage::create(shadows ? shadows : fallback(VK_IMAGE_VIEW_TYPE_2D_ARRAY), 1),
                     vsg::DescriptorImage::create(sky ? sky : fallback(VK_IMAGE_VIEW_TYPE_2D), 2),
-                    vsg::DescriptorImage::create(clouds ? clouds : fallback(VK_IMAGE_VIEW_TYPE_2D), 3) });
+                    vsg::DescriptorImage::create(clouds ? clouds : fallback(VK_IMAGE_VIEW_TYPE_2D), 3),
+                    field ? field : vsg::DescriptorBuffer::create(
+                        vsg::vec4Array::create(3U, vsg::vec4{}), 4, 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) });
         }
 
         vsg::ref_ptr<vsg::Group> litView(vsg::ref_ptr<vsg::Node> root, vsg::ref_ptr<vsg::vec4Array> data,
-            Image shadows = {}, Image sky = {}, vsg::ref_ptr<vsg::BindDescriptorSet> foreground = {}, Image clouds = {})
+            Image shadows = {}, Image sky = {}, vsg::ref_ptr<vsg::BindDescriptorSet> foreground = {}, Image clouds = {},
+            vsg::ref_ptr<vsg::DescriptorBuffer> field = {})
         {
             auto group = vsg::StateGroup::create();
-            auto binding = environmentBinding(data, shadows, sky, clouds);
+            auto binding = environmentBinding(data, shadows, sky, clouds, field);
             if (foreground)
             {
                 // A VSG bin saves inherited state, including set zero. Select the
@@ -1226,7 +1231,7 @@ namespace MWRender
         }
         if (!config.offscreen())
         {
-            auto view = sceneView(camera, litView(scene, mViewData, {}, sky));
+            auto view = sceneView(camera, litView(scene, mViewData, {}, sky, {}, {}, mBounceField));
             view->bins.push_back(makeBlendBin());
             output.addChild(view);
             return;
@@ -1373,7 +1378,7 @@ namespace MWRender
                 group->addChild(actors->player());
             }
             auto mirror
-                = sceneView(mReflection, litView(group, mMirrorData, shadows, {}, {}, clouds), ScenePass::Reflection);
+                = sceneView(mReflection, litView(group, mMirrorData, shadows, {}, {}, clouds, mBounceField), ScenePass::Reflection);
             mirror->bins.push_back(makeBlendBin());
             auto region = RegionPass::create();
             region->mRegion = mReflection->viewportState;
@@ -1386,8 +1391,8 @@ namespace MWRender
             graphs.mReflection.addChild(pass);
             mirrorColor = reflection.mColor;
         }
-        auto foregroundBinding = config.mWater ? environmentBinding(mForegroundData, shadows, sky, clouds) : nullptr;
-        auto mainView = sceneView(camera, litView(scene, mViewData, shadows, sky, foregroundBinding, clouds));
+        auto foregroundBinding = config.mWater ? environmentBinding(mForegroundData, shadows, sky, clouds, mBounceField) : nullptr;
+        auto mainView = sceneView(camera, litView(scene, mViewData, shadows, sky, foregroundBinding, clouds, mBounceField));
         auto sorted = makeBlendBin();
         mainView->bins.push_back(sorted);
         world.mGraph->addChild(mainView);
@@ -1418,7 +1423,7 @@ namespace MWRender
         auto screen = vsg::Camera::create(camera->projectionMatrix, camera->viewMatrix,
             vsg::ViewportState::create(0, 0, config.mOutputWidth, config.mOutputHeight));
         const auto atmosphericPass = [&](Target& target, unsigned w, unsigned h, CompositeStage stage) {
-            auto pass = litView(makePass(world, stage), mViewData, shadows, sky, {}, clouds);
+            auto pass = litView(makePass(world, stage), mViewData, shadows, sky, {}, clouds, mBounceField);
             target.mGraph->addChild(sceneView(viewport(w, h), pass));
             graphs.mMain.addChild(target.mGraph);
         };

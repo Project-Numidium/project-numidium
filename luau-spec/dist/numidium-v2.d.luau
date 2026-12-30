@@ -2628,6 +2628,18 @@ export type LightingProfile = {
     CloudDensity: number?,
     --- Base height in world units, 2000 to 64000. Defaults to 12000.
     CloudAltitude: number?,
+    --- Radius multiplier for placed interior lights only, 0.25 to 3. Defaults to 1.
+    InteriorReach: number?,
+    --- Multiplier for ambient and directional light in interiors, 0 to 3. Defaults to 1.
+    InteriorFill: number?,
+    --- Minimum interior ambient channel before the fill multiplier, 0 to 1.
+    InteriorFloor: number?,
+    --- World-space indirect diffuse strength in interiors, 0 to 3. Requires BounceQuality.
+    WorldBounce: number?,
+    --- Amount of world-space bounce reaching volumetric media, 0 to 1.
+    BounceScattering: number?,
+    --- Interior irradiance grid quality, integer 0 (off) to 3 (fine).
+    BounceQuality: number?,
     --- Override the point light radius multiplier (1 to 100). Zero uses the graphics setting.
     LightRadiusScale: number?,
     --- Radius-normalized quadratic coefficient (0 to 256). Zero keeps inverse-distance lighting.

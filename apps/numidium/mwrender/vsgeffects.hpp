@@ -6,6 +6,7 @@
 #include <components/render/lighting.hpp>
 #include <memory>
 #include <vector>
+#include <vsg/state/DescriptorBuffer.h>
 #include <vsg/state/ImageInfo.h>
 
 #include <vsg/app/Camera.h>
@@ -78,6 +79,7 @@ namespace MWRender
         bool mPreviousUnderwater = false;
 
     public:
+        vsg::ref_ptr<vsg::DescriptorBuffer> mBounceField;
         static constexpr VkFormat hdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
         void report(Misc::Performance& stats) const;
         void invalidateShadows();

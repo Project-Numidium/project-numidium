@@ -36,6 +36,7 @@ test('world lighting exposes a complete client profile', () => {
         'OcclusionRadius', 'OcclusionSlices', 'ContactLength', 'ReflectionDetail', 'WaterAbsorption', 'WaveStrength', 'ReflectionBlur', 'EdgeSmoothing', 'Sharpness',
         'NightDarkness', 'Moonlight', 'Twilight', 'TwilightWarmth', 'LocalLightBoost', 'ShaftContrast',
         'CloudRim', 'AdaptationLimit', 'SplitTone',
+        'InteriorReach', 'InteriorFill', 'InteriorFloor', 'WorldBounce', 'BounceScattering', 'BounceQuality',
         'LightRadiusScale', 'QuadraticAttenuation', 'FlickerMovement',
         'Spotlights', 'SpotShadowCount', 'LocalScattering', 'VolumeShadows', 'Anisotropy', 'InteriorScattering', 'GroundMist',
         'RiverMist', 'MoonShafts', 'UnderwaterShafts', 'LightVolumes',

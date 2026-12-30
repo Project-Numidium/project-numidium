@@ -2,6 +2,7 @@
 
 #include "../mwluav2/presentation.hpp"
 #include "vsgactors.hpp"
+#include "vsgbounce.hpp"
 #include "vsgeffects.hpp"
 #include "vsgexterior.hpp"
 #include "vsglighting.hpp"
@@ -151,6 +152,7 @@ namespace MWRender
     {
         Resource::ImageManager* mImages = nullptr;
         const VFS::Manager* mVfs = nullptr;
+        std::unique_ptr<VsgBounce> mBounce;
         VsgEffects mEffects;
         bool mSupportsHdr = false;
         std::unique_ptr<VsgExterior> mExterior;
@@ -187,6 +189,7 @@ namespace MWRender
         unsigned mSample = 0;
         bool mGridChanged = false;
         bool mIndirect = false;
+        bool mOutside = false;
         bool mPaged = false;
         PFN_vkCmdDrawIndexedIndirectCountKHR mDrawCount = nullptr;
         vsg::ref_ptr<vsg::Group> mPageCompute;
@@ -338,14 +341,24 @@ namespace MWRender
             const auto projection = mProjection->transform();
             const auto& settings = Settings::shaders();
             const bool clustered = settings.mClusteredLighting;
-            const float multiplier = profile && profile->mLightRadiusScale > 0 ? profile->mLightRadiusScale
-                : !clustered && settings.mClassicFalloff                       ? 1.f
-                                                                               : settings.mLightRadiusMultiplier.get();
+            float multiplier = !clustered && settings.mClassicFalloff ? 1.f : settings.mLightRadiusMultiplier.get();
+            if (profile && profile->mLightRadiusScale > 0)
+                multiplier = profile->mLightRadiusScale;
+            if (profile && !mOutside)
+            {
+                data[0] = color(mRoom.mAmbient);
+                for (unsigned channel = 0; channel < 3; ++channel)
+                    data[0][channel] = std::max(data[0][channel], profile->mInteriorFloor) * profile->mInteriorFill;
+                data[1] = color(mRoom.mDirectional) * (mRoom.mDirectionalFade * profile->mInteriorFill);
+            }
             data[lightingVectors - 1].w = profile ? profile->mQuadraticAttenuation : 0.f;
             mVisibleLights.begin({ multiplier, settings.mMaximumLightDistance, settings.mLightFadeStart },
                 projection[0][0], projection[1][1], projection[2][0], projection[2][1], mProjection->farDistance);
             const auto submit = [&](const vsg::dvec3& position, float radius, const vsg::vec4& power,
-                                    const Render::LightOverride* spot = nullptr, glm::vec3 axis = {}) {
+                                    const Render::LightOverride* spot = nullptr, glm::vec3 axis = {},
+                                    vsg::vec3 worldAxis = {}) {
+                if (mBounce)
+                    mBounce->light(position, radius * multiplier, power / multiplier, spot, worldAxis);
                 const auto eye = matrix * vsg::dvec4(position, 1.);
                 mVisibleLights.add({ eye.x, eye.y, eye.z }, radius, { power.r, power.g, power.b }, spot, axis);
             };
@@ -368,19 +381,26 @@ namespace MWRender
                     origin += vsg::dvec3(delta.x, delta.y, delta.z);
                 }
                 const auto* spot = strength > 0 ? state.mSpot : nullptr;
+                vsg::vec3 worldAxis{};
                 glm::vec3 axis{};
                 if (spot)
                 {
                     const auto offset = state.mRotation * glm::dvec3(spot->mOffset) * double(source.mScale * strength);
                     origin += vsg::dvec3(offset.x, offset.y, offset.z);
                     const auto direction = state.mRotation * glm::dvec3(spot->mDirection);
+                    worldAxis = vsg::vec3(float(direction.x), float(direction.y), float(direction.z));
                     const auto eye = matrix * vsg::dvec4(direction.x, direction.y, direction.z, 0.);
                     axis = glm::vec3(eye.x, eye.y, eye.z);
                 }
-                submit(origin, std::max(16.f, light.mRadius), color(light.mColor) * intensity, spot, axis);
+                const float reach = profile && !mOutside ? profile->mInteriorReach : 1.f;
+                submit(origin, std::max(16.f, light.mRadius) * reach, color(light.mColor) * intensity, spot, axis,
+                    worldAxis);
             }
             for (const auto& [pos, power] : mEffectLights)
                 submit(pos.xyz, static_cast<float>(pos.w), power);
+
+            if (mBounce && profile)
+                mBounce->finish(*profile, sun, data[1].xyz);
 
             // The uniform contains the whole view. Only lights reaching a fragment consume
             // that fragment's budget, so unrelated fixtures cannot darken another room.
@@ -527,6 +547,8 @@ namespace MWRender
         beforeWrite();
         // Keep the page cache, actor instances and camera when the active grid moves.
         auto& impl = *mImpl;
+        if (impl.mBounce)
+            impl.mBounce->invalidate();
         impl.mModels->populate(*resources.getNifFileManager(), cell.mPlacements);
         impl.setLighting(lighting);
         impl.mGridChanged = true;
@@ -551,6 +573,11 @@ namespace MWRender
                 geometry.mTriangles.insert(
                     geometry.mTriangles.end(), batch->mTriangles.begin(), batch->mTriangles.end());
             }
+        // Interior water can also allocate the exterior rendering passes.
+        impl.mOutside = frame.mTerrain != nullptr;
+        impl.mRoom.mAmbient = lighting.mAmbient;
+        impl.mRoom.mDirectional = lighting.mDirectional;
+        impl.mRoom.mDirectionalFade = lighting.mDirectionalFade;
         impl.mRoom.mAzimuth = lighting.mAzimuth;
         impl.mRoom.mElevation = lighting.mElevation;
         auto& data = *impl.mLights;
@@ -635,6 +662,28 @@ namespace MWRender
         (*impl.mLights)[3].w = float(lighting.mExposure > 0);
         (*impl.mLights)[lightingVectors - 1].x
             = impl.mExterior && impl.mExterior->hasTerrain() ? lighting.mWindResponse : 0.f;
+        const bool bounce = !impl.mOutside && impl.mIndirect && lighting.mWorldBounce > 0 && lighting.mBounceQuality > 0;
+        const bool fieldChanged = bounce != bool(impl.mBounce);
+        if (fieldChanged)
+        {
+            if (bounce)
+            {
+                impl.mBounce = std::make_unique<VsgBounce>();
+                impl.mCompute->addChild(impl.mBounce->commands());
+                impl.mEffects.mBounceField = impl.mBounce->field();
+            }
+            else
+            {
+                std::erase(impl.mCompute->children, vsg::ref_ptr<vsg::Node>(impl.mBounce->commands()));
+                impl.mEffects.mBounceField = {};
+                impl.mBounce.reset();
+            }
+        }
+        if (impl.mBounce)
+        {
+            impl.mBounce->begin(impl.mLook->eye, lighting);
+            impl.mModels->gather(*impl.mBounce);
+        }
         // Preserve the world direction. Round-tripping the float view-space light through
         // the camera would invalidate stationary shadows on small camera rotations.
         const auto sun = impl.updateLights(&lighting);
@@ -659,7 +708,7 @@ namespace MWRender
             projection.aspectRatio = impl.mProjection->aspectRatio;
             projection.mOffset = impl.mProjection->mOffset;
         }
-        return changed;
+        return changed || fieldChanged;
     }
 
     void VsgScene::attach(const SceneGraphs& graphs, vsg::RenderGraph& output)

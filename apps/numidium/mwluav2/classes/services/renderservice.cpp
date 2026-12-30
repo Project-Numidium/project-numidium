@@ -92,6 +92,12 @@ namespace LuaV2
             field("MoonShafts", p.mMoonShafts);
             field("UnderwaterShafts", p.mUnderwaterShafts);
             field("LightVolumes", p.mLightVolumes);
+            field("InteriorReach", p.mInteriorReach);
+            field("InteriorFill", p.mInteriorFill);
+            field("InteriorFloor", p.mInteriorFloor);
+            field("WorldBounce", p.mWorldBounce);
+            field("BounceScattering", p.mBounceScattering);
+            field("BounceQuality", p.mBounceQuality);
             field("LightRadiusScale", p.mLightRadiusScale);
             field("QuadraticAttenuation", p.mQuadraticAttenuation);
             field("FlickerMovement", p.mFlickerMovement);
@@ -447,6 +453,12 @@ namespace LuaV2
                 profile.mMoonShafts = read("MoonShafts", true);
                 profile.mUnderwaterShafts = read("UnderwaterShafts", true);
                 profile.mLightVolumes = read("LightVolumes", true);
+                profile.mInteriorReach = read("InteriorReach", true, 0.25, 3, 1);
+                profile.mInteriorFill = read("InteriorFill", true, 0, 3, 1);
+                profile.mInteriorFloor = read("InteriorFloor", true);
+                profile.mWorldBounce = read("WorldBounce", true, 0, 3);
+                profile.mBounceScattering = read("BounceScattering", true);
+                profile.mBounceQuality = integer("BounceQuality", 0, 3, 0);
                 profile.mLightRadiusScale = read("LightRadiusScale", true, 0, 100);
                 if (profile.mLightRadiusScale > 0 && profile.mLightRadiusScale < 1)
                     throw std::invalid_argument("Expected LightRadiusScale to be zero or at least one");

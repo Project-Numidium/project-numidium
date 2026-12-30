@@ -219,9 +219,38 @@ The [appearance policy](../files/data/scripts/numidium-v2/oblivion/appearance.lu
 
 ## Interior and portrait lighting
 
-The TES4 loader carries cell fog clipping and directional fade plus each placed light's fade, cone angle, falloff and shadow flag. In the stock Imperial Prison, four fixtures are spotlights. The [Oblivion profile](../files/data/scripts/numidium-v2/oblivion/startup.lua) enables their cones and allows up to two shadow maps when the player's shadow settings permit them. It selects authored radii, quadratic attenuation and motion for flickering lights. Omitting those options preserves Morrowind's radius settings, attenuation and fixed light positions.
+The TES4 loader carries cell fog clipping and directional fade plus each placed light's fade, cone angle, falloff and shadow flag. In the stock Imperial Prison, four fixtures are spotlights. The [Oblivion profile](../files/data/scripts/numidium-v2/oblivion/startup.lua) enables their cones and allows up to two shadow maps when the player's shadow settings permit them. It scales each placed fixture's authored radius by 1.35 and selects quadratic attenuation and motion for flickering lights. Omitting those options preserves Morrowind's radius settings, attenuation and fixed light positions.
 
 The character sheet supplies a warm, camera-relative point light through `CameraService:SetActorPreview`. The client owns the light independently of the actor's outfit and removes it when the preview closes. It never becomes a saved or replicated object. The light placement, intensity, hair highlights and HDR settings are visual estimates from the supplied screenshots. Compare them with the same race, hair and exposure when tuning further.
+
+### Interior global illumination
+
+The seven stages below describe the client implementation. The calibration aims for a warm torch pool and cooler window light in the character's cell. It does not attempt to reproduce another renderer's exact exposure.
+
+1. **Light calibration.** The Luau profile chooses an ambient floor of 0.085 per channel and scales ambient and directional light by 1.3. The placed-light reach adjustment leaves the preview lamp alone. The shared defaults keep both multipliers at one and the floor at zero.
+2. **Surface data.** [VsgBounce](../apps/numidium/mwrender/vsgbounce.cpp) groups opaque model triangles into a world-aligned 32 × 32 × 20 grid. Each occupied cell stores area, average normal, approximate texture colour and emission. Objects behind the camera still participate.
+3. **Transport.** The [compute shader](../apps/numidium/mwrender/shaders/bounce.comp) evaluates light at the surfaces, adds a second diffuse reflection between patches and gathers the result in free space. Occupied cells attenuate rays. Vulkan barriers separate the passes and publish the result to fragment shaders.
+4. **Changes in the room.** The field accepts up to 128 intersecting lights including placed cones, flickering lamps and lights in the actor and effect scene. Moving doors, rigid parts and visibility changes subtract old samples and deposit replacements. Replacing the scene, scrolling the grid or changing its resolution resets history.
+5. **Characters.** Skin, clothing, equipment and hair sample the same interpolated light as the room. Skinned actors, blended surfaces and cutouts do not act as solid blockers in the grid. Small objects and thin walls can lose detail or leak light.
+6. **Air.** The volume pass uses the field for diffuse haze alongside direct local scattering and occlusion. Authored beams remain visible. Turn down BounceScattering to reduce the indirect contribution to air independently.
+7. **Budget.** Off releases the field. Low, Medium and High use 64, 48 and 32 world units per cell and 6, 18 and 26 ray directions. Higher quality covers a smaller region. Stable inputs stop dispatching after convergence. Without a graphics queue supporting compute, or with the direct rendering diagnostic enabled, lighting falls back to the other profile effects.
+
+Oblivion chooses Medium on Default and High on Enhanced. Morrowind opts out. Use **F2 → Indirect → World bounce** to compare levels. The setting is local to the client.
+
+Run `python scripts/test_vsg_shaders.py --numidium build/msvc2026-x64/RelWithDebInfo/numidium.exe --oblivion "<stock Data directory>" --bounce`. This fixes the camera, pauses gameplay, disables eye adaptation and compares all three tiers against Off. It then repeats a forward and reverse sweep with steady lights and varying light radii. The test samples 260 frame times per tier and condition after warm-up. The separate `--volumes` test isolates scattering and occlusion.
+
+On the RTX 3080 at 960 × 720, an uncapped RelWithDebInfo run measured the following whole-frame times in milliseconds. This scene does not measure exterior travel or the cost of loading new geometry.
+
+| Quality | Fixed median | Fixed p95 | Varying median | Varying p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Off | 0.707 | 0.871 | 0.662 | 0.754 |
+| Low | 0.671 | 0.831 | 0.825 | 1.224 |
+| Medium | 0.661 | 0.766 | 0.816 | 0.945 |
+| High | 0.669 | 0.782 | 0.857 | 0.979 |
+
+A second isolated run measured 0.666, 0.779, 0.818 and 0.862 ms with varying radii in the same order. A run overlapping a filesystem scan varied from 0.978 to 1.335 ms and reversed the tier ordering. Use isolated repeated runs for comparisons. The small differences with fixed lighting are within run-to-run variation.
+
+The mean absolute change from Off was 0.92, 2.83 and 2.44 channel levels of 255. Returning to Off restored every sampled channel. Quality affects sample density and coverage, so the brightness change need not increase with quality.
 
 ### Hair rendering
 

@@ -201,6 +201,32 @@ namespace MWRender
             return result;
         }
 
+        // The coarsest mip provides a stable material colour without a GPU readback.
+        vsg::vec3 averageColour(const vsg::ImageInfo& image, float fallback)
+        {
+            const auto& pixels = image.imageView->image->data;
+            if (!pixels || !pixels->dataPointer())
+                return vsg::vec3(fallback, fallback, fallback);
+            const auto* bytes = static_cast<const unsigned char*>(pixels->dataPointer());
+            const size_t size = pixels->dataSize();
+            const auto format = pixels->properties.format;
+            if (format == VK_FORMAT_R8G8B8A8_UNORM && size >= 4)
+            {
+                const auto* p = bytes + size - 4;
+                return vsg::vec3(p[0], p[1], p[2]) / 255.f;
+            }
+            if (size >= 8 && (format == VK_FORMAT_BC1_RGB_UNORM_BLOCK || format == VK_FORMAT_BC1_RGBA_UNORM_BLOCK
+                                 || format == VK_FORMAT_BC2_UNORM_BLOCK || format == VK_FORMAT_BC3_UNORM_BLOCK))
+            {
+                const auto* p = bytes + size - 8;
+                const auto endpoint = [](unsigned value) {
+                    return vsg::vec3((value >> 11) / 31.f, ((value >> 5) & 63) / 63.f, (value & 31) / 31.f);
+                };
+                return (endpoint(p[0] + 256 * p[1]) + endpoint(p[2] + 256 * p[3])) * .5f;
+            }
+            return { fallback, fallback, fallback };
+        }
+
         vsg::ref_ptr<vsg::ushortArray> triangles(const Render::MeshView& mesh)
         {
             const auto indices = Render::triangleIndices(mesh);
@@ -283,6 +309,7 @@ namespace MWRender
             {
                 vsg::ref_ptr<vsg::Node> mNode;
                 IndirectMesh* mMesh = nullptr;
+                std::shared_ptr<const BounceMesh> mBounce;
                 uint32_t mTriangles = 0;
             };
 
@@ -401,6 +428,15 @@ namespace MWRender
                     box.add(vsg::dvec3(position));
                 const auto center = (box.min + box.max) * 0.5;
                 const vsg::dsphere sphere(center, vsg::length(box.max - center));
+                std::shared_ptr<BounceMesh> patch;
+                if (!props.blended() && data[4].x == 0)
+                {
+                    patch = std::make_shared<BounceMesh>();
+                    patch->mPositions = positions;
+                    patch->mIndices = indices;
+                    patch->mAlbedo = averageColour(*diffuse, .62f) * data[0].xyz;
+                    patch->mEmission = averageColour(*emission, 0.f) + data[2].xyz * data[2].w;
+                }
                 if (meshDraw)
                 {
                     meshDraw->mSphere = sphere;
@@ -413,11 +449,11 @@ namespace MWRender
                                 : props.mFaces == Faces::Clockwise ? 1.f
                                                                    : -1.f);
                     }
-                    return { state, meshDraw.get(), trianglesCount };
+                    return { state, meshDraw.get(), patch, trianglesCount };
                 }
                 if (props.blended() && !props.mAlpha->noSorter())
-                    return { vsg::DepthSorted::create(transparentBin, sphere, state), nullptr, trianglesCount };
-                return { vsg::CullNode::create(sphere, state), nullptr, trianglesCount };
+                    return { vsg::DepthSorted::create(transparentBin, sphere, state), nullptr, patch, trianglesCount };
+                return { vsg::CullNode::create(sphere, state), nullptr, patch, trianglesCount };
             }
 
         public:
@@ -554,7 +590,8 @@ namespace MWRender
                 auto file = files.get(path);
                 builder.append(*file, [&](const auto& bind, const auto& records, const auto& geometry, auto animation) {
                     shapes->push_back(
-                        { bind, records, geometry.mNode, geometry.mMesh, std::move(animation), geometry.mTriangles });
+                        { bind, records, geometry.mNode, geometry.mMesh, std::move(animation), geometry.mTriangles,
+                            geometry.mBounce });
                 });
             }
         };
@@ -638,6 +675,19 @@ namespace MWRender
             draw.mDirect->matrix = matrix;
         else
             mVisibility->update(draw.mIndex, instance.mShapes[i].mMesh->mSphere, matrix, instance.mEnabled);
+    }
+
+    void VsgModels::gather(VsgBounce& field) const
+    {
+        for (const auto& [id, instance] : mInstances)
+            if (instance.mEnabled)
+                for (size_t i = 0; i < instance.mDraws.size(); ++i)
+                    if (const auto& mesh = instance.mShapes[i].mBounce)
+                    {
+                        const auto& draw = instance.mDraws[i];
+                        field.geometry(&draw, *mesh,
+                            draw.mDirect ? draw.mDirect->matrix : vsg::dmat4(mVisibility->transform(draw.mIndex)));
+                    }
     }
 
     void VsgModels::animate(float time)

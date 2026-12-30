@@ -56,7 +56,7 @@ Services.RunService.PreRender:Connect(function(dt)
             local restored = lighting:GetProfile()
             for _, key in {'Filmic', 'Bloom', 'TraceQuality', 'WindResponse', 'Spotlights', 'SpotShadowCount',
                 'CloudQuality', 'VolumeQuality', 'SunGlare', 'EyeAdaptation', 'LightRadiusScale',
-                'QuadraticAttenuation', 'FlickerMovement'} do
+                'QuadraticAttenuation', 'FlickerMovement', 'WorldBounce', 'BounceQuality', 'InteriorFloor', 'BounceScattering'} do
                 assert(math.abs(restored[key] - (Game.LightingProfile[key] or 0)) < 0.001, key)
             end
             panel:Close()
@@ -90,6 +90,7 @@ Services.RunService.PreRender:Connect(function(dt)
         assert(math.abs(lighting:GetProfile().Saturation - (Game.LightingProfile.Saturation or 1)) < 0.001)
         for field, bad in {Filmic = 2, Temperature = -2, Contrast = 0, Bloom = 0/0, EmissiveBoost = 5,
             ReflectionDetail = 1.5, OcclusionSlices = 7, TemporalAA = 2, Sharpness = -1, WaterAbsorption = 1.1,
+            InteriorReach = 0, InteriorFill = 4, InteriorFloor = -1, WorldBounce = 3.1, BounceScattering = 2, BounceQuality = 1.5,
             LightRadiusScale = 0.5, QuadraticAttenuation = -1, FlickerMovement = 1025,
             Spotlights = 2, SpotShadowCount = 1.5,
             CloudQuality = 1.5, VolumeQuality = 5, CloudAltitude = 0, SunGlare = -1, EyeAdaptation = 1.5,
@@ -112,6 +113,9 @@ Services.RunService.PreRender:Connect(function(dt)
             assert(math.abs(lighting:GetProfile()[field] - value) < 0.001, field)
         end
         local base = lighting:GetProfile()
+        for _, key in {'InteriorReach', 'InteriorFill'} do
+            assert(math.abs(base[key] - (Game.EnhancedLighting[key] or 1)) < 0.001, key)
+        end
         local rows = {}
         for _, field in p.Fields do
             local section = field.Section or 'Lighting'
@@ -466,6 +470,75 @@ end)
 
 
 # Compare Enhanced with each suspect effect disabled separately, at fixed exposure.
+BOUNCE = """
+local panel = Shaders.new(Game)
+local lighting = Services.LightingService
+local profile = table.clone(Game.LightingProfile)
+profile.EyeAdaptation = 0
+local frame = 0
+local tiers = {0, 1, 2, 3, 0}
+local monitor = Services.PerformanceService
+monitor:SetMonitoring(true, false, false)
+Services.RunService.PreRender:Connect(function()
+    if not panel.Ready then return end
+    frame += 1
+    if frame < 500 then
+        if frame % 100 == 10 then
+            local tier = tiers[1 + math.floor(frame / 100)]
+            profile.BounceQuality = tier
+            lighting:SetProfile(profile)
+            assert(lighting:GetProfile().BounceQuality == tier)
+        end
+        return
+    end
+    -- Repeat the quality sweep backwards to reduce warm-up bias. Change only
+    -- the radius on the second half of each block so every field must update.
+    local block = math.floor((frame - 500) / 400)
+    local offset = (frame - 500) % 400
+    if block == 8 then
+        print('NFX_CAPTURED')
+        Services.MenuService.Quit()
+        return
+    end
+    if offset == 0 or offset >= 200 then
+        profile.BounceQuality = if block < 4 then block else 7 - block
+        local delta = if offset >= 200 then math.sin(offset * 0.08) * 0.15 else 0
+        profile.InteriorReach = Game.LightingProfile.InteriorReach + delta
+        lighting:SetProfile(profile)
+    end
+    if offset % 200 >= 70 then
+        local times = monitor:GetSnapshot().FrameTimes
+        if #times > 0 then
+            print('BOUNCE_FRAME', profile.BounceQuality, if offset < 200 then 'fixed' else 'moving', times[#times])
+        end
+    end
+end)
+"""
+
+
+def check_bounce(profile, text):
+    if "NFX_PAUSED" not in text or not all(f"spacing={size} " in text for size in (64, 48, 32)):
+        raise SystemExit(f"Missing world-space quality tiers in {profile}")
+    rows = re.findall(r"BOUNCE_FRAME\s+(\d)\s+(\w+)\s+([0-9.e+-]+)", text)
+    for tier in "0123":
+        summary = []
+        for case in ("fixed", "moving"):
+            samples = [float(t) for quality, mode, t in rows if quality == tier and mode == case]
+            if len(samples) < 240:
+                raise SystemExit(f"Missing {case} frame times for tier {tier} in {profile}")
+            summary.append(f"{case} {statistics.median(samples):.3f}/{statistics.quantiles(samples, n=100)[94]:.3f}")
+        print("Tier", tier, "frame median/p95 ms", *summary)
+    captures = []
+    for frame in (85, 185, 285, 385, 485):
+        width, height, rgb = read_frame(next(profile.rglob(f"vsg-ui-{frame}.bmp")))
+        captures.append(b"".join(rgb(x, y) for x in range(0, width, 6) for y in range(0, height, 6)))
+    change = [statistics.mean(abs(x - y) for x, y in zip(captures[0], image, strict=True))
+              for image in captures[1:]]
+    print("Bounce low, medium, high and off mean absolute channel change", *[round(d, 3) for d in change])
+    if min(change[:3]) < 0.1 or change[3] > 0.1:
+        raise SystemExit(f"No diffuse response or stale light after disabling bounce in {profile}")
+
+
 ISOLATE = """
 local restoreFrame = if CHECK_MIST then 415 else 325
 local panel = Shaders.new(Game)
@@ -782,6 +855,8 @@ def run(args, folder, oblivion):
     if args.spotlights or oblivion:
         settings = profile / "settings.cfg"
         config = settings.read_text(encoding="utf8")
+        if args.bounce:
+            config = re.sub(r"(?m)^framerate limit *=.*$", "framerate limit = 0", config)
         if "[Shadows]" not in config:
             config += "\n[Shadows]\n"
         config = re.sub(r"(?m)^(?:enable|object) shadows *=.*$", "", config)
@@ -803,7 +878,7 @@ def run(args, folder, oblivion):
     if args.benchmark:
         return benchmark(command, profile, env, entry, source, args.enhanced)
     isolate = args.lanterns or args.transparency or args.water_edge or args.mist or args.volumes
-    if args.capture or args.stability or args.materials or args.spotlights or isolate:
+    if args.bounce or args.capture or args.stability or args.materials or args.spotlights or isolate:
         driver = STABILITY if args.stability else CAPTURE
         if args.materials:
             add_material_fixture(profile)
@@ -825,10 +900,13 @@ def run(args, folder, oblivion):
             driver = SPOTLIGHTS
             with (scripts / "world_ui.v2.lua").open("a", encoding="utf8") as output:
                 output.write(PAUSE_WORLD.replace("frames == 45", "frames == 130"))
-        if args.stability or args.materials or isolate:
+        if args.bounce or args.stability or args.materials or isolate:
             with (scripts / "world_ui.v2.lua").open("a", encoding="utf8") as output:
                 output.write(PAUSE_WORLD)
-        if args.spotlights:
+        if args.bounce:
+            driver = BOUNCE
+            env["NUMIDIUM_VSG_CAPTURE_FRAMES"] = "85,185,285,385,485"
+        elif args.spotlights:
             env["NUMIDIUM_VSG_CAPTURE_FRAMES"] = "195,325,440,665,785,895"
         elif args.stability:
             env["NUMIDIUM_VSG_CAPTURE_FRAMES"] = ",".join(map(str, STABILITY_FRAMES))
@@ -841,6 +919,8 @@ def run(args, folder, oblivion):
         text = log.read_text(encoding="utf8", errors="replace")
         if " E] " in text or "NFX_CAPTURED" not in text or "bloom=1" not in text:
             raise SystemExit(f"Capture failed. See {log}")
+        if args.bounce:
+            return check_bounce(profile, text)
         # The indoor transparency comparison fixes exposure and has no sun glare to meter.
         if not (args.transparency or args.volumes) and "meter=1" not in text:
             raise SystemExit(f"Enhanced exposure pass missing. See {log}")
@@ -852,7 +932,7 @@ def run(args, folder, oblivion):
             raise SystemExit(f"Default did not release material passes. See {log}")
         if oblivion and any(int(rain) for _, _, rain in surface):
             raise SystemExit(f"Rain passes active indoors. See {log}")
-        default_graph = ("0", "0", "1" if oblivion else "0")
+        default_graph = ("0", "1", "1") if oblivion else ("0", "0", "0")
         if not args.stability and (not graphs or graphs[-1] != default_graph):
             raise SystemExit(f"Default did not release atmospheric passes. See {log}")
         if "scatter=1" not in text or not any(int(q) for _, q, _ in graphs):
@@ -953,6 +1033,7 @@ if __name__ == "__main__":
                       help="Check reflections with --snapshot InteriorLeaves or InteriorTapestry")
     mode.add_argument("--spotlights", action="store_true", help="Check Balmora lanterns at midnight in FPSTest")
     mode.add_argument("--lanterns", action="store_true", help="Check bounce and contact shadows in the Lanterns save")
+    mode.add_argument("--bounce", action="store_true", help="Isolate world-space diffuse transport in the prison")
     mode.add_argument("--volumes", action="store_true", help="Isolate local light shafts in Lanterns or the Imperial Prison")
     mode.add_argument("--mist", action="store_true", help="Check river haze and displaced silhouettes in WaterEdge")
     mode.add_argument("--water-edge", action="store_true", help="Check planar reflections in the WaterEdge save")
@@ -967,6 +1048,8 @@ if __name__ == "__main__":
     options = parser.parse_args()
     if options.spotlights and options.oblivion:
         parser.error("--spotlights requires a Morrowind FPSTest snapshot only")
+    if options.bounce and (not options.oblivion or options.world):
+        parser.error("--bounce requires an Oblivion data directory only")
     if options.transparency and (options.oblivion or not options.snapshot):
         parser.error("--transparency requires a Morrowind --snapshot of leaves or tapestry")
     if options.water_edge or options.mist:

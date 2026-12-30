@@ -53,6 +53,7 @@ local fields = {
     {Id = 'FoliageLight', Label = 'Foliage lighting', Section = 'Foliage'},
     {Id = 'Reflections', Label = 'Screen reflections', Section = 'Indirect'},
     {Id = 'ReflectionProbe', Label = 'Reflection probe', Section = 'Indirect'},
+    {Id = 'BounceQuality', Label = 'World bounce', Section = 'Indirect', Maximum = 3, Step = 1},
     {Id = 'IndirectLight', Label = 'Screen bounce', Section = 'Indirect'},
     {Id = 'Irradiance', Label = 'Diffuse probe', Section = 'Indirect'},
     {Id = 'TraceQuality', Label = 'Trace quality', Section = 'Indirect', Maximum = 3, Step = 1},
@@ -129,6 +130,9 @@ function Profiles.new(game)
         field.Step = field.Step or 0.01
         field.Integral = field.Step == 1
         field.Default = defaults[field.Id] or field.Default or 0
+        if field.Id == 'BounceQuality' and (defaults.WorldBounce or 0) <= 0 then
+            continue
+        end
         if not field.Environmental or (game.EnhancedLighting and game.EnhancedLighting.EnvironmentBlend) then
             table.insert(self.Fields, field)
         end

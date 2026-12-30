@@ -29,6 +29,45 @@ layout(set=0,binding=3) uniform sampler2D cloudSky;
 layout(set=0,binding=1) uniform sampler2DArray shadowDepth;
 layout(set=0,binding=2) uniform sampler2D skyColor;
 
+// A zero spacing selects the neutral descriptor used by previews and other games.
+layout(std430,set=0,binding=4) readonly buffer InteriorField
+{
+    vec4 anchor, response;
+    vec4 energy[];
+} room;
+
+vec3 worldBounce(vec3 world, vec3 normal)
+{
+    if (room.anchor.w <= 0) return vec3(0);
+    vec3 coord = (world-room.anchor.xyz)/room.anchor.w-.5+.65*normal;
+    vec3 bounds = vec3(31,31,19);
+    vec3 edge = min(coord,bounds-coord);
+    float fade = smoothstep(0,2,min(edge.x,min(edge.y,edge.z)));
+    if (fade <= 0) return vec3(0);
+    ivec3 base = ivec3(floor(coord));
+    vec3 f = fract(coord);
+    vec3 sum = vec3(0);
+    float weight = 0;
+    for (int i=0;i<8;++i)
+    {
+        ivec3 offset = ivec3(i&1,(i>>1)&1,i>>2);
+        ivec3 p = base+offset;
+        vec4 light = room.energy[p.x+32*(p.y+32*p.z)];
+        vec3 w = mix(1-f,f,vec3(offset));
+        float visible = w.x*w.y*w.z*(1-.9*light.a);
+        sum += visible*light.rgb;
+        weight += visible;
+    }
+    return sum*(room.response.z*fade/max(.12,weight));
+}
+
+vec3 surfaceBounce(vec3 position, vec3 normal)
+{
+    if (room.anchor.w <= 0) return vec3(0);
+    mat3 world = mat3(atmosphere.worldAxis[0].xyz,atmosphere.worldAxis[1].xyz,atmosphere.worldAxis[2].xyz);
+    return worldBounce(atmosphere.origin.xyz+world*position,world*normal);
+}
+
 // The main eye frame is shared by the mirror, water and volume passes.
 // Spill stays omnidirectional. Only the directed light casts a shadow.
 float spotFactor(int i, vec3 point, vec3 toLight)

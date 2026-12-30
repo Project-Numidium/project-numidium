@@ -133,7 +133,8 @@ function Shaders:Field(parent, y, field, values)
         handle.Position = LayoutVector.new(t, -self:Pixels(3), 0, self:Pixels(6))
         if field.Id == 'ReflectionDetail' and field.Section == 'Water' then
             number.Text = reflectionLevels[value]
-        elseif field.Id == 'CloudQuality' or field.Id == 'VolumeQuality' or field.Id == 'TraceQuality' then
+        elseif field.Id == 'CloudQuality' or field.Id == 'VolumeQuality'
+            or field.Id == 'TraceQuality' or field.Id == 'BounceQuality' then
             number.Text = ({'Off', 'Low', 'Med', 'High', 'Ultra'})[value + 1]
         elseif field.Integral or field.Id == 'CloudAltitude' then
             number.Text = tostring(value)

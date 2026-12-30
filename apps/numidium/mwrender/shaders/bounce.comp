@@ -1,0 +1,138 @@
+#version 450
+
+// Interior surface transport. All distances during the solve are in grid cells.
+layout(local_size_x=64) in;
+layout(push_constant) uniform Step { uint pass; };
+layout(std430,set=0,binding=0) readonly buffer Sources {
+    vec4 origin, settings, sun, daylight, history;
+    vec4 lights[];
+};
+layout(std430,set=0,binding=1) readonly buffer Geometry { vec4 patchData[]; };
+layout(std430,set=0,binding=4) buffer Field {
+    vec4 anchor, response;
+    vec4 energy[];
+};
+const ivec3 size = ivec3(32,32,20);
+const int count = 32*32*20;
+const ivec3 directions[26] = ivec3[](
+    ivec3(1,0,0),ivec3(-1,0,0),ivec3(0,1,0),ivec3(0,-1,0),ivec3(0,0,1),ivec3(0,0,-1),
+    ivec3(1,1,0),ivec3(-1,1,0),ivec3(1,-1,0),ivec3(-1,-1,0),
+    ivec3(1,0,1),ivec3(-1,0,1),ivec3(1,0,-1),ivec3(-1,0,-1),
+    ivec3(0,1,1),ivec3(0,-1,1),ivec3(0,1,-1),ivec3(0,-1,-1),
+    ivec3(1,1,1),ivec3(-1,1,1),ivec3(1,-1,1),ivec3(-1,-1,1),
+    ivec3(1,1,-1),ivec3(-1,1,-1),ivec3(1,-1,-1),ivec3(-1,-1,-1));
+
+bool inside(ivec3 p) { return all(greaterThanEqual(p,ivec3(0))) && all(lessThan(p,size)); }
+int indexOf(ivec3 p) { return p.x+size.x*(p.y+size.y*p.z); }
+
+vec3 linearColor(vec3 c)
+{
+    vec3 x = min(abs(c),vec3(1));
+    return c*max(vec3(1./12.92),x*(x*.305306011+.682171111)+.012522878);
+}
+
+// March toward the emitter, excluding the originating patch and light fixture.
+float visibility(vec3 p, vec3 dir, float lengthToLight)
+{
+    float weight = 1;
+    for (float t=1.1;t<min(32.,lengthToLight-.9);t+=.88)
+    {
+        ivec3 q = ivec3(floor(p+dir*t));
+        if (!inside(q)) break;
+        weight *= 1-smoothstep(.06,.8,patchData[3*indexOf(q)].w);
+        if (weight < .02) return 0;
+    }
+    return weight;
+}
+
+vec3 inject(vec3 p, vec3 n)
+{
+    vec3 e = linearColor(daylight.rgb)*max(dot(n,sun.xyz),0)*visibility(p,sun.xyz,32.);
+    for (int i=0;i<int(settings.x);++i)
+    {
+        vec4 source = lights[4*i];
+        vec3 delta = source.xyz-p;
+        float dist = length(delta);
+        if (dist >= source.w) continue;
+        vec3 l = delta/max(dist,.001);
+        float cosine = max(0,dot(n,l));
+        if (cosine <= 0) continue;
+        vec4 power = lights[4*i+1], cone = lights[4*i+2];
+        if (cone.w > 0)
+        {
+            vec3 shape = lights[4*i+3].xyz;
+            float angle = dot(cone.xyz,-l);
+            float spot = smoothstep(cone.w,shape.x,angle);
+            if (power.w > 0) spot *= pow(max(angle,0),power.w);
+            cosine *= mix(shape.y,shape.z,spot);
+            if (cosine <= 0) continue;
+        }
+        float d = dist/source.w, edge = max(0,(d-.75)*4);
+        float falloff = (1-edge*edge)*(1-edge*edge) / max(.125,sun.w > 0 ? sun.w*d*d : 3*d);
+        e += linearColor(power.rgb)*(visibility(p,l,dist)*cosine*falloff);
+    }
+    return max(e,vec3(0));
+}
+
+// Trace a fixed world-space stencil. The first substantial surface along each
+// direction blocks the patches beyond it, even if that surface is unlit.
+vec3 gatherField(ivec3 p, vec3 n, int offset, bool volume)
+{
+    int rays = settings.y < 2 ? 6 : settings.y < 3 ? 18 : 26;
+    int steps = 4 + 2*int(settings.y);
+    vec3 total = vec3(0);
+    for (int j=0;j<rays;++j)
+    {
+        ivec3 stepDir = directions[j];
+        vec3 dir = normalize(vec3(stepDir));
+        float incidence = volume ? 1. : 4.*max(dot(n,dir),0);
+        if (incidence <= 0) continue;
+        float transmission = 1;
+        ivec3 q = p;
+        for (int k=1;k<=steps;++k)
+        {
+            q += stepDir;
+            if (!inside(q)) break;
+            int index = indexOf(q);
+            vec4 surface = patchData[3*index];
+            if (surface.w <= .02) continue;
+            float facing = clamp(.35-dot(dir,surface.xyz),0,1);
+            float coverage = smoothstep(.02,.75,surface.w);
+            total += energy[offset+index].rgb*(transmission*coverage*facing*incidence);
+            transmission *= 1-coverage;
+            if (transmission < .04) break;
+        }
+    }
+    return total/float(rays);
+}
+
+void main()
+{
+    int i = int(gl_GlobalInvocationID.x);
+    ivec3 p = ivec3(i%size.x,(i/size.x)%size.y,i/(size.x*size.y));
+    vec4 surface = patchData[3*i];
+    vec3 n = surface.xyz/max(length(surface.xyz),.001);
+    if (pass < 2)
+    {
+        vec3 reflected = vec3(0);
+        if (surface.w > .02)
+        {
+            vec3 albedo = clamp(linearColor(patchData[3*i+1].rgb),vec3(0),vec3(.85));
+            if (pass == 0)
+                reflected = albedo*inject(vec3(p)+.5,n)+linearColor(patchData[3*i+2].rgb)*(1+daylight.w);
+            else
+                reflected = energy[count+i].rgb+albedo*gatherField(p,n,count,false);
+        }
+        energy[(int(pass)+1)*count+i] = vec4(min(reflected,vec3(4)),0);
+        return;
+    }
+    if (i == 0)
+    {
+        anchor = origin;
+        response = settings;
+    }
+    vec3 light = gatherField(p,n,2*count,true);
+    if (history.x == 0)
+        light = mix(energy[i].rgb,light,.4);
+    energy[i] = vec4(light,surface.w);
+}
