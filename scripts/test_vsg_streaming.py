@@ -56,6 +56,14 @@ Numidium.Services.RunService.EngineReady:Connect(function()
             end
             local camera = services.CameraService.CurrentCamera
             elapsed += dt
+            -- Recreate the viewer while its one-shot map views are idle. A later tile
+            -- must be able to draw geometry compiled after the preset switch.
+            if REBUILD_MAP and (frame == 6 or frame == 10 or frame == 14) then
+                local game = require('scripts.numidium-v2.game')
+                local profile = if frame == 10 then game.LightingProfile else game.EnhancedLighting
+                services.LightingService:SetProfile(profile)
+                print('STREAM_PRESET', frame)
+            end
             if perspective then
                 if elapsed < 3 then return end
                 if switches < 60 and elapsed >= 3 + (switches + 1) * 0.15 then
@@ -153,8 +161,30 @@ def run(args, output, profile):
     scripts = profile / "resources/vfs/scripts/numidium-v2"
     startup = CLIENT.replace("DURATION", str(args.seconds)).replace("CAPTURE", str(args.capture_views).lower())
     startup = startup.replace("PERSPECTIVE", str(args.check_perspective).lower())
+    startup = startup.replace("REBUILD_MAP", str(args.check_map_recompile).lower())
     startup = startup.replace("SNAPSHOT", json.dumps(args.snapshot, ensure_ascii=False))
     (scripts / "startup.v2.lua").write_text(startup, encoding="utf8")
+    if args.check_map_recompile:
+        with (scripts / "world_ui.v2.lua").open("a", encoding="utf8") as world_ui:
+            world_ui.write("""
+local tileFrame = 0
+Numidium.Services.RunService.PreRender:Connect(function()
+    tileFrame += 1
+
+    if tileFrame < 120 or tileFrame % 60 ~= 0 then
+        return
+    end
+
+    local map = Numidium.Services.MapService
+    local state = map:GetState()
+
+    if state and state.GridX then
+        local x = if tileFrame % 120 == 0 then state.GridX + 1 else state.GridX - 1
+        map:GetTile(x, state.GridY)
+        map:ExploreTile(x, state.GridY)
+    end
+end)
+""")
     if args.classic:
         with (scripts / "world_ui.v2.lua").open("a", encoding="utf8") as world_ui:
             world_ui.write("\nNumidium.Services.LightingService:SetProfile(nil)\n")
@@ -164,12 +194,21 @@ def run(args, output, profile):
     if not args.capture_views and not args.check_perspective:
         controls = scripts / "morrowind/player_controls.lua"
         text = controls.read_text(encoding="utf8")
-        for old, new in (("Forward = forward,", "Forward = 1,"), ("Run = run,", "Run = true,")):
+        forward = "1"
+        if args.check_map_recompile:
+            # Let the idle view disappear from the old compile manager before
+            # the alternate page buffer is first populated by player travel.
+            hook = "function PlayerControls:OnInputStep(state, camera)"
+            if text.count(hook) != 1:
+                raise SystemExit(f"Missing input step in {controls}")
+            text = text.replace(hook, hook + "\n    self.TestSteps = (self.TestSteps or 0) + 1")
+            forward = "if self.TestSteps > 50 then 1 else 0"
+        for old, new in (("Forward = forward,", f"Forward = {forward},"), ("Run = run,", "Run = true,")):
             if text.count(old) != 1:
                 raise SystemExit(f"Unrecognized movement module at {old}")
             text = text.replace(old, new)
         controls.write_text(text, encoding="utf8")
-    verbose = args.check_water_crossing or args.check_perspective
+    verbose = args.check_water_crossing or args.check_perspective or args.check_map_recompile
     env = dict(os.environ, NUMIDIUM_DEBUG_LEVEL="VERBOSE" if verbose else "INFO",
                NUMIDIUM_STREAM_PROFILE="1",
                TEMP=str(profile), TMP=str(profile))
@@ -201,6 +240,18 @@ def run(args, output, profile):
         return
     if not cells or "STREAM_DONE" not in text or " E] " in text:
         raise SystemExit(f"Could not verify the run. See {log}")
+    if args.check_map_recompile:
+        # Check the actual ordering, so a route missing the deferred draw cannot pass.
+        before, marker, after = text.rpartition("STREAM_PRESET")
+        if not marker or "VSG local map tile:" not in before or before.count("STREAM_PRESET") != 2:
+            raise SystemExit(f"Missing initial minimap or preset switches. See {log}")
+        rebuilt, paged, streamed = after.partition("VSG paged parts:")
+        compilation, tile, _ = streamed.partition("VSG local map tile:")
+        if not paged or "VSG effects:" not in rebuilt or "VSG effects:" in compilation:
+            raise SystemExit(f"Expected incremental paging after preset switch. See {log}")
+        if not tile or "VSG incremental compile:" not in compilation:
+            raise SystemExit(f"Missing deferred map draw after incremental compile. See {log}")
+        print("Map tiles after preset changes and streaming", streamed.count("VSG local map tile:"))
     if not args.check_perspective and len(cells) < 2:
         raise SystemExit(f"Could not verify a crossing. See {log}")
     samples = [line.split("STREAM_SAMPLE\t")[1].split() for line in text.splitlines() if "STREAM_SAMPLE\t" in line]
@@ -281,6 +332,8 @@ if __name__ == "__main__":
     modes.add_argument("--capture-views", action="store_true", help="Capture stationary views instead of timing travel")
     modes.add_argument("--check-perspective", action="store_true",
                        help="Switch perspective 60 times after warm-up and check renderer and skeleton reuse")
+    modes.add_argument("--check-map-recompile", action="store_true",
+                       help="Switch shader presets before streaming new objects and drawing a later minimap tile")
     modes.add_argument("--check-reuse", action="store_true", help="Require repeated paged scenery updates")
     modes.add_argument("--check-water-crossing", action="store_true",
                        help="Require a route crossing the water surface without rebuilding the frame graph")

@@ -19,6 +19,20 @@ namespace MWRender
 {
     namespace
     {
+        // A map slot remains part of the frame graph between tile requests. A disabled
+        // Switch hides the view from VSG's compile-context discovery on graph rebuilds.
+        // Gate only recording so newly streamed objects also compile for the map view.
+        struct MapPass final : vsg::Inherit<vsg::Group, MapPass>
+        {
+            bool mRequested = false;
+
+            void traverse(vsg::RecordTraversal& visitor) const override
+            {
+                if (mRequested)
+                    vsg::Group::traverse(visitor);
+            }
+        };
+
         struct PreviewProjection : vsg::Inherit<vsg::ProjectionMatrix, PreviewProjection>
         {
             vsg::dmat4 mProjection;
@@ -76,7 +90,7 @@ namespace MWRender
         VsgActors mActors{ mLights };
         bool mSeen = false;
 
-        vsg::ref_ptr<vsg::Switch> mOnce;
+        vsg::ref_ptr<MapPass> mMapPass;
         vsg::ref_ptr<vsg::View> mMapView;
         vsg::ref_ptr<vsg::Group> mWorld;
 
@@ -96,8 +110,8 @@ namespace MWRender
             : Target({}, device, width, width)
         {
             mWorld = scene.root();
-            mOnce = vsg::Switch::create();
-            mOnce->addChild(false, mRender);
+            mMapPass = MapPass::create();
+            mMapPass->addChild(mRender);
             auto camera = vsg::Camera::create(mProjection, mLook, vsg::ViewportState::create(0, 0, width, width));
             mMapView = sceneView(camera, scene.mapRoot(), ScenePass::Map);
             if (shared)
@@ -108,7 +122,7 @@ namespace MWRender
         void setTile(Render::UiTexturePtr texture, const MapView& map)
         {
             mTexture = texture;
-            mOnce->setAllChildren(true);
+            mMapPass->mRequested = true;
             PreviewView view{};
             view.mProjection = map.mProjection;
             view.mView = map.mView;
@@ -166,7 +180,7 @@ namespace MWRender
     bool VsgPreviews::needsMap() const
     {
         for (const auto& target : mMapSlots)
-            if (target->mOnce->children.front().mask)
+            if (target->mMapPass->mRequested)
                 return true;
         return false;
     }
@@ -182,7 +196,7 @@ namespace MWRender
         // Reserve existing references before assigning any free slot.
         for (auto& slot : mMapSlots)
         {
-            slot->mOnce->setAllChildren(false);
+            slot->mMapPass->mRequested = false;
             if (slot->mTexture
                 && std::ranges::none_of(batches, [&](const auto& batch) { return batch.mTexture == slot->mTexture; }))
                 slot->mTexture.reset();
@@ -249,7 +263,7 @@ namespace MWRender
     void VsgPreviews::attach(vsg::CommandGraph& graph) const
     {
         for (const auto& slot : mMapSlots)
-            graph.addChild(slot->mOnce);
+            graph.addChild(slot->mMapPass);
         for (const auto& [texture, target] : mTargets)
             graph.addChild(target->mRender);
     }
