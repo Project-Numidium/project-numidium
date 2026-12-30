@@ -31,6 +31,9 @@ namespace MWRender
             bool mWater = false, mObjects = false, mActors = false, mPlayer = false, mTerrain = false;
             bool mHdr = false;
             bool mBloom = false;
+            bool mMeter = false;
+            unsigned mCloudSize = 0;
+            unsigned mVolumeQuality = 0;
             bool mSeparateDepth = false;
             std::vector<std::shared_ptr<const EffectProgram>> mPrograms;
             bool mPost = false;
@@ -59,6 +62,9 @@ namespace MWRender
         const vsg::ImageInfo* mBoundSurface = nullptr;
         vsg::dmat4 mPreviousClip;
         vsg::dvec3 mPreviousEye, mPreviousForward{};
+        double mPreviousTime = 0;
+        vsg::dvec2 mWindOffset{};
+        double mCloudTime = 0;
         double mPreviousScale = 0;
         bool mPreviousUnderwater = false;
 

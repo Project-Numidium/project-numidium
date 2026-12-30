@@ -149,10 +149,10 @@ namespace MWRender
                     traits->deviceFeatures->get().drawIndirectFirstInstance = VK_TRUE;
                     const auto physical = adapter->getPhysicalDevice();
                     const auto& limits = physical->getProperties().limits;
-                    // A page table uses 32 triples of textures alongside two environment samplers.
-                    if (!std::getenv("NUMIDIUM_VSG_BOUND_MATERIALS") && limits.maxPerStageDescriptorSamplers >= 98
-                        && limits.maxDescriptorSetSamplers >= 98 && limits.maxPerStageDescriptorSampledImages >= 98
-                        && limits.maxDescriptorSetSampledImages >= 98 && limits.maxPerStageResources >= 101
+                    // A page table uses 32 triples of textures alongside three environment samplers.
+                    if (!std::getenv("NUMIDIUM_VSG_BOUND_MATERIALS") && limits.maxPerStageDescriptorSamplers >= 99
+                        && limits.maxDescriptorSetSamplers >= 99 && limits.maxPerStageDescriptorSampledImages >= 99
+                        && limits.maxDescriptorSetSampledImages >= 99 && limits.maxPerStageResources >= 102
                         && physical->supportsDeviceExtension(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME)
                         && physical->supportsDeviceExtension(VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME)
                         && physical

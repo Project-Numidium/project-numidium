@@ -5,23 +5,7 @@
 layout(constant_id=0) const int stage = 0;
 layout(location=0) in vec2 uv;
 layout(location=0) out vec4 outColor;
-layout(set=1,binding=0) uniform Frame
-{
-    mat4 inverseView, view;
-    vec4 projection, offset, enabled, adjust, bloom, grade;
-    mat4 previousFromCurrent;
-    vec4 reconstruction;
-    vec4 shading; // AO radius, slice count, contact reach, temporal strength
-    vec4 optics; // absorption, wave strength, reflection roughness, underwater haze
-    vec4 detail; // spatial AA, sharpening, scaled world
-    vec4 jitter; // current raster displacement in normalized texture coordinates
-} fx;
-#define LIGHT_BINDING 1
-#include "lighting.glsl"
-layout(set=1,binding=2) uniform Environment
-{
-    vec4 sky, cloud, weather, water, rotation, rippleCount, ripples[32], sunSpecular;
-} env;
+#include "frame.glsl"
 layout(set=1,binding=3) uniform sampler2D worldColor;
 layout(set=1,binding=4) uniform sampler2D worldDepth;
 layout(set=1,binding=5) uniform sampler2D mirrorColor;
@@ -29,6 +13,8 @@ layout(set=1,binding=8) uniform sampler2D surfaceMap;
 layout(set=1,binding=9) uniform sampler2D lastColor;
 layout(set=1,binding=10) uniform sampler2D lastDepth;
 layout(set=1,binding=11) uniform sampler2D bloomTexture;
+layout(set=1,binding=12) uniform sampler2D medium;
+layout(set=1,binding=13) uniform sampler2D meter;
 
 #include "environment.glsl"
 #include "../../../../files/shaders/lib/water/fresnel.glsl"
@@ -205,6 +191,8 @@ vec3 water(vec3 camera, vec3 ray, float t, float depth, vec3 below)
 }
 
 const vec3 luma = vec3(.2126,.7152,.0722);
+#include "volumes.glsl"
+
 
 // AgX-style log shaper and polynomial sigmoid. Inset toward neutral before
 // compressing highlights, then restore chroma in display space.
@@ -247,6 +235,8 @@ vec3 post(vec3 rgb, float depth)
 {
     if (fx.adjust.z>0) return vec3(clamp(distanceAt(depth)*fx.adjust.z/max(1,scene.range.y),0,1));
     if (fx.bloom.x > 0) rgb += texture(bloomTexture,uv).rgb*fx.bloom.x;
+    if (fx.lens.x > 0 || fx.lens.y > 0 || fx.lens.z > 0)
+        rgb = cameraResponse(rgb);
     rgb = toneMap(rgb);
     if (any(notEqual(fx.adjust.xy,vec2(1)))) rgb = adjustments(rgb);
     return rgb;
@@ -520,6 +510,14 @@ vec3 bloomFilter()
 
 void main()
 {
+    if (stage >= 8)
+    {
+        gl_FragDepth = 0;
+        if (stage == 8) outColor = fillFroxel();
+        else if (stage == 9) outColor = integrateVolume();
+        else outColor = measureLight();
+        return;
+    }
     if (stage == 7)
     {
         gl_FragDepth = textureLod(worldDepth,uv,0).r;
@@ -575,6 +573,7 @@ void main()
     }
     // Apply once, before the foreground transparent bin and tone mapping.
     if (!surface) rgb *= nearbyShading(depth);
+    if (fx.volume.z > 0) rgb = applyVolume(rgb,depth);
     gl_FragDepth = depth;
     outColor = vec4(stage == 1 ? rgb : post(rgb,depth),1);
 }

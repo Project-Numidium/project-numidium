@@ -19,6 +19,12 @@ namespace Render
     // Local presentation modifiers stay separate from the saved user profile.
     struct LightingEnvironment
     {
+        float mSunGlare = 1;
+        float mVolumetricFog = 1;
+        float mSunShafts = 1;
+        float mCloudCoverage = 1;
+        float mCloudDensity = 1;
+        float mCloudShadows = 1;
         float mExposure = 1;
         float mSaturation = 1;
         float mTemperature = 0;
@@ -66,6 +72,19 @@ namespace Render
         float mPenumbra = 0;
         float mTemporalAA = 0;
         float mEnvironmentBlend = 0;
+        float mSunGlare = 0;
+        float mLensFlare = 0;
+        float mEyeAdaptation = 0;
+        float mAirScattering = 0;
+        float mVolumetricFog = 0;
+        float mSunShafts = 0;
+        float mCloudShadows = 0;
+        float mCloudLighting = 0;
+        float mCloudCoverage = 0;
+        float mCloudDensity = 0;
+        float mCloudAltitude = 12000;
+        int mVolumeQuality = 0;
+        int mCloudQuality = 0;
         LightingEnvironment mEnvironment;
 
         LightingProfile resolved() const
@@ -76,6 +95,12 @@ namespace Render
             const auto adjust = [&](float value, float scale, float maximum = 1.f) {
                 return std::min(maximum, value * std::lerp(1.f, scale, mEnvironmentBlend));
             };
+            result.mSunGlare = adjust(mSunGlare, mEnvironment.mSunGlare);
+            result.mVolumetricFog = adjust(mVolumetricFog, mEnvironment.mVolumetricFog);
+            result.mSunShafts = adjust(mSunShafts, mEnvironment.mSunShafts);
+            result.mCloudCoverage = adjust(mCloudCoverage, mEnvironment.mCloudCoverage);
+            result.mCloudDensity = adjust(mCloudDensity, mEnvironment.mCloudDensity);
+            result.mCloudShadows = adjust(mCloudShadows, mEnvironment.mCloudShadows);
             result.mExposure = adjust(mExposure, mEnvironment.mExposure, 16.f);
             result.mSaturation = adjust(mSaturation, mEnvironment.mSaturation, 2.f);
             result.mTemperature = std::clamp(mTemperature + mEnvironment.mTemperature * mEnvironmentBlend, -1.f, 1.f);

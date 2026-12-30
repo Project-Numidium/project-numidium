@@ -1,6 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 #include "scattering.glsl"
+layout(set=0,binding=3) uniform sampler2D cloudSky;
 layout(location=0) in vec3 ray;
 layout(location=1) in vec3 uvAlpha;
 layout(location=2) flat in int layer;
@@ -46,13 +47,16 @@ void main()
     vec3 scattered = encode(scene.sun.rgb)*(env.cloud.w*sunPhase(alignment));
     if (layer >= 2)
     {
+        if (env.weather.w > 0) discard;
         vec4 cloud = layer == 2 ? texture(surfaceMap,uvAlpha.xy) : texture(nextClouds,uvAlpha.xy);
         float opacity = layer == 2 ? 1-env.weather.y : env.weather.y;
         vec3 color = mix(scene.fog.rgb,clamp(cloud.rgb*env.cloud.rgb,0,1),uvAlpha.z);
         // Thin cloud edges transmit more sunlight than dense centers.
         vec3 lit = airLight(encode(color),encode(scene.sun.rgb),alignment,dir.z,env.cloud.w,env.scattering.x);
         float rim = env.scattering.x*cloud.a*(1-cloud.a)*3;
-        outColor = vec4(lit+scattered*(1-cloud.a+rim),cloud.a*opacity*uvAlpha.z);
+        float silver = env.scattering.w*cloud.a*(1-cloud.a)*4;
+        outColor = vec4(lit*(1-.18*env.scattering.w*cloud.a)+scattered*(1-cloud.a+rim+silver),
+            cloud.a*opacity*uvAlpha.z);
         return;
     }
     // The atmosphere mesh interpolates the transition from fog at the
@@ -64,5 +68,13 @@ void main()
     sky = drawMoon(sky,dir,0,masser,masserMask);
     sky = drawMoon(sky,dir,3,secunda,secundaMask);
     vec3 lit = airLight(encode(sky),encode(scene.sun.rgb),alignment,dir.z,env.cloud.w,env.scattering.x);
-    outColor = vec4(lit+scattered,1);
+    float daylight = env.disc.a*smoothstep(0,.08,env.sun.z/max(.00001,length(env.sun.xyz)));
+    vec3 radiance = scatterAir(lit+scattered,encode(scene.sun.rgb),alignment,dir.z,daylight,env.scattering.z);
+    radiance += encode(env.disc.rgb)*env.scattering.y*daylight*9*smoothstep(.9994,.9997,alignment);
+    if (env.weather.w > 0 && dir.z > 0)
+    {
+        vec4 clouds = textureLod(cloudSky,cloudUV(dir),0);
+        radiance = radiance*(1-clouds.a)+clouds.rgb;
+    }
+    outColor = vec4(radiance,1);
 }

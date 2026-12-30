@@ -1,0 +1,157 @@
+// The volume is a tiled grid in eye space with quadratic depth slices.
+// Shadow maps store reverse depth. A single lookup per cell is sufficient
+// because the reconstruction filters over both the grid and scene history.
+vec3 eyeRay(vec2 coord)
+{
+    return vec3((coord*2-1+fx.offset.xy)/fx.projection.xy,-1);
+}
+
+float sunlightAt(vec3 point)
+{
+    float transmission = cloudTransmission(point);
+    if (atmosphere.shadows.y > 0 && -point.z > atmosphere.shadows.y) return transmission;
+    for (int i=0; i<int(atmosphere.shadows.x); ++i)
+    {
+        vec3 p = (atmosphere.lightClip[i]*vec4(point,1)).xyz;
+        if (max(abs(p.x),abs(p.y)) >= 1 || p.z <= 0 || p.z >= 1) continue;
+        vec4 blockers = textureGather(shadowDepth,vec3(p.xy*.5+.5,i));
+        float lit = dot(step(blockers,vec4(p.z+.00004)),vec4(.25));
+        if (atmosphere.shadows.y > atmosphere.shadows.z)
+            lit = mix(lit,1,smoothstep(atmosphere.shadows.z,atmosphere.shadows.y,-point.z));
+        return transmission*lit;
+    }
+    return transmission;
+}
+
+vec4 fillFroxel()
+{
+    if (fx.volume.z == 0) return vec4(0);
+    vec2 tile = uv*vec2(4,fx.volume.z);
+    float index = floor(tile.y)*4+floor(tile.x);
+    float fraction = (index+fx.drift.w)/(4*fx.volume.z);
+    vec3 point = eyeRay(fract(tile))*atmosphere.fogMode.z*fraction*fraction;
+    float height = atmosphere.air.z+dot(point,atmosphere.waterPlane.xyz);
+    float density = exp(-clamp(height/3500.,-.4,6.));
+    float lit = fx.volume.y > 0 && fx.sun.w > 0 ? sunlightAt(point) : 0;
+    return vec4(density,lit*density,0,1);
+}
+
+vec4 integrateVolume()
+{
+    if (fx.volume.z == 0) return vec4(0);
+    vec3 ray = eyeRay(uv);
+    float end = min(atmosphere.fogMode.z,distanceAt(textureLod(worldDepth,uv,0).r));
+    if (fx.enabled.x > 0)
+    {
+        float dz = dot(ray,atmosphere.waterPlane.xyz);
+        if (dz < -1e-6) end = min(end,max(0,-atmosphere.waterPlane.w/dz));
+    }
+    float fraction = end/atmosphere.fogMode.z;
+    vec2 tiles = vec2(4,fx.volume.z);
+    vec2 margin = .5*tiles/textureSize(medium,0);
+    vec2 coord = clamp(uv,margin,1-margin);
+    vec2 total = vec2(0);
+    float begin = 0;
+    int slices = int(fx.volume.z)*4;
+    for (int i=0; i<slices; ++i)
+    {
+        float t = float(i+1)/slices;
+        float next = min(fraction,t*t);
+        vec2 st = (vec2(i%4,i/4)+coord)/tiles;
+        total += textureLod(medium,st,0).rg*(next-begin);
+        if (next >= fraction) break;
+        begin = next;
+    }
+    return vec4(total/max(fraction,.00001),fraction,1);
+}
+
+vec3 applyVolume(vec3 color, float depth)
+{
+    // Reconstruct light at the exact surface. Depth weights keep a bright
+    // sky sample from illuminating geometry in front of it.
+    vec2 size = textureSize(medium,0);
+    float range = min(1,distanceAt(depth)/atmosphere.fogMode.z);
+    vec2 p = uv*size-.5;
+    vec2 f = fract(p);
+    vec3 sum = vec3(0);
+    for (int i=0; i<4; ++i)
+    {
+        vec2 offset = vec2(i%2,i/2);
+        vec3 value = textureLod(medium,(floor(p)+offset+.5)/size,0).rgb;
+        vec2 linear = mix(1-f,f,offset);
+        float delta = (range-value.b)/(.01+.2*range);
+        float weight = linear.x*linear.y/(1+delta*delta);
+        sum += vec3(value.rg,1)*weight;
+    }
+    vec2 average = sum.xy/max(sum.z,.000001);
+    vec3 ray = eyeRay(uv);
+    float path = range*length(ray);
+    // Existing material fog already reaches the authored horizon colour.
+    // Limit extra attenuation to the middle distance and preserve dark foregrounds.
+    float extinction = (1-exp(-path*average.x*fx.volume.x*.19))*(1-.7*range);
+    float mu = dot(normalize(ray),atmosphere.visibleSun.xyz);
+    float direct = (1-exp(-path*average.y*1.6))*fx.volume.y*fx.sun.w;
+    vec3 glow = sceneColor(scene.sun.rgb)*direct*(.019+.31*sunPhase(mu));
+    return mix(color,sceneColor(scene.fog.rgb),extinction)+glow;
+}
+
+// Estimate scene exposure and solar visibility once per frame on the GPU.
+// The sampled image precedes user effects, bloom, hands and overlays.
+vec4 measureLight()
+{
+    float logLight = 0;
+    if (fx.lens.z > 0)
+    {
+        for (int y=0; y<8; ++y)
+            for (int x=0; x<12; ++x)
+            {
+                vec2 st = (vec2(x,y)+.5)/vec2(12,8);
+                float light = dot(textureLod(worldColor,st,0).rgb,luma);
+                logLight += log2(clamp(light,.003,1.5));
+            }
+    }
+    float scale = clamp(.08/exp2(logLight/96),.55,1.9);
+    float visible = 0;
+    vec3 sun = atmosphere.visibleSun.xyz;
+    if (sun.z < -.001 && fx.sun.w > 0)
+    {
+        vec2 center = .5*(1+fx.projection.xy*sun.xy/-sun.z-fx.offset.xy)-fx.jitter.xy;
+        for (int i=0; i<24; ++i)
+        {
+            float angle = 2.39996*i;
+            vec2 offset = vec2(cos(angle),sin(angle))*sqrt((i+.5)/24.)*.013;
+            vec2 st = center+abs(fx.projection.xy)*offset;
+            if (any(greaterThan(abs(st-.5),vec2(.5)))) continue;
+            float depth = textureLod(worldDepth,st,0).r;
+            float light = dot(textureLod(worldColor,st,0).rgb,luma);
+            if (depth == 0) visible += smoothstep(.16,.9,light)/24.;
+        }
+        visible *= fx.sun.w;
+    }
+    if (fx.volume.w > 0)
+    {
+        vec2 previous = texelFetch(meter,ivec2(0),0).rg;
+        scale = mix(scale,previous.x,exp(-fx.lens.w*(scale < previous.x ? 3.4 : 1.35)));
+        visible = mix(visible,previous.y,exp(-fx.lens.w*23));
+    }
+    return vec4(scale,visible,0,1);
+}
+
+vec3 cameraResponse(vec3 color)
+{
+    vec2 response = texelFetch(meter,ivec2(0),0).rg;
+    vec3 sun = atmosphere.visibleSun.xyz;
+    if (response.y > .0001 && sun.z < -.001)
+    {
+        vec2 point = (uv*2-1+fx.offset.xy+2*fx.jitter.xy)/fx.projection.xy;
+        vec2 center = sun.xy/-sun.z;
+        vec2 d = point-center;
+        float glare = .32/(1+85*dot(d,d))+.045*exp(-18*abs(d.y)-3*abs(d.x));
+        vec2 ghost = point+.42*center;
+        float ring = length(point+.8*center)-.09;
+        vec3 flare = vec3(.35,.7,1)*exp(-180*dot(ghost,ghost))
+            +vec3(1,.65,.42)*exp(-4800*ring*ring)*.38;
+        color += response.y*sceneColor(scene.sun.rgb)*(glare*fx.lens.x+.22*flare*fx.lens.y);
+    }
+    return color*mix(1,response.x,fx.lens.z);
+}

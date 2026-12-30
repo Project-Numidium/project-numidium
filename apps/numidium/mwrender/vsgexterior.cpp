@@ -621,8 +621,15 @@ namespace MWRender
             mImpl->mSkyLight = vsg::vec4(vsg::vec3(sky[0].xyz), profile.mSkyLight);
         }
         sky[1].w = mImpl->mSunScattering.w;
-        sky[13] = vsg::vec4(mImpl->mUnderwater ? 0.f : profile.mAerialPerspective, 0, 0, 0);
+        sky[2].w = float(profile.mCloudQuality > 0 && profile.mExposure > 0 && !mImpl->mUnderwater);
+        sky[13] = vsg::vec4(mImpl->mUnderwater ? 0.f : profile.mAerialPerspective, profile.mSunGlare,
+            profile.mAirScattering, profile.mCloudLighting);
         sky.dirty();
+    }
+
+    float VsgExterior::sunVisibility() const
+    {
+        return std::clamp((*mImpl->mSkyData)[6].w, 0.f, 1.f) * std::clamp(mImpl->mSunScattering.z * 12.f, 0.f, 1.f);
     }
 
     vsg::vec4 VsgExterior::sunScattering() const

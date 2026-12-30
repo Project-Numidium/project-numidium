@@ -15,7 +15,10 @@ layout(set=0,binding=0) uniform ViewEnvironment
     vec4 skyLight; // sky tint and hemispheric fill strength
     vec4 materialLight; // diffuse bounce, specular response, emissive boost, penumbra
     vec4 air; // aerial perspective, low mist, camera elevation
+    vec4 cloudShadow; // strength, cloud base relative to eye
+    vec4 worldAxis[3];
 } atmosphere;
+layout(set=0,binding=3) uniform sampler2D cloudSky;
 layout(set=0,binding=1) uniform sampler2DArray shadowDepth;
 layout(set=0,binding=2) uniform sampler2D skyColor;
 
@@ -130,6 +133,12 @@ Fog computeFog(vec3 eye, bool surface, vec2 screen)
         haze = airLight(haze,sceneColor(scene.sun.rgb),dot(ray,atmosphere.visibleSun.xyz),
             dot(ray,atmosphere.waterPlane.xyz),atmosphere.visibleSun.w,atmosphere.air.x);
     }
+    if (atmosphere.air.w > 0)
+    {
+        vec3 direction = mat3(atmosphere.toMain)*normalize(eye);
+        haze = scatterAir(haze,sceneColor(scene.sun.rgb),dot(direction,atmosphere.visibleSun.xyz),
+            dot(direction,atmosphere.waterPlane.xyz),atmosphere.visibleSun.w,atmosphere.air.w);
+    }
     Fog fog = Fog((1-amount)*(1-submerged),
         haze*amount + sceneColor(waterColor*length(scene.ambient.rgb))*submerged*(1-amount));
     if (atmosphere.visibleSun.w > 0 && amount > 0)
@@ -181,7 +190,19 @@ float shadowBlock(vec3 coord, vec2 slope, float depth, vec2 wx, vec2 wy)
     return dot(step(blockers,receiver),wx.xyxy*wy.xxyy);
 }
 
-float visibility(vec3 position, vec3 normal, vec3 planeNormal)
+float cloudTransmission(vec3 position)
+{
+    if (atmosphere.cloudShadow.x == 0) return 1;
+    mat3 toWorld = mat3(atmosphere.worldAxis[0].xyz,atmosphere.worldAxis[1].xyz,atmosphere.worldAxis[2].xyz);
+    vec3 sun = toWorld*atmosphere.visibleSun.xyz;
+    float dz = atmosphere.cloudShadow.y+1900-dot(position,atmosphere.waterPlane.xyz);
+    if (sun.z < .015 || dz <= 0) return 1;
+    vec3 path = toWorld*position+sun*(dz/sun.z);
+    float cover = textureLod(cloudSky,cloudUV(normalize(path)),0).a;
+    return 1-atmosphere.cloudShadow.x*cover*smoothstep(.015,.2,sun.z);
+}
+
+float geometryVisibility(vec3 position, vec3 normal, vec3 planeNormal)
 {
     int count = int(atmosphere.shadows.x);
     if (count == 0) return 1;
@@ -249,6 +270,11 @@ float visibility(vec3 position, vec3 normal, vec3 planeNormal)
     light += remaining;
     if (limit <= 0) return light;
     return mix(light,1,clamp((distanceToEye-atmosphere.shadows.z)/max(.0001,limit-atmosphere.shadows.z),0,1));
+}
+
+float visibility(vec3 position, vec3 normal, vec3 planeNormal)
+{
+    return cloudTransmission(position)*geometryVisibility(position,normal,planeNormal);
 }
 
 float visibility(vec3 position, vec3 normal)
