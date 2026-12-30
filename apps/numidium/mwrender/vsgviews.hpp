@@ -5,6 +5,7 @@
 #include <vsg/app/Camera.h>
 #include <vsg/app/CommandGraph.h>
 #include <vsg/app/View.h>
+#include <vsg/state/ColorBlendState.h>
 #include <vsg/state/DescriptorSetLayout.h>
 #include <vsg/state/ShaderStage.h>
 
@@ -53,6 +54,20 @@ namespace MWRender
         auto view = vsg::View::create(camera, root);
         view->mask = sceneMask(pass);
         return view;
+    }
+
+    inline void configureSceneBlend(vsg::ColorBlendState& blend, VkBlendFactor src, VkBlendFactor dst)
+    {
+        blend.configureAttachments(true);
+        auto& attachment = blend.attachments.front();
+        attachment.srcColorBlendFactor = src;
+        attachment.dstColorBlendFactor = dst;
+
+        // Scene alpha stores 1 - reflectivity. A translucent layer attenuates the
+        // reflection behind it by its coverage. Additive light has no coverage.
+        const bool additive = dst == VK_BLEND_FACTOR_ONE;
+        attachment.srcAlphaBlendFactor = additive ? VK_BLEND_FACTOR_ZERO : VK_BLEND_FACTOR_ONE;
+        attachment.dstAlphaBlendFactor = additive ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
     }
 
     // Set zero is common to all lit pipelines. Set one belongs to each material.

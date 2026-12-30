@@ -295,9 +295,9 @@ namespace MWRender
                 auto raster = vsg::RasterizationState::create();
                 raster->cullMode = VK_CULL_MODE_NONE; // mirrored body parts
                 auto blend = vsg::ColorBlendState::create();
-                blend->configureAttachments(blended != 0);
-                if (blended == 2)
-                    blend->attachments.front().dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+                if (blended != 0)
+                    configureSceneBlend(*blend, VK_BLEND_FACTOR_SRC_ALPHA,
+                        blended == 2 ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA);
                 auto depth = vsg::DepthStencilState::create();
                 depth->depthWriteEnable = !blended;
                 auto states = vsg::GraphicsPipelineStates{ input, vsg::InputAssemblyState::create(), raster,

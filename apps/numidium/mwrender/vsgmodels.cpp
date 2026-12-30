@@ -193,12 +193,7 @@ namespace MWRender
                     raster->frontFace = VK_FRONT_FACE_CLOCKWISE;
                 auto blend = vsg::ColorBlendState::create();
                 if (props.blended())
-                {
-                    blend->configureAttachments(true);
-                    auto& attachment = blend->attachments.front();
-                    attachment.srcColorBlendFactor = blendFactor(src);
-                    attachment.dstColorBlendFactor = blendFactor(dst);
-                }
+                    configureSceneBlend(*blend, blendFactor(src), blendFactor(dst));
                 auto depth = vsg::DepthStencilState::create();
                 depth->depthTestEnable = test;
                 depth->depthWriteEnable = write;

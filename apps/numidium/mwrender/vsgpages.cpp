@@ -1,5 +1,6 @@
 #include "vsgpages.hpp"
 #include <components/misc/streamingprofile.hpp>
+#include "vsgviews.hpp"
 #include "vsgvisibility.hpp"
 
 #include <components/debug/debuglog.hpp>
@@ -375,9 +376,9 @@ namespace MWRender
                 auto raster = vsg::RasterizationState::create();
                 raster->cullMode = VK_CULL_MODE_NONE;
                 auto blend = vsg::ColorBlendState::create();
-                blend->configureAttachments(blended);
-                if (mode == 2)
-                    blend->attachments.front().dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+                if (blended)
+                    configureSceneBlend(*blend, VK_BLEND_FACTOR_SRC_ALPHA,
+                        mode == 2 ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA);
                 auto depth = vsg::DepthStencilState::create();
                 depth->depthWriteEnable = !blended;
                 mPagePipelines[mode] = vsg::BindGraphicsPipeline::create(
