@@ -1124,7 +1124,8 @@ namespace LuaV2
             const auto navigator = world.mNavigation(current.mParent, current.mBounds);
             if (!navigator)
                 return 0;
-            if (!object->mNavigationAgent)
+            // A scripted package can explicitly abandon its cached route, including obstacle history.
+            if (!object->mNavigationAgent || (lua_gettop(lua) >= 10 && lua_toboolean(lua, 10)))
                 object->mNavigationAgent = std::make_shared<Navigation::Agent>();
             if (!view.mNavigationTiles)
                 view.mNavigationTiles = std::make_unique<Navigation::TileQueue>();

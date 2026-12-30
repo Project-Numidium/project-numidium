@@ -24,16 +24,19 @@
 #include <components/nif/data.hpp>
 #include <components/nif/egm.hpp>
 #include <components/nif/extra.hpp>
+#include <components/nif/locomotion.hpp>
 #include <components/nif/node.hpp>
 #include <components/nif/physics.hpp>
 #include <components/nif/renderdata.hpp>
 #include <components/persistence/database.hpp>
 #include <components/persistence/query.hpp>
+#include <components/render/actormotion.hpp>
 #include <components/resource/collisionshape.hpp>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <numbers>
 #include <sstream>
 #include <stdexcept>
@@ -1145,10 +1148,19 @@ namespace
         };
         const auto advance = [&](int target) {
             int previous = stage();
+            std::map<int, LuaV2::Point> positions;
             for (int tick = 0; tick < 7200 && stage() < target; ++tick)
             {
                 scripts.step(movementSeconds);
                 session.stepKinematics(movementSeconds);
+                for (int id : { 0x1fc43, 0x32a15, 0x32a16, 0x32a17, 0x32a18 })
+                {
+                    const auto p = graph->find(std::to_string(id))->mState.mPosition;
+                    auto& old = positions[id];
+                    const auto change = std::hypot(p.mX - old.mX, p.mY - old.mY);
+                    check(!tick || change < 24, "Escort skipped a section of the route: " + std::to_string(id));
+                    old = p;
+                }
                 if (stage() != previous)
                 {
                     previous = stage();
@@ -1173,6 +1185,19 @@ namespace
         send({ "Answer", "Finish" });
         check(stage() == 6 && actor->mState.mAttributes.at("CharacterName") == LuaV2::Value(std::string("Aelia")),
             "Repeated character generation or skipped audience");
+        advance(10);
+        // Simulate missing navigation for longer than the old teleport timeout.
+        const auto navigation = graph->mNavigation;
+        graph->mNavigation = {};
+        const auto emperor = graph->find(std::to_string(0x32a18));
+        const auto start = emperor->mState.mPosition;
+        for (int tick = 0; tick < 6 * physicsHz; ++tick)
+        {
+            scripts.step(movementSeconds);
+            session.stepKinematics(movementSeconds);
+        }
+        check(stage() == 10 && start == emperor->mState.mPosition, "Blocked escort teleported");
+        graph->mNavigation = navigation;
         advance(17);
         const auto gate = graph->find(std::to_string(0x1fc44));
         check(gate->mState.mOpen && !gate->mState.mMotion, "Escort did not open the gate");
@@ -1469,10 +1494,38 @@ namespace
         check(!joints.empty(), "Missing skeleton");
         for (size_t i = 0; i < joints.size(); ++i)
             check(joints[i].mParent == Render::NoParent || joints[i].mParent < i, "Invalid skeleton ordering");
-        for (const auto* path : { "meshes/characters/_male/idle.kf", "meshes/characters/_male/walkforward.kf" })
+        const auto a = glm::mat4(1.f);
+        auto b = glm::rotate(a, std::numbers::pi_v<float> / 2, glm::vec3(0, 0, 1));
+        b[3].x = 8;
+        const auto blend = Render::blendJoint(a, b, .5f);
+        check(blend[3].x == 4 && std::abs(blend[0].x - std::sqrt(.5f)) < .001f
+                && std::abs(glm::length(blend[0]) - 1) < .001f,
+            "Joint transition lost rotation or scale");
+        Render::ActorMotion motion;
+        constexpr double pi = std::numbers::pi;
+        motion.advance({}, pi - .1, 0, 0, .05, 128);
+        const auto halfway = motion.advance({ 10, 0, 0 }, -pi + .1, 0, .025, .05, 128);
+        check(halfway.mDistance == 5 && std::abs(halfway.mTurn - .1) < 1e-6, "Interpolated turn across the yaw boundary");
+        motion.advance({ 10, 0, 0 }, -pi + .1, 0, .025, .05, 128);
+        check(motion.mFeet.x == 10, "Actor did not settle at the snapshot");
+        check(motion.advance({ 15, 0, 0 }, 0, 1, .01, .05, 128).mReset && motion.mFeet.x == 15,
+            "Actor interpolated across travel");
+        check(motion.advance({ 200, 0, 0 }, 0, 1, .01, .05, 128).mReset, "Actor interpolated a teleport");
+        for (const auto* path : { "meshes/characters/_male/idle.kf", "meshes/characters/_male/walkforward.kf",
+                 "meshes/characters/_male/walkfastforward.kf", "meshes/characters/_male/walkturnleft.kf",
+                 "meshes/characters/_male/walkturnright.kf" })
         {
-            Nif::ActorClip clip;
-            clip.load(load(path));
+            Nif::LocomotionClip motionClip;
+            motionClip.load(load(path), "bip01");
+            const auto& clip = motionClip.mClip;
+            if (std::string_view(path).ends_with("forward.kf"))
+            {
+                check(motionClip.mStride > 50, "Missing authored forward stride");
+                const auto& root = *motionClip.mRoot;
+                check(motionClip.sample(root, 0, glm::mat4(1.f))
+                        == motionClip.sample(root, clip.mDuration * .9f, glm::mat4(1.f)),
+                    "Walking applied root motion twice");
+            }
             bool animated = false;
             for (const auto& [name, channel] : clip.mTracks)
             {

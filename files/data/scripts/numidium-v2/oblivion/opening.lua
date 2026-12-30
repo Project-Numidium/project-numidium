@@ -168,32 +168,43 @@ Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
     end
 end)
 
--- Each package has its own authored destination. Recover a stalled route at its
--- destination only after the standing-position query accepts it.
-local stalled = {}
+-- Follow authored paths first. If progress stops, discard stale corners and retry
+-- against the live navigation mesh. A blocked actor must never skip a locked gate.
+local routes = {}
 local function Walk(actor, marker, delta, speed)
     local point = Simulation:GetMarkerPlacement(prison, marker)
+
     if not point then
         return false
     end
+
     local distance = (actor.Position - point).Magnitude
+
     if distance < 46 then
-        stalled[actor.Id] = nil
+        routes[actor.Id] = nil
         return true
     end
-    local route = stalled[actor.Id]
-    if not route or route.Marker ~= marker or (actor.Position - route.Position).Magnitude > 65 then
-        route = {Marker = marker, Position = actor.Position, Wait = 0}
-        stalled[actor.Id] = route
+
+    local route = routes[actor.Id]
+    local restart = not route or route.Marker ~= marker
+
+    if restart then
+        route = {Marker = marker, Position = actor.Position, Wait = 0, Pathgrid = true}
+        routes[actor.Id] = route
     end
+
     route.Wait += delta
-    if route.Wait > 5 then
+
+    if (actor.Position - route.Position).Magnitude > 48 then
+        route.Position = actor.Position
         route.Wait = 0
-        if Simulation:RelocateActor(actor, point) then
-            return true
-        end
+    elseif route.Wait >= 2 then
+        route.Wait = 0
+        route.Pathgrid = not route.Pathgrid
+        restart = true
     end
-    Move(actor, point, delta, speed, false, speed, 3, 6, true)
+
+    Move(actor, point, delta, speed, false, speed, 3, 6, route.Pathgrid, restart)
     return false
 end
 
