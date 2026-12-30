@@ -20,6 +20,10 @@ Run.EngineReady:Connect(function()
     Game.Initialize()
     local title = Game.StartTitle()
     local PauseMenu = require('scripts.numidium-v2.oblivion.ui.pause_menu')
+    -- Mount the production bindings while the test below drives movement.
+    local controls = require('scripts.numidium-v2.oblivion.player_controls').new()
+    controls.OnInputStep = function() end
+    controls:Mount()
     local pause = PauseMenu.new()
     pause:Mount()
     local network = Services.NetworkService
@@ -111,12 +115,22 @@ Run.EngineReady:Connect(function()
         elseif elapsed > 0.5 and step == 'Playing' then
             pause:Open()
             assert(pause.Capture and saves:CanSnapshot())
+            local input = Services.InputActionService
             if first then
+                pause.Buttons.Options:FireActivated()
+                Choose(pause, 5)
+                Choose(pause, 1)
+                pause:Bind('KeyboardMouse', 'Key:F10')
+                assert(input:GetActionBinding('Oblivion.Ready', 'KeyboardMouse') == 'Key:F10')
+                pause:OnInput('Escape')
+                pause:OnInput('Escape')
                 pause.Buttons.Save:FireActivated()
                 Choose(pause, 1)
                 Submit(pause, 'Prison snapshot')
                 Next('Saving')
             else
+                assert(input:GetActionBinding('Oblivion.Ready', 'KeyboardMouse') == 'Key:F10')
+                input:SetActionBinding('Oblivion.Ready', 'KeyboardMouse', nil)
                 pause.Buttons.Load:FireActivated()
                 Choose(pause, 1)
                 Choose(pause, 1)
@@ -174,7 +188,7 @@ def run(binary, data, profile, renderer="vulkan"):
     finish_creation(profile)
     scripts = profile / "resources/vfs/scripts/numidium-v2"
     (scripts / "world_ui.v2.lua").write_bytes((binary.parent / "resources/vfs/scripts/numidium-v2/world_ui.v2.lua").read_bytes())
-    with socket.socket() as listener:
+    with socket.socket(type=socket.SOCK_DGRAM) as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
     (scripts / "startup.v2.lua").write_text(STARTUP.replace("PORT_NUMBER", str(port)), encoding="utf-8")
@@ -339,7 +353,7 @@ end)
 def shared(binary, data, profile, renderer="vulkan", guest_renderer=None, second_binary=None):
     import time
 
-    with socket.socket() as listener:
+    with socket.socket(type=socket.SOCK_DGRAM) as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
     host, guest = profile / "host", profile / "guest"
