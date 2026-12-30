@@ -846,7 +846,7 @@ namespace MWRender
                 mParameters.push_back(params);
             }
             mData = vsg::vec4Array::create(
-                34u + 3 * Render::LightingProfile::maxVolumes + std::tuple_size_v<VsgExterior::MistGrid>);
+                36u + 3 * Render::LightingProfile::maxVolumes + std::tuple_size_v<VsgExterior::MistGrid>);
             mData->properties.dataVariance = vsg::DYNAMIC_DATA;
         }
         const float height = config.mWater ? (*exterior->water())[3].x : 0;
@@ -1019,7 +1019,7 @@ namespace MWRender
         if (ground)
         {
             const auto& grid = exterior->mistGrid(look.eye);
-            std::copy(grid.begin(), grid.end(), &data[34 + 3 * Render::LightingProfile::maxVolumes]);
+            std::copy(grid.begin(), grid.end(), &data[36 + 3 * Render::LightingProfile::maxVolumes]);
         }
         data[32] = vsg::vec4(ground ? profile.mGroundMist : 0.f, air && config.mWater ? profile.mRiverMist : 0.f,
             air ? profile.mMoonShafts : 0.f, submerged && outside ? profile.mUnderwaterShafts : 0.f);
@@ -1034,9 +1034,9 @@ namespace MWRender
             const auto start = toEye(source.mStart);
             const auto delta = toEye(source.mEnd) - start;
             const double length = vsg::length(delta);
-            data[34 + i * 3] = vsg::vec4(vsg::vec3(start), source.mRadius);
-            data[35 + i * 3] = vsg::vec4(vsg::vec3(delta / std::max(.0001, length)), float(length));
-            data[36 + i * 3]
+            data[36 + i * 3] = vsg::vec4(vsg::vec3(start), source.mRadius);
+            data[37 + i * 3] = vsg::vec4(vsg::vec3(delta / std::max(.0001, length)), float(length));
+            data[38 + i * 3]
                 = vsg::vec4(source.mColor.x, source.mColor.y, source.mColor.z, source.mDensity * profile.mLightVolumes);
         }
         data[26]
@@ -1049,9 +1049,15 @@ namespace MWRender
             mCloudTime = seconds;
             const auto axis = weather[4];
             const double blend = weather[2].y;
-            mWindOffset += vsg::dvec2(std::lerp(axis.x, axis.z, blend), std::lerp(axis.y, axis.w, blend))
+            const auto drift = vsg::dvec2(std::lerp(axis.x, axis.z, blend), std::lerp(axis.y, axis.w, blend))
                 * (delta * (56. + std::abs(weather[2].z) * 9.));
+            mWindOffset += drift;
+            // Integrate velocity on the simulation clock. Changes in weather
+            // or slider speed must not jump back to a different noise phase.
+            mMistOffset += vsg::dvec3(drift.x * .36, drift.y * .36, delta * 36.) * double(profile.mMistSpeed);
         }
+        data[34] = vsg::vec4(profile.mMistHeight, profile.mMistTurbulence, profile.mMistDispersion, profile.mMistCoverage);
+        data[35] = vsg::vec4(vsg::vec3(mMistOffset), 0.f);
         data[27] = vsg::vec4(float(mWindOffset.x), float(mWindOffset.y), float(profile.mCloudQuality),
             .5f + float(jitter.x * config.mWidth) * .4f);
         data[28]
@@ -1091,14 +1097,12 @@ namespace MWRender
                 camera->projectionMatrix, camera->viewMatrix, vsg::ViewportState::create(0, 0, w, h));
         };
         auto environment = exterior ? exterior->water() : vsg::vec4Array::create(39u, vsg::vec4{});
-        if (const auto size = config.mCloudSize)
+        // A single repeating 3D lattice feeds both clouds and water mist.
+        // Keep a tiny valid 3D binding when both effects are disabled.
+        Image noise;
         {
-            // Render the full sky once before either view. This attachment has no
-            // camera jitter and its angular coordinates survive a change of view.
-            Target dome(window, size, size, format, true, {}, 0, DepthPass::None);
-            auto history = History::create(window.getDevice().get(), dome);
-            graphs.mReflection.addChild(history);
-            auto lattice = vsg::ubyteArray3D::create(64, 64, 64);
+            const unsigned side = config.mCloudSize || (config.mScatter && config.mWater) ? 64u : 2u;
+            auto lattice = vsg::ubyteArray3D::create(side, side, side);
             lattice->properties.format = VK_FORMAT_R8_UNORM;
             uint32_t seed = 3721;
             for (auto& sample : *lattice)
@@ -1108,9 +1112,18 @@ namespace MWRender
             }
             auto sampler = vsg::Sampler::create();
             sampler->maxLod = 0;
+            noise = vsg::ImageInfo::create(sampler, lattice);
+        }
+        if (const auto size = config.mCloudSize)
+        {
+            // Render the full sky once before either view. This attachment has no
+            // camera jitter and its angular coordinates survive a change of view.
+            Target dome(window, size, size, format, true, {}, 0, DepthPass::None);
+            auto history = History::create(window.getDevice().get(), dome);
+            graphs.mReflection.addChild(history);
             auto draw = composite(
                 { vsg::DescriptorBuffer::create(mData, 0), vsg::DescriptorBuffer::create(lights, 1),
-                    vsg::DescriptorBuffer::create(environment, 2), vsg::DescriptorImage::create(sampler, lattice, 3),
+                    vsg::DescriptorBuffer::create(environment, 2), vsg::DescriptorImage::create(noise, 3),
                     vsg::DescriptorImage::create(history->mColor.mPrevious, 4) },
                 CompositeStage::Clouds);
             dome.mGraph->addChild(sceneView(viewport(size, size), draw));
@@ -1286,7 +1299,8 @@ namespace MWRender
                     vsg::DescriptorImage::create(meter ? meter : source.mColor, 13),
                     vsg::DescriptorImage::create(probe ? probe : source.mColor, 14),
                     vsg::DescriptorImage::create(indirect ? indirect : source.mColor, 15),
-                    vsg::DescriptorImage::create(scatter ? scatter : source.mColor, 16) },
+                    vsg::DescriptorImage::create(scatter ? scatter : source.mColor, 16),
+                    vsg::DescriptorImage::create(noise, 17) },
                 stage);
         };
         auto screen = vsg::Camera::create(camera->projectionMatrix, camera->viewMatrix,

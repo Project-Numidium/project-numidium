@@ -47,6 +47,7 @@ local profiles = {
 }
 local indoor = {BounceLight = 1.12, Temperature = 0.04, Exposure = 1.05, Bloom = 0.85}
 local night = {Exposure = 0.88, Temperature = -0.06, SkyLight = 0.68, Bloom = 1.38}
+local damp = {Foggy = 1, Rain = 0.75, Thunderstorm = 0.85, Overcast = 0.3, Cloudy = 0.15}
 local transmission = {
     Clear = 1, Cloudy = 0.88, Foggy = 0.38, Overcast = 0.32, Rain = 0.23, Thunderstorm = 0.12,
     Ashstorm = 0.15, Blight = 0.12, Snow = 0.41, Blizzard = 0.1,
@@ -114,6 +115,18 @@ function WeatherLighting.Sample(state, progress, hour, result)
     result.LocalScattering = math.clamp((0.68 + 0.54 * darkness) * humidity, 0.35, 2.2)
     result.GroundMist = math.clamp((0.45 + dawn + 0.7 * darkness) * humidity, 0.25, 3)
     result.RiverMist = math.clamp((0.6 + dawn + 0.55 * dusk + 1.65 * darkness) * humidity, 0.25, 3)
+    -- Cool air lifts banks of vapour off the water. Distinguish wet
+    -- weather from dusty skies even when the distance fog is equally thick.
+    local wet = damp[state.Current.RecordId] or 0
+    local nextWet = if state.Next then damp[state.Next.RecordId] or 0 else wet
+    local moisture = wet + (nextWet - wet) * progress
+    local cooling = math.max(dawn, 0.75 * dusk, 0.85 * darkness)
+
+    result.MistHeight = 0.55 + 0.68 * cooling + 0.46 * moisture
+    result.MistCoverage = 0.47 + 0.55 * cooling + 0.7 * moisture
+    result.MistTurbulence = 0.85 + 0.3 * dawn + 0.24 * moisture
+    result.MistDispersion = 1.24 - 0.28 * cooling - 0.24 * moisture
+    result.MistSpeed = 1.08 - 0.26 * darkness + 0.24 * moisture
     result.UnderwaterShafts = math.max(0.25, sky)
     result.SunShafts *= 1 + 0.94 * twilight
     result.SunGlare *= 1 + 0.65 * twilight

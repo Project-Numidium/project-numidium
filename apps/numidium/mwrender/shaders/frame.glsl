@@ -19,6 +19,8 @@ layout(set=1,binding=0) uniform Frame
     vec4 scatter; // local strength, shadow strength, anisotropy, indoor dust
     vec4 mist; // ground, water, moon, submerged sunlight
     vec4 media; // depth rows, range, underwater, number of placed volumes
+    vec4 wisps; // height, turbulence, dispersion, coverage
+    vec4 mistOffset; // integrated horizontal wind and vertical rise
     vec4 sources[24]; // eye-space origin/radius, axis/length, linear color/density
     vec4 groundGrid; // world XY origin, inverse spacing, width
     vec4 heights[144]; // 24 x 24 terrain samples, packed four per vector

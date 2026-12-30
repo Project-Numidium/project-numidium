@@ -21,6 +21,7 @@ test('world lighting exposes a complete client profile', () => {
     assert.ok(member('LightingService', 'methods', 'SetFoliagePatterns'));
     for (const field of ['SurfaceMoisture', 'Twilight', 'TwilightWarmth', 'NightDarkness', 'Moonlight',
         'LocalScattering', 'GroundMist', 'RiverMist', 'UnderwaterShafts',
+        'MistHeight', 'MistTurbulence', 'MistDispersion', 'MistSpeed', 'MistCoverage',
         'LocalLightBoost', 'EmissiveBoost', 'BloomThreshold'])
         assert.ok(member('LightingEnvironment', 'properties', field));
     for (const field of ['SunriseHour', 'SunsetHour', 'SunriseDuration', 'SunsetDuration'])
@@ -33,6 +34,7 @@ test('world lighting exposes a complete client profile', () => {
         'CloudRim', 'AdaptationLimit', 'SplitTone',
         'LocalScattering', 'VolumeShadows', 'Anisotropy', 'InteriorScattering', 'GroundMist',
         'RiverMist', 'MoonShafts', 'UnderwaterShafts', 'LightVolumes',
+        'MistHeight', 'MistTurbulence', 'MistDispersion', 'MistSpeed', 'MistCoverage',
         'Underwater', 'TemporalAA', 'Penumbra', 'EnvironmentBlend',
         'SunGlare', 'LensFlare', 'EyeAdaptation', 'AirScattering', 'VolumetricFog', 'SunShafts', 'CloudShadows',
         'CloudLighting', 'CloudCoverage', 'CloudDensity', 'CloudAltitude', 'VolumeQuality', 'CloudQuality',

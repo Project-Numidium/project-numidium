@@ -233,7 +233,7 @@ Treat the 0.095 ms median difference as a single comparison. Default also shifte
 37. Ground mist uses a cached 24 × 24 terrain height grid with 384 world units between samples. The renderer refreshes the exposed rows and columns when crossing a grid boundary. River mist integrates exponential density through each clipped segment above the water plane. Wind moves a world-space pattern. Luau blends Morrowind weather and time-of-day responses. The client API LightingService:SetLightVolumes accepts up to eight mod-supplied world-space capsules with linear RGB, radius and density. Matching endpoints give a sphere. Pass nil to clear them and refresh on cell changes. Profile switches preserve the placements.
 38. Moon scattering responds to the visible lunar direction and phase, weather and mist. Interior rays test for high radiance at an occluder in the direction of an existing local light. Bright openings can transmit that source through an otherwise opaque wall. Static rays authored in the original game assets remain present.
 39. Underwater sunlight follows a refracted direction to the water plane. A moving surface focus pattern, sun visibility, available shadow cascades and wavelength-dependent attenuation modulate the result. The wave focus is an approximation. Reaching the water plane ends the integration.
-40. F2 → Volumes → Volume quality switches both grids off or selects 12, 20, 28 or 36 slices at Low, Med, High or Ultra. Enhanced uses Med and Default uses Off. Scattering controls local lights, occlusion, indoor haze, ground mist, water mist and mod volumes. Anisotropy is under Atmosphere, moon shafts under Volumes and underwater rays under Water. The two upper tiers integrate at half resolution on each axis, the others at quarter. No game-specific controls run in the renderer.
+40. F2 → Volumes → Volume quality switches both grids off or selects 12, 20, 28 or 36 slices at Low, Med, High or Ultra. Enhanced uses Med and Default uses Off. Scattering controls local lights, occlusion, indoor haze, ground mist and mod volumes. Water mist now has its own Mist tab. Anisotropy is under Atmosphere, moon shafts under Volumes and underwater rays under Water. The two upper tiers integrate at half resolution on each axis, the others at quarter. No game-specific controls run in the renderer.
 
 ### Verification of phases 33–40
 
@@ -251,6 +251,16 @@ Ground fog used to project each sample downward by 85 units and read scene depth
 - Run scripts/test_vsg_shaders.py with --mist and a Morrowind profile and world containing WaterEdge. The test fixes camera pitch, pauses the scene and isolates ground and river mist separately. The p95 displaced rim score fell from 13.67 to 1.50 in the matched captures shaders-oia83wli and shaders-3md_xguk. The fixed-exposure test shaders-vffdmd1r measured 1.33 and a 28.29 level lift over water.
 - The existing --water-edge check passed in shaders-i7ye2694. The edge, nearby reflected wall and sky measured 72.75, 72.77 and 88.82. Stationary p99 ranges were 5 for WaterEdge and 3 for the prison in shaders-lt40w0le. The 31 CTest entries passed.
 - Midnight FPSTest comparisons use shaders-02w2k40e and shaders-nh8ztzmi, frame 325. Unpaused FPSTest frames 400 and 520 of shaders-go4zt1nt show a walking actor crossing the terrace.
+
+### Rising water mist
+
+F2 → Mist groups Water mist (RiverMist) with MistHeight, MistTurbulence, MistDispersion, MistSpeed and MistCoverage. All five use the 0–1 range and accept LightingEnvironment multipliers. An omitted height or zero height preserves the original low mist. Zero speed freezes the advected field. Volume quality must be enabled. Default remains off. The Enhanced values are independent in each game. Morrowind's weather_lighting.lua blends dawn, daylight, dusk, darkness and wet weather.
+
+The reduced-resolution integration pass samples the cloud noise lattice in world space. Clipping the interval against the water and the plume ceiling bounds the work. The horizontal wind and vertical rise integrate on the simulation clock. The density is procedural and does not simulate fluid interactions.
+
+- WaterEdge --mist (shaders-_h4n7myz) compares the full effect to ground mist off, river mist off and height zero. The displaced rim measured 1.50, the water lift 20.18 and the standard deviation of the difference along the bank 3.92. The existing reflection check passed. Stationary p99 ranges stayed at 5 for WaterEdge and 3 for the prison (shaders-tiqijx5y).
+- The dawn comparison uses frames 195 and 325 from shaders-0a5vhnjd. Midnight FPSTest uses shaders-nh8ztzmi and shaders-0b0jkq1k at frame 325. Unpaused movement uses shaders-3i36fb2l. Both F2 panels and restarts passed in shaders-v__zupvo.
+- At 1920×1080 on the RTX 3080, WaterEdge shaders-f0s5t25l alternated height zero and Enhanced in four five-second ABBA blocks with two seconds of settling per block. Median GPU time was 2.809 and 2.822 ms, p95 was 2.853 and 2.865 ms. The difference is small relative to typical run variation. At 1920×1009 the sign reversed (2.743 vs 2.703 ms).
 
 ### Unscheduled ideas
 

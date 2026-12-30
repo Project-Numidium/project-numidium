@@ -69,6 +69,9 @@ Services.RunService.PreRender:Connect(function(dt)
             assert(p.Edit.Lighting.CloudQuality == 3 and p.Edit.Lighting.VolumeQuality == 1)
             assert(math.abs(p.Edit.Lighting.AdaptationLimit - 1.22) < 0.001)
             assert(p.Edit.Lighting.ShaftContrast == 0.5 and p.Edit.Lighting.LocalScattering == 0.5)
+            assert(p.Edit.Lighting.MistHeight == 0.75 and p.Edit.Lighting.MistTurbulence == 0.5)
+            assert(p.Edit.Lighting.MistDispersion == 0.25 and p.Edit.Lighting.MistSpeed == 0)
+            assert(p.Edit.Lighting.MistCoverage == 1 and lighting:GetProfile().MistSpeed == 0)
             assert(p.Edit.Lighting.CloudAltitude == 18500 and p.Edit.Lighting.SunShafts == 0.75)
             assert(math.abs(p.Edit.Lighting.Bloom - Game.EnhancedLighting.Bloom) < 0.001)
             panel.Slots[5]:FireActivated()
@@ -89,6 +92,7 @@ Services.RunService.PreRender:Connect(function(dt)
             Twilight = -1, TwilightWarmth = 1.2, NightDarkness = 0/0, Moonlight = 2, LocalLightBoost = -1,
             ShaftContrast = 1.1, CloudRim = -1, SplitTone = 2, AdaptationLimit = 0.8,
             LocalScattering = -1, GroundMist = 2, RiverMist = 0/0, Anisotropy = 1.1, LightVolumes = 10,
+            MistHeight = -1, MistTurbulence = 2, MistDispersion = 0/0, MistSpeed = -1, MistCoverage = 2,
             VolumeShadows = -1, InteriorScattering = 2, MoonShafts = -2, UnderwaterShafts = 5,
             Wetness = -1, Puddles = 2, MaterialResponse = 2, Parallax = -1,
             FoliageLight = -1, WindResponse = 2, LeafTransmission = -1} do
@@ -108,6 +112,14 @@ Services.RunService.PreRender:Connect(function(dt)
             rows[section] = (rows[section] or 0) + 1
             assert(rows[section] <= 6 and panel.Tabs[section], section)
         end
+        assert(rows.Mist == 6)
+        for _, key in {'MistHeight', 'MistTurbulence', 'MistDispersion', 'MistSpeed', 'MistCoverage'} do
+            assert(not pcall(function() lighting:SetEnvironment({[key] = 5}) end))
+            lighting:SetEnvironment({[key] = 0.5})
+            local scale = 1 - 0.5 * base.EnvironmentBlend
+            assert(math.abs(lighting:GetResolvedProfile()[key] - base[key] * scale) < 0.001)
+        end
+        lighting:SetEnvironment(nil)
         local v = Numidium.Vector3.new
         local volume = {Start = v(1, 2, 3), Finish = v(1, 2, 3), Radius = 50, Color = v(1, 0.7, 0.1), Density = 0.4}
         lighting:SetLightVolumes({volume})
@@ -147,6 +159,12 @@ Services.RunService.PreRender:Connect(function(dt)
             assert(day.Twilight == 0 and day.NightDarkness == 0)
             assert(midnight.NightDarkness == 1 and midnight.Exposure < day.Exposure)
             assert(midnight.RiverMist > day.RiverMist and midnight.LocalScattering > day.LocalScattering)
+            assert(dawn.MistHeight > day.MistHeight and dusk.MistCoverage > day.MistCoverage)
+            assert(midnight.MistSpeed < day.MistSpeed and midnight.MistDispersion < day.MistDispersion)
+            local damp = weather.Sample(state, 1, 12, {})
+            local mixed = weather.Sample(state, 0.5, 12, {})
+            assert(day.MistCoverage < mixed.MistCoverage and mixed.MistCoverage < damp.MistCoverage)
+            assert(damp.MistTurbulence > day.MistTurbulence)
             assert(midnight.Moonlight > 0 and midnight.LocalLightBoost > day.LocalLightBoost)
             assert(dawn.Twilight > 0.95 and dusk.Twilight > 0.95 and dawn.TwilightWarmth < dusk.TwilightWarmth)
             assert(weather.Sample(state, 1, 19.1, {}).Twilight < dusk.Twilight)
@@ -194,6 +212,9 @@ Services.RunService.PreRender:Connect(function(dt)
         panel.Tabs.Shadows:FireActivated()
     elseif frame == 63 then
         panel.Tabs.Water:FireActivated()
+    elseif frame == 66 then
+        panel.Tabs.Mist:FireActivated()
+        assert(panel.Section == 'Mist')
     elseif frame == 70 then
         panel.Tabs.Clouds:FireActivated()
     elseif frame == 74 then
@@ -222,6 +243,11 @@ Services.RunService.PreRender:Connect(function(dt)
         p.Edit.Lighting.Parallax = 0.75
         p.Edit.Lighting.VolumeQuality = 1
         p.Edit.Lighting.LocalScattering = 0.5
+        p.Edit.Lighting.MistHeight = 0.75
+        p.Edit.Lighting.MistTurbulence = 0.5
+        p.Edit.Lighting.MistDispersion = 0.25
+        p.Edit.Lighting.MistSpeed = 0
+        p.Edit.Lighting.MistCoverage = 1
         p.Edit.Lighting.CloudQuality = 3
         p.Edit.Lighting.CloudAltitude = 18500
         p.Edit.Lighting.SunShafts = 0.75
@@ -369,6 +395,7 @@ end)
 
 # Compare Enhanced with each suspect effect disabled separately, at fixed exposure.
 ISOLATE = """
+local restoreFrame = if CHECK_MIST then 415 else 325
 local panel = Shaders.new(Game)
 local lighting = Services.LightingService
 local profile = table.clone(Game.EnhancedLighting)
@@ -386,9 +413,13 @@ Services.RunService.PreRender:Connect(function()
         profile.FIRST_SETTING = Game.EnhancedLighting.FIRST_SETTING
         profile.SECOND_SETTING = 0
         lighting:SetProfile(profile)
-    elseif frame == 325 then
+    elseif frame == 325 and CHECK_MIST then
+        profile.RiverMist = Game.EnhancedLighting.RiverMist
+        profile.MistHeight = 0
+        lighting:SetProfile(profile)
+    elseif frame == restoreFrame then
         lighting:SetProfile(Game.LightingProfile)
-    elseif frame == 365 then
+    elseif frame == restoreFrame + 40 then
         print('NFX_CAPTURED')
         Services.MenuService.Quit()
     end
@@ -447,16 +478,23 @@ def check_mist(profile):
         wall = [(sum(rgb(x, y)) - .5 * (sum(rgb(x, y - step)) + sum(rgb(x, y + step)))) / 3
                 for y in range(round(.555 * height), round(.606 * height), 2)
                 for x in range(round(.275 * width), round(.415 * width), 2)]
+        columns = range(round(.09 * width), round(.43 * width), 2)
         river = statistics.mean(sum(rgb(x, y)) / 3 for y in range(round(.86 * height), round(.94 * height), 2)
-                                for x in range(round(.09 * width), round(.43 * width), 2))
-        return wall, river
+                                for x in columns)
+        bank = [sum(rgb(x, y)) / 3 for y in range(round(.75 * height), round(.86 * height), 2) for x in columns]
+        return wall, river, bank
 
-    wall, water = sample(85)
-    no_ground, _ = sample(205)
-    _, no_river = sample(305)
+    wall, water, bank = sample(85)
+    no_ground, _, _ = sample(205)
+    _, no_river, _ = sample(305)
+    _, _, low = sample(395)
     ghost = statistics.quantiles([abs(a - b) for a, b in zip(wall, no_ground, strict=True)], n=20)[-1]
     gain = water - no_river
-    print("WaterEdge displaced rim p95, river lift", round(ghost, 2), round(gain, 2))
+    # A uniform brightness adjustment cannot produce the wisps' spatial contrast.
+    variation = statistics.pstdev(a - b for a, b in zip(bank, low, strict=True))
+    print("WaterEdge displaced rim p95, river lift, wisp variation", round(ghost, 2), round(gain, 2), round(variation, 2))
+    if variation < 2:
+        raise SystemExit(f"Expected distinct wisps above the low water layer. See {profile}")
     if ghost > 6 or gain < 6:
         raise SystemExit(f"Displaced ground haze or missing water mist. See {profile}")
 
@@ -651,13 +689,14 @@ def run(args, folder, oblivion):
             else:
                 first, second = "IndirectLight", "ContactShadows"
             driver = ISOLATE.replace("FIRST_SETTING", first).replace("SECOND_SETTING", second)
+            driver = driver.replace("CHECK_MIST", str(args.mist).lower())
         if args.stability or args.materials or isolate:
             with (scripts / "world_ui.v2.lua").open("a", encoding="utf8") as output:
                 output.write(PAUSE_WORLD)
         if args.stability:
             env["NUMIDIUM_VSG_CAPTURE_FRAMES"] = ",".join(map(str, STABILITY_FRAMES))
         else:
-            env["NUMIDIUM_VSG_CAPTURE_FRAMES"] = "85,205,305"
+            env["NUMIDIUM_VSG_CAPTURE_FRAMES"] = "85,205,305,395" if args.mist else "85,205,305"
         entry.write_text(source.replace("Shaders.new(Game)", driver), encoding="utf8")
         log = profile / "capture.log"
         with log.open("w", encoding="utf8") as stream:

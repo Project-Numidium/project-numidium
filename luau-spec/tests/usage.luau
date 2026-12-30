@@ -352,6 +352,12 @@ if profile then
     profile.VolumetricFog = 0.35
     profile.VolumeQuality = 4
     profile.LocalScattering = 0.6
+    profile.RiverMist = 0.4
+    profile.MistHeight = 0.58
+    profile.MistTurbulence = 0.62
+    profile.MistDispersion = 0.58
+    profile.MistSpeed = 0.46
+    profile.MistCoverage = 0.54
     profile.LightVolumes = 0.8
     lighting:SetLightVolumes({{
         Start = Numidium.Vector3.new(0, 0, 100),

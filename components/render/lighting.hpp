@@ -31,6 +31,11 @@ namespace Render
         float mLocalScattering = 1;
         float mGroundMist = 1;
         float mRiverMist = 1;
+        float mMistHeight = 1;
+        float mMistTurbulence = 1;
+        float mMistDispersion = 1;
+        float mMistSpeed = 1;
+        float mMistCoverage = 1;
         float mUnderwaterShafts = 1;
         float mVolumetricFog = 1;
         float mSunShafts = 1;
@@ -102,6 +107,11 @@ namespace Render
         float mInteriorScattering = 0;
         float mGroundMist = 0;
         float mRiverMist = 0;
+        float mMistHeight = 0;
+        float mMistTurbulence = 0.5f;
+        float mMistDispersion = 0.5f;
+        float mMistSpeed = 0.5f;
+        float mMistCoverage = 0.5f;
         float mMoonShafts = 0;
         float mUnderwaterShafts = 0;
         float mLightVolumes = 0;
@@ -159,6 +169,11 @@ namespace Render
             result.mLocalScattering = adjust(mLocalScattering, mEnvironment.mLocalScattering);
             result.mGroundMist = adjust(mGroundMist, mEnvironment.mGroundMist);
             result.mRiverMist = adjust(mRiverMist, mEnvironment.mRiverMist);
+            result.mMistHeight = adjust(mMistHeight, mEnvironment.mMistHeight);
+            result.mMistTurbulence = adjust(mMistTurbulence, mEnvironment.mMistTurbulence);
+            result.mMistDispersion = adjust(mMistDispersion, mEnvironment.mMistDispersion);
+            result.mMistSpeed = adjust(mMistSpeed, mEnvironment.mMistSpeed);
+            result.mMistCoverage = adjust(mMistCoverage, mEnvironment.mMistCoverage);
             result.mUnderwaterShafts = adjust(mUnderwaterShafts, mEnvironment.mUnderwaterShafts);
             result.mVolumetricFog = adjust(mVolumetricFog, mEnvironment.mVolumetricFog);
             result.mSunShafts = adjust(mSunShafts, mEnvironment.mSunShafts);

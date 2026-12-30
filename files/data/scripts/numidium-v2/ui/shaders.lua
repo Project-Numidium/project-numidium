@@ -345,7 +345,7 @@ function Shaders:Mount()
     local tabs = {
         {'Lighting', 72}, {'Shadows', 74}, {'Color', 50}, {'Glow', 48},
         {'Water', 55}, {'Detail', 58}, {'Effects', 67},
-        {'Atmosphere', 122}, {'Clouds', 88}, {'Volumes', 101}, {'Scattering', 125},
+        {'Atmosphere', 108}, {'Clouds', 72}, {'Volumes', 88}, {'Scattering', 102}, {'Mist', 62},
         {'Materials', if cycle then 107 else 155},
         {'Foliage', if cycle then 95 else 139},
         {'Indirect', if cycle then 95 else 146},

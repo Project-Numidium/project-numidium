@@ -123,6 +123,16 @@ export type LightingProfile = {
     GroundMist: number?,
     --- Mist above the water plane, 0 to 1. Defaults to 0.
     RiverMist: number?,
+    --- Height of rising water mist, 0 to 1. Zero retains only the low layer and is the default.
+    MistHeight: number?,
+    --- Curl and distortion of rising water mist, 0 to 1. Defaults to 0.5.
+    MistTurbulence: number?,
+    --- Spreading and thinning with height, 0 to 1. Defaults to 0.5.
+    MistDispersion: number?,
+    --- Rise and wind speed of water mist, 0 to 1. Zero freezes motion. Defaults to 0.5.
+    MistSpeed: number?,
+    --- Fractional coverage control for rising water mist, 0 to 1. Defaults to 0.5.
+    MistCoverage: number?,
     --- Scattering from visible moons, 0 to 1. Defaults to 0.
     MoonShafts: number?,
     --- Sun shafts below the water surface, 0 to 1. Defaults to 0.
@@ -166,6 +176,11 @@ export type LightingEnvironment = {
     LocalScattering: number?,
     GroundMist: number?,
     RiverMist: number?,
+    MistHeight: number?,
+    MistTurbulence: number?,
+    MistDispersion: number?,
+    MistSpeed: number?,
+    MistCoverage: number?,
     UnderwaterShafts: number?,
     --- Outdoor weights from 0 to 1. Omitted weights are zero. Applied through EnvironmentBlend.
     Twilight: number?,

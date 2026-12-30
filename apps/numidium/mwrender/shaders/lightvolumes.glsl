@@ -2,6 +2,7 @@
 // of the terrain draw distance. RGB is linear in-scattering, A is extinction.
 // The same binding holds its depth-integrated result during reconstruction.
 layout(set=1,binding=16) uniform sampler2D scatterMap;
+layout(set=1,binding=17) uniform sampler3D mistNoise;
 
 float scatterPhase(float cosine)
 {
@@ -60,6 +61,57 @@ float layerMean(float a, float b)
 {
     float span = abs(a-b);
     return span < .001 ? exp(-.5*(a+b)) : abs(exp(-a)-exp(-b))/span;
+}
+
+// Advect a 3D density field through a stationary envelope above the water.
+// Broad, slow banks feed rising filaments. Distort their edges as they lift
+// and soften the density threshold to disperse them near the top.
+float vapour(vec3 world, float ceiling)
+{
+    float h = clamp((world.z-env.water.x)/ceiling,0.,1.);
+    float spread = h*fx.wisps.z;
+    vec3 p = (world-fx.mistOffset.xyz)/vec3(135,135,115);
+    float bank = textureLod(mistNoise,vec3(p.xy*.46,p.z*.29)/64.,0).r;
+    vec2 bend = vec2(textureLod(mistNoise,(p*1.55+7.)/64.,0).r,
+                     textureLod(mistNoise,(p*1.55-13.)/64.,0).r)-.5;
+    p.xy += bend*((.38+1.8*spread)*fx.wisps.y);
+    float body = textureLod(mistNoise,p/64.,0).r;
+    float detail = textureLod(mistNoise,(p*2.8+23.)/64.,0).r;
+    float field = mix(body,bank,.36)+fx.wisps.y*.32*(detail-.5);
+    float edge = .89-.69*fx.wisps.w+.14*spread;
+    float softness = .065+.19*spread;
+    float plume = smoothstep(edge-softness,edge+softness,field);
+    return plume*(1-smoothstep(.18,1.,h))*(1-.85*spread);
+}
+
+float waterMist(vec3 ray, float begin, float end, float slope, float sliceDepth)
+{
+    vec2 heights = max(vec2(0),atmosphere.waterPlane.w+slope*vec2(begin,end));
+    float layer = layerMean(heights.x/68.,heights.y/68.);
+    if (layer < .0001) return 0;
+    vec3 stepWorld = mat3(fx.inverseView)*ray;
+    vec3 origin = fx.inverseView[3].xyz;
+    vec2 p = origin.xy+stepWorld.xy*(.5*(begin+end))-fx.mistOffset.xy;
+    float base = layer*(.7*mistPattern(p/240.)+.3*mistPattern(p/87.));
+    float strength = smoothstep(0,.35,fx.wisps.x)*smoothstep(0,.28,fx.wisps.w);
+    base *= 1-.53*strength;
+    float ceiling = 52.+285.*fx.wisps.x;
+    if (strength == 0 || min(heights.x,heights.y) >= ceiling) return base;
+
+    // Clip the march to the plume layer. Base the sample budget on the
+    // complete slice so clipping against moving geometry never changes it.
+    float lo = begin, hi = end;
+    if (slope < -1e-6) lo = max(lo,(ceiling-atmosphere.waterPlane.w)/slope);
+    if (slope > 1e-6) hi = min(hi,(ceiling-atmosphere.waterPlane.w)/slope);
+    int count = int(clamp(ceil(sliceDepth/84.),1.,fx.media.x));
+    float sum = 0;
+    for (int j=0; j<count; ++j)
+    {
+        float t = mix(lo,hi,(j+.5)/count);
+        sum += vapour(origin+stepWorld*t,ceiling);
+    }
+    float plume = sum*(hi-lo)/(count*max(.0001,end-begin));
+    return base+.54*strength*plume;
 }
 
 vec3 scatteredLights(vec3 point, vec3 ray, float segment)
@@ -242,15 +294,10 @@ vec4 integrateScatter()
         vec4 value = textureLod(scatterMap,st,0)*(segment/1024.);
         float mist = 0;
         if (fx.mist.y > 0)
-        {
-            vec2 heights = max(vec2(0),atmosphere.waterPlane.w+slope*vec2(begin,next));
-            mist = fx.mist.y*layerMean(heights.x/68.,heights.y/68.);
-        }
+            mist = fx.mist.y*waterMist(ray,begin,next,slope,f*f*fx.media.y-begin);
         if (mist > .0001)
         {
             vec3 point = ray*(.5*(begin+next));
-            vec2 world = (fx.inverseView*vec4(point,1)).xy-fx.drift.xy*.18;
-            mist *= .7*mistPattern(world/240.)+.3*mistPattern(world/87.);
             vec3 tint = ambient;
             if (fx.sun.w > 0) tint += sun*sunlightAt(point);
             if (fx.mist.z > 0 && atmosphere.moon.w > 0)

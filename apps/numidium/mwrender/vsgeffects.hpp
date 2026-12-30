@@ -70,6 +70,7 @@ namespace MWRender
         vsg::dvec3 mPreviousEye, mPreviousForward{};
         double mPreviousTime = 0;
         vsg::dvec2 mWindOffset{};
+        vsg::dvec3 mMistOffset{};
         double mCloudTime = 0;
         double mPreviousScale = 0;
         bool mPreviousUnderwater = false;

@@ -84,6 +84,11 @@ namespace LuaV2
             field("InteriorScattering", p.mInteriorScattering);
             field("GroundMist", p.mGroundMist);
             field("RiverMist", p.mRiverMist);
+            field("MistHeight", p.mMistHeight);
+            field("MistTurbulence", p.mMistTurbulence);
+            field("MistDispersion", p.mMistDispersion);
+            field("MistSpeed", p.mMistSpeed);
+            field("MistCoverage", p.mMistCoverage);
             field("MoonShafts", p.mMoonShafts);
             field("UnderwaterShafts", p.mUnderwaterShafts);
             field("LightVolumes", p.mLightVolumes);
@@ -212,6 +217,11 @@ namespace LuaV2
                 environment.mLocalScattering = scale("LocalScattering");
                 environment.mGroundMist = scale("GroundMist");
                 environment.mRiverMist = scale("RiverMist");
+                environment.mMistHeight = scale("MistHeight");
+                environment.mMistTurbulence = scale("MistTurbulence");
+                environment.mMistDispersion = scale("MistDispersion");
+                environment.mMistSpeed = scale("MistSpeed");
+                environment.mMistCoverage = scale("MistCoverage");
                 environment.mUnderwaterShafts = scale("UnderwaterShafts");
                 environment.mSunShafts = scale("SunShafts");
                 environment.mCloudCoverage = scale("CloudCoverage");
@@ -339,6 +349,11 @@ namespace LuaV2
                 profile.mInteriorScattering = read("InteriorScattering", true);
                 profile.mGroundMist = read("GroundMist", true);
                 profile.mRiverMist = read("RiverMist", true);
+                profile.mMistHeight = read("MistHeight", true, 0, 1, profile.mMistHeight);
+                profile.mMistTurbulence = read("MistTurbulence", true, 0, 1, profile.mMistTurbulence);
+                profile.mMistDispersion = read("MistDispersion", true, 0, 1, profile.mMistDispersion);
+                profile.mMistSpeed = read("MistSpeed", true, 0, 1, profile.mMistSpeed);
+                profile.mMistCoverage = read("MistCoverage", true, 0, 1, profile.mMistCoverage);
                 profile.mMoonShafts = read("MoonShafts", true);
                 profile.mUnderwaterShafts = read("UnderwaterShafts", true);
                 profile.mLightVolumes = read("LightVolumes", true);
