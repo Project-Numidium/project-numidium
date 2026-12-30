@@ -29,7 +29,7 @@ Run.EngineReady:Connect(function()
             playing += dt
             if world and playing > 3 then
                 Services.MenuService.Quit()
-            elseif not world and playing > 103 then
+            elseif not world and playing > 112 then
                 playing = nil
                 local request = assert(saves:SaveSnapshot('Audience', 'Manual'))
                 request.Completed:Connect(function(status)
@@ -60,6 +60,7 @@ CHECK = '''
 local Run = Services.RunService
 local elapsed = 0
 local nextAction = 0
+local sample = 0
 local previous
 local step = 0
 local lastPosition
@@ -93,12 +94,16 @@ Run.PreRender:Connect(function(dt)
     if step == 0 and stage == 20 and elapsed > 1 then
         assert(actor:GetAttribute('CharacterName') == 'Aelia' and actor:GetAttribute('Audience') == 1)
         assert(Services.WorldService:GetObjectById(tostring(0x1fc41)).IsOpen and emperor.Position.Y > 2000)
+        assert(actor:GetAttribute('Age') == 32 and actor:GetAttribute('Shade') == 1)
+        assert(actor:GetAttribute('HairId') ~= '' and actor:GetAttribute('EyesId') ~= '')
         print('OPENING_RESTORED')
         step = 7
     elseif step == 0 and opening.Action == 'Create' then
+        opening.Request:FireServer('Create', 'Rejected', 'Imperial', 'Female', '1,1,2,5,999,0,0,0,0,0')
         assert(opening:Activate())
         step = 1
     elseif step == 1 then
+        assert(stage == 5 and not actor:GetAttribute('CharacterName'))
         menu.Form.Entry.Text = 'Aelia'
         menu.Form.Confirm:FireActivated()
         step = 2
@@ -106,9 +111,34 @@ Run.PreRender:Connect(function(dt)
         menu.Buttons[2]:FireActivated()
         step = 3
     elseif step == 3 then
+        -- Exercise both pages of races and give the renderer a frame for each preview.
+        if sample < 20 then
+            local sex = if sample < 10 then 'Female' else 'Male'
+            opening:ChooseRace('Aelia', sex)
+            local choice = 1 + sample % 10
+            if choice > 6 then
+                menu.Buttons[7]:FireActivated()
+                choice -= 6
+            end
+            menu.Buttons[choice]:FireActivated()
+            assert(menu.Title.Text == 'Appearance')
+            print('PREVIEW', sample)
+            sample += 1
+            nextAction = elapsed + 0.32
+            return
+        end
+        opening:ChooseRace('Aelia', 'Female')
         menu.Buttons[5]:FireActivated()
         step = 4
     elseif step == 4 then
+        assert(menu.Title.Text == 'Appearance')
+        menu.Buttons[2]:FireActivated()
+        menu.Buttons[1]:FireActivated()
+        menu.Buttons[2]:FireActivated()
+        step = 4.5
+    elseif step == 4.5 then
+        menu.Buttons[7]:FireActivated()
+        menu.Buttons[1]:FireActivated()
         menu.Alert.Confirm:FireActivated()
         step = 5
     elseif step == 5 and stage == 17 and opening.Action == 'Talk' then
@@ -143,7 +173,7 @@ def run(binary, data, renderer="vulkan"):
     hud = scripts / "oblivion/startup.lua"
     hud.write_text(hud.read_text(encoding="utf-8").replace("    hud:Mount()", "    hud:Mount()\n" + CHECK),
                    encoding="utf-8")
-    for name, markers in [('client', ('OPENING_COMPLETE', 'OPENING_SAVE\tSaved')),
+    for name, markers in [('client', ('PREVIEW\t19', 'OPENING_COMPLETE', 'OPENING_SAVE\tSaved')),
                           ('restore', ('OPENING_RESTORED',))]:
         log = profile / f"{name}.log"
         with log.open("w", encoding="utf-8") as output:
@@ -151,6 +181,8 @@ def run(binary, data, renderer="vulkan"):
                                     cwd=profile, env={**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE"},
                                     stdout=output, stderr=subprocess.STDOUT, timeout=185)
         text = log.read_text(encoding="utf-8", errors="replace")
+        if name == "client" and len(re.findall(r"Actor outfit actor:\d+ ", text)) < 20:
+            raise SystemExit(f"Missing character previews. See {log}")
         if renderer == "vulkan":
             markers += ("VSG client scene: live interior", "VSG placement 130113 bound 2 shapes to 2 rigid poses",
                         "VSG actor parts:")

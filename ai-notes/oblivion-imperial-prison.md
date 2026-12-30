@@ -211,7 +211,14 @@ The checkpoint is the first ambush chamber in ImperialDungeon01, before combat. 
 
 [Server Luau](../files/data/scripts/numidium-v2/oblivion/opening.lua) implements this subset of the quest, packages and conditions. Joining or returning restores the player's profile and dialogue cursor without restarting the world. Scenario changes participate in live session matching while old saves can initialize the new pages lazily. The [client](../files/data/scripts/numidium-v2/oblivion/ui/opening.lua) chooses prompts, topics, subtitles and voice paths. The [actor policy](../files/data/scripts/numidium-v2/oblivion/actors.lua) selects stock meshes, materials and KF clips. C++ loads placed actors, pathgrids and ordered INFO fragments, binds skins, samples animation and exposes mechanism state. No TES4 bytecode interpreter is involved.
 
-Character creation currently covers name, sex and the ten races. Stock outfits and shared face parts approximate the cast. FaceGen, lipsync, individual player appearance, race-specific taunts, later birthsign and class choices, and general SCPT and PACK evaluation remain open.
+## Oblivion parity follow-up
+
+- Phases 7 and 8 add facial textures, hair, age and a live character preview. The [appearance policy](../files/data/scripts/numidium-v2/oblivion/appearance.lua) shares the ten playable races, valid hair and eye choices, defaults and control ranges between the menu and server. The server resolves the chosen records and saves the appearance with character identity. Older profiles can omit the appearance table. The renderer combines EGM geometry, EGT color data, CTL slider directions and available TRI hair morphs. Age detail uses the nearest available decade in the stock 10–60 range.
+- Phase 9 selects map, sound and weather regions separately from exterior cell records. Luau can look up exterior metadata through RecordService. Object paging changes target the owning worldspace. This does not create a playable exterior session or simulate TES4 weather.
+- Phase 10 uses the default landscape layer for missing base records and skips missing overlays and overlays that repeat the base.
+- Phase 11 uses the animation tests for synthetic FaceGen, region and terrain cases. Run the actor, dynamic collision, interior, travel, opening and paging scripts against clean game data. For Oblivion, use the stock master, archives and videos without loose replacers. A mod that depends on a native script extender can leave a diagnostic texture at the stock head path.
+
+Lip sync, individual race taunts, later birthsign and class choices, and general SCPT and PACK evaluation remain open.
 
 Use [test_oblivion_opening.py](../scripts/test_oblivion_opening.py) with the same --numidium and --data arguments as the scene test. It operates the production controls in disposable resources, saves through SaveService and reopens the snapshot in a second process. The installed-data [interior test](../apps/components_tests/esmloader/testinteriors.cpp) exercises invalid requests, a guest joining during the audience, movement and SQLite restoration.
 

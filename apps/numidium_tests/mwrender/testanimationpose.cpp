@@ -1,13 +1,19 @@
 #include <apps/numidium/mwrender/animblendcontroller.hpp>
 #include <apps/numidium/mwrender/rotatecontroller.hpp>
+#include <components/esm4/loadland.hpp>
+#include <components/esm4/loadltex.hpp>
+#include <components/esm4/loadregn.hpp>
 #include <components/esm4/soundparams.hpp>
+#include <components/esmterrain/storage.hpp>
 #include <components/misc/vector.hpp>
 #include <components/nif/animation.hpp>
 #include <components/nif/data.hpp>
+#include <components/nif/facegen.hpp>
 #include <components/nif/materialrules.hpp>
 #include <components/resource/scenemodel.hpp>
 #include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/controllersource.hpp>
+#include <sstream>
 
 #include <iostream>
 #include <stdexcept>
@@ -27,6 +33,116 @@ namespace
         data.mTranslations->mInterpolationType = Nif::InterpolationType_Linear;
         data.mTranslations->mKeys = { { 0.f, { Misc::Vec3f(), {}, {} } }, { 1.f, { Misc::Vec3f(4, 6, 8), {}, {} } } };
         return data;
+    }
+
+    struct TerrainFixture : ESMTerrain::Storage
+    {
+        ESM4::Land mLand{};
+        ESM4::LandTexture mTexture{};
+        std::shared_ptr<ESMTerrain::LandObject> mCell;
+        TerrainFixture()
+            : Storage(nullptr)
+        {
+            mLand.mDefaultDiffuseMap = VFS::Path::NormalizedView("fallback.dds");
+            mTexture.mTextureFile = "rock.dds";
+        }
+        std::shared_ptr<const ESMTerrain::LandObject> getLand(ESM::ExteriorCellLocation) override { return mCell; }
+        const VFS::Path::Normalized* getLandTexture(std::uint16_t, int) override { return nullptr; }
+        const ESM4::LandTexture* getEsm4LandTexture(ESM::RefId id) const override
+        {
+            return id == ESM::RefId(ESM::FormId{ 1, 0 }) ? &mTexture : nullptr;
+        }
+        const ESM4::TextureSet* getEsm4TextureSet(ESM::RefId) const override { return nullptr; }
+        Bgsm::MaterialFilePtr getEsm4Material(VFS::Path::NormalizedView) const override { return {}; }
+        void getBounds(float&, float&, float&, float&, ESM::RefId) override {}
+    };
+
+    void checkTerrain()
+    {
+        TerrainFixture terrain;
+        Terrain::Storage::ImageVector maps;
+        std::vector<Terrain::LayerInfo> layers;
+        const auto sample = [&] {
+            terrain.mCell = std::make_shared<ESMTerrain::LandObject>(terrain.mLand, 0);
+            maps.clear();
+            layers.clear();
+            terrain.getBlendmaps(1.f, Misc::Vec2f(.5f, .5f), maps, layers, ESM::RefId(ESM::FormId{ 60, 0 }));
+        };
+        for (auto& quad : terrain.mLand.mTextures)
+        {
+            quad.base.formId = 77;
+            auto& missing = quad.layers.emplace_back();
+            missing.texture.formId = 98;
+            missing.data.push_back({ 18, 0, 0, 1.f });
+        }
+        sample();
+        check(layers.size() == 1 && layers[0].mDiffuseMap.value() == "fallback.dds" && maps.empty(),
+            "Missing LAND texture did not use a single default layer");
+        for (auto& quad : terrain.mLand.mTextures)
+        {
+            auto& valid = quad.layers.emplace_back();
+            valid.texture.formId = 1;
+            valid.data.push_back({ 18, 0, 0, .5f });
+        }
+        sample();
+        check(
+            layers.size() == 2 && maps.size() == 2 && std::ranges::find(maps[1].mPixels, 127) != maps[1].mPixels.end(),
+            "Valid overlay lost after missing texture");
+        for (auto& quad : terrain.mLand.mTextures)
+            quad.base.formId = 1;
+        sample();
+        check(layers.size() == 1 && maps.empty(), "Duplicate LAND layer blended against itself");
+    }
+
+    void checkRegions()
+    {
+        using Region = ESM4::Region;
+        Region first{}, second{};
+        first.mCategories[Region::RDAT_Map] = Region::RegionData{ 4, 0, 255, 0 };
+        second.mCategories[Region::RDAT_Map] = Region::RegionData{ 4, 1, 0, 0 };
+        first.mCategories[Region::RDAT_Sound] = Region::RegionData{ 7, 0, 10, 0 };
+        const std::array<ESM::FormId, 2> refs{ { { 1, 0 }, { 2, 0 } } };
+        auto lookup = [&](ESM::FormId id) { return id.mIndex == 1 ? &first : &second; };
+        check(Region::select(refs, Region::RDAT_Map, lookup) == &second
+                && Region::select(refs, Region::RDAT_Sound, lookup) == &first
+                && !Region::select(refs, Region::RDAT_Weather, lookup),
+            "Region categories or overrides crossed");
+        Region::RegionSound sound{};
+        sound.mFlags = 3;
+        check(sound.allowed(1, 4, 240, 10) && !sound.allowed(1, 10, 240, 10) && !sound.allowed(4, 4, 240, 10),
+            "Region weather or overnight window failed");
+    }
+
+    void checkFace()
+    {
+        Nif::FaceControls::Axis age{ { 3, 4 }, 20 };
+        std::vector<float> weights{ 0, 0 };
+        age.set(weights, 45);
+        check(std::abs(age.project(weights) - 45) < .0001f, "Age control did not reach its target");
+        std::string data(64, 0);
+        data.replace(0, 8, "FREGT003");
+        data[8] = 2;
+        data[12] = data[16] = 1;
+        // Two bottom-up rows in each of three signed BGR planes.
+        data.append("\0\0\x80\x3f\x00\x03\x00\xfe\x00\x01", 10);
+        std::istringstream stream(data);
+        const auto basis = Nif::TextureBasis::read(stream);
+        Render::Texture base;
+        base.mWidth = base.mHeight = 1;
+        base.mPixels = { 254, 1, 20, 55 };
+        const auto texture = basis.compose(base, std::array<float, 1>{ 2 }, nullptr);
+        check(
+            texture->mPixels == std::vector<std::uint8_t>({ 255, 0, 26, 55, 254, 1, 20, 55 }) && base.mPixels[0] == 254,
+            "EGT orientation, channels, clipping, alpha or shared skin changed");
+        std::istringstream truncated(data.substr(0, data.size() - 1));
+        try
+        {
+            Nif::TextureBasis::read(truncated);
+            throw std::logic_error("Truncated EGT accepted");
+        }
+        catch (const std::runtime_error&)
+        {
+        }
     }
 
     void checkMaterialsAndSound()
@@ -180,6 +296,9 @@ int main()
     try
     {
         checkPose();
+        checkFace();
+        checkRegions();
+        checkTerrain();
         checkMaterialsAndSound();
         checkCurves();
         checkNativePose();

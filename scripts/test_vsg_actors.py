@@ -32,6 +32,12 @@ Services.RunService.Heartbeat:Connect(function(dt)
 
     if not moved then
         local records = Services.RecordService
+        local cell = records:GetRecord('oblivion.esm:0x5fc6')
+        assert(cell.ClassName == 'TES4ExteriorCellRecord' and #cell.RegionIds > 1)
+        assert(cell.WorldspaceId == 'oblivion.esm:0x3c' and cell.WeatherRegionId)
+        local region = records:GetRecord(cell.SoundRegionId)
+        assert(#region.Sounds > 0 and records:GetRecord(region.Sounds[1].SoundId).ClassName == 'TES4SoundRecord')
+        assert(records:GetRecord(cell.MapRegionId).Name ~= '')
         local npc = records:GetRecord('oblivion.esm:0x23f2e')
         assert(npc.ClassName == 'TES4NPCRecord' and npc:IsA('ActorRecord'))
         local race = records:GetRecord(npc.RaceId)
@@ -90,6 +96,7 @@ def check(binary, data, profile):
     visible, hidden, restored = [tuple(map(int, pair)) for pair in counts[:3]]
     if (visible != restored or any(a <= b for a, b in zip(visible, hidden))
             or text.count("headhuman.egm vertices") < 6 or "earsdarkelf.egm vertices" not in text
+            or "headhuman.egt age=" not in text or "detail=1" not in text or "Actor detail HairMorph" not in text
             or "darkelfmane.egm vertices" not in text or "eyelefthuman.egm vertices" not in text
             or not re.search(r"Actor outfit \d+ record=oblivion.esm:0x25200 parts=\d+ scale=0.95,1", text)):
         raise SystemExit(f"Skin, morph or attachment lifetime mismatch {counts}. See {log}")

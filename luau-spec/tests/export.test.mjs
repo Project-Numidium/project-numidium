@@ -156,13 +156,15 @@ test('nested tables, generic packs and multiple returns remain structured', () =
     assert.equal(member('SettingsService', 'properties', 'Video').type.kind, 'Intersection');
 });
 
-test('TES4 appearance and sound records retain their base classes and typed fields', () => {
+test('TES4 appearance, region and sound records retain their base classes and typed fields', () => {
     for (const [record, base, fields] of [
         ['TES4NPCRecord', 'ActorRecord', ['RaceId', 'HairId', 'EyesId', 'HairColor', 'IsFemale']],
         ['TES4RaceRecord', 'Record', ['HeadParts', 'FemaleBodyParts', 'SymmetricShapeWeights', 'FemaleTextureWeights']],
         ['TES4WearableRecord', 'ItemRecord', ['Slots', 'Armor', 'MaleModel', 'FemaleModel']],
         ['TES4HairRecord', 'Record', ['Texture', 'Flags']],
         ['TES4EyesRecord', 'Record', ['Texture', 'Flags']],
+        ['TES4ExteriorCellRecord', 'Record', ['RegionIds', 'MapRegionId', 'SoundRegionId', 'WeatherRegionId']],
+        ['TES4RegionRecord', 'Record', ['WorldspaceId', 'Sounds']],
         ['TES4SoundRecord', 'Record', ['File', 'Volume', 'MinDistance', 'MaxDistance', 'Loop', 'Spatial']],
     ]) {
         assert.equal(types.get(record).extends, base);
@@ -197,6 +199,7 @@ test('performance snapshots expose read-only timings and application shortcuts',
         assert.equal(member('PerformanceSnapshot', 'properties', name).readOnly, true);
     }
     assert.ok(member('UserInputService', 'properties', 'ReservedKeyDown'));
+    assert.ok(member('CameraService', 'methods', 'SetActorPreview'));
     assert.ok(member('UIService', 'methods', 'UsePassiveOverlayLayer'));
 });
 
