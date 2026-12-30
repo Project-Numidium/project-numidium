@@ -262,6 +262,14 @@ The reduced-resolution integration pass samples the cloud noise lattice in world
 - The dawn comparison uses frames 195 and 325 from shaders-0a5vhnjd. Midnight FPSTest uses shaders-nh8ztzmi and shaders-0b0jkq1k at frame 325. Unpaused movement uses shaders-3i36fb2l. Both F2 panels and restarts passed in shaders-v__zupvo.
 - At 1920×1080 on the RTX 3080, WaterEdge shaders-f0s5t25l alternated height zero and Enhanced in four five-second ABBA blocks with two seconds of settling per block. Median GPU time was 2.809 and 2.822 ms, p95 was 2.853 and 2.865 ms. The difference is small relative to typical run variation. At 1920×1009 the sign reversed (2.743 vs 2.703 ms).
 
+### Placed spotlights and hanging lanterns
+
+- Morrowind Enhanced applies six fixed hanging lantern models from `morrowind/lanterns.lua`. Their beam points down the local Z axis with 25° and 55° half-angles, 2.7× linear power and 7.5% spill. The street light uses the housing center. The others use their mesh attachment positions. No extra world references or lights are spawned.
+- F2 → Scattering → Spotlights blends between original points and the shaped emitters. F2 → Detail → Spot shadows allows zero to two nearby shadow maps. Enhanced requests one. These require engine shadows, object shadows, a free depth layer and the indoor shadow setting when indoors. Default, older custom profiles without these fields and Oblivion start at zero.
+- Client Luau v2 can call `LightingService:SetLightOverrides(rules)` to replace the current array or pass nil to clear it. To extend the game rules, clone `Game.LightOverrides or {}` and submit the combined list. A record rule takes precedence over its model. A Point rule exempts a record. Local offsets and directions follow placement scale and rotation. Rules persist for the client session across profile changes and in-game reloads until replaced or cleared. World-specific volumes and weather reset on leaving the world. This only affects presentation.
+- `scripts/test_vsg_shaders.py --spotlights` takes the same client, profile and world arguments as the shader smoke test. It loads an isolated FPSTest copy at midnight, pauses the world, checks the wall and steps against the same view with point lights, isolates the shadow map, reloads the same snapshot in-game with Enhanced applied, checks that the cone and shadow return and verifies restored Default with the rules registered and cleared. The fading HUD location label is excluded.
+- Balmora matched 39 fixtures. The 1920×1009 regression measured mean red channel changes of −60.34 above the nearest lantern and +26.55 on the steps. With object shadows enabled the p99 decrease around the doorway was 47 levels. First-person hands use the existing separate unshadowed view.
+
 ### Unscheduled ideas
 
-Dynamic local shadow maps, storms and precipitation, terrain material blending and adaptive quality remain separate proposals.
+Omnidirectional local shadow maps, storms and precipitation, terrain material blending and adaptive quality remain separate proposals.

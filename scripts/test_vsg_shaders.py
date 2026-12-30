@@ -55,6 +55,7 @@ Services.RunService.PreRender:Connect(function(dt)
             assert(math.abs(lighting:GetProfile().Exposure - original) < 0.001)
             assert(lighting:GetProfile().Filmic == 0 and lighting:GetProfile().Bloom == 0)
             assert(lighting:GetProfile().TraceQuality == 0 and lighting:GetProfile().WindResponse == 0)
+            assert(lighting:GetProfile().Spotlights == 0 and lighting:GetProfile().SpotShadowCount == 0)
             assert(lighting:GetProfile().CloudQuality == 0 and lighting:GetProfile().VolumeQuality == 0)
             assert(lighting:GetProfile().SunGlare == 0 and lighting:GetProfile().EyeAdaptation == 0)
             panel:Close()
@@ -66,6 +67,7 @@ Services.RunService.PreRender:Connect(function(dt)
             assert(p.Edit.Chain[1].Values.warmth == 0.5)
             assert(p.Edit.Lighting.ReflectionDetail == 2 and p.Edit.Lighting.TemporalAA > 0)
             assert(p.Edit.Lighting.TraceQuality == 3 and p.Edit.Lighting.Parallax == 0.75)
+            assert(p.Edit.Lighting.Spotlights == 0.75 and lighting:GetProfile().SpotShadowCount == 2)
             assert(p.Edit.Lighting.CloudQuality == 3 and p.Edit.Lighting.VolumeQuality == 1)
             assert(math.abs(p.Edit.Lighting.AdaptationLimit - 1.22) < 0.001)
             assert(p.Edit.Lighting.ShaftContrast == 0.5 and p.Edit.Lighting.LocalScattering == 0.5)
@@ -86,6 +88,7 @@ Services.RunService.PreRender:Connect(function(dt)
         assert(lighting:GetProfile().Contrast == 1 and lighting:GetProfile().Saturation == 1)
         for field, bad in {Filmic = 2, Temperature = -2, Contrast = 0, Bloom = 0/0, EmissiveBoost = 5,
             ReflectionDetail = 1.5, OcclusionSlices = 7, TemporalAA = 2, Sharpness = -1, WaterAbsorption = 1.1,
+            Spotlights = 2, SpotShadowCount = 1.5,
             CloudQuality = 1.5, VolumeQuality = 5, CloudAltitude = 0, SunGlare = -1, EyeAdaptation = 1.5,
             CloudCoverage = 1.1, SunShafts = 2, VolumetricFog = 0/0, LensFlare = -1,
             TraceQuality = 2.5, Reflections = -1, IndirectLight = 2, Irradiance = 0/0, ReflectionProbe = 2,
@@ -121,6 +124,21 @@ Services.RunService.PreRender:Connect(function(dt)
         end
         lighting:SetEnvironment(nil)
         local v = Numidium.Vector3.new
+        local spot = {Model = 'L/Lamp.nif', Type = 'Spot', Direction = v(0, 0, -2)}
+        lighting:SetLightOverrides({spot, {Type = 'Point', RecordId = 'exception'}})
+        for field, bad in {RecordId = 'both', Type = 'Bad', Direction = v(0, 0, 0), InnerAngle = 60,
+            OuterAngle = 90, AmbientSpill = -1, Intensity = 0/0, CastShadows = 1} do
+            local invalid = table.clone(spot)
+            invalid[field] = bad
+            assert(not pcall(function() lighting:SetLightOverrides({invalid}) end), field)
+        end
+        assert(not pcall(function()
+            lighting:SetLightOverrides({spot, {Type = 'Point', Model = 'Meshes/l/lamp.nif'}})
+        end))
+        assert(not pcall(function() lighting:SetLightOverrides(table.create(257, spot)) end))
+        lighting:SetLightOverrides(nil)
+        lighting:SetLightOverrides(Game.LightOverrides)
+        assert((Game.EnhancedLighting.Spotlights or 0) == (if Game.LightOverrides then 1 else 0))
         local volume = {Start = v(1, 2, 3), Finish = v(1, 2, 3), Radius = 50, Color = v(1, 0.7, 0.1), Density = 0.4}
         lighting:SetLightVolumes({volume})
         assert(not pcall(function() lighting:SetLightVolumes(table.create(9, volume)) end))
@@ -241,6 +259,8 @@ Services.RunService.PreRender:Connect(function(dt)
         p.Edit.Lighting.Exposure = 2
         p.Edit.Lighting.TraceQuality = 3
         p.Edit.Lighting.Parallax = 0.75
+        p.Edit.Lighting.Spotlights = 0.75
+        p.Edit.Lighting.SpotShadowCount = 2
         p.Edit.Lighting.VolumeQuality = 1
         p.Edit.Lighting.LocalScattering = 0.5
         p.Edit.Lighting.MistHeight = 0.75
@@ -361,6 +381,54 @@ Numidium.Services.RunService.PreRender:Connect(function()
     if frames == 45 then
         paused = Numidium.Services.TimeService:Pause()
         print('NFX_PAUSED')
+    end
+end)
+"""
+
+# Advance an isolated copy of FPSTest to midnight, then freeze the same
+# doorway for the point, cone, shadow and restored Default captures.
+MIDNIGHT = """
+local services = Numidium.Services
+local done = false
+services.RunService.Heartbeat:Connect(function()
+    if done or not services.PlayerService:GetPlayers()[1] then return end
+    done = true
+    local time = services.TimeService
+    assert(time:PassTime('Travel', (24 - time:GetTime().Hour) % 24))
+    assert(time:GetTime().Hour < 0.1)
+    print('NFX_MIDNIGHT')
+end)
+"""
+
+SPOTLIGHTS = """
+local panel = Shaders.new(Game)
+local lighting = Services.LightingService
+local profile = table.clone(Game.EnhancedLighting)
+local frame = 0
+Services.RunService.PreRender:Connect(function()
+    if not panel.Ready then return end
+    frame += 1
+    if frame == 10 then
+        profile.Spotlights = 0
+        lighting:SetProfile(profile)
+    elseif frame == 210 then
+        lighting:SetProfile(Game.EnhancedLighting)
+    elseif frame == 340 then
+        profile.Spotlights = 1
+        profile.SpotShadowCount = 0
+        lighting:SetProfile(profile)
+    elseif frame == 460 then
+        -- Persist Enhanced, then reload through the same path as the pause menu.
+        panel.Profiles:Select(4)
+        assert(panel.Profiles:Apply())
+    elseif frame == 690 then
+        assert(panel.Profiles.Applied == 4 and lighting:GetProfile().Spotlights == 1)
+        lighting:SetProfile(Game.LightingProfile)
+    elseif frame == 800 then
+        lighting:SetLightOverrides(nil)
+    elseif frame == 910 then
+        print('NFX_CAPTURED')
+        Services.MenuService.Quit()
     end
 end)
 """
@@ -518,6 +586,49 @@ def check_volumes(profile):
         raise SystemExit(f"Expected occlusion between the daylight source and the prison walls. See {profile}")
 
 
+def check_spotlights(profile, text):
+    setup = text.partition("VSG captured UI frame 195")[0]
+    if ("NFX_MIDNIGHT" not in setup or "NFX_PAUSED" not in setup or "spotShadows=1" not in text
+            or not re.search(r"VSG spotlight fixtures: [1-9]", text)):
+        raise SystemExit(f"Missing midnight, pause, placed lanterns or shadow pass. See {profile}")
+
+    def capture(frame):
+        return next(profile.rglob(f"vsg-ui-{frame}.bmp"))
+
+    reloaded = text.partition("VSG captured UI frame 440")[2].partition("STREAM_START")[2]
+    reloaded = reloaded.partition("VSG captured UI frame 665")[0]
+    if ("NFX_MIDNIGHT" not in reloaded or "NFX_PAUSED" not in reloaded
+            or "spotShadows=1" not in reloaded or not re.search(r"VSG spotlight fixtures: [1-9]", reloaded)):
+        raise SystemExit(f"Missing spotlights after in-game reload. See {profile}")
+
+    # The HUD fades the cell name above the minimap on wall-clock time.
+    width, height, installed = read_frame(capture(785))
+    _, _, cleared = read_frame(capture(895))
+    if any(installed(x, y) != cleared(x, y) for y in range(height)
+           for x in range(width if y < height * .85 else int(width * .9))):
+        raise SystemExit(f"Light overrides changed Default. See {profile}")
+
+    # FPSTest frames a street lantern on the left bank. Its shade should
+    # reduce light above the housing and concentrate light on the steps.
+    def region(frame, left, top, right, bottom):
+        width, height, rgb = read_frame(capture(frame))
+        return [rgb(round(width / 2 + (x - 960) * height / 1009), round(y * height / 1009))[0]
+                for y in range(top, bottom, 2) for x in range(left, right, 2)]
+
+    def delta(bounds, previous, current=440):
+        return [a - b for a, b in zip(region(current, *bounds), region(previous, *bounds), strict=True)]
+
+    above = (610, 560, 690, 588)
+    wall = statistics.mean(delta(above, 195))
+    steps = statistics.mean(delta((594, 772, 668, 807), 195))
+    shadow = statistics.quantiles(delta((550, 640, 740, 840), 325), n=100)[-1]
+    print("Balmora midnight red channel changes", round(wall, 2), round(steps, 2), "shadow p99", shadow)
+    if wall > -5 or steps < 3 or shadow < 4:
+        raise SystemExit(f"Expected a downward cone and a cast shadow in FPSTest. See {profile}")
+    if statistics.mean(delta(above, 195, 665)) > -5:
+        raise SystemExit(f"Reloaded lantern reverted to point lighting. See {profile}")
+
+
 def check_lanterns(profile):
     # Regions relative to the centre and height of the Lanterns save's 1920x1009 view.
     def red_channel(frame):
@@ -651,11 +762,25 @@ def run(args, folder, oblivion):
     else:
         loader = CLIENT.split("        elseif frame >= 4 then")[0]
         loader = loader.replace("SNAPSHOT", json.dumps(args.snapshot, ensure_ascii=False))
+        if args.spotlights:
+            loader = loader.replace("if frame == 2 then", "if frame == 2 or frame == 485 then")
         if args.mist:
             loader += """        elseif frame >= 4 then
             services.CameraService.CurrentCamera.Pitch = -0.06
 """
         startup.write_text(loader + "        end\n    end)\nend)\n", encoding="utf8")
+    if args.spotlights:
+        (profile / "data/midnight.nscripts").write_text("SERVER: midnight.v2.lua\n", encoding="utf8")
+        (profile / "data/midnight.v2.lua").write_text(MIDNIGHT, encoding="utf8")
+        with (profile / "numidium.cfg").open("a", encoding="utf8") as output:
+            output.write("\ncontent=midnight.nscripts\n")
+        settings = profile / "settings.cfg"
+        config = settings.read_text(encoding="utf8")
+        if "[Shadows]" not in config:
+            config += "\n[Shadows]\n"
+        config = re.sub(r"(?m)^(?:enable|object) shadows *=.*$", "", config)
+        settings.write_text(config.replace("[Shadows]", "[Shadows]\nenable shadows = true\nobject shadows = true", 1),
+                            encoding="utf8")
     entry = scripts / "shaders.v2.lua"
     source = entry.read_text(encoding="utf8")
     assert source.count("Shaders.new(Game)") == 1
@@ -672,7 +797,7 @@ def run(args, folder, oblivion):
     if args.benchmark:
         return benchmark(command, profile, env, entry, source, args.enhanced)
     isolate = args.lanterns or args.transparency or args.water_edge or args.mist or args.volumes
-    if args.capture or args.stability or args.materials or isolate:
+    if args.capture or args.stability or args.materials or args.spotlights or isolate:
         driver = STABILITY if args.stability else CAPTURE
         if args.materials:
             add_material_fixture(profile)
@@ -690,10 +815,16 @@ def run(args, folder, oblivion):
                 first, second = "IndirectLight", "ContactShadows"
             driver = ISOLATE.replace("FIRST_SETTING", first).replace("SECOND_SETTING", second)
             driver = driver.replace("CHECK_MIST", str(args.mist).lower())
+        if args.spotlights:
+            driver = SPOTLIGHTS
+            with (scripts / "world_ui.v2.lua").open("a", encoding="utf8") as output:
+                output.write(PAUSE_WORLD.replace("frames == 45", "frames == 130"))
         if args.stability or args.materials or isolate:
             with (scripts / "world_ui.v2.lua").open("a", encoding="utf8") as output:
                 output.write(PAUSE_WORLD)
-        if args.stability:
+        if args.spotlights:
+            env["NUMIDIUM_VSG_CAPTURE_FRAMES"] = "195,325,440,665,785,895"
+        elif args.stability:
             env["NUMIDIUM_VSG_CAPTURE_FRAMES"] = ",".join(map(str, STABILITY_FRAMES))
         else:
             env["NUMIDIUM_VSG_CAPTURE_FRAMES"] = "85,205,305,395" if args.mist else "85,205,305"
@@ -724,6 +855,8 @@ def run(args, folder, oblivion):
         if "VSG atmosphere: clouds=textures" in text and not any(
                 int(size) and int(quality) and int(meter) for size, quality, meter in graphs):
             raise SystemExit(f"Enhanced sky or lighting volume missing. See {log}")
+        if args.spotlights:
+            return check_spotlights(profile, text)
         if args.stability:
             setup, captured, _ = text.partition(f"VSG captured UI frame {STABILITY_FRAMES.start}")
             if not captured or "NFX_PAUSED" not in setup or "accumulate=1" not in setup:
@@ -809,6 +942,7 @@ if __name__ == "__main__":
     mode.add_argument("--stability", action="store_true", help="Check paused Enhanced frames for temporal shimmer")
     mode.add_argument("--transparency", action="store_true",
                       help="Check reflections with --snapshot InteriorLeaves or InteriorTapestry")
+    mode.add_argument("--spotlights", action="store_true", help="Check Balmora lanterns at midnight in FPSTest")
     mode.add_argument("--lanterns", action="store_true", help="Check bounce and contact shadows in the Lanterns save")
     mode.add_argument("--volumes", action="store_true", help="Isolate local light shafts in Lanterns or the Imperial Prison")
     mode.add_argument("--mist", action="store_true", help="Check river haze and displaced silhouettes in WaterEdge")
@@ -822,6 +956,8 @@ if __name__ == "__main__":
     parser.add_argument("--snapshot", help="Save name (defaults to FPSTest, Lanterns or WaterEdge depending on mode)")
     parser.add_argument("--oblivion", type=Path, help="Oblivion Data directory")
     options = parser.parse_args()
+    if options.spotlights and options.oblivion:
+        parser.error("--spotlights requires a Morrowind FPSTest snapshot only")
     if options.transparency and (options.oblivion or not options.snapshot):
         parser.error("--transparency requires a Morrowind --snapshot of leaves or tapestry")
     if options.water_edge or options.mist:

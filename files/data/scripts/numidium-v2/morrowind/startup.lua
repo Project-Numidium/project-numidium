@@ -61,6 +61,7 @@ local function WatchNativeMenus()
     end)
 end
 
+Startup.LightOverrides = require('scripts.numidium-v2.morrowind.lanterns')
 Startup.FoliagePatterns = table.freeze({
     'leaf', 'leav', 'frond', 'grass', 'fern', 'kresh', 'tx_flora_', 'tx_bc_moss', 'tx_tree_ash',
 })
@@ -98,6 +99,8 @@ for key, value in {
     CloudDensity = 0.56,
     CloudAltitude = 13500,
     VolumeQuality = 2,
+    Spotlights = 1,
+    SpotShadowCount = 1,
     LocalScattering = 0.65,
     VolumeShadows = 0.88,
     Anisotropy = 0.45,
