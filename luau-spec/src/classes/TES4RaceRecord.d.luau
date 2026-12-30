@@ -1,0 +1,20 @@
+declare extern type TES4RaceRecord extends Record with
+    read MaleHeight: number
+    read MaleWeight: number
+    read FemaleHeight: number
+    read FemaleWeight: number
+    read MaleHairId: string
+    read FemaleHairId: string
+    read HairChoices: {string}
+    read EyeChoices: {string}
+    read HeadParts: {TES4BodyPart}
+    read FemaleHeadParts: {TES4BodyPart}
+    read MaleBodyParts: {TES4BodyPart}
+    read FemaleBodyParts: {TES4BodyPart}
+    read SymmetricShapeWeights: {number}
+    read AsymmetricShapeWeights: {number}
+    read TextureWeights: {number}
+    read FemaleSymmetricShapeWeights: {number}
+    read FemaleAsymmetricShapeWeights: {number}
+    read FemaleTextureWeights: {number}
+end

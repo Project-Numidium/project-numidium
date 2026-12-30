@@ -1,24 +1,30 @@
 #include "tes4index.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 #include <components/esm/format.hpp>
 #include <components/esm4/loadacti.hpp>
 #include <components/esm4/loadarmo.hpp>
 #include <components/esm4/loadcell.hpp>
+#include <components/esm4/loadclot.hpp>
 #include <components/esm4/loadcont.hpp>
 #include <components/esm4/loadcrea.hpp>
 #include <components/esm4/loaddoor.hpp>
+#include <components/esm4/loadeyes.hpp>
 #include <components/esm4/loadfurn.hpp>
+#include <components/esm4/loadhair.hpp>
 #include <components/esm4/loadingr.hpp>
 #include <components/esm4/loadligh.hpp>
 #include <components/esm4/loadmisc.hpp>
 #include <components/esm4/loadnpc.hpp>
+#include <components/esm4/loadrace.hpp>
 #include <components/esm4/loadsoun.hpp>
 #include <components/esm4/loadstat.hpp>
 #include <components/esm4/loadweap.hpp>
 #include <components/esm4/readerutils.hpp>
+#include <components/esm4/soundparams.hpp>
 #include <components/files/conversion.hpp>
 #include <components/files/openfile.hpp>
 #include <components/luav2/sessionrules.hpp>
@@ -37,7 +43,23 @@ namespace EsmLoader
             const LuaV2::RecordType& parent = LuaV2::worldObjectRecord)
         {
             static const std::string collection = ESM::printName(reader.hdr().record.typeId);
-            static const LuaV2::RecordType type{ collection, parent.mClass, &parent };
+            static const LuaV2::RecordType type{ collection,
+                [](std::string_view fallback) -> std::string_view {
+                    if constexpr (std::is_same_v<T, Npc>)
+                        return "TES4NPCRecord";
+                    if constexpr (std::is_same_v<T, Race>)
+                        return "TES4RaceRecord";
+                    if constexpr (std::is_same_v<T, Hair>)
+                        return "TES4HairRecord";
+                    if constexpr (std::is_same_v<T, Eyes>)
+                        return "TES4EyesRecord";
+                    if constexpr (std::is_same_v<T, Armor> || std::is_same_v<T, Clothing>)
+                        return "TES4WearableRecord";
+                    if constexpr (std::is_same_v<T, Sound>)
+                        return "TES4SoundRecord";
+                    return fallback;
+                }(parent.mClass),
+                &parent };
             const auto id = index.key(reader.getFormIdFromHeader());
             if (reader.hdr().record.flags & Rec_Deleted)
             {
@@ -54,9 +76,20 @@ namespace EsmLoader
                 record.mName = value.mFullName;
             if constexpr (requires { value.mModel; })
                 record.mModel = value.mModel.getOriginal();
-            if constexpr (std::is_same_v<T, Armor>)
+            if constexpr (std::is_same_v<T, Armor> || std::is_same_v<T, Clothing>)
+            {
                 record.mModel = value.mModelMaleWorld.empty() ? value.mModelFemaleWorld.getOriginal()
                                                               : value.mModelMaleWorld.getOriginal();
+                record.mFields["MaleModel"] = value.mModelMale.getOriginal();
+                record.mFields["FemaleModel"] = value.mModelFemale.getOriginal();
+                record.mFields["MaleWorldModel"] = value.mModelMaleWorld.getOriginal();
+                record.mFields["FemaleWorldModel"] = value.mModelFemaleWorld.getOriginal();
+                record.mFields["Armor"] = std::is_same_v<T, Armor>;
+                if constexpr (std::is_same_v<T, Armor>)
+                    record.mFields["Slots"] = double(value.mArmorFlags & 0xffff);
+                else
+                    record.mFields["Slots"] = double(value.mClothingFlags & 0xffff);
+            }
             if constexpr (requires { value.mScriptId; })
                 if (value.mScriptId.mIndex)
                     record.mFields["ScriptId"] = index.key(value.mScriptId);
@@ -66,15 +99,94 @@ namespace EsmLoader
                 record.mFields["Radius"] = double(value.mData.radius);
                 record.mFields["Flags"] = double(value.mData.flags);
             }
-            if constexpr (std::is_same_v<T, Npc>)
+            if constexpr (std::is_same_v<T, Npc> || std::is_same_v<T, Race>)
             {
-                for (float valueSym : value.mSymShapeModeCoefficients)
-                    record.mArrays["SymmetricShapeWeights"].emplace_back(double(valueSym));
-                for (float valueAsym : value.mAsymShapeModeCoefficients)
-                    record.mArrays["AsymmetricShapeWeights"].emplace_back(double(valueAsym));
+                const auto reference = [&](ESM::FormId form) {
+                    return form.mIndex && size_t(form.mContentFile) < index.mNames.size() ? index.key(form)
+                                                                                          : std::string{};
+                };
+                const auto weights = [&](const char* field, const auto& values) {
+                    auto& out = record.mArrays[field];
+                    for (float f : values)
+                        out.emplace_back(std::isfinite(f) ? double(f) : 0.);
+                };
+                weights("SymmetricShapeWeights", value.mSymShapeModeCoefficients);
+                weights("AsymmetricShapeWeights", value.mAsymShapeModeCoefficients);
+                weights("TextureWeights", value.mSymTextureModeCoefficients);
+                if constexpr (std::is_same_v<T, Npc>)
+                {
+                    record.mFields["RaceId"] = reference(value.mRace);
+                    record.mFields["HairId"] = reference(value.mHair);
+                    record.mFields["EyesId"] = reference(value.mEyes);
+                    record.mFields["IsFemale"] = bool(value.mBaseConfig.tes4.flags & Npc::TES4_Female);
+                    record.mFields["Flags"] = double(value.mBaseConfig.tes4.flags);
+                    record.mFields["HairLength"] = std::isfinite(value.mHairLength) ? double(value.mHairLength) : 0.;
+                    const auto& rgb = value.mHairColour;
+                    record.mFields["HairColor"] = double((rgb.mRed << 16) | (rgb.mGreen << 8) | rgb.mBlue);
+                    auto& contents = record.mRows["Contents"];
+                    for (const auto& item : value.mInventory)
+                    {
+                        const auto key = reference(ESM::FormId::fromUint32(item.item));
+                        if (!key.empty())
+                            contents.push_back(
+                                { { "RecordId", key }, { "Count", double(static_cast<int32_t>(item.count)) } });
+                    }
+                }
+                else
+                {
+                    const auto scale = [](float f) { return std::isfinite(f) && f > 0 ? double(f) : 1.; };
+                    record.mFields["MaleHeight"] = scale(value.mHeightMale);
+                    record.mFields["MaleWeight"] = scale(value.mWeightMale);
+                    record.mFields["FemaleHeight"] = scale(value.mHeightFemale);
+                    record.mFields["FemaleWeight"] = scale(value.mWeightFemale);
+                    record.mFields["MaleHairId"] = reference(value.mDefaultHair[0]);
+                    record.mFields["FemaleHairId"] = reference(value.mDefaultHair[1]);
+                    auto& hair = record.mArrays["HairChoices"];
+                    for (auto form : value.mHairChoices)
+                        hair.emplace_back(reference(form));
+                    auto& eyes = record.mArrays["EyeChoices"];
+                    for (auto form : value.mEyeChoices)
+                        eyes.emplace_back(reference(form));
+                    const auto parts = [&](const char* field, const auto& values) {
+                        auto& out = record.mRows[field];
+                        for (const auto& part : values)
+                            out.push_back({ { "Model", part.mMesh }, { "Texture", part.mTexture } });
+                    };
+                    parts("HeadParts", value.mHeadParts);
+                    parts("FemaleHeadParts", value.mHeadPartsFemale);
+                    parts("MaleBodyParts", value.mBodyPartsMale);
+                    parts("FemaleBodyParts", value.mBodyPartsFemale);
+                    weights("FemaleSymmetricShapeWeights", value.mSymShapeModeCoeffFemale);
+                    weights("FemaleAsymmetricShapeWeights", value.mAsymShapeModeCoeffFemale);
+                    weights("FemaleTextureWeights", value.mSymTextureModeCoeffFemale);
+                }
+            }
+            if constexpr (std::is_same_v<T, Hair> || std::is_same_v<T, Eyes>)
+            {
+                record.mFields["Texture"] = value.mIcon;
+                record.mFields["Flags"] = double(value.mData.flags);
             }
             if constexpr (std::is_same_v<T, Sound>)
+            {
+                const auto params = soundParams(value.mData);
                 record.mFields["File"] = value.mSoundFile;
+                record.mFields["Volume"] = double(params.mVolume);
+                record.mFields["MinDistance"] = double(params.mNear);
+                record.mFields["MaxDistance"] = double(params.mFar);
+                record.mFields["Loop"] = bool(value.mData.flags & Sound::Flag_Loop);
+                record.mFields["Spatial"] = !(value.mData.flags & Sound::Flag_2D);
+                record.mFields["IgnoreEnvironment"] = bool(value.mData.flags & Sound::Flag_EnvIgnored);
+            }
+            if constexpr (std::is_same_v<T, Activator>)
+            {
+                if (value.mLoopingSound.mIndex)
+                    record.mFields["SoundId"] = index.key(value.mLoopingSound);
+            }
+            if constexpr (std::is_same_v<T, Light>)
+            {
+                if (value.mSound.mIndex)
+                    record.mFields["SoundId"] = index.key(value.mSound);
+            }
             if constexpr (std::is_same_v<T, Door>)
             {
                 if (value.mOpenSound.mIndex)
@@ -198,6 +310,18 @@ namespace EsmLoader
                 case REC_WEAP:
                     readBase<Weapon>(reader, index, records, LuaV2::itemRecord);
                     break;
+                case REC_CLOT:
+                    readBase<Clothing>(reader, index, records, LuaV2::itemRecord);
+                    break;
+                case REC_RACE:
+                    readBase<Race>(reader, index, records, LuaV2::recordBase);
+                    break;
+                case REC_HAIR:
+                    readBase<Hair>(reader, index, records, LuaV2::recordBase);
+                    break;
+                case REC_EYES:
+                    readBase<Eyes>(reader, index, records, LuaV2::recordBase);
+                    break;
                 case REC_ARMO:
                     readBase<Armor>(reader, index, records, LuaV2::itemRecord);
                     break;
@@ -212,7 +336,6 @@ namespace EsmLoader
                 case REC_AMMO:
                 case REC_APPA:
                 case REC_BOOK:
-                case REC_CLOT:
                 case REC_FLOR:
                 case REC_GRAS:
                 case REC_KEYM:

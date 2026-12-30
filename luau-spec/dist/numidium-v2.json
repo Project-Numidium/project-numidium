@@ -5020,10 +5020,25 @@
           }
         },
         {
-          "name": "Model",
+          "name": "EditorId",
           "source": {
             "file": "src/classes/Record.d.luau",
             "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "Model",
+          "source": {
+            "file": "src/classes/Record.d.luau",
+            "line": 6
           },
           "readOnly": true,
           "type": {
@@ -5035,7 +5050,7 @@
           "name": "Morrowind",
           "source": {
             "file": "src/classes/Record.d.luau",
-            "line": 6
+            "line": 7
           },
           "readOnly": true,
           "type": {
@@ -5320,10 +5335,55 @@
       "extends": "Record",
       "properties": [
         {
-          "name": "ScriptId",
+          "name": "SoundId",
           "source": {
             "file": "src/classes/WorldObjectRecord.d.luau",
             "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "OpenSoundId",
+          "source": {
+            "file": "src/classes/WorldObjectRecord.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "CloseSoundId",
+          "source": {
+            "file": "src/classes/WorldObjectRecord.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "ScriptId",
+          "source": {
+            "file": "src/classes/WorldObjectRecord.d.luau",
+            "line": 5
           },
           "readOnly": true,
           "type": {
@@ -19152,6 +19212,669 @@
       "events": [],
       "source": {
         "file": "src/classes/StaticRecord.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "TES4BodyPart",
+      "kind": "Class",
+      "exported": true,
+      "properties": [
+        {
+          "name": "Model",
+          "source": {
+            "file": "src/classes/TES4BodyPart.d.luau",
+            "line": 2
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Texture",
+          "source": {
+            "file": "src/classes/TES4BodyPart.d.luau",
+            "line": 3
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/TES4BodyPart.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "TES4EyesRecord",
+      "kind": "Class",
+      "extends": "Record",
+      "properties": [
+        {
+          "name": "Texture",
+          "source": {
+            "file": "src/classes/TES4EyesRecord.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Flags",
+          "source": {
+            "file": "src/classes/TES4EyesRecord.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/TES4EyesRecord.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "TES4HairRecord",
+      "kind": "Class",
+      "extends": "Record",
+      "properties": [
+        {
+          "name": "Texture",
+          "source": {
+            "file": "src/classes/TES4HairRecord.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Flags",
+          "source": {
+            "file": "src/classes/TES4HairRecord.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/TES4HairRecord.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "TES4NPCRecord",
+      "kind": "Class",
+      "extends": "ActorRecord",
+      "properties": [
+        {
+          "name": "RaceId",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "HairId",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "EyesId",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "IsFemale",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "HairLength",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "HairColor",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "TextureWeights",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/TES4NPCRecord.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "TES4RaceRecord",
+      "kind": "Class",
+      "extends": "Record",
+      "properties": [
+        {
+          "name": "MaleHeight",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "MaleWeight",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "FemaleHeight",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "FemaleWeight",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "MaleHairId",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "FemaleHairId",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "HairChoices",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "EyeChoices",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 9
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "HeadParts",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 10
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Reference",
+              "name": "TES4BodyPart"
+            }
+          }
+        },
+        {
+          "name": "FemaleHeadParts",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 11
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Reference",
+              "name": "TES4BodyPart"
+            }
+          }
+        },
+        {
+          "name": "MaleBodyParts",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 12
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Reference",
+              "name": "TES4BodyPart"
+            }
+          }
+        },
+        {
+          "name": "FemaleBodyParts",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 13
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Reference",
+              "name": "TES4BodyPart"
+            }
+          }
+        },
+        {
+          "name": "SymmetricShapeWeights",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 14
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "AsymmetricShapeWeights",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 15
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "TextureWeights",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 16
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "FemaleSymmetricShapeWeights",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 17
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "FemaleAsymmetricShapeWeights",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 18
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "FemaleTextureWeights",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 19
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/TES4RaceRecord.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "TES4SoundRecord",
+      "kind": "Class",
+      "extends": "Record",
+      "properties": [
+        {
+          "name": "File",
+          "source": {
+            "file": "src/classes/TES4SoundRecord.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Volume",
+          "source": {
+            "file": "src/classes/TES4SoundRecord.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "MinDistance",
+          "source": {
+            "file": "src/classes/TES4SoundRecord.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "MaxDistance",
+          "source": {
+            "file": "src/classes/TES4SoundRecord.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Loop",
+          "source": {
+            "file": "src/classes/TES4SoundRecord.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "Spatial",
+          "source": {
+            "file": "src/classes/TES4SoundRecord.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "IgnoreEnvironment",
+          "source": {
+            "file": "src/classes/TES4SoundRecord.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/TES4SoundRecord.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "TES4WearableRecord",
+      "kind": "Class",
+      "extends": "ItemRecord",
+      "properties": [
+        {
+          "name": "MaleModel",
+          "source": {
+            "file": "src/classes/TES4WearableRecord.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "FemaleModel",
+          "source": {
+            "file": "src/classes/TES4WearableRecord.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "MaleWorldModel",
+          "source": {
+            "file": "src/classes/TES4WearableRecord.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "FemaleWorldModel",
+          "source": {
+            "file": "src/classes/TES4WearableRecord.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Armor",
+          "source": {
+            "file": "src/classes/TES4WearableRecord.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "Slots",
+          "source": {
+            "file": "src/classes/TES4WearableRecord.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/TES4WearableRecord.d.luau",
         "line": 1
       }
     },

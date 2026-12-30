@@ -490,6 +490,7 @@ declare extern type Record extends Object with
     read RecordId: string
     read IsDynamic: boolean
     read Origin: "Content" | "Runtime" | "Generated"
+    read EditorId: string?
     read Model: string
     read Morrowind: MorrowindDoorRecord?
 end
@@ -513,6 +514,9 @@ end
 
 -- src/classes/WorldObjectRecord.d.luau
 declare extern type WorldObjectRecord extends Record with
+    read SoundId: string?
+    read OpenSoundId: string?
+    read CloseSoundId: string?
     read ScriptId: string?
 end
 
@@ -1975,6 +1979,78 @@ end
 
 -- src/classes/StaticRecord.d.luau
 declare extern type StaticRecord extends WorldObjectRecord with
+end
+
+-- src/classes/TES4BodyPart.d.luau
+export type TES4BodyPart = {
+    Model: string,
+    Texture: string,
+}
+
+-- src/classes/TES4EyesRecord.d.luau
+declare extern type TES4EyesRecord extends Record with
+    read Texture: string
+    read Flags: number
+end
+
+-- src/classes/TES4HairRecord.d.luau
+declare extern type TES4HairRecord extends Record with
+    read Texture: string
+    read Flags: number
+end
+
+-- src/classes/TES4NPCRecord.d.luau
+declare extern type TES4NPCRecord extends ActorRecord with
+    read RaceId: string
+    read HairId: string
+    read EyesId: string
+    read IsFemale: boolean
+    read HairLength: number
+    read HairColor: number
+    read TextureWeights: {number}
+end
+
+-- src/classes/TES4RaceRecord.d.luau
+declare extern type TES4RaceRecord extends Record with
+    read MaleHeight: number
+    read MaleWeight: number
+    read FemaleHeight: number
+    read FemaleWeight: number
+    read MaleHairId: string
+    read FemaleHairId: string
+    read HairChoices: {string}
+    read EyeChoices: {string}
+    read HeadParts: {TES4BodyPart}
+    read FemaleHeadParts: {TES4BodyPart}
+    read MaleBodyParts: {TES4BodyPart}
+    read FemaleBodyParts: {TES4BodyPart}
+    read SymmetricShapeWeights: {number}
+    read AsymmetricShapeWeights: {number}
+    read TextureWeights: {number}
+    read FemaleSymmetricShapeWeights: {number}
+    read FemaleAsymmetricShapeWeights: {number}
+    read FemaleTextureWeights: {number}
+end
+
+-- src/classes/TES4SoundRecord.d.luau
+declare extern type TES4SoundRecord extends Record with
+    read File: string
+    read Volume: number
+    read MinDistance: number
+    read MaxDistance: number
+    read Loop: boolean
+    read Spatial: boolean
+    read IgnoreEnvironment: boolean
+end
+
+-- src/classes/TES4WearableRecord.d.luau
+declare extern type TES4WearableRecord extends ItemRecord with
+    read MaleModel: string
+    read FemaleModel: string
+    read MaleWorldModel: string
+    read FemaleWorldModel: string
+    read Armor: boolean
+    read Slots: number
 end
 
 -- src/classes/TextBox.d.luau

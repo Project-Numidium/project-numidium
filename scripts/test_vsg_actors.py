@@ -31,6 +31,22 @@ Services.RunService.Heartbeat:Connect(function(dt)
     end
 
     if not moved then
+        local records = Services.RecordService
+        local npc = records:GetRecord('oblivion.esm:0x23f2e')
+        assert(npc.ClassName == 'TES4NPCRecord' and npc:IsA('ActorRecord'))
+        local race = records:GetRecord(npc.RaceId)
+        assert(race.ClassName == 'TES4RaceRecord' and #race.HeadParts >= 9)
+        assert(#race.SymmetricShapeWeights == #npc.SymmetricShapeWeights and #npc.SymmetricShapeWeights > 0)
+        assert(records:GetRecord(npc.HairId).ClassName == 'TES4HairRecord')
+        assert(records:GetRecord(npc.EyesId).ClassName == 'TES4EyesRecord')
+        local wearable = false
+        for _, entry in npc.Contents do
+            local item = records:GetRecord(entry.RecordId)
+            if item and item:IsA('TES4WearableRecord') and item.MaleModel ~= '' and item.Slots > 0 then
+                wearable = true
+            end
+        end
+        assert(wearable)
         moved = Simulation:RelocateActor(actor, Vector3.new(675, -28, -98))
         if moved then
             print('ACTOR_READY', actor.Position)
@@ -66,9 +82,16 @@ def check(binary, data, profile):
     if (result.returncode or " E] " in text or "VSG legacy depth" in text or len(counts) < 3
             or any(marker not in text for marker in markers)):
         raise SystemExit(f"Missing native actor updates. See {log}")
+    loops = re.findall(r"Scene loop (\d+) (\S+) started=([01])", text)
+    if len({source for source, _, _ in loops}) < 11 or not any("fire_torchmounted_lp/" in path
+            and not path.endswith("/") for _, path, _ in loops) or (any(status == "1" for _, _, status in loops)
+            and any(status == "0" for _, _, status in loops)):
+        raise SystemExit(f"Incomplete prison ambience {loops}. See {log}")
     visible, hidden, restored = [tuple(map(int, pair)) for pair in counts[:3]]
     if (visible != restored or any(a <= b for a, b in zip(visible, hidden))
-            or text.count("headhuman.egm vertices") < 6 or text.count("earshuman.egm vertices") < 6):
+            or text.count("headhuman.egm vertices") < 6 or "earsdarkelf.egm vertices" not in text
+            or "darkelfmane.egm vertices" not in text or "eyelefthuman.egm vertices" not in text
+            or not re.search(r"Actor outfit \d+ record=oblivion.esm:0x25200 parts=\d+ scale=0.95,1", text)):
         raise SystemExit(f"Skin, morph or attachment lifetime mismatch {counts}. See {log}")
 
     def pixels(section):

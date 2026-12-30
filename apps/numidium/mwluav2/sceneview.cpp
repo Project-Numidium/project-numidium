@@ -17,12 +17,15 @@
 #include <components/esmloader/cellcollision.hpp>
 #include <components/esmloader/interior.hpp>
 #include <components/esmloader/worldcontent.hpp>
+#include <components/luav2/recordcatalog.hpp>
 #include <components/luav2/sessionrules.hpp>
 #include <components/misc/convert.hpp>
 #include <components/network/movementtick.hpp>
 #include <components/network/prediction.hpp>
 #include <components/network/session.hpp>
 #include <components/resource/resourcesystem.hpp>
+#include <components/vfs/manager.hpp>
+#include <components/vfs/recursivedirectoryiterator.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -39,6 +42,16 @@ namespace LuaV2
                 { static_cast<float>(rotation.x()), static_cast<float>(rotation.y()), static_cast<float>(rotation.z()),
                     static_cast<float>(rotation.w()) } };
         }
+
+        struct Emitter
+        {
+            std::uint32_t mId;
+            Misc::Vec3f mPosition;
+            VFS::Path::Normalized mFile;
+            float mGain, mNear, mFar;
+            bool mSpatial, mDry;
+            std::shared_ptr<Misc::Vec3f> mActive;
+        };
 
         struct Placement
         {
@@ -65,6 +78,7 @@ namespace LuaV2
         std::unique_ptr<Physics::Scene> mQueries;
         std::unique_ptr<MWRender::InteriorScene> mScene;
         std::unique_ptr<MWRender::InteriorActors> mActors;
+        std::vector<Emitter> mEmitters;
         std::map<std::uint32_t, Placement> mPlacements;
         Presentation mPresentation;
         Runtime& mRuntime;
@@ -153,11 +167,99 @@ namespace LuaV2
             mInput.mGrounded = state.mGrounded;
         }
 
+        void loadEmitters(const EsmLoader::CellContent& content, const VFS::Manager& vfs)
+        {
+            const auto& records = *mReplica->mRecords;
+            for (const auto& source : content.mScenery)
+            {
+                const auto* def = records.find(source.mBase.getRefIdString());
+                if (!def)
+                    continue;
+                if (const auto it = def->mFields.find("SoundId"); it != def->mFields.end())
+                    def = records.find(std::get<std::string>(it->second));
+                if (!def || !def->mFields.contains("Loop") || !std::get<bool>(def->mFields.at("Loop")))
+                    continue;
+                const auto& fields = def->mFields;
+                const auto& file = std::get<std::string>(fields.at("File"));
+                if (file.empty())
+                    continue;
+                VFS::Path::Normalized path("sound");
+                path /= std::string_view(file);
+                if (path.value().ends_with('/'))
+                {
+                    // A directory represents a pool of variants. Keep the choice stable across cell reloads.
+                    std::vector<VFS::Path::Normalized> variants;
+                    for (const auto& entry : vfs.getRecursiveDirectoryIterator(VFS::Path::NormalizedView(path)))
+                    {
+                        const auto ext = entry.extension().value();
+                        if (ext == "wav" || ext == "mp3" || ext == "ogg")
+                            variants.push_back(entry);
+                    }
+                    if (!variants.empty())
+                        path = variants[source.mId % variants.size()];
+                }
+                else if (!vfs.exists(path))
+                {
+                    for (const auto* ext : { ".ogg", ".mp3", ".wav" })
+                    {
+                        auto candidate = std::string(path.value());
+                        const auto dot = candidate.rfind('.');
+                        if (dot != std::string::npos)
+                            candidate.resize(dot);
+                        VFS::Path::Normalized alternate(candidate + ext);
+                        if (vfs.exists(alternate))
+                        {
+                            path = alternate;
+                            break;
+                        }
+                    }
+                }
+                const auto number
+                    = [&](const char* key) { return static_cast<float>(std::get<double>(fields.at(key))); };
+                mEmitters.push_back({ source.mId, source.mPosition.asVec3(), std::move(path), number("Volume"),
+                    number("MinDistance"), number("MaxDistance"), std::get<bool>(fields.at("Spatial")),
+                    std::get<bool>(fields.at("IgnoreEnvironment")), {} });
+            }
+        }
+
+        void syncEmitters()
+        {
+            for (auto& source : mEmitters)
+            {
+                const auto object = mReplica->find(std::to_string(source.mId));
+                if (mReplica->mSuppressedPlacements.contains(source.mId)
+                    || (object
+                        && (object->mState.mParent != mCell
+                            || (object->mState.mAttributes.contains("Disabled")
+                                && object->mState.mAttributes.at("Disabled") == Value(true)))))
+                {
+                    source.mActive.reset();
+                    continue;
+                }
+                if (object)
+                {
+                    const auto& p = object->mState.mPosition;
+                    source.mPosition = Misc::Vec3f(p.mX, p.mY, p.mZ);
+                }
+                if (source.mActive)
+                {
+                    *source.mActive = source.mPosition;
+                    continue;
+                }
+                source.mActive = std::make_shared<Misc::Vec3f>(source.mPosition);
+                const bool started = MWBase::Environment::get().getSoundManager()->playSceneLoop(source.mFile,
+                    source.mActive, source.mGain, source.mNear, source.mFar, source.mSpatial, source.mDry);
+                Log(Debug::Verbose) << "Scene loop " << source.mId << " " << source.mFile.value()
+                                    << " started=" << started;
+            }
+        }
+
         void syncPlacements()
         {
+            syncEmitters();
             const auto dt = std::exchange(mElapsed, 0.f);
             if (mActors)
-                mActors->update(*mReplica, mCell, mActor, dt);
+                mRuntime.withState([&](lua_State* lua) { mActors->update(lua, *mReplica, mCell, mActor, dt); });
             for (auto& [id, entry] : mPlacements)
             {
                 const auto object = mReplica->find(std::to_string(id));
@@ -280,6 +382,7 @@ namespace LuaV2
         }
         for (const auto& light : interior.mLights)
             view.mPlacements.try_emplace(light.mId).first->second.mInitial = pose(light.mPosition);
+        view.loadEmitters(content, *resources.getVFS());
         view.resize(viewer);
         auto* presenter = dynamic_cast<MWRender::InteriorPresenter*>(viewer.presenter());
         if (!presenter)

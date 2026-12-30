@@ -3,11 +3,13 @@
 #include <components/debug/debuglog.hpp>
 #include <components/lua/binding.hpp>
 #include <components/luav2/recordcatalog.hpp>
+#include <components/luav2/recordservice.hpp>
 #include <components/luav2/world.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/lower.hpp>
 #include <components/nif/animation.hpp>
 #include <components/nif/egm.hpp>
+#include <components/nif/materialrules.hpp>
 #include <components/nif/node.hpp>
 #include <components/nif/property.hpp>
 #include <components/nif/renderdata.hpp>
@@ -31,12 +33,52 @@ namespace MWRender
     {
         using namespace LuaUtil::Binding;
         using Path = VFS::Path::Normalized;
-        using Outfit = std::vector<Render::Attachment>;
+        struct Outfit
+        {
+            std::vector<Render::Attachment> mParts;
+            std::map<Path, Path> mTextures;
+            std::map<Path, glm::vec3> mTints;
+            std::vector<float> mSymmetric, mAsymmetric;
+            glm::dvec3 mScale{ 1. };
+        };
+
+        // This policy also runs before the world UI is bound. Expose only immutable
+        // content, with the same field and row representation as RecordService.
+        using Catalog = std::weak_ptr<const LuaV2::RecordCatalog>;
+        int lookup(lua_State* lua)
+        {
+            const auto catalog = static_cast<Catalog*>(lua_touserdata(lua, lua_upvalueindex(1)))->lock();
+            const auto* def = catalog ? catalog->find(checkString(lua, 1)) : nullptr;
+            if (!def)
+            {
+                lua_pushnil(lua);
+                return 1;
+            }
+            lua_newtable(lua);
+            pushString(lua, def->mId);
+            lua_setfield(lua, -2, "RecordId");
+            pushString(lua, def->mModel);
+            lua_setfield(lua, -2, "Model");
+            const auto fields = [&](const auto& entries) {
+                for (const auto& [name, value] : entries)
+                {
+                    LuaV2::RecordService::pushField(lua, *def, name);
+                    lua_setfield(lua, -2, name.c_str());
+                }
+            };
+            fields(def->mFields);
+            fields(def->mArrays);
+            fields(def->mRows);
+            lua_setreadonly(lua, -1, true);
+            return 1;
+        }
 
         struct Part
         {
             std::shared_ptr<const Render::Mesh> mMesh;
             Render::Surface mSurface;
+            bool mVariants = false;
+            bool mUnlit = false;
             glm::mat4 mBind{ 1.f };
         };
 
@@ -82,7 +124,8 @@ namespace MWRender
             return {};
         }
 
-        void material(Render::Surface& surface, const Nif::NiAVObject& object, Resource::ResourceSystem& resources)
+        void material(Render::Surface& surface, const Nif::NiAVObject& object, Resource::ResourceSystem& resources,
+            bool variants, bool& unlit)
         {
             for (const auto& prop : object.mProperties)
             {
@@ -100,7 +143,10 @@ namespace MWRender
                     colors.mSpecular.w = data.mShininess;
                 }
                 if (auto* value = dynamic_cast<const Nif::NiVertexColorProperty*>(prop.getPtr()))
+                {
+                    unlit = value->mLightingMode == Nif::NiVertexColorProperty::LightMode::LightMode_Emissive;
                     surface.mColors->mVertexMode = static_cast<unsigned>(value->mVertexMode);
+                }
                 if (auto* alpha = dynamic_cast<const Nif::NiAlphaProperty*>(prop.getPtr()))
                 {
                     surface.mBlend = alpha->useAlphaBlending();
@@ -114,7 +160,19 @@ namespace MWRender
                     if (auto base = Nif::describeTexture(*maps, Textures::BaseTexture))
                     {
                         surface.mBase = texture(resources, *base);
-                        if (Settings::shaders().mAutoUseObjectNormalMaps)
+                        if (variants)
+                        {
+                            surface.mNormal.reset();
+                            if (auto path = std::get_if<std::string_view>(&base->mSource); path && !path->empty())
+                            {
+                                const auto& vfs = *resources.getVFS();
+                                const auto fixed = Misc::ResourceHelpers::correctTexturePath(Path(*path), vfs);
+                                const auto map = Nif::variantNormal(fixed);
+                                if (map != fixed && vfs.exists(map))
+                                    surface.mNormal = resources.getImageManager()->getImage(map);
+                            }
+                        }
+                        else if (Settings::shaders().mAutoUseObjectNormalMaps)
                             surface.mNormal = texture(resources, *base, Settings::shaders().mNormalMapPattern.get());
                     }
                     if (auto glow = Nif::describeTexture(*maps, Textures::GlowTexture))
@@ -150,8 +208,12 @@ namespace MWRender
                 part.mBind = glm::mat4(world);
                 part.mSurface.mColors.emplace().mVertexMode
                     = static_cast<unsigned>(Nif::NiVertexColorProperty::VertexMode::VertMode_SrcAmbDif);
+                const bool variants = Nif::usesVariantNormals(file->mVersion);
+                bool unlit = false;
                 for (const auto* node : nodes)
-                    material(part.mSurface, object(node), resources);
+                    material(part.mSurface, object(node), resources, variants, unlit);
+                part.mVariants = variants;
+                part.mUnlit = unlit;
                 if (!geometry->mSkin.empty())
                 {
                     const auto& instance = geometry->mSkin.get();
@@ -173,13 +235,21 @@ namespace MWRender
             return result;
         }
 
-        std::vector<float> weights(const LuaV2::RecordDefinition& record, std::string_view field)
+        std::vector<float> weights(lua_State* lua, const char* key)
         {
             std::vector<float> result;
-            if (auto it = record.mArrays.find(field); it != record.mArrays.end())
-                for (const auto& value : it->second)
-                    if (const auto* weight = std::get_if<double>(&value))
-                        result.push_back(static_cast<float>(*weight));
+            lua_rawgetfield(lua, -1, key);
+            if (lua_istable(lua, -1))
+            {
+                const int count = lua_objlen(lua, -1);
+                for (int i = 1; i <= count; ++i)
+                {
+                    lua_rawgeti(lua, -1, i);
+                    result.push_back(static_cast<float>(luaL_checknumber(lua, -1)));
+                    lua_pop(lua, 1);
+                }
+            }
+            lua_pop(lua, 1);
             return result;
         }
 
@@ -214,6 +284,7 @@ namespace MWRender
         struct Actor
         {
             size_t mRoot = Render::NoParent;
+            glm::dvec3 mScale{ 1. };
             glm::dvec3 mFeet{};
             std::vector<glm::mat4> mLocal, mWorld;
             std::vector<Instance> mParts;
@@ -230,11 +301,11 @@ namespace MWRender
         std::vector<size_t> mFree;
         std::map<std::string, size_t, std::less<>> mBones;
         std::map<Path, std::vector<Part>> mTemplates;
-        std::map<Path, Path> mMorphs;
+        RegistryRef mResolve;
+        std::string mHead;
         std::vector<Render::Joint> mJoints;
         Nif::ActorClip mIdle;
         Nif::ActorClip mWalk;
-        std::map<std::string, Outfit> mOutfits;
         std::map<std::string, Actor> mActors;
 
         Impl(Resource::ResourceSystem& resources, Render::Hierarchy& parent)
@@ -243,20 +314,63 @@ namespace MWRender
         {
         }
 
-        Outfit describe(lua_State* lua, const std::string& head) const
+        Outfit describe(lua_State* lua, const LuaV2::World& world, std::string_view record, std::string_view ref) const
         {
+            StackGuard guard(lua);
+            mResolve.push(lua);
+            pushString(lua, record);
+            pushString(lua, ref);
+            auto* storage = lua_newuserdatadtor(
+                lua, sizeof(Catalog), [](lua_State*, void* ptr) { std::destroy_at(static_cast<Catalog*>(ptr)); });
+            std::construct_at(static_cast<Catalog*>(storage), world.mRecords);
+            pushFunction<lookup>(lua, 1);
+            call(lua, 3, 1);
             Outfit result;
+            if (!lua_istable(lua, -1))
+                return result;
+            const auto& head = mHead;
+            result.mSymmetric = weights(lua, "Symmetric");
+            result.mAsymmetric = weights(lua, "Asymmetric");
+            const auto scale = weights(lua, "Scale");
+            if (scale.size() == 3
+                && std::all_of(scale.begin(), scale.end(), [](float v) { return std::isfinite(v) && v > 0; }))
+                result.mScale = glm::dvec3(scale[0], scale[1], scale[2]);
+            lua_rawgetfield(lua, -1, "Textures");
+            if (lua_istable(lua, -1))
+            {
+                lua_pushnil(lua);
+                while (lua_next(lua, -2))
+                {
+                    result.mTextures.emplace(asset(checkString(lua, -2)), Path(checkString(lua, -1)));
+                    lua_pop(lua, 1);
+                }
+            }
+            lua_pop(lua, 1);
+            lua_rawgetfield(lua, -1, "Tints");
+            if (lua_istable(lua, -1))
+            {
+                lua_pushnil(lua);
+                while (lua_next(lua, -2))
+                {
+                    const auto rgb = checkInteger(lua, -1);
+                    result.mTints.emplace(
+                        asset(checkString(lua, -2)), glm::vec3((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) / 255.f);
+                    lua_pop(lua, 1);
+                }
+            }
+            lua_pop(lua, 1);
             for (const auto& model : parts(lua, "Body"))
-                result.push_back({ std::string(model.value()), {}, glm::mat4(1.f) });
-            const auto faces = parts(lua, "Head");
+                result.mParts.push_back({ std::string(model.value()), {}, glm::mat4(1.f) });
+            auto faces = parts(lua, "Head");
+            std::erase_if(faces, [&](const auto& file) { return !mResources.getVFS()->exists(file); });
             if (faces.empty())
                 return result;
             glm::mat4 offset(1.f);
             // Rigid attachments share the neutral face mesh's local coordinate system.
             const auto face = mResources.getNifFileManager()->get(faces.front());
-            for (const auto& record : face->mRecords)
+            for (const auto& entry : face->mRecords)
             {
-                const auto* skin = dynamic_cast<const Nif::NiSkinInstance*>(record.get());
+                const auto* skin = dynamic_cast<const Nif::NiSkinInstance*>(entry.get());
                 if (!skin || skin->mData.empty())
                     continue;
                 for (size_t i = 0; i < skin->mBones.size() && i < skin->mData->mBones.size(); ++i)
@@ -265,23 +379,26 @@ namespace MWRender
                 break;
             }
             for (const auto& model : faces)
-                result.push_back({ std::string(model.value()), head, offset });
+                result.mParts.push_back({ std::string(model.value()), head, offset });
             return result;
         }
 
-        void shape(std::vector<Part>& parts, const Path& path, const LuaV2::RecordDefinition& record)
+        void shape(std::vector<Part>& parts, const Path& path, const Outfit& outfit, std::string_view id)
         {
-            auto file = mMorphs.find(path);
-            if (file == mMorphs.end() || !mResources.getVFS()->exists(file->second))
-                return;
-            auto symmetric = weights(record, "SymmetricShapeWeights");
-            auto asymmetric = weights(record, "AsymmetricShapeWeights");
+            const auto& symmetric = outfit.mSymmetric;
+            const auto& asymmetric = outfit.mAsymmetric;
             if (symmetric.empty() && asymmetric.empty())
+                return;
+            auto name = std::string(path.value());
+            if (const auto dot = name.rfind('.'); dot != std::string::npos)
+                name.resize(dot);
+            const Path file(name + ".egm");
+            if (!mResources.getVFS()->exists(file))
                 return;
             try
             {
-                auto input = mResources.getVFS()->get(file->second);
-                std::string tri(file->second.value());
+                auto input = mResources.getVFS()->get(file);
+                std::string tri(file.value());
                 const auto extension = tri.rfind('.');
                 if (extension != std::string::npos)
                     tri.replace(extension, std::string::npos, ".tri");
@@ -298,15 +415,15 @@ namespace MWRender
                     auto copy = std::make_shared<Render::Mesh>(*part.mMesh);
                     Render::applyMorph(copy->mPositions, offsets, 1.f);
                     part.mMesh = std::move(copy);
-                    Log(Debug::Verbose) << "Actor morph " << record.mId << " " << file->second.value() << " vertices "
+                    Log(Debug::Verbose) << "Actor morph " << id << " " << file.value() << " vertices "
                                         << offsets.size();
                     return;
                 }
-                Log(Debug::Warning) << "No matching mesh for " << file->second.value();
+                Log(Debug::Warning) << "No matching mesh for " << file.value();
             }
             catch (const std::exception& error)
             {
-                Log(Debug::Warning) << "Skipping " << file->second.value() << ": " << error.what();
+                Log(Debug::Warning) << "Skipping " << file.value() << ": " << error.what();
             }
         }
 
@@ -330,24 +447,59 @@ namespace MWRender
             mFree.push_back(index);
         }
 
-        void create(Actor& actor, const Outfit& outfit, const LuaV2::RecordDefinition* record)
+        void create(Actor& actor, const Outfit& outfit, std::string_view record)
         {
             actor.mRoot = allocate();
             mParent.mRoots.push_back(actor.mRoot);
             actor.mWorld.resize(mJoints.size());
             for (const auto& joint : mJoints)
                 actor.mLocal.push_back(joint.mBind);
-            for (const auto& attachment : outfit)
+            actor.mScale = outfit.mScale;
+            for (const auto& attachment : outfit.mParts)
             {
                 Path path(attachment.mModel);
+                if (!mResources.getVFS()->exists(path))
+                {
+                    Log(Debug::Warning) << "Missing actor attachment " << path.value();
+                    continue;
+                }
                 auto it = mTemplates.find(path);
                 if (it == mTemplates.end())
                     it = mTemplates.emplace(path, loadParts(mResources, path)).first;
                 auto parts = it->second;
-                if (record)
-                    shape(parts, path, *record);
+                if (!attachment.mJoint.empty())
+                    shape(parts, path, outfit, record);
+                if (const auto tex = outfit.mTextures.find(path); tex != outfit.mTextures.end())
+                {
+                    const auto& vfs = *mResources.getVFS();
+                    const auto texturePath = Misc::ResourceHelpers::correctTexturePath(tex->second, vfs);
+                    if (vfs.exists(texturePath))
+                    {
+                        const auto map = Nif::variantNormal(texturePath);
+                        for (auto& part : parts)
+                        {
+                            part.mSurface.mBase = mResources.getImageManager()->getImage(texturePath);
+                            part.mSurface.mNormal = map != texturePath && vfs.exists(map)
+                                ? mResources.getImageManager()->getImage(map)
+                                : nullptr;
+                        }
+                    }
+                }
                 for (auto& part : parts)
                 {
+                    auto& colors = *part.mSurface.mColors;
+                    if (part.mVariants && part.mSurface.mNormal)
+                        colors.mVertexMode = 2;
+                    else if (part.mUnlit && colors.mVertexMode == 2)
+                        colors.mVertexMode = 0;
+                    Nif::applyMaterialRules(colors.mDiffuse, colors.mAmbient, colors.mSpecular, part.mVariants,
+                        bool(part.mSurface.mNormal), part.mUnlit);
+                    if (const auto tint = outfit.mTints.find(path); tint != outfit.mTints.end())
+                    {
+                        colors.mVertexMode = 0;
+                        colors.mDiffuse = glm::vec4(tint->second, colors.mDiffuse.w);
+                        colors.mAmbient = glm::vec4(tint->second, colors.mAmbient.w);
+                    }
                     const auto bone = mBones.find(attachment.mJoint);
                     if (!part.mMesh->mSkin && !attachment.mJoint.empty() && bone == mBones.end())
                         continue;
@@ -426,29 +578,17 @@ namespace MWRender
             mImpl->mBones.emplace(Misc::StringUtils::lowerCase(mImpl->mJoints[i].mName), i);
         mImpl->mIdle.load(files.get(asset(field(lua, "Idle"))));
         mImpl->mWalk.load(files.get(asset(field(lua, "Walk"))));
-        lua_rawgetfield(lua, -1, "Morphs");
-        if (lua_istable(lua, -1))
-        {
-            lua_pushnil(lua);
-            while (lua_next(lua, -2))
-            {
-                mImpl->mMorphs.emplace(asset(checkString(lua, -2)), asset(checkString(lua, -1)));
-                lua_pop(lua, 1);
-            }
-        }
-        lua_pop(lua, 1);
-        lua_rawgetfield(lua, -1, "Outfits");
-        lua_pushnil(lua);
-        while (lua_next(lua, -2))
-        {
-            mImpl->mOutfits.emplace(checkString(lua, -2), mImpl->describe(lua, head));
-            lua_pop(lua, 1);
-        }
+        mImpl->mHead = head;
+        lua_rawgetfield(lua, -1, "Resolve");
+        if (!lua_isfunction(lua, -1))
+            throw std::invalid_argument("Expected an actor presentation resolver");
+        mImpl->mResolve = RegistryRef(lua, -1);
     }
 
     InteriorActors::~InteriorActors() = default;
 
-    void InteriorActors::update(const LuaV2::World& replica, std::string_view cell, std::string_view local, float dt)
+    void InteriorActors::update(
+        lua_State* lua, const LuaV2::World& replica, std::string_view cell, std::string_view local, float dt)
     {
         auto& view = *mImpl;
         std::set<std::string_view> visible;
@@ -463,9 +603,6 @@ namespace MWRender
             const auto* key = ref == state.mAttributes.end() ? nullptr : std::get_if<std::string>(&ref->second);
             if (!key && state.mKind != LuaV2::Kind::Actor)
                 continue;
-            const auto outfit = view.mOutfits.find(key ? *key : "Player");
-            if (outfit == view.mOutfits.end())
-                continue;
             visible.insert(id);
             auto [it, added] = view.mActors.try_emplace(id);
             auto& actor = it->second;
@@ -474,7 +611,11 @@ namespace MWRender
                 auto record = std::string_view(state.mRecord);
                 if (record.starts_with("record:"))
                     record.remove_prefix(7);
-                view.create(actor, outfit->second, replica.mRecords ? replica.mRecords->find(record) : nullptr);
+                const auto outfit = view.describe(lua, replica, record, key ? *key : "Player");
+                view.create(actor, outfit, record);
+                Log(Debug::Verbose) << "Actor outfit " << id << " record=" << record
+                                    << " parts=" << outfit.mParts.size() << " scale=" << actor.mScale.x << ","
+                                    << actor.mScale.z;
             }
             const auto& p = state.mPosition;
             const glm::dvec3 feet(p.mX, p.mY, p.mZ);
@@ -484,8 +625,9 @@ namespace MWRender
             else
                 actor.mWalking -= dt;
             actor.mFeet = feet;
-            view.mParent.mNodes[actor.mRoot].mLocal
-                = glm::rotate(glm::translate(glm::dmat4(1.), feet), -double(state.mRotation.mZ), glm::dvec3(0, 0, 1));
+            view.mParent.mNodes[actor.mRoot].mLocal = glm::scale(
+                glm::rotate(glm::translate(glm::dmat4(1.), feet), -double(state.mRotation.mZ), glm::dvec3(0, 0, 1)),
+                actor.mScale);
             actor.mTime += dt;
             view.pose(actor, actor.mWalking > 0 ? view.mWalk : view.mIdle);
         }
