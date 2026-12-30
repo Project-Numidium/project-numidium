@@ -67,9 +67,11 @@ Run.EngineReady:Connect(function()
             assert(math.abs(state.Yaw - 1.329) < 0.01)
             return
         end
+        -- Turn in increments smaller than a HUD pixel before approaching the gate.
+        local turning = elapsed < 1.8
         controls:RequestMovement({
-            Forward = 1, Right = 0, Run = true, Sneak = false, Jump = false,
-            Yaw = -math.pi / 2, Pitch = 0,
+            Forward = if turning then 0 else 1, Right = 0, Run = true, Sneak = false, Jump = false,
+            Yaw = if turning then state.Yaw + 0.002 else -math.pi / 2, Pitch = 0,
         })
     end)
 
@@ -241,7 +243,8 @@ def prepare(binary, data, profile, skip_menu=False, travel=False, *, renderer="v
         # Keep the real loading layer but omit the four startup movies covered by the title test.
         loading = scripts / "oblivion/startup.lua"
         check_hud = '''
-    local initialOffset
+    local initialOffset, previousOffset
+    local fractional = false
     local checked = false
     Services.RunService.PreRender:Connect(function()
         if checked or not hud.Root.Visible or not hud.Status.Root then
@@ -249,6 +252,14 @@ def prepare(binary, data, profile, skip_menu=False, travel=False, *, renderer="v
         end
 
         local status = hud.Status
+        local yaw = assert(Services.CameraService:GetSceneYaw())
+        local offset = status.Face.UVOffset.X * 2048
+        assert(math.abs(offset - (668 + yaw % (2 * math.pi) * 768 / (2 * math.pi))) < 0.001)
+        assert(status.Face.UVSize.X == 200 / 2048)
+        if previousOffset and math.abs(offset - previousOffset) > 0.01 and math.abs(offset - previousOffset) < 0.5 then
+            fractional = true
+        end
+        previousOffset = offset
         initialOffset = initialOffset or status.Offset
         if hud.Prompt.Text ~= 'Gate' then
             return
@@ -256,7 +267,7 @@ def prepare(binary, data, profile, skip_menu=False, travel=False, *, renderer="v
 
         assert(hud.Detail.Text == 'Needs a key' and hud.Lock.Visible)
         assert(hud.Action.Visible and not hud.Reticle.Visible and hud.Crime)
-        assert(status.Offset ~= initialOffset)
+        assert(fractional and status.Offset ~= initialOffset)
         for _, stat in {'Health', 'Magicka', 'Fatigue'} do
             assert(status.Bars[stat].Ratio == 1)
         end

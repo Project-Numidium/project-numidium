@@ -1,4 +1,5 @@
 local UI = Numidium.UI
+local Vector2 = Numidium.Vector2
 local Records = Numidium.Services.RecordService
 local Artwork = require('scripts.numidium-v2.oblivion.ui.components.artwork')
 local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
@@ -56,11 +57,12 @@ function StatusStrip:Layout(scale)
     self.SpellId = nil
 
     local background = Image(Theme.CompassBack, 405, 8, 200, 68)
+    -- The stock backing occupies only the top left of a padded DDS.
+    background.UVSize = Vector2.new(200 / Theme.CompassBack.Width, 68 / Theme.CompassBack.Height)
     background.Opacity = 0.27
-    local clip = UI.Frame.new()
-    Artwork.Place(clip, 410 * scale, 10 * scale, 200 * scale, 64 * scale)
-    clip.Parent = self.Root
-    self.Face = Artwork.Image(clip, Theme.CompassFace, 0, 0, 2048 * scale, 62 * scale)
+
+    self.Face = Image(Theme.CompassFace, 410, 11, 200, 62)
+    self.Face.UVSize = Vector2.new(200 / Theme.CompassFace.Width, 62 / Theme.CompassFace.Height)
     self.Offset = nil
     Image(Theme.CompassFrame, 396, 0, 256, 128)
 end
@@ -99,11 +101,12 @@ function StatusStrip:Update(actor, yaw, scale)
         self.Magic.Source = Icon(effect and effect.Icon, Theme.DefaultMagic)
     end
 
-    -- One revolution spans 768 texels. Keep the viewport on a complete repeat.
-    local offset = math.round((100 - 768 - yaw % (2 * math.pi) * 768 / (2 * math.pi)) * scale)
+    -- Scroll the sampled region, keeping the frame fixed even for subpixel turns.
+    local offset = 768 - 100 + yaw % (2 * math.pi) * 768 / (2 * math.pi)
+
     if self.Offset ~= offset then
         self.Offset = offset
-        self.Face.Position = Artwork.Layout(0, offset, 0, scale)
+        self.Face.UVOffset = Vector2.new(offset / Theme.CompassFace.Width, 0)
     end
 end
 

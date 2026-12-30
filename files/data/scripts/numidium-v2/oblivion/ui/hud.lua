@@ -190,7 +190,9 @@ function HUD:Update(dt)
     local width, height = UI.GetViewportSize()
     local scale = math.min(width / 1280, height / 960)
     local actor = Services.PlayerService.LocalPlayer.Actor
-    self.Status:Update(actor, actor.Rotation:ToEulerAngles().Z, scale)
+    local yaw = Services.CameraService:GetSceneYaw() or actor.Rotation:ToEulerAngles().Z
+
+    self.Status:Update(actor, yaw, scale)
     self.FeedbackTime = math.max(0, self.FeedbackTime - dt)
     local hit = self:Focus()
     self:ShowTarget(hit and hit.Object, scale)
