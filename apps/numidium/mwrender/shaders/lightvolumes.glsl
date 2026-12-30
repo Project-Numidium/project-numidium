@@ -194,7 +194,6 @@ float terrainHeight(ivec2 cell)
 // density field, and let the sightline depth clip it during integration.
 float groundMist(vec3 world)
 {
-    if (fx.mist.x <= 0) return 0;
     vec2 p = (world.xy-fx.groundGrid.xy)*fx.groundGrid.z;
     // Fade relative to the eye so scrolling the cache never moves the edge.
     float radius = length(world.xy-fx.inverseView[3].xy)*fx.groundGrid.z;
@@ -208,6 +207,28 @@ float groundMist(vec3 world)
     float land = fx.enabled.x > 0 ? smoothstep(-32,48,base-env.water.x) : 1;
     return fx.mist.x*land*(1-smoothstep(7,10,radius))*exp(-abs(height)/92.)
         *mistPattern((world.xy-fx.drift.xy*.18)/240.);
+}
+
+// A terrain layer can be much thinner than one local-light slice. Integrate
+// only the visible interval, so a sample behind a hillside cannot light the
+// air in front of it. Return mean density and its sunlit portion together.
+vec2 groundLayer(vec3 ray, vec3 worldRay, float begin, float end, float sliceDepth)
+{
+    float horizontal = length(worldRay.xy)*fx.groundGrid.z;
+    if (begin*horizontal >= 10.) return vec2(0);
+    // Choose the sample count from the complete slice, independent of the
+    // depth buffer. The last interval shrinks continuously at a surface.
+    float cells = sliceDepth*fx.groundGrid.z;
+    int count = int(clamp(ceil(cells*(fx.media.x+2.)),1.,12.));
+    vec2 sum = vec2(0);
+    for (int i=0; i<count; ++i)
+    {
+        float t = mix(begin,end,(i+.5)/count);
+        float density = groundMist(fx.inverseView[3].xyz+worldRay*t);
+        float lit = density > .0001 && fx.sun.w > 0 ? sunlightAt(ray*t) : 0;
+        sum += vec2(density,density*lit);
+    }
+    return sum/count;
 }
 
 vec4 scatterGrid()
@@ -224,26 +245,26 @@ vec4 scatterGrid()
     vec3 point = viewRay*(fx.media.y*.5*(start*start+finish*finish));
     vec3 world = (fx.inverseView*vec4(point,1)).xyz;
     float indoor = fx.scatter.w;
-    float ground = groundMist(world);
-    float density = indoor*.00019+ground*.00053;
-    vec3 light = scatteredLights(point,ray,segment)*(1+indoor+1.8*ground);
+    float density = indoor*.00019;
+    vec3 light = scatteredLights(point,ray,segment)*(1+indoor);
+    // Only boost local emitters, leaving authored media and clear-air beams alone.
+    if (fx.mist.x > 0 && any(greaterThan(light,vec3(0))))
+        light *= 1+1.8*groundMist(world);
     if (fx.media.z > 0)
         light += submergedLight(point,world,ray);
     else
     {
         vec3 tint = sceneColor(scene.ambient.rgb)*.45+sceneColor(scene.fog.rgb)*.21;
         light += density*tint*mix(1.,.14,fx.cycle.z);
-        if (ground > 0 && fx.sun.w > 0)
-            light += directLight()*(density*.18*fx.sun.w*sunlightAt(point)*scatterPhase(dot(ray,atmosphere.visibleSun.xyz)));
         if (fx.mist.z > 0 && atmosphere.moon.w > 0)
         {
             vec3 moon = atmosphere.moon.xyz;
             // Clear air carries only the narrow shaft.
             float alignment = dot(ray,moon);
             float beam = smoothstep(.68,.99,alignment);
-            float visibility = ground+beam > .02 ? volumeVisibility(point,moon*480.,false) : 1.;
+            float visibility = beam > .02 ? volumeVisibility(point,moon*480.,false) : 1.;
             light += vec3(.000002,.000004,.000009)*(fx.mist.z*atmosphere.moon.w*visibility
-                *scatterPhase(alignment)*(.012+.05*beam+ground*3.5));
+                *scatterPhase(alignment)*(.012+.05*beam));
         }
     }
 
@@ -288,8 +309,10 @@ vec4 integrateScatter()
     float slope = dot(ray,up);
     float pathScale = length(ray);
     vec3 direction = ray/pathScale;
+    vec3 worldRay = mat3(fx.inverseView)*ray;
 
     vec3 ambient = sceneColor(scene.ambient.rgb)*.45+sceneColor(scene.fog.rgb)*.21;
+    vec3 groundTint = ambient*mix(1.,.14,fx.cycle.z);
     ambient = mix(ambient,ambient*.14+vec3(.045,.09,.17),fx.cycle.z);
     vec3 sun = directLight()*(.18*fx.sun.w*scatterPhase(dot(direction,atmosphere.visibleSun.xyz)));
     vec3 moon = vec3(.012,.024,.054)*(fx.mist.z*atmosphere.moon.w*scatterPhase(dot(direction,atmosphere.moon.xyz)));
@@ -303,13 +326,25 @@ vec4 integrateScatter()
     for (int i=0; i<count; ++i)
     {
         float f = float(i+1)/count;
-        float next = min(end,f*f*fx.media.y);
+        float sliceEnd = f*f*fx.media.y;
+        float next = min(end,sliceEnd);
         vec2 st = (vec2(i%4,i/4)+coord)/tiles;
         float segment = (next-begin)*pathScale;
         vec4 value = textureLod(scatterMap,st,0)*(segment/1024.);
+        if (fx.mist.x > 0)
+        {
+            vec2 layer = groundLayer(ray,worldRay,begin,next,sliceEnd-begin);
+            value += vec4(groundTint*layer.x+sun*layer.y,layer.x)*(.00053*segment);
+            if (layer.x > 0 && fx.mist.z > 0 && atmosphere.moon.w > 0)
+            {
+                vec3 point = ray*(.5*(begin+next));
+                float lit = volumeVisibility(point,atmosphere.moon.xyz*480.,false);
+                value.rgb += moon*(lit*layer.x*(3.5/6000.)*segment);
+            }
+        }
         float mist = 0;
         if (fx.mist.y > 0)
-            mist = fx.mist.y*waterMist(ray,begin,next,slope,f*f*fx.media.y-begin);
+            mist = fx.mist.y*waterMist(ray,begin,next,slope,sliceEnd-begin);
         if (mist > .0001)
         {
             vec3 point = ray*(.5*(begin+next));
