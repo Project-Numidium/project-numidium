@@ -403,17 +403,22 @@ namespace ESMTerrain
         std::pair lastCell{ startCellX, startCellY };
         const LandObject* land = getLand(ESM::ExteriorCellLocation(startCellX, startCellY, worldspace), cache);
 
-        std::map<ESM::FormId, std::size_t> textureIndicesMap;
+        std::map<ESM::FormId, std::optional<std::size_t>> textureIndicesMap;
 
         auto getOrCreateBlendmap = [&](ESM::FormId texId) -> unsigned char* {
             auto found = textureIndicesMap.find(texId);
             if (found != textureIndicesMap.end())
-                return blendmaps[found->second].mPixels.data();
-            Terrain::LayerInfo info
+                return found->second ? blendmaps[*found->second].mPixels.data() : nullptr;
+            std::optional<Terrain::LayerInfo> info
                 = texId.isZeroOrUnset() ? land->getEsm4DefaultLayerInfo() : getLandTextureLayerInfo(texId);
+            if (!info)
+            {
+                textureIndicesMap.emplace(texId, std::nullopt);
+                return nullptr;
+            }
             textureIndicesMap.emplace(texId, blendmaps.size());
             blendmaps.emplace_back(static_cast<unsigned>(blendmapSize));
-            layerList.push_back(std::move(info));
+            layerList.push_back(std::move(*info));
             return blendmaps.back().mPixels.data();
         };
 
@@ -436,30 +441,34 @@ namespace ESMTerrain
                 quad = sample.mSrcCol == 0 ? 1 : 3;
             const ESM4::Land::Texture& ltex = ldata->getEsm4Texture(quad);
 
-            unsigned char* const baseBlendmap = getOrCreateBlendmap(ESM::FormId::fromUint32(ltex.base.formId));
+            unsigned char* baseBlendmap = getOrCreateBlendmap(ESM::FormId::fromUint32(ltex.base.formId));
+            if (!baseBlendmap)
+                baseBlendmap = getOrCreateBlendmap(ESM::FormId());
             int starty = (static_cast<int>(sample.mDstCol) - 1) * quadSize;
             int startx = static_cast<int>(sample.mDstRow) * quadSize;
             for (int y = std::max(0, starty + 1); y <= starty + quadSize && y < blendmapSize; ++y)
             {
                 unsigned char* const row = baseBlendmap + y * blendmapSize;
-                for (int x = startx; x < startx + quadSize && x < blendmapSize; ++x)
+                for (int x = std::max(0, startx); x < startx + quadSize && x < blendmapSize; ++x)
                     row[x] = 255;
             }
 
             for (const auto& layer : ltex.layers)
             {
                 unsigned char* const layerBlendmap = getOrCreateBlendmap(ESM::FormId::fromUint32(layer.texture.formId));
+                if (!layerBlendmap || layerBlendmap == baseBlendmap)
+                    continue;
                 for (const ESM4::Land::VTXT& v : layer.data)
                 {
                     int y = v.position / (quadSize + 1);
                     int x = v.position % (quadSize + 1);
-                    if (x == quadSize || startx + x >= blendmapSize || y == 0 || starty + y >= blendmapSize
-                        || starty + y < 0)
+                    if (!std::isfinite(v.opacity) || x == quadSize || startx + x < 0 || startx + x >= blendmapSize
+                        || y == 0 || y > quadSize || starty + y >= blendmapSize || starty + y < 0)
                     {
                         continue;
                     }
                     size_t index = static_cast<size_t>((starty + y) * blendmapSize + startx + x);
-                    auto delta = static_cast<unsigned char>(std::clamp(static_cast<int>(v.opacity * 255.f), 0, 255));
+                    auto delta = static_cast<unsigned char>(std::clamp(v.opacity, 0.f, 1.f) * 255.f);
                     baseBlendmap[index] -= std::min(baseBlendmap[index], delta);
                     layerBlendmap[index] = delta;
                 }
@@ -684,7 +693,7 @@ namespace ESMTerrain
         return info;
     }
 
-    Terrain::LayerInfo Storage::getLandTextureLayerInfo(ESM::FormId id)
+    std::optional<Terrain::LayerInfo> Storage::getLandTextureLayerInfo(ESM::FormId id)
     {
         if (const ESM4::LandTexture* ltex = getEsm4LandTexture(id))
         {
@@ -700,7 +709,7 @@ namespace ESMTerrain
         }
         else
             Log(Debug::Warning) << "LandTexture not found: " << id.toString();
-        return getLayerInfo(VFS::Path::NormalizedView());
+        return std::nullopt;
     }
 
     Terrain::LayerInfo Storage::getTextureSetLayerInfo(const ESM4::TextureSet& txst)
