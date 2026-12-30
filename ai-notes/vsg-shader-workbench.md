@@ -7,6 +7,7 @@ Open a world and press F2. The panel requests a pause in private games. In multi
 - **Default** previews the game's original lighting and effect list. **Default → Apply** restores it across restarts without erasing custom slots. Morrowind retains exposure 1.10, skylight 0.48, sun scattering 0.65, ambient occlusion 0.55, contact shadows 0.28 and shadow softness 0.70. Both games initially have an empty custom chain.
 - **Enhanced → Apply** opts into the game's new lighting. Each game defines its own frozen EnhancedLighting in its Luau startup module. Older profiles use neutral values for missing fields. Default stays selected on a fresh installation.
 - **Lighting** controls sky light, scattering, indirect light, specular response, aerial perspective and low mist. **Shadows** controls ambient occlusion, contact shadows and shadow filtering. **Color** controls exposure, filmic response, contrast, saturation, warmth and shadow detail. **Glow** controls emission and HDR bloom. **Water** changes reflections, absorption, wave strength, reflection blur and underwater haze. **Detail** controls occlusion sampling, temporal AA, edge smoothing, sharpening and the environment blend when supplied by the game. **Effects** manages NFX passes and reloads.
+- **Atmosphere** adjusts HDR sun glare, lens flare, eye adaptation and air scattering. **Clouds** controls shadows, lighting, coverage, density, base altitude and 3D quality. **Volumes** controls fog, sun shafts and fog quality. Start from Enhanced when customizing. Turning off 3D clouds restores the authored cloud textures. Set cloud shadows to zero as well to remove the procedural sky pass.
 - Choose **Custom 1**, **Custom 2** or **Custom 3** to edit a particular slot. Editing Default or Enhanced picks the first unused slot, or Custom 1 when all three are occupied. Apply replaces the selected slot. Switching slots discards unapplied edits.
 - Drag a slider, use the arrow keys on a focused slider or select Reset. Compare toggles the game default while keeping the edit in memory. Revert returns to the last applied slot. Esc, F2 and Close discard unapplied changes.
 - Under Effects use the arrows to choose a file. Enable or disable it and move it earlier or later within its stage. The frame and selected pass GPU times are completed Vulkan timestamp samples, when available. They exclude CPU compilation time. Per-pass times exclude shared preparation and final scaling work.
@@ -126,3 +127,37 @@ The original stationary capture in shaders-z1i1bs6d became identical across fram
 A separate live test moved the third-person camera sideways by two world units each frame. Comparing frames 125–129 in shaders-4hhcpj60 and shaders-55ap7kja, the same metric fell from 9.488 to 1.042 in a small reflection under the nearer arch (x 446–457, y 658–671 at 1920×1009). Camera positions matched. Waves continued to animate and capture timing varied, so this includes real motion. The water shader estimates the projected wave footprint analytically and softens unresolved slopes and highlights with reflection blur enabled.
 
 In shaders-_x0d5rqm the same Autosave ran four five-second blocks without screenshot readback. Median GPU time was 1.745 ms on Default and 1.800 ms on Enhanced. This compares presets on the corrected build, so it does not isolate the cost of the fix.
+
+## Atmosphere phases 15–19
+
+15. **Sunlight and exposure.** A one-pixel GPU pass measures log luminance at 96 positions and visibility at 24 points across the projected solar disc, using reversed depth and HDR brightness. Separate response times control light and dark adaptation. The meter samples the resolved world before NFX and bloom. Lens effects and exposure apply just before tone mapping, leaving overlays unchanged.
+16. **Air scattering.** Sky and distant surfaces use a common wavelength-dependent extinction approximation and directional scattering. Existing game fog still controls the visibility limit. The original colour path remains available with all new fields zero.
+17. **Cloud light and shadows.** The sky, reflection camera and directional lighting share an angular map of premultiplied cloud radiance and opacity. Receivers project along the sun direction to an approximate middle height in the cloud layer. This is a soft shadow approximation. With 3D clouds off and shadows enabled, a 192-pixel procedural map supplies broad shadows independently of the authored textures.
+18. **Volumetric fog and shafts.** A tiled view-space grid stores height-dependent density and sunlight through directional shadow cascades and cloud cover. The integration stops at scene depth or the water plane. Depth-weighted reconstruction runs before temporal AA. Low, Medium and High use 12, 20 and 28 quadratic depth slices with quarter, quarter and half linear integration resolution respectively. Geometry shafts depend on the enabled shadow maps and their range. Indoor point-light volumes belong to phase 25.
+19. **Volumetric clouds.** A repeating 3D lattice drives a world-space cloud bank with self-shadowing, wind, erosion and temporal filtering. Low, Medium and High render the hemisphere at 416, 640 and 864 pixels per side using 12, 18 and 24 steps. Medium and High also have a thinner high-altitude layer. The system assumes a camera below the cloud bank. Morrowind Luau supplies weather transitions, dawn mist and storm tuning. Oblivion has an independent EnhancedLighting profile. Interiors skip the exterior passes.
+
+### Verification
+
+The 1920×1009 Balmora Autosave in shaders-9slotsay used the RTX 3080 with no screenshot readback or NFX during the four five-second blocks. These measurements compare presets in one run.
+
+| Preset | Frames | Median GPU ms | p95 GPU ms | Median interval ms | p95 interval ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Default | 865 | 1.808 | 2.344 | 5.946 | 9.952 |
+| Enhanced | 853 | 1.971 | 2.383 | 5.927 | 10.093 |
+
+The paused stability run in shaders-by21fuf8 measured p99 channel range 3 in both games. The mean absolute frame-to-frame green-channel change at the distant bridge was 0.109 and at sunlit water 0.467. The cross-game F2 run in shaders-qgw7lrbb exercised custom quality levels, saved presets, NFX editing and restoration. The FPSTest and Imperial Prison captures in shaders-51f6dueb exercised switching back to Default, including animated water. A separate paused camera in shaders-ck0yroyd faced the low sun and compared each contribution individually. The dense-cloud frame was a manual coverage override. Only a subset of weather conditions was visually inspected.
+
+Both FPSTest perspective stress runs completed 60 switches without new first-person rigs. The first run (streaming-tyb6zozn) recorded a single 32.88 ms interval with 21.19 ms spent compiling two scene branches and 2.34 ms on the GPU. The repeat (streaming-oxdaw1t1) peaked at 16.55 ms with a 6.23 ms median and 10.48 ms p95. The client build, 31 preset tests, Luau type check and 13 export tests passed.
+
+### Remaining proposed phases
+
+20. Dynamic wetness and rain-dependent materials
+21. Physically based material support and parallax
+22. Foliage transmission, wind and vegetation shading
+23. Screen-space reflections and reflection probes
+24. Screen-space global illumination and indirect lighting
+25. Dynamic local shadows and volumetric local lighting
+26. Advanced weather, ashstorms, lightning and precipitation
+27. Terrain detail and environmental material blending
+28. Upscaling, adaptive quality and GPU optimization
+29. Morrowind and Oblivion artistic tuning and verification

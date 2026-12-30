@@ -24999,10 +24999,205 @@
           }
         },
         {
-          "name": "EnvironmentBlend",
+          "name": "SunGlare",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
             "line": 63
+          },
+          "description": "Sun glare, 0 to 1. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "LensFlare",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 65
+          },
+          "description": "Lens flare, 0 to 1. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "EyeAdaptation",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 67
+          },
+          "description": "Eye adaptation, 0 to 1. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "AirScattering",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 69
+          },
+          "description": "Air scattering, 0 to 1. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "VolumetricFog",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 71
+          },
+          "description": "Volumetric fog, 0 to 1. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "SunShafts",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 73
+          },
+          "description": "Sun shafts, 0 to 1. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "CloudShadows",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 75
+          },
+          "description": "Cloud shadows, 0 to 1. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "CloudLighting",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 77
+          },
+          "description": "Cloud lighting, 0 to 1. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "CloudCoverage",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 79
+          },
+          "description": "Cloud coverage, 0 to 1. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "CloudDensity",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 81
+          },
+          "description": "Cloud density, 0 to 1. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "CloudAltitude",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 83
+          },
+          "description": "Base height in world units, 2000 to 64000. Defaults to 12000.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "VolumeQuality",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 85
+          },
+          "description": "Integer resolution and sampling tier, 0 (off) to 3.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "CloudQuality",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 87
+          },
+          "description": "Integer resolution and sampling tier, 0 (off) to 3.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "EnvironmentBlend",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 89
           },
           "description": "Influence of the local environment, 0 to 1. Zero retains the base profile.",
           "type": {
@@ -25031,7 +25226,7 @@
           "name": "Exposure",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 68
+            "line": 94
           },
           "type": {
             "kind": "Optional",
@@ -25045,7 +25240,7 @@
           "name": "Saturation",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 69
+            "line": 95
           },
           "type": {
             "kind": "Optional",
@@ -25059,7 +25254,7 @@
           "name": "Temperature",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 70
+            "line": 96
           },
           "type": {
             "kind": "Optional",
@@ -25073,7 +25268,7 @@
           "name": "SkyLight",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 71
+            "line": 97
           },
           "type": {
             "kind": "Optional",
@@ -25087,7 +25282,7 @@
           "name": "SunScattering",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 72
+            "line": 98
           },
           "type": {
             "kind": "Optional",
@@ -25101,7 +25296,7 @@
           "name": "HeightFog",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 73
+            "line": 99
           },
           "type": {
             "kind": "Optional",
@@ -25115,7 +25310,7 @@
           "name": "AerialPerspective",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 74
+            "line": 100
           },
           "type": {
             "kind": "Optional",
@@ -25129,7 +25324,7 @@
           "name": "Bloom",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 75
+            "line": 101
           },
           "type": {
             "kind": "Optional",
@@ -25143,7 +25338,91 @@
           "name": "WaveStrength",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 76
+            "line": 102
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "SunGlare",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 103
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "VolumetricFog",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 104
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "SunShafts",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 105
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "CloudCoverage",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 106
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "CloudDensity",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 107
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "CloudShadows",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 108
           },
           "type": {
             "kind": "Optional",
@@ -25157,7 +25436,7 @@
           "name": "BounceLight",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 77
+            "line": 109
           },
           "type": {
             "kind": "Optional",
@@ -25173,7 +25452,7 @@
       "events": [],
       "source": {
         "file": "src/classes/services/LightingService.d.luau",
-        "line": 67
+        "line": 93
       },
       "description": "Optional multipliers from 0.25 to 4, except Temperature which is an offset from -1 to 1."
     },
@@ -25187,7 +25466,7 @@
           "name": "SetEnvironment",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 82
+            "line": 114
           },
           "description": "CLIENT. Replace local environmental modifiers. Pass nil to clear them.",
           "parameters": [
@@ -25208,7 +25487,7 @@
           "name": "GetResolvedProfile",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 84
+            "line": 116
           },
           "description": "Detached profile after environment blending, or nil in classic mode.",
           "parameters": [],
@@ -25226,7 +25505,7 @@
           "name": "GetProfile",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 86
+            "line": 118
           },
           "description": "Current world lighting, or nil in classic mode. Returns a detached copy.",
           "parameters": [],
@@ -25244,7 +25523,7 @@
           "name": "SetProfile",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 88
+            "line": 120
           },
           "description": "CLIENT. Configure world lighting. Pass nil for classic rendering. UI and previews are unaffected.",
           "parameters": [
@@ -25266,7 +25545,7 @@
       "events": [],
       "source": {
         "file": "src/classes/services/LightingService.d.luau",
-        "line": 80
+        "line": 112
       }
     },
     {

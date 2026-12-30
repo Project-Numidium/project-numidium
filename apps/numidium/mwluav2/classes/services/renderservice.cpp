@@ -66,6 +66,19 @@ namespace LuaV2
             field("Underwater", p.mUnderwater);
             field("Penumbra", p.mPenumbra);
             field("TemporalAA", p.mTemporalAA);
+            field("SunGlare", p.mSunGlare);
+            field("LensFlare", p.mLensFlare);
+            field("EyeAdaptation", p.mEyeAdaptation);
+            field("AirScattering", p.mAirScattering);
+            field("VolumetricFog", p.mVolumetricFog);
+            field("SunShafts", p.mSunShafts);
+            field("CloudShadows", p.mCloudShadows);
+            field("CloudLighting", p.mCloudLighting);
+            field("CloudCoverage", p.mCloudCoverage);
+            field("CloudDensity", p.mCloudDensity);
+            field("CloudAltitude", p.mCloudAltitude);
+            field("VolumeQuality", p.mVolumeQuality);
+            field("CloudQuality", p.mCloudQuality);
             field("EnvironmentBlend", p.mEnvironmentBlend);
             return 1;
         }
@@ -89,6 +102,12 @@ namespace LuaV2
                 const auto scale = [lua](const char* name) {
                     return static_cast<float>(lightingNumber(lua, name, true, .25, 4, 1));
                 };
+                environment.mSunGlare = scale("SunGlare");
+                environment.mVolumetricFog = scale("VolumetricFog");
+                environment.mSunShafts = scale("SunShafts");
+                environment.mCloudCoverage = scale("CloudCoverage");
+                environment.mCloudDensity = scale("CloudDensity");
+                environment.mCloudShadows = scale("CloudShadows");
                 environment.mExposure = scale("Exposure");
                 environment.mSaturation = scale("Saturation");
                 environment.mTemperature = static_cast<float>(lightingNumber(lua, "Temperature", true, -1, 1, 0));
@@ -189,6 +208,19 @@ namespace LuaV2
                 profile.mUnderwater = read("Underwater", true);
                 profile.mPenumbra = read("Penumbra", true);
                 profile.mTemporalAA = read("TemporalAA", true);
+                profile.mSunGlare = read("SunGlare", true);
+                profile.mLensFlare = read("LensFlare", true);
+                profile.mEyeAdaptation = read("EyeAdaptation", true);
+                profile.mAirScattering = read("AirScattering", true);
+                profile.mVolumetricFog = read("VolumetricFog", true);
+                profile.mSunShafts = read("SunShafts", true);
+                profile.mCloudShadows = read("CloudShadows", true);
+                profile.mCloudLighting = read("CloudLighting", true);
+                profile.mCloudCoverage = read("CloudCoverage", true);
+                profile.mCloudDensity = read("CloudDensity", true);
+                profile.mCloudAltitude = read("CloudAltitude", true, 2000, 64000, 12000);
+                profile.mVolumeQuality = integer("VolumeQuality", 0, 3, 0);
+                profile.mCloudQuality = integer("CloudQuality", 0, 3, 0);
                 profile.mEnvironmentBlend = read("EnvironmentBlend", true);
             }
             auto& target = *static_cast<Render::LightingProfile*>(lua_touserdata(lua, lua_upvalueindex(1)));

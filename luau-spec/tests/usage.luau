@@ -345,6 +345,9 @@ if profile then
     profile.Sharpness = 0.18
     profile.TemporalAA = 0.7
     profile.EnvironmentBlend = 1
+    profile.CloudQuality = 2
+    profile.VolumetricFog = 0.35
+    profile.SunGlare = 0.5
     lighting:SetEnvironment({Exposure = 0.95, Temperature = -0.1})
     print(lighting:GetResolvedProfile())
     lighting:SetEnvironment(nil)

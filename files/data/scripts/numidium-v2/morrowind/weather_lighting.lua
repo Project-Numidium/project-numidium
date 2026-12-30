@@ -5,20 +5,50 @@ local WeatherLighting = {}
 -- These are artistic modifiers on top of the region's authored sky, sun
 -- and fog colours. The game clock and weather blend are replicated already.
 local profiles = {
-    Clear = {},
-    Cloudy = {SkyLight = 1.06, Temperature = -0.04, SunScattering = 0.84},
-    Foggy = {Saturation = 0.84, HeightFog = 1.75, AerialPerspective = 1.25, SunScattering = 0.5},
-    Overcast = {Saturation = 0.92, SkyLight = 1.14, SunScattering = 0.65, Temperature = -0.06},
-    Rain = {Saturation = 0.9, WaveStrength = 1.16, HeightFog = 1.26, Temperature = -0.09, Bloom = 1.12},
-    Thunderstorm = {Exposure = 0.95, WaveStrength = 1.32, SkyLight = 0.8, HeightFog = 1.3, Temperature = -0.12},
-    Ashstorm = {Saturation = 0.86, Temperature = 0.16, AerialPerspective = 0.55, HeightFog = 1.4, SkyLight = 0.75},
-    Blight = {Saturation = 0.94, Temperature = 0.11, AerialPerspective = 0.45, HeightFog = 1.5, SkyLight = 0.65},
-    Snow = {Exposure = 0.94, Temperature = -0.12, AerialPerspective = 1.2, Bloom = 0.77},
-    Blizzard = {Exposure = 0.9, Temperature = -0.16, HeightFog = 1.66, WaveStrength = 1.25, Bloom = 0.62},
+    Clear = {
+        CloudCoverage = 0.65, CloudDensity = 0.72, VolumetricFog = 0.9, SunShafts = 1, SunGlare = 0.7,
+    },
+    Cloudy = {
+        SkyLight = 1.06, Temperature = -0.04, SunScattering = 0.84,
+        CloudCoverage = 1.32, CloudDensity = 1, VolumetricFog = 1.1, SunShafts = 1.28, SunGlare = 1,
+    },
+    Foggy = {
+        Saturation = 0.84, HeightFog = 1.75, AerialPerspective = 1.25, SunScattering = 0.5,
+        CloudCoverage = 1.7, CloudDensity = 1.1, VolumetricFog = 2.1, SunShafts = 0.65, SunGlare = 0.47,
+    },
+    Overcast = {
+        Saturation = 0.92, SkyLight = 1.14, SunScattering = 0.65, Temperature = -0.06,
+        CloudCoverage = 1.95, CloudDensity = 1.35, VolumetricFog = 1.2, SunShafts = 0.6, SunGlare = 0.52,
+    },
+    Rain = {
+        Saturation = 0.9, WaveStrength = 1.16, HeightFog = 1.26, Temperature = -0.09, Bloom = 1.12,
+        CloudCoverage = 1.85, CloudDensity = 1.4, VolumetricFog = 1.36, SunShafts = 0.75, SunGlare = 0.58,
+    },
+    Thunderstorm = {
+        Exposure = 0.95, WaveStrength = 1.32, SkyLight = 0.8, HeightFog = 1.3, Temperature = -0.12,
+        CloudCoverage = 2.12, CloudDensity = 1.7, VolumetricFog = 1.6, SunShafts = 0.6, SunGlare = 0.48,
+    },
+    Ashstorm = {
+        Saturation = 0.86, Temperature = 0.16, AerialPerspective = 0.55, HeightFog = 1.4, SkyLight = 0.75,
+        CloudCoverage = 0.5, CloudDensity = 0.6, VolumetricFog = 2, SunShafts = 0.41, SunGlare = 0.38,
+    },
+    Blight = {
+        Saturation = 0.94, Temperature = 0.11, AerialPerspective = 0.45, HeightFog = 1.5, SkyLight = 0.65,
+        CloudCoverage = 0.62, CloudDensity = 0.75, VolumetricFog = 2.2, SunShafts = 0.44, SunGlare = 0.41,
+    },
+    Snow = {
+        Exposure = 0.94, Temperature = -0.12, AerialPerspective = 1.2, Bloom = 0.77,
+        CloudCoverage = 1.7, CloudDensity = 1.16, VolumetricFog = 1.5, SunShafts = 0.7, SunGlare = 0.68,
+    },
+    Blizzard = {
+        Exposure = 0.9, Temperature = -0.16, HeightFog = 1.66, WaveStrength = 1.25, Bloom = 0.62,
+        CloudCoverage = 2, CloudDensity = 1.45, VolumetricFog = 2.4, SunShafts = 0.4, SunGlare = 0.33,
+    },
 }
 local indoor = {BounceLight = 1.12, Temperature = 0.04, Exposure = 1.05, Bloom = 0.85}
 local night = {Exposure = 1.08, Temperature = -0.08, SkyLight = 0.86, Bloom = 1.15}
-local keys = {'Exposure', 'Saturation', 'Temperature', 'SkyLight', 'SunScattering', 'AerialPerspective', 'HeightFog', 'WaveStrength', 'Bloom'}
+local keys = {'Exposure', 'Saturation', 'Temperature', 'SkyLight', 'SunScattering', 'AerialPerspective', 'HeightFog',
+    'WaveStrength', 'Bloom', 'CloudCoverage', 'CloudDensity', 'VolumetricFog', 'SunShafts', 'SunGlare'}
 
 function WeatherLighting.Sample(state, progress, hour, result)
     if not state then
@@ -30,6 +60,8 @@ function WeatherLighting.Sample(state, progress, hour, result)
     local darkness = math.clamp((math.abs(hour - 12) - 5) / 2.5, 0, 1)
     darkness = darkness * darkness * (3 - 2 * darkness)
 
+    local dawn = math.clamp(1 - math.abs(hour - 6) / 2, 0, 1)
+
     for _, key in keys do
         local neutral = if key == 'Temperature' then 0 else 1
         local a = current[key] or neutral
@@ -39,6 +71,10 @@ function WeatherLighting.Sample(state, progress, hour, result)
         if night[key] then
             local offset = darkness * (night[key] - neutral)
             value = if key == 'Temperature' then value + offset else value * (1 + offset)
+        end
+
+        if key == 'VolumetricFog' then
+            value *= 1 + 0.45 * dawn
         end
 
         result[key] = value

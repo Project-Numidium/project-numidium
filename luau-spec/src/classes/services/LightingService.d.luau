@@ -59,6 +59,32 @@ export type LightingProfile = {
     Penumbra: number?,
     --- Accumulated temporal AA, 0 to 1. Zero follows video settings.
     TemporalAA: number?,
+    --- Sun glare, 0 to 1. Defaults to 0.
+    SunGlare: number?,
+    --- Lens flare, 0 to 1. Defaults to 0.
+    LensFlare: number?,
+    --- Eye adaptation, 0 to 1. Defaults to 0.
+    EyeAdaptation: number?,
+    --- Air scattering, 0 to 1. Defaults to 0.
+    AirScattering: number?,
+    --- Volumetric fog, 0 to 1. Defaults to 0.
+    VolumetricFog: number?,
+    --- Sun shafts, 0 to 1. Defaults to 0.
+    SunShafts: number?,
+    --- Cloud shadows, 0 to 1. Defaults to 0.
+    CloudShadows: number?,
+    --- Cloud lighting, 0 to 1. Defaults to 0.
+    CloudLighting: number?,
+    --- Cloud coverage, 0 to 1. Defaults to 0.
+    CloudCoverage: number?,
+    --- Cloud density, 0 to 1. Defaults to 0.
+    CloudDensity: number?,
+    --- Base height in world units, 2000 to 64000. Defaults to 12000.
+    CloudAltitude: number?,
+    --- Integer resolution and sampling tier, 0 (off) to 3.
+    VolumeQuality: number?,
+    --- Integer resolution and sampling tier, 0 (off) to 3.
+    CloudQuality: number?,
     --- Influence of the local environment, 0 to 1. Zero retains the base profile.
     EnvironmentBlend: number?,
 }
@@ -74,6 +100,12 @@ export type LightingEnvironment = {
     AerialPerspective: number?,
     Bloom: number?,
     WaveStrength: number?,
+    SunGlare: number?,
+    VolumetricFog: number?,
+    SunShafts: number?,
+    CloudCoverage: number?,
+    CloudDensity: number?,
+    CloudShadows: number?,
     BounceLight: number?,
 }
 

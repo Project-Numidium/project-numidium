@@ -6,6 +6,19 @@ local Profiles = {}
 Profiles.__index = Profiles
 
 local fields = {
+    {Id = 'SunGlare', Label = 'Sun glare', Section = 'Atmosphere'},
+    {Id = 'LensFlare', Label = 'Lens flare', Section = 'Atmosphere'},
+    {Id = 'EyeAdaptation', Label = 'Eye adaptation', Section = 'Atmosphere'},
+    {Id = 'AirScattering', Label = 'Air scattering', Section = 'Atmosphere'},
+    {Id = 'VolumetricFog', Label = 'Volumetric fog', Section = 'Volumes'},
+    {Id = 'SunShafts', Label = 'Sun shafts', Section = 'Volumes'},
+    {Id = 'CloudShadows', Label = 'Cloud shadows', Section = 'Clouds'},
+    {Id = 'CloudLighting', Label = 'Cloud lighting', Section = 'Clouds'},
+    {Id = 'CloudCoverage', Label = 'Cloud coverage', Section = 'Clouds'},
+    {Id = 'CloudDensity', Label = 'Cloud density', Section = 'Clouds'},
+    {Id = 'CloudAltitude', Label = 'Cloud base height', Section = 'Clouds', Minimum = 2000, Maximum = 64000, Step = 500, Default = 12000},
+    {Id = 'VolumeQuality', Label = 'Fog quality', Section = 'Volumes', Maximum = 3, Step = 1},
+    {Id = 'CloudQuality', Label = '3D cloud quality', Section = 'Clouds', Maximum = 3, Step = 1},
     {Id = 'Exposure', Label = 'Exposure', Section = 'Color', Minimum = 0.01, Maximum = 16, Step = 0.01},
     {Id = 'SkyLight', Label = 'Sky light'},
     {Id = 'SunScattering', Label = 'Sun scattering'},

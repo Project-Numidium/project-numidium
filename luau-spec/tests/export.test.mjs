@@ -19,7 +19,9 @@ test('world lighting exposes a complete client profile', () => {
     for (const field of ['Exposure', 'AmbientOcclusion', 'ContactShadows', 'ShadowSoftness', 'SunScattering', 'SkyLight',
         'Filmic', 'Contrast', 'Saturation', 'Temperature', 'ShadowLift', 'BounceLight', 'SpecularResponse', 'AerialPerspective', 'HeightFog', 'EmissiveBoost', 'Bloom', 'BloomThreshold', 'BloomRadius',
         'OcclusionRadius', 'OcclusionSlices', 'ContactLength', 'ReflectionDetail', 'WaterAbsorption', 'WaveStrength', 'ReflectionBlur', 'EdgeSmoothing', 'Sharpness',
-        'Underwater', 'TemporalAA', 'Penumbra', 'EnvironmentBlend'])
+        'Underwater', 'TemporalAA', 'Penumbra', 'EnvironmentBlend',
+        'SunGlare', 'LensFlare', 'EyeAdaptation', 'AirScattering', 'VolumetricFog', 'SunShafts', 'CloudShadows',
+        'CloudLighting', 'CloudCoverage', 'CloudDensity', 'CloudAltitude', 'VolumeQuality', 'CloudQuality'])
         assert.ok(member('LightingProfile', 'properties', field));
 });
 

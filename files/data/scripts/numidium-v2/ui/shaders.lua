@@ -10,7 +10,7 @@ local Profiles = require('scripts.numidium-v2.ui.shader_profiles')
 local Shaders = {}
 Shaders.__index = Shaders
 
-local width, height = 484, 570
+local width, height = 484, 610
 local reflectionLevels = {[-1] = 'Auto', [0] = 'Sky', 'Land', 'World', 'FX', 'All'}
 local slots = {'Default', 'Custom 1', 'Custom 2', 'Custom 3', 'Enhanced'}
 
@@ -133,7 +133,9 @@ function Shaders:Field(parent, y, field, values)
         handle.Position = LayoutVector.new(t, -self:Pixels(3), 0, self:Pixels(6))
         if field.Id == 'ReflectionDetail' and field.Section == 'Water' then
             number.Text = reflectionLevels[value]
-        elseif field.Integral then
+        elseif field.Id == 'CloudQuality' or field.Id == 'VolumeQuality' then
+            number.Text = ({'Off', 'Low', 'Med', 'High'})[value + 1]
+        elseif field.Integral or field.Id == 'CloudAltitude' then
             number.Text = tostring(value)
         else
             number.Text = string.format(if field.Step < 0.00999 then '%.3f' else '%.2f', value)
@@ -275,7 +277,7 @@ function Shaders:Draw(message)
 
     self.PassTime = nil
     self.ReloadButton.Root.Visible = self.Section == 'Effects'
-    self.Body = self:Place(UI.Frame.new(), self.Root, 18, 154, 448, 295)
+    self.Body = self:Place(UI.Frame.new(), self.Root, 18, 194, 448, 295)
     for name, button in self.Tabs do
         button.SetSelected(self.Section == name)
     end
@@ -342,33 +344,41 @@ function Shaders:Mount()
     local tabs = {
         {'Lighting', 72}, {'Shadows', 74}, {'Color', 50}, {'Glow', 48},
         {'Water', 55}, {'Detail', 58}, {'Effects', 67},
+        {'Atmosphere', 155}, {'Clouds', 139}, {'Volumes', 146},
     }
 
+    local y = 108
+
     for _, tab in tabs do
+        if x + tab[2] > width - 18 then
+            x = 18
+            y += 40
+        end
+
         local name = tab[1]
-        self.Tabs[name] = self:Button(self.Root, x, 108, tab[2], name, function()
+        self.Tabs[name] = self:Button(self.Root, x, y, tab[2], name, function()
             self.Section = name
             self:Draw()
         end)
         x += tab[2] + 4
     end
 
-    self:Box(self.Root, 18, 451, 448, 1, self.Style.Line)
-    self.Message = self:Label(self.Root, 18, 457, 448, 27, '', 16)
-    self.Compare = self:Button(self.Root, 18, 489, 109, 'Compare', function()
+    self:Box(self.Root, 18, 491, 448, 1, self.Style.Line)
+    self.Message = self:Label(self.Root, 18, 497, 448, 27, '', 16)
+    self.Compare = self:Button(self.Root, 18, 529, 109, 'Compare', function()
         self.Profiles:Preview(not self.Profiles.Comparing)
         self:Status()
     end)
-    self:Button(self.Root, 131, 489, 109, 'Revert', function()
+    self:Button(self.Root, 131, 529, 109, 'Revert', function()
         self.Profiles:Select(self.Profiles.Applied)
         self:Draw()
     end)
-    self:Button(self.Root, 244, 489, 109, 'Apply', function()
+    self:Button(self.Root, 244, 529, 109, 'Apply', function()
         local ok = self.Profiles:Apply()
         self:Status(if ok then 'Saved ' .. slots[self.Profiles.Index + 1] .. ' for ' .. self.Style.Title else 'Could not save preset.')
     end)
-    self:Button(self.Root, 357, 489, 109, 'Close', function() self:Close() end)
-    self:Label(self.Root, 18, 526, 448, 29, 'Apply saves changes.  F2 or Esc discards edits.', 16)
+    self:Button(self.Root, 357, 529, 109, 'Close', function() self:Close() end)
+    self:Label(self.Root, 18, 566, 448, 29, 'Apply saves changes.  F2 or Esc discards edits.', 16)
     self:Draw()
     self.Capture = Services.UIService:CaptureInput(self.Root, {
         InitialFocus = self.Tabs[self.Section].Root,

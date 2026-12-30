@@ -73,6 +73,19 @@ Startup.LightingProfile = table.freeze({
 local enhanced = table.clone(Startup.LightingProfile)
 
 for key, value in {
+    SunGlare = 0.48,
+    LensFlare = 0.12,
+    EyeAdaptation = 0.32,
+    AirScattering = 0.5,
+    VolumetricFog = 0.21,
+    SunShafts = 0.62,
+    CloudShadows = 0.38,
+    CloudLighting = 0.86,
+    CloudCoverage = 0.42,
+    CloudDensity = 0.56,
+    CloudAltitude = 13500,
+    VolumeQuality = 2,
+    CloudQuality = 1,
     OcclusionRadius = 32,
     OcclusionSlices = 3,
     ContactLength = 19,

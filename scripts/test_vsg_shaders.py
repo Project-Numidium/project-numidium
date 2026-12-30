@@ -52,6 +52,8 @@ Services.RunService.PreRender:Connect(function(dt)
             assert(p:Apply() and #p.Edit.Chain == 0 and p.Slots[2])
             assert(math.abs(lighting:GetProfile().Exposure - original) < 0.001)
             assert(lighting:GetProfile().Filmic == 0 and lighting:GetProfile().Bloom == 0)
+            assert(lighting:GetProfile().CloudQuality == 0 and lighting:GetProfile().VolumeQuality == 0)
+            assert(lighting:GetProfile().SunGlare == 0 and lighting:GetProfile().EyeAdaptation == 0)
             panel:Close()
             print('NFX_RESTORED')
             Services.MenuService.Quit()
@@ -60,6 +62,8 @@ Services.RunService.PreRender:Connect(function(dt)
             assert(p.Applied == 2 and #p.Edit.Chain == 2 and p.Edit.Lighting.Exposure == 2)
             assert(p.Edit.Chain[1].Values.warmth == 0.5)
             assert(p.Edit.Lighting.ReflectionDetail == 2 and p.Edit.Lighting.TemporalAA > 0)
+            assert(p.Edit.Lighting.CloudQuality == 3 and p.Edit.Lighting.VolumeQuality == 1)
+            assert(p.Edit.Lighting.CloudAltitude == 18500 and p.Edit.Lighting.SunShafts == 0.75)
             assert(math.abs(p.Edit.Lighting.Bloom - Game.EnhancedLighting.Bloom) < 0.001)
             panel.Slots[5]:FireActivated()
             assert(p:Apply() and p.Applied == 4)
@@ -72,7 +76,9 @@ Services.RunService.PreRender:Connect(function(dt)
         assert(math.abs(lighting:GetProfile().Exposure - original) < 0.001)
         assert(lighting:GetProfile().Contrast == 1 and lighting:GetProfile().Saturation == 1)
         for field, bad in {Filmic = 2, Temperature = -2, Contrast = 0, Bloom = 0/0, EmissiveBoost = 5,
-            ReflectionDetail = 1.5, OcclusionSlices = 7, TemporalAA = 2, Sharpness = -1, WaterAbsorption = 1.1} do
+            ReflectionDetail = 1.5, OcclusionSlices = 7, TemporalAA = 2, Sharpness = -1, WaterAbsorption = 1.1,
+            CloudQuality = 1.5, VolumeQuality = 4, CloudAltitude = 0, SunGlare = -1, EyeAdaptation = 1.5,
+            CloudCoverage = 1.1, SunShafts = 2, VolumetricFog = 0/0, LensFlare = -1} do
             local invalid = table.clone(Game.EnhancedLighting)
             invalid[field] = bad
             assert(not pcall(function() lighting:SetProfile(invalid) end))
@@ -90,6 +96,9 @@ Services.RunService.PreRender:Connect(function(dt)
             local state = {Current = {RecordId = 'Clear'}, Next = {RecordId = 'Foggy'}}
             local fog = weather.Sample(state, 0.5, 12, {})
             assert(math.abs(fog.HeightFog - 1.375) < 0.001)
+            assert(math.abs(fog.CloudCoverage - 1.175) < 0.001)
+            assert(math.abs(fog.VolumetricFog - 1.5) < 0.001)
+            assert(weather.Sample(state, 0.5, 6, {}).VolumetricFog > fog.VolumetricFog)
             assert(weather.Sample(state, 0, 0, {}).Temperature < 0)
             assert(weather.Sample(nil, 0, 12, {}).BounceLight > 1)
             for _, id in {'Rain', 'Cloudy', 'Ashstorm', 'Overcast', 'Blight', 'Thunderstorm', 'Snow', 'Blizzard'} do
@@ -99,6 +108,8 @@ Services.RunService.PreRender:Connect(function(dt)
             lighting:SetEnvironment(fog)
             assert(math.abs(lighting:GetResolvedProfile().HeightFog - base.HeightFog * 1.375) < 0.001)
             assert(lighting:GetProfile().HeightFog == base.HeightFog)
+            assert(math.abs(lighting:GetResolvedProfile().CloudCoverage - base.CloudCoverage * 1.175) < 0.001)
+            assert(not pcall(function() lighting:SetEnvironment({CloudDensity = 5}) end))
             p:Preview(true)
             assert(lighting:GetResolvedProfile().HeightFog == 0)
             p:Preview(false)
@@ -107,10 +118,16 @@ Services.RunService.PreRender:Connect(function(dt)
             assert(lighting:GetResolvedProfile().EnvironmentBlend == 0)
         end
         panel.Tabs.Color:FireActivated()
+    elseif frame == 44 then
+        panel.Tabs.Atmosphere:FireActivated()
+    elseif frame == 47 then
+        panel.Tabs.Volumes:FireActivated()
     elseif frame == 50 then
         panel.Tabs.Shadows:FireActivated()
     elseif frame == 63 then
         panel.Tabs.Water:FireActivated()
+    elseif frame == 70 then
+        panel.Tabs.Clouds:FireActivated()
     elseif frame == 90 then
         panel.Tabs.Detail:FireActivated()
     elseif frame == 92 then
@@ -127,6 +144,10 @@ Services.RunService.PreRender:Connect(function(dt)
         assert(p.Edit.Chain[1].Id == balance)
         p.Edit.Chain[1].Values.warmth = 0.5
         p.Edit.Lighting.Exposure = 2
+        p.Edit.Lighting.VolumeQuality = 1
+        p.Edit.Lighting.CloudQuality = 3
+        p.Edit.Lighting.CloudAltitude = 18500
+        p.Edit.Lighting.SunShafts = 0.75
         p:Change()
         assert(p:Apply())
         panel.Tabs.Effects:FireActivated()
@@ -359,6 +380,16 @@ def run(args, folder, oblivion):
         text = log.read_text(encoding="utf8", errors="replace")
         if " E] " in text or "NFX_CAPTURED" not in text or "bloom=1" not in text:
             raise SystemExit(f"Capture failed. See {log}")
+        if "meter=1" not in text:
+            raise SystemExit(f"Enhanced exposure pass missing. See {log}")
+        graphs = re.findall(r"VSG effects: .*?cloudSize=(\d+) volumeQuality=(\d+) meter=(\d+)", text)
+        if not args.stability and (not graphs or graphs[-1] != ("0", "0", "0")):
+            raise SystemExit(f"Default did not release atmospheric passes. See {log}")
+        if oblivion and any(size != "0" or quality != "0" for size, quality, _ in graphs):
+            raise SystemExit(f"Outdoor atmospheric passes in the prison. See {log}")
+        if "VSG atmosphere: clouds=textures" in text and not any(
+                int(size) and int(quality) and int(meter) for size, quality, meter in graphs):
+            raise SystemExit(f"Enhanced sky or lighting volume missing. See {log}")
         if args.stability:
             setup, captured, _ = text.partition(f"VSG captured UI frame {STABILITY_FRAMES.start}")
             if not captured or "NFX_PAUSED" not in setup or "accumulate=1" not in setup:
