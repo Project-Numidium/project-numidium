@@ -24,6 +24,15 @@ namespace Render
         double mRadius = -1;
     };
 
+    // Optional fibre shading for an attachment. Auxiliary maps replace glow and ORM.
+    struct StrandMaterial
+    {
+        TexturePtr mLookup, mDetail;
+        float mTransmission = 0, mHighlight = 0, mWrap = 0, mLayerStrength = 0;
+    };
+
+    TexturePtr packStrandDetail(const Texture* height, const Texture* layer);
+
     // A node supplies only the attributes it overrides. Descendants inherit the rest.
     struct Surface
     {
@@ -43,6 +52,7 @@ namespace Render
         unsigned mFacing = 0;
         TexturePtr mEnvironment;
         glm::vec3 mEnvironmentTint{ 1.f };
+        std::shared_ptr<const StrandMaterial> mStrands;
         TexturePtr mBase, mNormal, mGlow;
 
         void inherit(const Surface& child);
@@ -65,6 +75,9 @@ namespace Render
         std::vector<std::vector<glm::vec3>> mMorphs;
         Bounds mBounds;
     };
+
+    // Rotate authored normals with the local bend of a morphed triangle mesh.
+    void adjustMorphNormals(Mesh& mesh, std::span<const glm::vec3> original);
 
     // Own the borrowed asset streams, selecting the diffuse UV set for the actor pipeline.
     std::shared_ptr<Mesh> makeActorMesh(const MeshView& view, std::optional<unsigned> uvSet);

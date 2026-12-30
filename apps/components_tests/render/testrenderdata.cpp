@@ -996,6 +996,39 @@ namespace
         check(Nif::describeMesh(lines).mPrimitives.at(0).mTopology == Render::Topology::Lines, "Line topology");
     }
 
+    void checkStrands()
+    {
+        Render::Mesh mesh;
+        mesh.mPositions = { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 2, 2, 0 } };
+        mesh.mIndices = { 0, 1, 2, 3, 3, 3 };
+        const glm::vec3 smooth(.6f, 0, .8f);
+        mesh.mNormals.assign(4, smooth);
+        const auto original = mesh.mPositions;
+        mesh.mPositions[2] = { 0, 0, 1 };
+        Render::adjustMorphNormals(mesh, original);
+        check(glm::length(mesh.mNormals[0] - glm::vec3(.6f, -.8f, 0)) < 1e-5f && mesh.mNormals[3] == smooth,
+            "Bent hair lost authored smoothing or changed a degenerate normal");
+
+        Render::Texture height, layer;
+        height.mWidth = layer.mWidth = 2;
+        height.mHeight = layer.mHeight = 1;
+        height.mPixels = { 64, 0, 0, 255, 128, 0, 0, 255 };
+        layer.mPixels = { 0, 20, 0, 120, 0, 30, 0, 240 };
+        const auto detail = Render::packStrandDetail(&height, &layer);
+        check(detail->mMipOffsets == std::vector<unsigned>{ 8 } && detail->mPixels[8] == 96
+                && detail->mPixels[9] == 25 && detail->mPixels[11] == 180 && layer.mPixels[0] == 0,
+            "Strand maps lost coverage or modified the shared image");
+        check(!Render::packStrandDetail(nullptr, nullptr)
+                && Render::packStrandDetail(nullptr, &layer)->mPixels[0] == 128
+                && Render::packStrandDetail(&height, nullptr)->mPixels[3] == 0,
+            "Missing strand companions must have neutral defaults");
+
+        Render::Surface ordinary, hair, resolved;
+        hair.mStrands = std::make_shared<Render::StrandMaterial>();
+        resolved.inherit(hair);
+        check(!ordinary.mStrands && resolved.mStrands == hair.mStrands, "Strand shading must be opt-in");
+    }
+
     void checkSurface()
     {
         Nif::NiMaterialProperty property;
@@ -1429,6 +1462,7 @@ int main(int argc, char** argv)
         checkFrameHistory();
         checkMesh();
         checkSurface();
+        checkStrands();
         checkSceneFactory();
         checkRotation();
         checkDebugGeometry();

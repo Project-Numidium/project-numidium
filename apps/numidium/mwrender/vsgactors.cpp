@@ -188,7 +188,19 @@ namespace MWRender
                     values[4].w = static_cast<float>(m->mVertexMode);
             }
             values[6].z = static_cast<float>(surface.mFacing);
-            if (surface.mEnvironment)
+            // Strand materials use the specular vector for the response and
+            // the two auxiliary samplers for the lookup and packed detail.
+            if (const auto& strands = surface.mStrands)
+            {
+                values[3] = vsg::vec4(
+                    strands->mTransmission, strands->mHighlight, strands->mWrap, strands->mLayerStrength);
+                flags += 128.f;
+                if (strands->mLookup)
+                    flags += 256.f;
+                if (strands->mDetail)
+                    flags += 512.f;
+            }
+            else if (surface.mEnvironment)
                 values[3] = color(glm::vec4(surface.mEnvironmentTint, -1.f));
             if (surface.mTest)
             {
@@ -339,8 +351,10 @@ namespace MWRender
         vsg::ref_ptr<vsg::StateCommand> binding(Part& part, const Render::Surface& surface,
             vsg::ref_ptr<vsg::vec4Array> material, const std::vector<vsg::vec2>& weights)
         {
+            const auto& strands = surface.mStrands;
+            const auto& auxiliary = surface.mEnvironment ? surface.mEnvironment : surface.mGlow;
             Images textures{ image(surface.mBase), image(surface.mNormal),
-                image(surface.mEnvironment ? surface.mEnvironment : surface.mGlow, true), image(part.mPacked) };
+                image(strands ? strands->mLookup : auxiliary, true), image(strands ? strands->mDetail : part.mPacked) };
             // Transforms and vertex streams stay per draw. A palette (including grass and
             // billboard instances) or a mutable uniform makes the descriptor set private.
             vsg::ref_ptr<vsg::BindDescriptorSet>* cached = nullptr;
@@ -423,7 +437,7 @@ namespace MWRender
             const bool grass = !geom.mOrigins.empty()
                 && std::ranges::any_of(path, [](const auto* node) { return node->mMask == Mask_Groundcover; });
             auto surface = Render::resolveSurface(path);
-            if (mAssets && surface.mBase && !surface.mBaseFrames)
+            if (mAssets && surface.mBase && !surface.mBaseFrames && !surface.mStrands)
             {
                 const auto& name = surface.mBase->mName;
                 part.mPacked = mAssets->materialMap(name);
@@ -524,9 +538,33 @@ namespace MWRender
             const bool stars = path.front()->mId == mStarField;
             if (stars)
                 surface.mBlend = surface.mAdditive = true;
+            // A whole head of overlapping cards is sorted as one draw. Write the
+            // opaque centres first so strands on the far side cannot cover them.
+            // Only static strand materials participate. Keep the normal draw for
+            // shadow coverage and the translucent fringe.
+            part.mRoot = vsg::MatrixTransform::create();
+            const bool splitStrands = surface.mStrands && surface.mBlend.value_or(false)
+                && !surface.mAdditive.value_or(false)
+                && !surface.mBaseFrames && !surface.mEnvironmentFrames && !surface.mUV
+                && !(surface.mColors && surface.mColors->mDynamic);
+            if (splitStrands)
+            {
+                part.mSurfaceFlags += 1024.f;
+                auto solid = surface;
+                solid.mBlend = false;
+                auto core = vsg::vec4Array::create(7U, vsg::vec4{});
+                updateMaterial(*core, solid, !geom.mColors.empty(), -1.f, part.mSurfaceFlags);
+                auto opaque = vsg::StateGroup::create();
+                opaque->add(mPipelines[0]);
+                opaque->add(binding(part, solid, core, weights));
+                opaque->addChild(draw);
+                auto passes = vsg::Switch::create();
+                passes->addChild(colorViews, opaque);
+                part.mRoot->addChild(passes);
+            }
             updateMaterial(*material, surface, !geom.mColors.empty(), stars ? mStarOpacity : -1.f, part.mSurfaceFlags);
             const bool blend = surface.mBlend.value_or(false);
-            if (!mPaging && surface.animated())
+            if (!mPaging && !splitStrands && surface.animated())
             {
                 part.mAnimatedMaterial = material;
                 material->properties.dataVariance = vsg::DYNAMIC_DATA;
@@ -535,7 +573,6 @@ namespace MWRender
             state->add(mPipelines[blend && surface.mAdditive.value_or(false) ? 2 : blend]);
             state->add(binding(part, surface, material, weights));
             state->addChild(draw);
-            part.mRoot = vsg::MatrixTransform::create();
             const auto& c = geom.mBounds.mCenter;
             const vsg::dsphere sphere(c.x, c.y, c.z, geom.mBounds.mRadius);
             if (mPaging && geom.mBounds.mRadius >= 0)

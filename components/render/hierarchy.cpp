@@ -46,6 +46,90 @@ namespace Render
         return mesh;
     }
 
+    TexturePtr packStrandDetail(const Texture* height, const Texture* layer)
+    {
+        if (!height && !layer)
+            return {};
+        const auto& source = layer ? *layer : *height;
+        const unsigned width = source.mWidth, heightPixels = source.mHeight;
+        if (width > 4096 || heightPixels > 4096 || !width || !heightPixels)
+            return {};
+        auto result = std::make_shared<Texture>();
+        result->mName = source.mName;
+        result->mWidth = width;
+        result->mHeight = heightPixels;
+        result->mBottomLeft = source.mBottomLeft;
+        auto& pixels = result->mPixels;
+        if (layer)
+            pixels = unpackRgba(*layer);
+        else
+            pixels.resize(size_t(width) * heightPixels * 4);
+        // R is height. G and A are layer luminance and coverage. The diffuse
+        // texture remains the single source of silhouette alpha for every pass.
+        if (height && (height->mWidth != width || height->mHeight != heightPixels
+                          || height->mBottomLeft != source.mBottomLeft))
+            height = nullptr;
+        const auto relief = height ? unpackRgba(*height) : std::vector<std::uint8_t>{};
+        for (size_t i = 0; i < pixels.size(); i += 4)
+            pixels[i] = height ? relief[i] : 128;
+
+        // Build mip levels once when the material enters the scene cache.
+        size_t start = 0;
+        for (unsigned w = width, h = heightPixels; w > 1 || h > 1; w = std::max(w / 2, 1u), h = std::max(h / 2, 1u))
+        {
+            const auto next = pixels.size();
+            result->mMipOffsets.push_back(static_cast<unsigned>(next));
+            for (unsigned y = 0; y < std::max(h / 2, 1u); ++y)
+                for (unsigned x = 0; x < std::max(w / 2, 1u); ++x)
+                    for (unsigned channel = 0; channel < 4; ++channel)
+                    {
+                        const auto i = start + (y * w + x) * 8 + channel;
+                        const auto dx = w > 1 ? 4u : 0u, dy = h > 1 ? 4 * w : 0;
+                        pixels.push_back(static_cast<std::uint8_t>(
+                            (pixels[i] + pixels[i + dx] + pixels[i + dy] + pixels[i + dx + dy] + 2) / 4));
+                    }
+            start = next;
+        }
+        return result;
+    }
+
+    void adjustMorphNormals(Mesh& mesh, std::span<const glm::vec3> original)
+    {
+        const size_t count = mesh.mPositions.size();
+        if (original.size() != count || mesh.mNormals.size() != count)
+            return;
+        // Keep split seams and artist-authored smoothing. Rebuilding normals from the
+        // final geometry alone loses both on thin, curved sheets.
+        std::vector<glm::vec3> before(count, glm::vec3(0)), after(count, glm::vec3(0));
+        for (size_t i = 2; i < mesh.mIndices.size(); i += 3)
+        {
+            const auto a = mesh.mIndices[i - 2], b = mesh.mIndices[i - 1], c = mesh.mIndices[i];
+            if (std::max({ a, b, c }) >= count)
+                continue;
+            const auto face = [&](const auto& p) { return glm::cross(p[b] - p[a], p[c] - p[a]); };
+            const auto from = face(original), to = face(mesh.mPositions);
+            for (auto index : { a, b, c })
+            {
+                before[index] += from;
+                after[index] += to;
+            }
+        }
+        for (size_t i = 0; i < count; ++i)
+        {
+            const float a = glm::length(before[i]), b = glm::length(after[i]);
+            if (!(a > 1e-8f && b > 1e-8f))
+                continue;
+            const auto from = before[i] / a, to = after[i] / b;
+            const float cosine = glm::dot(from, to);
+            if (cosine < -.9999f)
+                continue;
+            const auto axis = glm::cross(from, to);
+            auto& n = mesh.mNormals[i];
+            const auto delta = glm::cross(axis, n);
+            n += delta + glm::cross(axis, delta) / (1.f + cosine);
+        }
+    }
+
     void Surface::inherit(const Surface& child)
     {
         if (child.mColors)
@@ -73,6 +157,8 @@ namespace Render
             mBase = child.mBase;
             mBaseFrames = child.mBaseFrames;
         }
+        if (child.mStrands)
+            mStrands = child.mStrands;
         if (child.mNormal)
             mNormal = child.mNormal;
         if (child.mGlow)

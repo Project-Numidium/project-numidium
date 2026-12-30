@@ -101,6 +101,7 @@ Run.PreRender:Connect(function(dt)
         assert(axes and string.byte(axes, 40) == 90 and string.byte(axes, 53) == 82)
         assert(actor:GetAttribute('Age') == 32 and actor:GetAttribute('Shade') == 1)
         assert(actor:GetAttribute('HairId') ~= '' and actor:GetAttribute('EyesId') ~= '')
+        assert(actor:GetAttribute('HairColor') == 0xc9a775 and actor:GetAttribute('Length') == 7)
         print('OPENING_RESTORED')
         step = 7
     elseif step == 0 and stage == 5 then
@@ -147,7 +148,16 @@ Run.PreRender:Connect(function(dt)
         creation.Footer:FireActivated()
         creation.Rows[3].Button:FireActivated()
         creation.Rows[1].Selector:Step(1)
+        creation.Rows[2].Selector:Step(1)
+        creation.Rows[3].Slider:SetValue(0)
+        assert(creation.Values.Color == 3 and creation.Values.Length == 0)
+        step = 2.5
+    elseif step == 2.5 then
+        creation.Rows[2].Selector:Step(1)
         creation.Rows[3].Slider:SetValue(7)
+        assert(creation.Values.Color == 4 and creation.Values.Length == 7)
+        step = 2.75
+    elseif step == 2.75 then
         creation.Footer:FireActivated()
         creation.Rows[2].Button:FireActivated()
         print('SHEET', 'Face')
@@ -266,6 +276,8 @@ def run(binary, data, renderer="vulkan"):
         if name == "client" and len(re.findall(r"Actor outfit actor:\d+ ", text)) < 20:
             raise SystemExit(f"Missing character previews. See {log}")
         if renderer == "vulkan":
+            if name == "client":
+                markers += ("Strand material textures/characters/hair/grey.dds lookup=1 height=1 layer=1",)
             markers += ("VSG client scene: live interior", "VSG placement 130113 bound 2 shapes to 2 rigid poses",
                         "VSG actor parts:")
             if "VSG legacy depth" in text or not re.search(r"VSG actor parts: [1-9]\d* skins, [1-9]\d* rigid", text):

@@ -35,10 +35,17 @@ namespace MWRender
     {
         using namespace LuaUtil::Binding;
         using Path = VFS::Path::Normalized;
+        struct StrandRule
+        {
+            std::string mLookup, mHeightSuffix, mLayerSuffix;
+            Render::StrandMaterial mMaterial;
+        };
+
         struct Outfit
         {
             std::vector<Render::Attachment> mParts;
             std::map<Path, Path> mTextures, mReplacements;
+            std::map<Path, StrandRule> mStrands;
             std::map<Path, glm::vec3> mTints, mSpecularTints;
             std::vector<float> mSymmetric, mAsymmetric, mTextureWeights;
             std::string mAgeSuffix, mMorphName;
@@ -321,6 +328,7 @@ namespace MWRender
         std::map<std::string, size_t, std::less<>> mBones;
         std::map<Path, std::vector<Part>> mTemplates;
         std::optional<Nif::FaceControls> mControls;
+        std::map<std::pair<Path, Path>, Render::TexturePtr> mStrandDetails;
         std::map<Path, Nif::TextureBasis> mBases;
         RegistryRef mResolve;
         std::string mHead;
@@ -382,6 +390,31 @@ namespace MWRender
                 lua_pop(lua, 1);
                 return value;
             };
+            lua_rawgetfield(lua, -1, "Strands");
+            if (lua_istable(lua, -1))
+            {
+                lua_pushnil(lua);
+                while (lua_next(lua, -2))
+                {
+                    luaL_checktype(lua, -1, LUA_TTABLE);
+                    auto& rule = result.mStrands[asset(checkString(lua, -2))];
+                    rule.mLookup = string("Lookup");
+                    rule.mHeightSuffix = string("HeightSuffix");
+                    rule.mLayerSuffix = string("LayerSuffix");
+                    const auto strength = [&](const char* field) {
+                        const float value = number(field).value_or(0.f);
+                        if (!(value >= 0 && value <= 1))
+                            throw std::invalid_argument("Strand response must be between zero and one");
+                        return value;
+                    };
+                    rule.mMaterial.mTransmission = strength("Transmission");
+                    rule.mMaterial.mHighlight = strength("Highlight");
+                    rule.mMaterial.mWrap = strength("Wrap");
+                    rule.mMaterial.mLayerStrength = strength("LayerStrength");
+                    lua_pop(lua, 1);
+                }
+            }
+            lua_pop(lua, 1);
             result.mAgeSuffix = string("AgeSuffix");
             result.mMorphName = string("MorphName");
             if (!result.mMorphName.empty())
@@ -516,6 +549,8 @@ namespace MWRender
                         if (Nif::applyTriMorph(*metadata, outfit.mMorphName, outfit.mMorphAmount, copy->mPositions))
                             Log(Debug::Verbose) << "Actor detail " << outfit.mMorphName << " " << outfit.mMorphAmount;
                     }
+                    if (outfit.mStrands.contains(path))
+                        Render::adjustMorphNormals(*copy, positions);
                     part.mMesh = std::move(copy);
                     Log(Debug::Verbose) << "Actor morph " << id << " " << file.value() << " vertices "
                                         << offsets.size();
@@ -569,6 +604,47 @@ namespace MWRender
             {
                 Log(Debug::Warning) << "Ignoring " << sidecar.value() << ": " << error.what();
             }
+        }
+
+        void applyStrands(Render::Surface& surface, const StrandRule& rule)
+        {
+            if (!surface.mBase)
+                return;
+            auto material = std::make_shared<Render::StrandMaterial>(rule.mMaterial);
+            const auto& vfs = *mResources.getVFS();
+            const Path base(surface.mBase->mName);
+            const auto companion = [&](const std::string& suffix) {
+                if (suffix.empty())
+                    return Path{};
+                Path result(base.parent());
+                result /= std::string(base.stem()) + suffix;
+                result.append(base.extension());
+                return result;
+            };
+            const auto load = [&](const Path& name) -> Render::TexturePtr {
+                if (name.value().empty() || !vfs.exists(name))
+                    return {};
+                return mResources.getImageManager()->getImage(name);
+            };
+            try
+            {
+                material->mLookup = load(Path(rule.mLookup));
+                const auto height = companion(rule.mHeightSuffix), layer = companion(rule.mLayerSuffix);
+                auto [it, inserted] = mStrandDetails.try_emplace({ height, layer });
+                if (inserted)
+                {
+                    const auto relief = load(height), detail = load(layer);
+                    it->second = Render::packStrandDetail(relief.get(), detail.get());
+                    Log(Debug::Verbose) << "Strand material " << base.value() << " lookup=" << bool(material->mLookup)
+                                        << " height=" << bool(relief) << " layer=" << bool(detail);
+                }
+                material->mDetail = it->second;
+            }
+            catch (const std::exception& error)
+            {
+                Log(Debug::Warning) << "Ignoring optional strand maps for " << base.value() << ": " << error.what();
+            }
+            surface.mStrands = std::move(material);
         }
 
         size_t allocate()
@@ -656,6 +732,8 @@ namespace MWRender
                     }
                     if (const auto tint = outfit.mSpecularTints.find(path); tint != outfit.mSpecularTints.end())
                         colors.mSpecular *= glm::vec4(tint->second, 1.f);
+                    if (const auto rule = outfit.mStrands.find(path); rule != outfit.mStrands.end())
+                        applyStrands(part.mSurface, rule->second);
                     const auto bone = mBones.find(attachment.mJoint);
                     if (!part.mMesh->mSkin && !attachment.mJoint.empty() && bone == mBones.end())
                         continue;

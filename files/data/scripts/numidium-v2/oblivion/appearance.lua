@@ -6,8 +6,9 @@ local raceIds = {
     Redguard = 0xd43, ['Wood Elf'] = 0x223c8,
 }
 Appearance.Races = {'Argonian', 'Breton', 'Dark Elf', 'High Elf', 'Imperial', 'Khajiit', 'Nord', 'Orc', 'Redguard', 'Wood Elf'}
+-- Brown matches the stock player record HCLR. Keep the saved palette indices stable.
 Appearance.Colors = {
-    {'Black', 0x2d2624}, {'Brown', 0x654436}, {'Auburn', 0x90432b}, {'Blond', 0xc9a775},
+    {'Black', 0x2d2624}, {'Brown', 0x4b3219}, {'Auburn', 0x90432b}, {'Blond', 0xc9a775},
     {'Silver', 0xafa9a4}, {'White', 0xe6dfd3},
 }
 Appearance.Fields = {'Hair', 'Eyes', 'Color', 'Length', 'Age', 'Shade', 'Flush', 'Chin', 'Nose', 'EyesHeight'}

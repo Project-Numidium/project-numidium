@@ -1,6 +1,16 @@
 -- The server supplies the placed actor. Appearance is derived from immutable content.
 local bodySlots = {4, 8, 16, 32, 32768}
 local defaults = {'upperbody', 'lowerbody', 'hand', 'foot'}
+local hairMaterial = table.freeze({
+    Lookup = 'textures/effects/aniso.dds',
+    HeightSuffix = '_hh',
+    LayerSuffix = '_hl',
+    Transmission = 0.21,
+    Highlight = 0.55,
+    Wrap = 0.38,
+    LayerStrength = 0.85,
+})
+
 local prisoner = {
     Body = {
         'clothes/lowerclass/01/m/shirt.nif',
@@ -97,7 +107,7 @@ local function Resolve(id, reference, getRecord, attributes)
         Head = {},
         Replacements = {},
         Textures = {},
-        SpecularTints = {},
+        Strands = {},
         Tints = {},
         Scale = {width, width, height},
         Symmetric = AddWeights(symmetric, npc.SymmetricShapeWeights),
@@ -168,8 +178,7 @@ local function Resolve(id, reference, getRecord, attributes)
         if hair and hair.Model ~= '' then
             AddPart(outfit, outfit.Head, hair.Model, hair.Texture)
             outfit.Tints[hair.Model] = (profile and profile.HairColor) or npc.HairColor
-            -- Keep a broad highlight without turning dark hair white under close lights.
-            outfit.SpecularTints[hair.Model] = 0x524a42
+            outfit.Strands[hair.Model] = hairMaterial
             outfit.MorphModel = hair.Model
             outfit.MorphName = 'HairMorph'
             outfit.MorphAmount = if profile then (profile.Length or 5) / 10 else math.clamp(npc.HairLength, 0, 1)

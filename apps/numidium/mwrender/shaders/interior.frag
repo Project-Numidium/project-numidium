@@ -64,6 +64,29 @@ vec2 parallaxUV(vec3 v, vec2 du, vec2 dv, float strength)
 #endif
 
 #if !defined(DEPTH_ONLY) && !defined(LOCAL_MAP)
+// The strand direction follows increasing V. Combining the view and light
+// inclinations gives a broad highlight across the fibres, even at grazing angles.
+// specular = transmission, highlight strength, diffuse wrap, layer strength.
+vec2 strandResponse(vec3 n, vec3 strand, vec3 l, vec3 view, int flags)
+{
+    float facing = dot(n,l);
+    float wrap = material.specular.z;
+    float diffuse = max(0,(facing+wrap)/(1+wrap)) + material.specular.x*max(-facing,0);
+    float tl = dot(strand,l), tv = dot(strand,view);
+    // A bundle still intercepts light at grazing incidence to the mesh.
+    float crossSection = sqrt(max(0,1-tl*tl));
+    diffuse = mix(diffuse,crossSection,wrap);
+    float sheen;
+    if ((flags & 256) != 0)
+        sheen = textureLod(glowMap,clamp(.5+.5*vec2(tl,tv),.002,.998),0).a;
+    else
+    {
+        float sinProduct = crossSection*sqrt(max(0,1-tv*tv));
+        sheen = pow(max(0,sinProduct-tl*tv),12);
+    }
+    return vec2(diffuse,sheen*material.specular.y*diffuse);
+}
+
 // Only authored specular materials get a lobe. Limit its energy at grazing
 // incidence and broaden high exponents as normal-map detail becomes subpixel.
 float highlight(vec3 n, vec3 l, vec3 view, float exponent)
@@ -161,16 +184,27 @@ void main()
     int flags = int(material.flags.w);
     bool mapped = (flags & 32) != 0;
     bool foliage = (flags & 64) != 0;
+    bool strands = (flags & 128) != 0;
+    vec3 strand = vec3(0);
+    vec4 detail = vec4(.5,0,0,0);
+    if ((flags & 512) != 0)
+        detail = textureGrad(packedMap,texCoord,du,dv);
     float relief = mapped && material.flags.x == 0 && (flags & 12) == 0
         ? atmosphere.surface.w * (1-smoothstep(350,1450,length(eyePosition))) : 0;
     vec2 uv = texCoord;
     vec4 bump = texture(normalMap, uv);
-    if (material.flags.z > 0.5 || relief > 0)
+    if (strands || material.flags.z > 0.5 || relief > 0)
     {
         // Recover the tangent frame from the selected UV stream, including mirrored islands.
         vec3 x = cross(dy, n), y = cross(n, dx);
         vec3 t = x * du.x + y * dv.x;
         vec3 b = x * du.y + y * dv.y;
+        if (strands)
+        {
+            // Use the actual longitudinal UV derivative, including mirrored islands.
+            vec3 along = (dy*du.x-dx*dv.x)*sign(du.x*dv.y-du.y*dv.x);
+            strand = along - n*dot(along,n);
+        }
         float scale = max(dot(t,t), dot(b,b));
         if (scale > 1e-15)
         {
@@ -189,6 +223,16 @@ void main()
             }
         }
     }
+    if (strands)
+    {
+        if (dot(strand,strand) < 1e-14)
+            strand = cross(n,abs(n.x) < .95 ? vec3(1,0,0) : vec3(0,1,0));
+        // Keep two-sided cards lit from the visible side. Vary the highlight
+        // along the fibres without disturbing the silhouette or alpha test.
+        if (dot(n,eyePosition) > 0) n = -n;
+        strand = normalize(strand);
+        strand = mat3(atmosphere.toMain)*normalize(strand+n*((detail.r-.5)*.6-dot(n,strand)));
+    }
     float gloss = material.specular.a;
     if (hdr() && gloss > 0 && material.flags.z > .5)
     {
@@ -201,12 +245,15 @@ void main()
     int vertexMode = flags & 3;
     float alpha = base.a * material.diffuse.a * (vertexMode == 2 ? tint.a : 1.0);
     if (!acceptAlpha(int(material.flags.x), alpha, material.flags.y)) discard;
+    // The two colour passes partition the same tested silhouette. The opaque
+    // draw owns the centres and the sorted draw retains fractional coverage.
+    if ((flags & 1024) != 0 && ((flags & 4) != 0) == (alpha >= .9)) discard;
     vec3 view = mat3(atmosphere.toMain)*normalize(-eyePosition);
     float cosine = max(dot(n,scene.directionCount.xyz),0);
     vec3 plane = mat3(atmosphere.toMain)*cross(dx,dy);
     plane = hdr() ? plane*inversesqrt(max(dot(plane,plane),1e-20)) : vec3(0);
-    vec2 wet = (flags & 12) == 0 ? rainFilm(position,geometric) : vec2(0);
-    float response = (flags & 8) == 0 ? atmosphere.surface.z : 0;
+    vec2 wet = !strands && (flags & 12) == 0 ? rainFilm(position,geometric) : vec2(0);
+    float response = !strands && (flags & 8) == 0 ? atmosphere.surface.z : 0;
     vec3 orm = vec3(1,gloss > 0 ? clamp(pow(2/(gloss+2),.25),.15,.9) : .78,0);
     if (mapped && response > 0) orm = textureGrad(packedMap,uv,du,dv).rgb;
     float roughness = mix(orm.y,min(orm.y,.35),wet.x)*(1-.58*wet.y);
@@ -214,7 +261,7 @@ void main()
     float physical = max(wet.x,response);
     float wrap = foliage ? atmosphere.leaves.y : 0;
     float trans = foliage ? atmosphere.leaves.x : 0;
-    vec3 sunlight = directLight() * (cosine+wrap+trans > 0 ? visibility(position,geometric,plane) : 0);
+    vec3 sunlight = directLight() * (strands || cosine+wrap+trans > 0 ? visibility(position,geometric,plane) : 0);
     float incidence = dot(n,scene.directionCount.xyz);
     vec3 lighting = sunlight * max(0,(incidence+.35*wrap)/(1+.35*wrap));
     if (trans > 0)
@@ -224,7 +271,13 @@ void main()
     }
     vec3 brdf = physical > 0 ? sunlight*microfacet(n,scene.directionCount.xyz,view,f0,roughness) : vec3(0);
     vec3 spec = vec3(0);
-    if (material.specular.a > 0 && cosine > 0)
+    if (strands)
+    {
+        vec2 weights = strandResponse(n,strand,scene.directionCount.xyz,view,flags);
+        lighting = sunlight*weights.x;
+        spec = sunlight*weights.y;
+    }
+    else if (material.specular.a > 0 && cosine > 0)
         spec = sunlight*highlight(n,scene.directionCount.xyz,view,gloss);
     int remaining = int(scene.sun.w);
     LightList candidates = lightsAt(position);
@@ -242,12 +295,33 @@ void main()
             if (attenuation <= 0) continue;
         }
         vec3 power = lightPower(scene.lights[2*i+1].rgb) * attenuation;
-        lighting += power * (max(dot(n,l),0.0) + trans*.32*max(-dot(n,l),0.0));
-        if (physical > 0)
-            brdf += max(power,vec3(0))*microfacet(n,l,view,f0,roughness);
-        if (material.specular.a > 0.0 && dot(n,l) > 0.0)
-            spec += max(power,vec3(0)) * highlight(n,l,view,gloss);
+        if (strands)
+        {
+            vec2 weights = strandResponse(n,strand,l,view,flags);
+            lighting += power*weights.x;
+            spec += max(power,vec3(0))*weights.y;
+        }
+        else
+        {
+            lighting += power * (max(dot(n,l),0.0) + trans*.32*max(-dot(n,l),0.0));
+            if (physical > 0)
+                brdf += max(power,vec3(0))*microfacet(n,l,view,f0,roughness);
+            if (material.specular.a > 0.0 && dot(n,l) > 0.0)
+                spec += max(power,vec3(0)) * highlight(n,l,view,gloss);
+        }
         if (--remaining == 0) break;
+    }
+    if (strands)
+    {
+        vec3 fibre = mix(base.rgb,vec3(detail.g),detail.a*material.specular.w);
+        vec3 ambient = ambientLight(scene.ambient.rgb,n);
+        vec3 albedo = sceneColor(fibre*material.diffuse.rgb);
+        float mask = material.flags.z > .5 ? bump.a : .5;
+        // The outer fibre reflects some of the room light without the pigment tint.
+        vec3 reflection = spec + ambient*material.specular.y;
+        vec3 rgb = albedo*clampLighting(ambient+lighting) + reflection*mask*sceneColor(fibre);
+        outColor = vec4(fogged(rgb,eyePosition,false),(flags & 4) != 0 ? alpha : 1);
+        return;
     }
     vec3 surface = ambientLight(material.ambient.rgb * scene.ambient.rgb,n) + sceneColor(material.diffuse.rgb) * lighting;
     vec3 emission = material.emissive.rgb * material.emissive.a;
