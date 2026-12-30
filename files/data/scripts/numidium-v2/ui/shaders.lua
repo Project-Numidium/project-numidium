@@ -11,11 +11,12 @@ local Shaders = {}
 Shaders.__index = Shaders
 
 local width, height = 484, 570
+local reflectionLevels = {[-1] = 'Auto', [0] = 'Sky', 'Land', 'World', 'FX', 'All'}
 local slots = {'Default', 'Custom 1', 'Custom 2', 'Custom 3', 'Enhanced'}
 
 function Shaders.new(game)
     local self = setmetatable({}, Shaders)
-    self.Profiles = Profiles.new(game.LightingProfile, game.DefaultEffects, game.EnhancedLighting)
+    self.Profiles = Profiles.new(game)
     self.Game = game
     self.Section = 'Lighting'
     self.Effect = 1
@@ -130,7 +131,13 @@ function Shaders:Field(parent, y, field, values)
         local t = if logarithmic then math.log(value / field.Minimum) / math.log(field.Maximum / field.Minimum) else (value - field.Minimum) / range
         fill.Size = LayoutVector.new(t, 0, 0, self:Pixels(6))
         handle.Position = LayoutVector.new(t, -self:Pixels(3), 0, self:Pixels(6))
-        number.Text = string.format(if field.Step < 0.00999 then '%.3f' else '%.2f', value)
+        if field.Id == 'ReflectionDetail' and field.Section == 'Water' then
+            number.Text = reflectionLevels[value]
+        elseif field.Integral then
+            number.Text = tostring(value)
+        else
+            number.Text = string.format(if field.Step < 0.00999 then '%.3f' else '%.2f', value)
+        end
     end
 
     local function Set(value)
@@ -267,6 +274,7 @@ function Shaders:Draw(message)
     end
 
     self.PassTime = nil
+    self.ReloadButton.Root.Visible = self.Section == 'Effects'
     self.Body = self:Place(UI.Frame.new(), self.Root, 18, 154, 448, 295)
     for name, button in self.Tabs do
         button.SetSelected(self.Section == name)
@@ -315,7 +323,10 @@ function Shaders:Mount()
 
     self:Label(self.Root, 18, 8, 255, 32, 'Graphics & shaders', 23)
     self.Stats = self:Label(self.Root, 274, 10, 192, 30, '', 16, Alignment.End)
-    self:Label(self.Root, 18, 39, 448, 20, self.Style.Title .. '   /   Local presets', 15).TextColor = self.Style.Accent
+    self:Label(self.Root, 18, 39, 335, 20, self.Style.Title .. '   /   Local presets', 15).TextColor = self.Style.Accent
+
+    self.ReloadButton = self:Button(self.Root, 372, 32, 94, 'Reload', function() self:Reload(true) end)
+
     self.Slots = {}
 
     for column, i in {1, 5, 2, 3, 4} do
@@ -328,7 +339,12 @@ function Shaders:Mount()
     self.Tabs = {}
     local x = 18
 
-    for _, tab in {{'Lighting', 78}, {'Color', 57}, {'Atmosphere', 101}, {'Glow', 54}, {'Effects', 69}} do
+    local tabs = {
+        {'Lighting', 72}, {'Shadows', 74}, {'Color', 50}, {'Glow', 48},
+        {'Water', 55}, {'Detail', 58}, {'Effects', 67},
+    }
+
+    for _, tab in tabs do
         local name = tab[1]
         self.Tabs[name] = self:Button(self.Root, x, 108, tab[2], name, function()
             self.Section = name
@@ -337,7 +353,6 @@ function Shaders:Mount()
         x += tab[2] + 4
     end
 
-    self:Button(self.Root, x, 108, 69, 'Reload', function() self:Reload(true) end)
     self:Box(self.Root, 18, 451, 448, 1, self.Style.Line)
     self.Message = self:Label(self.Root, 18, 457, 448, 27, '', 16)
     self.Compare = self:Button(self.Root, 18, 489, 109, 'Compare', function()

@@ -6,25 +6,38 @@ local Profiles = {}
 Profiles.__index = Profiles
 
 local fields = {
-    {Id = 'Exposure', Label = 'Exposure', Minimum = 0.01, Maximum = 16, Step = 0.01},
+    {Id = 'Exposure', Label = 'Exposure', Section = 'Color', Minimum = 0.01, Maximum = 16, Step = 0.01},
     {Id = 'SkyLight', Label = 'Sky light'},
     {Id = 'SunScattering', Label = 'Sun scattering'},
-    {Id = 'AmbientOcclusion', Label = 'Ambient occlusion'},
-    {Id = 'ContactShadows', Label = 'Contact shadows'},
-    {Id = 'ShadowSoftness', Label = 'Shadow softness'},
+    {Id = 'AmbientOcclusion', Label = 'Ambient occlusion', Section = 'Shadows'},
+    {Id = 'ContactShadows', Label = 'Contact shadows', Section = 'Shadows'},
+    {Id = 'ShadowSoftness', Label = 'Shadow softness', Section = 'Shadows'},
     {Id = 'Filmic', Label = 'Filmic curve', Section = 'Color'},
     {Id = 'Contrast', Label = 'Contrast', Section = 'Color', Minimum = 0.5, Maximum = 1.5, Default = 1},
     {Id = 'Saturation', Label = 'Saturation', Section = 'Color', Maximum = 2, Default = 1},
     {Id = 'Temperature', Label = 'Warmth', Section = 'Color', Minimum = -1},
     {Id = 'ShadowLift', Label = 'Shadow detail', Section = 'Color'},
-    {Id = 'BounceLight', Label = 'Indirect light', Section = 'Atmosphere'},
-    {Id = 'SpecularResponse', Label = 'Specular response', Section = 'Atmosphere'},
-    {Id = 'AerialPerspective', Label = 'Aerial perspective', Section = 'Atmosphere'},
-    {Id = 'HeightFog', Label = 'Low mist', Section = 'Atmosphere'},
+    {Id = 'BounceLight', Label = 'Indirect light'},
+    {Id = 'SpecularResponse', Label = 'Specular response'},
+    {Id = 'AerialPerspective', Label = 'Aerial perspective'},
+    {Id = 'HeightFog', Label = 'Low mist'},
     {Id = 'EmissiveBoost', Label = 'Emission boost', Section = 'Glow', Maximum = 4},
     {Id = 'Bloom', Label = 'Bloom intensity', Section = 'Glow'},
     {Id = 'BloomThreshold', Label = 'Threshold', Section = 'Glow', Maximum = 4, Default = 1},
     {Id = 'BloomRadius', Label = 'Radius', Section = 'Glow', Default = 0.5},
+    {Id = 'OcclusionRadius', Label = 'AO radius', Section = 'Shadows', Maximum = 64, Step = 1},
+    {Id = 'OcclusionSlices', Label = 'AO directions', Section = 'Detail', Minimum = 2, Maximum = 6, Default = 3, Step = 1},
+    {Id = 'ContactLength', Label = 'Contact reach', Section = 'Shadows', Maximum = 48, Step = 1},
+    {Id = 'ReflectionDetail', Label = 'Reflections', Section = 'Water', Minimum = -1, Maximum = 4, Default = -1, Step = 1},
+    {Id = 'WaterAbsorption', Label = 'Absorption', Section = 'Water'},
+    {Id = 'WaveStrength', Label = 'Wave strength', Section = 'Water', Maximum = 2, Default = 1},
+    {Id = 'ReflectionBlur', Label = 'Reflection blur', Section = 'Water'},
+    {Id = 'Underwater', Label = 'Underwater haze', Section = 'Water'},
+    {Id = 'Penumbra', Label = 'Penumbra', Section = 'Shadows'},
+    {Id = 'TemporalAA', Label = 'Temporal AA', Section = 'Detail'},
+    {Id = 'EnvironmentBlend', Label = 'Environment', Section = 'Detail'},
+    {Id = 'EdgeSmoothing', Label = 'Edge smoothing', Section = 'Detail'},
+    {Id = 'Sharpness', Label = 'Sharpness', Section = 'Detail'},
 }
 
 local function Copy(profile)
@@ -39,26 +52,36 @@ end
 
 local function Bounded(value, field)
     local n = tonumber(value)
-    return if n and n == n then math.clamp(n, field.Minimum, field.Maximum) else field.Default
+    if not n or n ~= n then
+        return field.Default
+    end
+
+    n = math.clamp(n, field.Minimum, field.Maximum)
+    return if field.Integral then math.round(n) else n
 end
 
-function Profiles.new(defaults, effects, enhanced)
+function Profiles.new(game)
     local self = setmetatable({}, Profiles)
-    self.Default = {Lighting = defaults, Chain = effects or {}}
-    self.Enhanced = {Lighting = enhanced or defaults, Chain = effects or {}}
+    local defaults = game.LightingProfile
+    local chain = game.DefaultEffects or {}
+    self.Default = {Lighting = defaults, Chain = chain}
+    self.Enhanced = {Lighting = game.EnhancedLighting or defaults, Chain = chain}
     self.Fields = {}
     self.Slots = {}
     self.Applied = 0
     self.Effects = {}
     self.ById = {}
 
-    for i, definition in fields do
+    for _, definition in fields do
         local field = table.clone(definition)
         field.Minimum = field.Minimum or 0
         field.Maximum = field.Maximum or 1
         field.Step = field.Step or 0.01
+        field.Integral = field.Step == 1
         field.Default = defaults[field.Id] or field.Default or 0
-        self.Fields[i] = field
+        if field.Id ~= 'EnvironmentBlend' or (game.EnhancedLighting and game.EnhancedLighting.EnvironmentBlend) then
+            table.insert(self.Fields, field)
+        end
     end
 
     return self

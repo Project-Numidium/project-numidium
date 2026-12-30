@@ -134,6 +134,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/level_rules.lua
     scripts/numidium-v2/morrowind/barter_stock.lua
     scripts/numidium-v2/morrowind/weather_controller.lua
+    scripts/numidium-v2/morrowind/weather_lighting.lua
     scripts/numidium-v2/morrowind/map_controller.lua
     scripts/numidium-v2/morrowind/item_sounds.lua
     scripts/numidium-v2/morrowind/item_properties.lua

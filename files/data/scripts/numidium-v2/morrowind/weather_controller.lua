@@ -1,3 +1,4 @@
+local WeatherLighting = require('scripts.numidium-v2.morrowind.weather_lighting')
 local Services = Numidium.Services
 local WeatherService = Services.WeatherService
 local Vector3 = Numidium.Vector3
@@ -74,6 +75,7 @@ function WeatherController:Present(progress, delta)
     local intensity = if useNext then (progress - threshold) / (1 - threshold) else 1 - progress / threshold
     local clouds = if target then math.min(1, progress / target.CloudBlendLimit) else 0
 
+    WeatherLighting.Apply(state, progress)
     RenderService:PresentWeather({
         Current = current.RecordId,
         Next = if target then target.RecordId else nil,
@@ -92,6 +94,7 @@ function WeatherController:OnWeatherChanged(state)
     table.clear(self.Brightness)
 
     if not state then
+        WeatherLighting.Apply(nil, 0)
         -- Ordinary interiors have no regional sky. Keep a neutral profile for indoor lighting.
         RenderService:PresentWeather({
             Current = 'Clear',
@@ -106,6 +109,7 @@ function WeatherController:OnWeatherChanged(state)
         return
     end
 
+    self.LightingElapsed = 0
     self.Seconds = Services.TimeService:GetTime().SimulationSeconds
     self:Present(state.TransitionProgress, 0)
 end
@@ -124,6 +128,13 @@ function WeatherController:Update(delta)
     if not state.Next then
         if state.Current.FromRedMountain or state.Current.ThunderFrequency > 0 then
             self:Present(0, delta)
+        else
+            self.LightingElapsed += delta
+
+            if self.LightingElapsed >= 0.25 then
+                self.LightingElapsed = 0
+                WeatherLighting.Apply(state, 0)
+            end
         end
 
         return

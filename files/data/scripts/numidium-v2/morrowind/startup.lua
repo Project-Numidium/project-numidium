@@ -73,6 +73,19 @@ Startup.LightingProfile = table.freeze({
 local enhanced = table.clone(Startup.LightingProfile)
 
 for key, value in {
+    OcclusionRadius = 32,
+    OcclusionSlices = 3,
+    ContactLength = 19,
+    Penumbra = 0.76,
+    TemporalAA = 0.82,
+    EdgeSmoothing = 0.22,
+    Sharpness = 0.26,
+    ReflectionDetail = 2,
+    WaveStrength = 0.78,
+    WaterAbsorption = 0.52,
+    ReflectionBlur = 0.28,
+    Underwater = 0.65,
+    EnvironmentBlend = 1,
     Exposure = 1.52,
     Filmic = 1,
     Contrast = 1.05,
