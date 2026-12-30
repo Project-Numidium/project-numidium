@@ -14,7 +14,7 @@ import tempfile
 import time
 import uuid
 
-from test_oblivion_scene import prepare as prepare_prison
+from test_oblivion_scene import finish_creation, prepare as prepare_prison
 from test_vsg_interiors import read_frame
 from test_vsg_streaming import CLIENT, prepare_snapshot
 
@@ -53,11 +53,12 @@ Services.RunService.PreRender:Connect(function(dt)
             p:Select(0)
             assert(p:Apply() and #p.Edit.Chain == 0 and p.Slots[2])
             assert(math.abs(lighting:GetProfile().Exposure - original) < 0.001)
-            assert(lighting:GetProfile().Filmic == 0 and lighting:GetProfile().Bloom == 0)
-            assert(lighting:GetProfile().TraceQuality == 0 and lighting:GetProfile().WindResponse == 0)
-            assert(lighting:GetProfile().Spotlights == 0 and lighting:GetProfile().SpotShadowCount == 0)
-            assert(lighting:GetProfile().CloudQuality == 0 and lighting:GetProfile().VolumeQuality == 0)
-            assert(lighting:GetProfile().SunGlare == 0 and lighting:GetProfile().EyeAdaptation == 0)
+            local restored = lighting:GetProfile()
+            for _, key in {'Filmic', 'Bloom', 'TraceQuality', 'WindResponse', 'Spotlights', 'SpotShadowCount',
+                'CloudQuality', 'VolumeQuality', 'SunGlare', 'EyeAdaptation', 'LightRadiusScale',
+                'QuadraticAttenuation', 'FlickerMovement'} do
+                assert(math.abs(restored[key] - (Game.LightingProfile[key] or 0)) < 0.001, key)
+            end
             panel:Close()
             print('NFX_RESTORED')
             Services.MenuService.Quit()
@@ -85,9 +86,11 @@ Services.RunService.PreRender:Connect(function(dt)
         end
         assert(p.Applied == 0 and #p.Edit.Chain == 0)
         assert(math.abs(lighting:GetProfile().Exposure - original) < 0.001)
-        assert(lighting:GetProfile().Contrast == 1 and lighting:GetProfile().Saturation == 1)
+        assert(lighting:GetProfile().Contrast == 1)
+        assert(math.abs(lighting:GetProfile().Saturation - (Game.LightingProfile.Saturation or 1)) < 0.001)
         for field, bad in {Filmic = 2, Temperature = -2, Contrast = 0, Bloom = 0/0, EmissiveBoost = 5,
             ReflectionDetail = 1.5, OcclusionSlices = 7, TemporalAA = 2, Sharpness = -1, WaterAbsorption = 1.1,
+            LightRadiusScale = 0.5, QuadraticAttenuation = -1, FlickerMovement = 1025,
             Spotlights = 2, SpotShadowCount = 1.5,
             CloudQuality = 1.5, VolumeQuality = 5, CloudAltitude = 0, SunGlare = -1, EyeAdaptation = 1.5,
             CloudCoverage = 1.1, SunShafts = 2, VolumetricFog = 0/0, LensFlare = -1,
@@ -138,7 +141,8 @@ Services.RunService.PreRender:Connect(function(dt)
         assert(not pcall(function() lighting:SetLightOverrides(table.create(257, spot)) end))
         lighting:SetLightOverrides(nil)
         lighting:SetLightOverrides(Game.LightOverrides)
-        assert((Game.EnhancedLighting.Spotlights or 0) == (if Game.LightOverrides then 1 else 0))
+        assert(Game.EnhancedLighting.Spotlights == 1)
+        assert(lighting:GetProfile().QuadraticAttenuation == (Game.LightingProfile.QuadraticAttenuation or 0))
         local volume = {Start = v(1, 2, 3), Finish = v(1, 2, 3), Radius = 50, Color = v(1, 0.7, 0.1), Density = 0.4}
         lighting:SetLightVolumes({volume})
         assert(not pcall(function() lighting:SetLightVolumes(table.create(9, volume)) end))
@@ -283,7 +287,7 @@ Services.RunService.PreRender:Connect(function(dt)
         if total then assert(#passes == 2) end
         print('NFX_TIMINGS',total,passes[1],passes[2])
         panel.Compare:FireActivated()
-        assert(lighting:GetProfile().Bloom == 0)
+        assert(math.abs(lighting:GetProfile().Bloom - (Game.LightingProfile.Bloom or 0)) < 0.001)
         assert(p.Comparing and math.abs(lighting:GetProfile().Exposure - original) < 0.001)
     elseif frame == 211 then
         panel.Compare:FireActivated()
@@ -747,6 +751,7 @@ def run(args, folder, oblivion):
     profile.mkdir()
     if oblivion:
         prepare_prison(binary, args.oblivion.resolve(), profile, skip_menu=True)
+        finish_creation(profile)
     else:
         prepare_snapshot(args, profile)
         if args.animated_water:
@@ -774,6 +779,7 @@ def run(args, folder, oblivion):
         (profile / "data/midnight.v2.lua").write_text(MIDNIGHT, encoding="utf8")
         with (profile / "numidium.cfg").open("a", encoding="utf8") as output:
             output.write("\ncontent=midnight.nscripts\n")
+    if args.spotlights or oblivion:
         settings = profile / "settings.cfg"
         config = settings.read_text(encoding="utf8")
         if "[Shadows]" not in config:
@@ -846,7 +852,8 @@ def run(args, folder, oblivion):
             raise SystemExit(f"Default did not release material passes. See {log}")
         if oblivion and any(int(rain) for _, _, rain in surface):
             raise SystemExit(f"Rain passes active indoors. See {log}")
-        if not args.stability and (not graphs or graphs[-1] != ("0", "0", "0")):
+        default_graph = ("0", "0", "1" if oblivion else "0")
+        if not args.stability and (not graphs or graphs[-1] != default_graph):
             raise SystemExit(f"Default did not release atmospheric passes. See {log}")
         if "scatter=1" not in text or not any(int(q) for _, q, _ in graphs):
             raise SystemExit(f"Missing local light volume. See {log}")
@@ -925,6 +932,8 @@ def run(args, folder, oblivion):
             ["NFX_SAVED"],
             ["NFX_RESTORED"],
         ][restart]
+        if oblivion and restart == 0:
+            required += ["VSG spotlight fixtures: 4", "spotShadows=2"]
         if proc.returncode or " E] " in text or not all(marker in text for marker in required):
             raise SystemExit(f"Shader test failed. See {log}")
         for line in text.splitlines():

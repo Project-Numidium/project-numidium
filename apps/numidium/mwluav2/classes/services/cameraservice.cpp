@@ -1,8 +1,11 @@
 #include "cameraservice.hpp"
 #include "../camera.hpp"
+#include <components/luav2/datatypes/math.hpp>
 #include <components/misc/vector.hpp>
 
 #include <components/settings/values.hpp>
+
+#include <glm/geometric.hpp>
 
 #include <cmath>
 #include <memory>
@@ -46,10 +49,20 @@ namespace LuaV2
         preview.mYaw = checkNumber(lua, 6);
         if (!lua_isnoneornil(lua, 7))
         {
-            const auto fill = checkNumber(lua, 7);
-            if (!std::isfinite(fill) || fill < 0 || fill > 1)
-                throw std::invalid_argument("Expected a preview fill between zero and one");
-            preview.mFill = static_cast<float>(fill);
+            luaL_checktype(lua, 7, LUA_TTABLE);
+            auto& light = preview.mLight.emplace();
+            lua_getfield(lua, 7, "Offset");
+            light.mOffset = glm::vec3(Math::read<Math::Vector3>(lua, -1));
+            lua_getfield(lua, 7, "Color");
+            light.mColor = glm::vec3(Math::read<Math::Vector3>(lua, -1));
+            lua_getfield(lua, 7, "Radius");
+            light.mRadius = static_cast<float>(checkNumber(lua, -1));
+            lua_pop(lua, 3);
+            if (!(glm::length(light.mOffset) <= 10000 && light.mRadius > 0 && light.mRadius <= 10000))
+                throw std::invalid_argument("Invalid preview light transform");
+            for (float channel : { light.mColor.r, light.mColor.g, light.mColor.b })
+                if (!(channel >= 0 && channel <= 16))
+                    throw std::invalid_argument("Expected preview light channels between zero and 16");
         }
         for (const auto n : { preview.mRight, preview.mForward, preview.mHeight, preview.mYaw })
             if (!std::isfinite(n) || std::abs(n) > 10000)

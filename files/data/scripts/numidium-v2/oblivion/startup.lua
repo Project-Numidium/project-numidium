@@ -102,8 +102,23 @@ Startup.FoliagePatterns = table.freeze({
 })
 
 Startup.LightingProfile = table.freeze({
-    Exposure = 1.0,
-    AmbientOcclusion = 0.65,
+    -- Use the authored light pools and the quadratic attenuation of the original game.
+    LightRadiusScale = 1,
+    QuadraticAttenuation = 16,
+    FlickerMovement = 8,
+    Spotlights = 1,
+    SpotShadowCount = 2,
+    Exposure = 1.35,
+    Filmic = 0.55,
+    Temperature = 0.055,
+    Saturation = 1.08,
+    EyeAdaptation = 0.18,
+    SpecularResponse = 0.5,
+    ShadowLift = 0.16,
+    Bloom = 0.12,
+    BloomThreshold = 0.8,
+    BloomRadius = 0.6,
+    AmbientOcclusion = 0.5,
     ContactShadows = 0.32,
     ShadowSoftness = 0.8,
     SunScattering = 0.75,

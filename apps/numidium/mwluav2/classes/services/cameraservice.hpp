@@ -5,15 +5,24 @@
 #include <components/luav2/signal.hpp>
 #include <components/misc/vector.hpp>
 
+#include <glm/vec3.hpp>
+
 #include <optional>
 
 namespace LuaV2
 {
+    struct PreviewLight
+    {
+        glm::vec3 mOffset;
+        glm::vec3 mColor;
+        float mRadius;
+    };
+
     struct ActorPreview
     {
         Attributes mAttributes;
         double mRight, mForward, mHeight, mYaw;
-        float mFill = 0;
+        std::optional<PreviewLight> mLight;
     };
 
     class CameraService

@@ -217,6 +217,12 @@ The [character sheet](../files/data/scripts/numidium-v2/oblivion/ui/character_cr
 
 The [appearance policy](../files/data/scripts/numidium-v2/oblivion/appearance.lua) maps 55 symmetric shape and 33 texture axes from `facegen/si.ctl`. Keep the numeric keys stable for saved characters. Change the category lists to adjust the visible grouping and order. The Shape category list and first six Nose rows follow the supplied screenshots. Other groupings, Hair options, Reset confirmation and randomization ranges remain provisional until compared with the original menus.
 
+## Interior and portrait lighting
+
+The TES4 loader carries cell fog clipping and directional fade plus each placed light's fade, cone angle, falloff and shadow flag. In the stock Imperial Prison, four fixtures are spotlights. The [Oblivion profile](../files/data/scripts/numidium-v2/oblivion/startup.lua) enables their cones and allows up to two shadow maps when the player's shadow settings permit them. It selects authored radii, quadratic attenuation and motion for flickering lights. Omitting those options preserves Morrowind's radius settings, attenuation and fixed light positions.
+
+The character sheet supplies a warm, camera-relative point light through `CameraService:SetActorPreview`. The client owns the light independently of the actor's outfit and removes it when the preview closes. It never becomes a saved or replicated object. The light placement, intensity, hair highlights and HDR settings are visual estimates from the supplied screenshots. Compare them with the same race, hair and exposure when tuning further.
+
 ## Oblivion parity follow-up
 
 - Phases 7 and 8 add facial textures, hair, age and a live character preview. The [appearance policy](../files/data/scripts/numidium-v2/oblivion/appearance.lua) shares the ten playable races, valid hair and eye choices, defaults and control ranges between the menu and server. The server resolves the chosen records and saves the appearance with character identity. Older profiles can omit the appearance table. The renderer combines EGM geometry, EGT color data, CTL slider directions and available TRI hair morphs. Age detail uses the nearest available decade in the stock 10–60 range.

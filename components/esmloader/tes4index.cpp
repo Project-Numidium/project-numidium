@@ -99,6 +99,9 @@ namespace EsmLoader
                 record.mFields["Color"] = double(value.mData.colour);
                 record.mFields["Radius"] = double(value.mData.radius);
                 record.mFields["Flags"] = double(value.mData.flags);
+                record.mFields["Fade"] = double(value.mFade);
+                record.mFields["Falloff"] = double(value.mData.falloff);
+                record.mFields["FieldOfView"] = double(value.mData.FOV);
             }
             if constexpr (std::is_same_v<T, Npc> || std::is_same_v<T, Race>)
             {

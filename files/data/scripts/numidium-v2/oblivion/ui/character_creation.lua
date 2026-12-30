@@ -172,7 +172,13 @@ function CharacterCreation:Preview()
 
     profile.Race = self.Race
     profile.Sex = self.Sex
-    Services.CameraService:SetActorPreview(profile, offset, 30, -116, math.pi - math.atan(offset / 30), 0.45)
+    -- A warm key above the camera, aimed at the portrait, short enough to leave the cell dark.
+    local light = {
+        Offset = Numidium.Vector3.new(offset - 5, -12, 9),
+        Color = Numidium.Vector3.new(1.38, 0.8, 0.52),
+        Radius = 120,
+    }
+    Services.CameraService:SetActorPreview(profile, offset, 30, -116, math.pi - math.atan(offset / 30), light)
 end
 
 function CharacterCreation:LoadOptions()

@@ -4,6 +4,8 @@
 #include "interior.hpp"
 #include "worldcontent.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <set>
 #include <stdexcept>
 
@@ -298,7 +300,8 @@ namespace EsmLoader
         };
         const auto& lights = cell.mTes4->mLighting;
         Interior result{ color(lights.ambient), color(lights.directional), color(lights.fogColor), lights.fogNear,
-            lights.fogFar, static_cast<float>(lights.rotationXY), static_cast<float>(lights.rotationZ), {} };
+            lights.fogFar, static_cast<float>(lights.rotationXY), static_cast<float>(lights.rotationZ), {}, lights.fogClipDist,
+            lights.fogDirFade };
         // Model-less lights have no render placement, but still illuminate the cell.
         for (const auto& item : cell.mTes4->mReferences)
         {
@@ -311,8 +314,18 @@ namespace EsmLoader
             light.mData.colour = static_cast<std::uint32_t>(std::get<double>(fields.at("Color")));
             light.mData.radius = static_cast<std::uint32_t>(std::get<double>(fields.at("Radius")));
             light.mData.flags = static_cast<std::int32_t>(std::get<double>(fields.at("Flags")));
+            const auto parameter = [&](const char* key, float fallback, float maximum) {
+                const float value = static_cast<float>(std::get<double>(fields.at(key)));
+                return std::isfinite(value) ? std::clamp(value, 0.f, maximum) : fallback;
+            };
+            // A shadowed spot can be authored without the ordinary spot bit.
+            const bool shadow = (light.mData.flags & ESM4::Light::SpotShadow) != 0;
+            const bool spot = shadow || (light.mData.flags & ESM4::Light::SpotLight) != 0;
+            const float degrees = parameter("FieldOfView", 90, 179);
             result.mLights.push_back({ item.mReference.mId.toUint32(), item.mReference.mPos,
-                SceneUtil::LightCommon(light), base.mModel, item.mBaseKey, item.mReference.mScale });
+                SceneUtil::LightCommon(light), base.mModel, item.mBaseKey, item.mReference.mScale,
+                parameter("Fade", 1, 100), parameter("Falloff", 1, 128),
+                spot ? (degrees > 0 ? degrees : 90.f) : 0.f, shadow });
         }
         return result;
     }

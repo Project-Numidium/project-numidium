@@ -1,6 +1,6 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-layout(set=1,binding=0) uniform Lighting { vec4 ambient, sun, directionCount, fog, range; } scene;
+#include "lighting.glsl"
 layout(set=1,binding=2) uniform sampler2D diffuseMap;
 layout(location=0) in vec2 texCoord;
 layout(location=1) in vec4 color;

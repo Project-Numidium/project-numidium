@@ -36,6 +36,7 @@ test('world lighting exposes a complete client profile', () => {
         'OcclusionRadius', 'OcclusionSlices', 'ContactLength', 'ReflectionDetail', 'WaterAbsorption', 'WaveStrength', 'ReflectionBlur', 'EdgeSmoothing', 'Sharpness',
         'NightDarkness', 'Moonlight', 'Twilight', 'TwilightWarmth', 'LocalLightBoost', 'ShaftContrast',
         'CloudRim', 'AdaptationLimit', 'SplitTone',
+        'LightRadiusScale', 'QuadraticAttenuation', 'FlickerMovement',
         'Spotlights', 'SpotShadowCount', 'LocalScattering', 'VolumeShadows', 'Anisotropy', 'InteriorScattering', 'GroundMist',
         'RiverMist', 'MoonShafts', 'UnderwaterShafts', 'LightVolumes',
         'MistHeight', 'MistTurbulence', 'MistDispersion', 'MistSpeed', 'MistCoverage',
@@ -201,6 +202,8 @@ test('performance snapshots expose read-only timings and application shortcuts',
     assert.ok(member('UserInputService', 'properties', 'ReservedKeyDown'));
     for (const field of ['Font', 'TextSize', 'TextColor'])
         assert.ok(member('TextBox', 'properties', field));
+    for (const field of ['Color', 'Offset', 'Radius'])
+        assert.ok(member('PreviewLight', 'properties', field));
     assert.ok(member('CameraService', 'methods', 'SetActorPreview'));
     assert.ok(member('UIService', 'methods', 'UsePassiveOverlayLayer'));
 });

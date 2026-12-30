@@ -1529,6 +1529,21 @@ namespace
                 && std::ranges::all_of(interior.mLights,
                     [](const auto& light) { return light.mLight.mRadius > 0 && std::isfinite(light.mLight.mRadius); }),
             "Missing model-less light or invalid light radius");
+        const auto lightById = [&](unsigned id) -> const EsmLoader::Interior::Source& {
+            const auto it = std::ranges::find(interior.mLights, id, &EsmLoader::Interior::Source::mId);
+            check(it != interior.mLights.end(), "Missing prison light");
+            return *it;
+        };
+        const auto& daylight = lightById(0x387d0);
+        const auto& fill = lightById(0x9806f);
+        check(daylight.mCastShadows && daylight.mConeDegrees == 90 && daylight.mFalloff == 1
+                && daylight.mLight.mRadius == 600 && daylight.mFade == 1,
+            "Lost shadowed spotlight parameters");
+        // Short DATA records omit the exponent. A longer DATA record supplies it explicitly.
+        check(lightById(0x3e422).mFalloff == .02f, "Lost authored light falloff");
+        check(fill.mFade == .8f && fill.mConeDegrees == 0 && !fill.mCastShadows && fill.mFalloff == 1,
+            "Lost point light parameters");
+        check(interior.mFogClipDistance == 3000 && interior.mDirectionalFade == 1, "Lost interior light settings");
         check(interior.mAmbient[0] == (data.mLighting.ambient & 255) / 255.f && interior.mAmbient[3] == 1,
             "Invalid ambient conversion");
         check(data.mKey == "oblivion.esm:0x1fbb9", "Prison identity");

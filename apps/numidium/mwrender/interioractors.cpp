@@ -39,7 +39,7 @@ namespace MWRender
         {
             std::vector<Render::Attachment> mParts;
             std::map<Path, Path> mTextures, mReplacements;
-            std::map<Path, glm::vec3> mTints;
+            std::map<Path, glm::vec3> mTints, mSpecularTints;
             std::vector<float> mSymmetric, mAsymmetric, mTextureWeights;
             std::string mAgeSuffix, mMorphName;
             Path mMorphModel;
@@ -302,7 +302,6 @@ namespace MWRender
         {
             size_t mRoot = Render::NoParent;
             glm::dvec3 mScale{ 1. };
-            float mFill = 0;
             LuaV2::Attributes mAppearance;
             glm::dvec3 mFeet{};
             std::vector<glm::mat4> mLocal, mWorld;
@@ -316,6 +315,7 @@ namespace MWRender
     {
         Resource::ResourceSystem& mResources;
         Render::Hierarchy& mParent;
+        size_t mPreviewLight = Render::NoParent;
         std::uint64_t mNextId = 1;
         std::vector<size_t> mFree;
         std::map<std::string, size_t, std::less<>> mBones;
@@ -437,19 +437,23 @@ namespace MWRender
             textures("Textures", result.mTextures, [](std::string_view name) { return asset(name); });
             textures("Replacements", result.mReplacements,
                 [&](std::string_view name) { return Misc::ResourceHelpers::correctTexturePath(Path(name), vfs); });
-            lua_rawgetfield(lua, -1, "Tints");
-            if (lua_istable(lua, -1))
-            {
-                lua_pushnil(lua);
-                while (lua_next(lua, -2))
+            const auto readTints = [&](const char* name, auto& output) {
+                lua_rawgetfield(lua, -1, name);
+                if (lua_istable(lua, -1))
                 {
-                    const auto rgb = checkInteger(lua, -1);
-                    result.mTints.emplace(
-                        asset(checkString(lua, -2)), glm::vec3((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) / 255.f);
-                    lua_pop(lua, 1);
+                    lua_pushnil(lua);
+                    while (lua_next(lua, -2))
+                    {
+                        const auto rgb = checkInteger(lua, -1);
+                        output.emplace(asset(checkString(lua, -2)),
+                            glm::vec3((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) / 255.f);
+                        lua_pop(lua, 1);
+                    }
                 }
-            }
-            lua_pop(lua, 1);
+                lua_pop(lua, 1);
+            };
+            readTints("Tints", result.mTints);
+            readTints("SpecularTints", result.mSpecularTints);
             for (const auto& model : parts(lua, "Body"))
                 result.mParts.push_back({ std::string(model.value()), {}, glm::mat4(1.f) });
             auto faces = parts(lua, "Head");
@@ -650,13 +654,8 @@ namespace MWRender
                         colors.mDiffuse = glm::vec4(tint->second, colors.mDiffuse.w);
                         colors.mAmbient = glm::vec4(tint->second, colors.mAmbient.w);
                     }
-                    // Add a texture-modulated fill to the preview instance only. Keep the
-                    // shared templates, the world lights and other actors unchanged.
-                    if (actor.mFill > 0)
-                    {
-                        const auto emission = glm::vec3(colors.mEmission) * colors.mEmission.w;
-                        colors.mEmission = glm::vec4(emission + actor.mFill * glm::vec3(colors.mDiffuse), 1.f);
-                    }
+                    if (const auto tint = outfit.mSpecularTints.find(path); tint != outfit.mSpecularTints.end())
+                        colors.mSpecular *= glm::vec4(tint->second, 1.f);
                     const auto bone = mBones.find(attachment.mJoint);
                     if (!part.mMesh->mSkin && !attachment.mJoint.empty() && bone == mBones.end())
                         continue;
@@ -764,6 +763,25 @@ namespace MWRender
     {
         auto& view = *mImpl;
         const auto* preview = LuaV2::CameraService::preview(lua);
+        // A camera-relative light belongs to this client view, independent of outfit rebuilds.
+        if (preview && preview->mLight)
+        {
+            if (view.mPreviewLight == Render::NoParent)
+            {
+                view.mPreviewLight = view.allocate();
+                view.mParent.mRoots.push_back(view.mPreviewLight);
+            }
+            const auto& light = *preview->mLight;
+            auto& node = view.mParent.mNodes[view.mPreviewLight];
+            node.mLocal = glm::translate(camera, glm::dvec3(light.mOffset));
+            node.mLight = Render::PointLight{ glm::vec4(light.mColor, 1.f), light.mRadius };
+        }
+        else if (view.mPreviewLight != Render::NoParent)
+        {
+            std::erase(view.mParent.mRoots, view.mPreviewLight);
+            view.release(view.mPreviewLight);
+            view.mPreviewLight = Render::NoParent;
+        }
         const auto release = [&](const Actor& actor) {
             for (const auto& part : actor.mParts)
                 view.release(part.mNode);
@@ -786,8 +804,7 @@ namespace MWRender
             auto [it, added] = view.mActors.try_emplace(id);
             auto& actor = it->second;
             const auto& attributes = id == local ? preview->mAttributes : state.mAttributes;
-            const float fill = id == local ? preview->mFill : 0.f;
-            if (added || (!key && actor.mAppearance != attributes) || actor.mFill != fill)
+            if (added || (!key && actor.mAppearance != attributes))
             {
                 if (!added)
                 {
@@ -796,7 +813,6 @@ namespace MWRender
                     actor = {};
                     actor.mTime = time;
                 }
-                actor.mFill = fill;
                 if (!key)
                     actor.mAppearance = attributes;
                 auto record = std::string_view(state.mRecord);

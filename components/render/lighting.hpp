@@ -73,6 +73,7 @@ namespace Render
     {
         glm::vec3 mDirection{}, mOffset{};
         float mInnerCos = 1, mOuterCos = 0, mSpill = 0, mIntensity = 1;
+        float mFalloff = 0;
         bool mCastShadows = false;
 
         bool spot() const { return mDirection != glm::vec3(0); }
@@ -142,6 +143,10 @@ namespace Render
         float mEyeAdaptation = 0;
         float mAirScattering = 0;
         std::shared_ptr<const LightOverrides> mLightOverrides;
+        // Zero keeps the user radius and the inverse-distance lighting model.
+        float mLightRadiusScale = 0;
+        float mQuadraticAttenuation = 0;
+        float mFlickerMovement = 0;
         float mSpotlights = 0;
         int mSpotShadowCount = 0;
         float mLocalScattering = 0;
@@ -243,6 +248,7 @@ namespace Render
     class LightAnimation
     {
         std::uint32_t mSeed;
+        float mPhase;
         float mSpeed;
         bool mFlicker;
         float mTarget = .25f;
@@ -253,6 +259,7 @@ namespace Render
     public:
         LightAnimation(const Light& light, std::uint32_t seed)
             : mSeed(seed)
+            , mPhase(static_cast<float>(seed % 997))
             , mSpeed(light.mPulseSlow || light.mFlickerSlow ? .05f
                       : light.mPulse || light.mFlicker      ? .1f
                                                             : 0.f)
@@ -261,6 +268,15 @@ namespace Render
         }
 
         bool animated() const { return mSpeed != 0; }
+
+        glm::dvec3 displacement(double time, float amplitude) const
+        {
+            if (!animated() || !mFlicker || amplitude <= 0)
+                return {};
+            // Continuous phases avoid jumping when a new intensity target is selected.
+            const double phase = time * mSpeed * 53. + mPhase;
+            return glm::dvec3(std::sin(phase), std::sin(phase * 1.43), std::sin(phase * .81)) * (amplitude * .57);
+        }
 
         float sample(double time)
         {

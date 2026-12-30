@@ -386,6 +386,9 @@ namespace LuaV2
         view.mQueries = std::make_unique<Physics::Scene>(content.mGeometry, nullptr,
             std::vector<std::shared_ptr<const ESM::Pathgrid>>{}, std::move(meshes), view.mReplica->mDynamics);
         const auto interior = EsmLoader::describeInterior(content, *view.mReplica->mRecords);
+        auto& projection = view.mPresentation.mProjection;
+        if (interior.mFogClipDistance > projection.mNear)
+            projection.mFar = std::min(projection.mFar, interior.mFogClipDistance);
         for (const auto& item : content.mPlacements)
         {
             auto& placed = view.mPlacements[item.mId];

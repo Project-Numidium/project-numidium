@@ -2255,12 +2255,22 @@ export type AnimationService = {
 }
 
 -- src/classes/services/CameraService.d.luau
+--- Point light scoped to the active preview. Offsets are camera-relative world units.
+export type PreviewLight = {
+    --- Right, forward and up. Maximum distance 10000.
+    Offset: Vector3,
+    --- RGB intensity channels from 0 to 16.
+    Color: Vector3,
+    --- Positive world-space radius up to 10000.
+    Radius: number,
+}
+
 --- Application CLIENT camera controls.
 export type CameraService = {
     --- Native camera controls are absent when the session supplies its own scene.
     CurrentCamera: Camera?,
-    --- Show a client-only actor using the session appearance policy. Offsets are relative to the camera in world units, yaw is in radians. Optional fill (0 to 1) brightens only the preview. Pass nil to clear.
-    SetActorPreview: (self: CameraService, attributes: {[string]: string | number | boolean}?, right: number?, forward: number?, height: number?, yaw: number?, fill: number?) -> (),
+    --- Show a client-only actor using the session appearance policy. Offsets are relative to the camera in world units, yaw is in radians. Pass nil as attributes to clear both actor and light.
+    SetActorPreview: (self: CameraService, attributes: {[string]: string | number | boolean}?, right: number?, forward: number?, height: number?, yaw: number?, light: PreviewLight?) -> (),
     --- Receives the combined input for this frame before gameplay simulation.
     LookInput: Signal<LookInput>,
     --- Submit yaw and pitch deltas in radians once during LookInput.
@@ -2618,7 +2628,13 @@ export type LightingProfile = {
     CloudDensity: number?,
     --- Base height in world units, 2000 to 64000. Defaults to 12000.
     CloudAltitude: number?,
-    --- Blend placed lights toward their overrides. Zero preserves authored point lights.
+    --- Override the point light radius multiplier (1 to 100). Zero uses the graphics setting.
+    LightRadiusScale: number?,
+    --- Radius-normalized quadratic coefficient (0 to 256). Zero keeps inverse-distance lighting.
+    QuadraticAttenuation: number?,
+    --- Maximum displacement of flickering lights in world units (0 to 1024).
+    FlickerMovement: number?,
+    --- Blend placed lights toward authored or overridden cones. Zero treats all lights as points.
     Spotlights: number?,
     --- Maximum concurrent spotlight shadow maps, integer 0 to 2. Defaults to 0.
     SpotShadowCount: number?,

@@ -92,6 +92,9 @@ namespace LuaV2
             field("MoonShafts", p.mMoonShafts);
             field("UnderwaterShafts", p.mUnderwaterShafts);
             field("LightVolumes", p.mLightVolumes);
+            field("LightRadiusScale", p.mLightRadiusScale);
+            field("QuadraticAttenuation", p.mQuadraticAttenuation);
+            field("FlickerMovement", p.mFlickerMovement);
             field("Spotlights", p.mSpotlights);
             field("SpotShadowCount", p.mSpotShadowCount);
             field("VolumeQuality", p.mVolumeQuality);
@@ -444,6 +447,11 @@ namespace LuaV2
                 profile.mMoonShafts = read("MoonShafts", true);
                 profile.mUnderwaterShafts = read("UnderwaterShafts", true);
                 profile.mLightVolumes = read("LightVolumes", true);
+                profile.mLightRadiusScale = read("LightRadiusScale", true, 0, 100);
+                if (profile.mLightRadiusScale > 0 && profile.mLightRadiusScale < 1)
+                    throw std::invalid_argument("Expected LightRadiusScale to be zero or at least one");
+                profile.mQuadraticAttenuation = read("QuadraticAttenuation", true, 0, 256);
+                profile.mFlickerMovement = read("FlickerMovement", true, 0, 1024);
                 profile.mSpotlights = read("Spotlights", true);
                 profile.mSpotShadowCount = integer("SpotShadowCount", 0, 2, 0);
                 profile.mVolumeQuality = integer("VolumeQuality", 0, 4, 0);

@@ -21934,6 +21934,57 @@
       "description": "CLIENT world presentation. Includes only actors with a loaded model."
     },
     {
+      "name": "PreviewLight",
+      "kind": "Service",
+      "exported": true,
+      "properties": [
+        {
+          "name": "Offset",
+          "source": {
+            "file": "src/classes/services/CameraService.d.luau",
+            "line": 4
+          },
+          "description": "Right, forward and up. Maximum distance 10000.",
+          "type": {
+            "kind": "Reference",
+            "name": "Vector3"
+          }
+        },
+        {
+          "name": "Color",
+          "source": {
+            "file": "src/classes/services/CameraService.d.luau",
+            "line": 6
+          },
+          "description": "RGB intensity channels from 0 to 16.",
+          "type": {
+            "kind": "Reference",
+            "name": "Vector3"
+          }
+        },
+        {
+          "name": "Radius",
+          "source": {
+            "file": "src/classes/services/CameraService.d.luau",
+            "line": 8
+          },
+          "description": "Positive world-space radius up to 10000.",
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/services/CameraService.d.luau",
+        "line": 2
+      },
+      "description": "Point light scoped to the active preview. Offsets are camera-relative world units."
+    },
+    {
       "name": "CameraService",
       "kind": "Service",
       "exported": true,
@@ -21942,7 +21993,7 @@
           "name": "CurrentCamera",
           "source": {
             "file": "src/classes/services/CameraService.d.luau",
-            "line": 4
+            "line": 14
           },
           "description": "Native camera controls are absent when the session supplies its own scene.",
           "type": {
@@ -21959,9 +22010,9 @@
           "name": "SetActorPreview",
           "source": {
             "file": "src/classes/services/CameraService.d.luau",
-            "line": 6
+            "line": 16
           },
-          "description": "Show a client-only actor using the session appearance policy. Offsets are relative to the camera in world units, yaw is in radians. Optional fill (0 to 1) brightens only the preview. Pass nil to clear.",
+          "description": "Show a client-only actor using the session appearance policy. Offsets are relative to the camera in world units, yaw is in radians. Pass nil as attributes to clear both actor and light.",
           "parameters": [
             {
               "name": "attributes",
@@ -22037,12 +22088,12 @@
               }
             },
             {
-              "name": "fill",
+              "name": "light",
               "type": {
                 "kind": "Optional",
                 "value": {
-                  "kind": "Primitive",
-                  "name": "number"
+                  "kind": "Reference",
+                  "name": "PreviewLight"
                 }
               }
             }
@@ -22053,7 +22104,7 @@
           "name": "Rotate",
           "source": {
             "file": "src/classes/services/CameraService.d.luau",
-            "line": 10
+            "line": 20
           },
           "description": "Submit yaw and pitch deltas in radians once during LookInput.",
           "parameters": [
@@ -22081,7 +22132,7 @@
           "name": "LookInput",
           "source": {
             "file": "src/classes/services/CameraService.d.luau",
-            "line": 8
+            "line": 18
           },
           "description": "Receives the combined input for this frame before gameplay simulation.",
           "type": {
@@ -22098,7 +22149,7 @@
       ],
       "source": {
         "file": "src/classes/services/CameraService.d.luau",
-        "line": 2
+        "line": 12
       },
       "description": "Application CLIENT camera controls."
     },
@@ -26672,12 +26723,57 @@
           }
         },
         {
-          "name": "Spotlights",
+          "name": "LightRadiusScale",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
             "line": 137
           },
-          "description": "Blend placed lights toward their overrides. Zero preserves authored point lights.",
+          "description": "Override the point light radius multiplier (1 to 100). Zero uses the graphics setting.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "QuadraticAttenuation",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 139
+          },
+          "description": "Radius-normalized quadratic coefficient (0 to 256). Zero keeps inverse-distance lighting.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "FlickerMovement",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 141
+          },
+          "description": "Maximum displacement of flickering lights in world units (0 to 1024).",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Spotlights",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 143
+          },
+          "description": "Blend placed lights toward authored or overridden cones. Zero treats all lights as points.",
           "type": {
             "kind": "Optional",
             "value": {
@@ -26690,7 +26786,7 @@
           "name": "SpotShadowCount",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 139
+            "line": 145
           },
           "description": "Maximum concurrent spotlight shadow maps, integer 0 to 2. Defaults to 0.",
           "type": {
@@ -26705,7 +26801,7 @@
           "name": "LocalScattering",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 141
+            "line": 147
           },
           "description": "Local light scattering, 0 to 1. Defaults to 0.",
           "type": {
@@ -26720,7 +26816,7 @@
           "name": "VolumeShadows",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 143
+            "line": 149
           },
           "description": "Depth-based occlusion of local light and moon shafts, 0 to 1. Defaults to 0.",
           "type": {
@@ -26735,7 +26831,7 @@
           "name": "Anisotropy",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 145
+            "line": 151
           },
           "description": "Forward scattering bias, 0 to 1. Defaults to 0.",
           "type": {
@@ -26750,7 +26846,7 @@
           "name": "InteriorScattering",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 147
+            "line": 153
           },
           "description": "Interior dust density, 0 to 1. Defaults to 0.",
           "type": {
@@ -26765,7 +26861,7 @@
           "name": "GroundMist",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 149
+            "line": 155
           },
           "description": "Low lying mist near visible surfaces, 0 to 1. Defaults to 0.",
           "type": {
@@ -26780,7 +26876,7 @@
           "name": "RiverMist",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 151
+            "line": 157
           },
           "description": "Mist above the water plane, 0 to 1. Defaults to 0.",
           "type": {
@@ -26795,7 +26891,7 @@
           "name": "MistHeight",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 153
+            "line": 159
           },
           "description": "Height of rising water mist, 0 to 1. Zero retains only the low layer and is the default.",
           "type": {
@@ -26810,7 +26906,7 @@
           "name": "MistTurbulence",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 155
+            "line": 161
           },
           "description": "Curl and distortion of rising water mist, 0 to 1. Defaults to 0.5.",
           "type": {
@@ -26825,7 +26921,7 @@
           "name": "MistDispersion",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 157
+            "line": 163
           },
           "description": "Spreading and thinning with height, 0 to 1. Defaults to 0.5.",
           "type": {
@@ -26840,7 +26936,7 @@
           "name": "MistSpeed",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 159
+            "line": 165
           },
           "description": "Rise and wind speed of water mist, 0 to 1. Zero freezes motion. Defaults to 0.5.",
           "type": {
@@ -26855,7 +26951,7 @@
           "name": "MistCoverage",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 161
+            "line": 167
           },
           "description": "Fractional coverage control for rising water mist, 0 to 1. Defaults to 0.5.",
           "type": {
@@ -26870,7 +26966,7 @@
           "name": "MoonShafts",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 163
+            "line": 169
           },
           "description": "Scattering from visible moons, 0 to 1. Defaults to 0.",
           "type": {
@@ -26885,7 +26981,7 @@
           "name": "UnderwaterShafts",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 165
+            "line": 171
           },
           "description": "Sun shafts below the water surface, 0 to 1. Defaults to 0.",
           "type": {
@@ -26900,7 +26996,7 @@
           "name": "LightVolumes",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 167
+            "line": 173
           },
           "description": "Intensity of mod-supplied light volumes, 0 to 1. Defaults to 0.",
           "type": {
@@ -26915,7 +27011,7 @@
           "name": "VolumeQuality",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 169
+            "line": 175
           },
           "description": "Shared volume tier from 0 (off) to 4 (Ultra).",
           "type": {
@@ -26930,7 +27026,7 @@
           "name": "CloudQuality",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 171
+            "line": 177
           },
           "description": "Integer resolution and sampling tier, 0 (off) to 3.",
           "type": {
@@ -26945,7 +27041,7 @@
           "name": "Wetness",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 173
+            "line": 179
           },
           "description": "Rain response multiplied by SurfaceMoisture independently of EnvironmentBlend, 0 to 1. Defaults to 0.",
           "type": {
@@ -26960,7 +27056,7 @@
           "name": "Puddles",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 175
+            "line": 181
           },
           "description": "Puddles, 0 to 1. Defaults to 0.",
           "type": {
@@ -26975,7 +27071,7 @@
           "name": "MaterialResponse",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 177
+            "line": 183
           },
           "description": "Physical lighting, 0 to 1. Defaults to 0.",
           "type": {
@@ -26990,7 +27086,7 @@
           "name": "Parallax",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 179
+            "line": 185
           },
           "description": "Parallax, 0 to 1. Defaults to 0.",
           "type": {
@@ -27005,7 +27101,7 @@
           "name": "LeafTransmission",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 181
+            "line": 187
           },
           "description": "Leaf transmission, 0 to 1. Defaults to 0.",
           "type": {
@@ -27020,7 +27116,7 @@
           "name": "WindResponse",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 183
+            "line": 189
           },
           "description": "Wind movement, 0 to 1. Defaults to 0.",
           "type": {
@@ -27035,7 +27131,7 @@
           "name": "FoliageLight",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 185
+            "line": 191
           },
           "description": "Foliage lighting, 0 to 1. Defaults to 0.",
           "type": {
@@ -27050,7 +27146,7 @@
           "name": "Reflections",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 187
+            "line": 193
           },
           "description": "Screen reflections, 0 to 1. Defaults to 0.",
           "type": {
@@ -27065,7 +27161,7 @@
           "name": "ReflectionProbe",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 189
+            "line": 195
           },
           "description": "Reflection probe, 0 to 1. Defaults to 0.",
           "type": {
@@ -27080,7 +27176,7 @@
           "name": "IndirectLight",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 191
+            "line": 197
           },
           "description": "Screen bounce, 0 to 1. Defaults to 0.",
           "type": {
@@ -27095,7 +27191,7 @@
           "name": "Irradiance",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 193
+            "line": 199
           },
           "description": "Diffuse probe, 0 to 1. Defaults to 0.",
           "type": {
@@ -27110,7 +27206,7 @@
           "name": "TraceQuality",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 195
+            "line": 201
           },
           "description": "Sampling tier from 0 (disables screen traces and both probe contributions) to 3.",
           "type": {
@@ -27125,7 +27221,7 @@
           "name": "EnvironmentBlend",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 197
+            "line": 203
           },
           "description": "Influence of the local environment, 0 to 1. Zero retains the base profile.",
           "type": {
@@ -27154,7 +27250,7 @@
           "name": "LocalScattering",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 202
+            "line": 208
           },
           "type": {
             "kind": "Optional",
@@ -27168,7 +27264,7 @@
           "name": "GroundMist",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 203
+            "line": 209
           },
           "type": {
             "kind": "Optional",
@@ -27182,7 +27278,7 @@
           "name": "RiverMist",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 204
+            "line": 210
           },
           "type": {
             "kind": "Optional",
@@ -27196,7 +27292,7 @@
           "name": "MistHeight",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 205
+            "line": 211
           },
           "type": {
             "kind": "Optional",
@@ -27210,7 +27306,7 @@
           "name": "MistTurbulence",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 206
+            "line": 212
           },
           "type": {
             "kind": "Optional",
@@ -27224,7 +27320,7 @@
           "name": "MistDispersion",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 207
+            "line": 213
           },
           "type": {
             "kind": "Optional",
@@ -27238,7 +27334,7 @@
           "name": "MistSpeed",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 208
+            "line": 214
           },
           "type": {
             "kind": "Optional",
@@ -27252,7 +27348,7 @@
           "name": "MistCoverage",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 209
+            "line": 215
           },
           "type": {
             "kind": "Optional",
@@ -27266,7 +27362,7 @@
           "name": "UnderwaterShafts",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 210
+            "line": 216
           },
           "type": {
             "kind": "Optional",
@@ -27280,7 +27376,7 @@
           "name": "Twilight",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 212
+            "line": 218
           },
           "description": "Outdoor weights from 0 to 1. Omitted weights are zero. Applied through EnvironmentBlend.",
           "type": {
@@ -27295,7 +27391,7 @@
           "name": "TwilightWarmth",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 213
+            "line": 219
           },
           "type": {
             "kind": "Optional",
@@ -27309,7 +27405,7 @@
           "name": "NightDarkness",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 214
+            "line": 220
           },
           "type": {
             "kind": "Optional",
@@ -27323,7 +27419,7 @@
           "name": "Moonlight",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 215
+            "line": 221
           },
           "type": {
             "kind": "Optional",
@@ -27337,7 +27433,7 @@
           "name": "LocalLightBoost",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 216
+            "line": 222
           },
           "type": {
             "kind": "Optional",
@@ -27351,7 +27447,7 @@
           "name": "EmissiveBoost",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 217
+            "line": 223
           },
           "type": {
             "kind": "Optional",
@@ -27365,7 +27461,7 @@
           "name": "BloomThreshold",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 218
+            "line": 224
           },
           "type": {
             "kind": "Optional",
@@ -27379,7 +27475,7 @@
           "name": "Exposure",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 219
+            "line": 225
           },
           "type": {
             "kind": "Optional",
@@ -27393,7 +27489,7 @@
           "name": "Saturation",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 220
+            "line": 226
           },
           "type": {
             "kind": "Optional",
@@ -27407,7 +27503,7 @@
           "name": "Temperature",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 221
+            "line": 227
           },
           "type": {
             "kind": "Optional",
@@ -27421,7 +27517,7 @@
           "name": "SkyLight",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 222
+            "line": 228
           },
           "type": {
             "kind": "Optional",
@@ -27435,7 +27531,7 @@
           "name": "SunScattering",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 223
+            "line": 229
           },
           "type": {
             "kind": "Optional",
@@ -27449,7 +27545,7 @@
           "name": "HeightFog",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 224
+            "line": 230
           },
           "type": {
             "kind": "Optional",
@@ -27463,7 +27559,7 @@
           "name": "AerialPerspective",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 225
+            "line": 231
           },
           "type": {
             "kind": "Optional",
@@ -27477,7 +27573,7 @@
           "name": "Bloom",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 226
+            "line": 232
           },
           "type": {
             "kind": "Optional",
@@ -27491,7 +27587,7 @@
           "name": "WaveStrength",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 227
+            "line": 233
           },
           "type": {
             "kind": "Optional",
@@ -27505,7 +27601,7 @@
           "name": "SunGlare",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 228
+            "line": 234
           },
           "type": {
             "kind": "Optional",
@@ -27519,7 +27615,7 @@
           "name": "VolumetricFog",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 229
+            "line": 235
           },
           "type": {
             "kind": "Optional",
@@ -27533,7 +27629,7 @@
           "name": "SunShafts",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 230
+            "line": 236
           },
           "type": {
             "kind": "Optional",
@@ -27547,7 +27643,7 @@
           "name": "CloudCoverage",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 231
+            "line": 237
           },
           "type": {
             "kind": "Optional",
@@ -27561,7 +27657,7 @@
           "name": "CloudDensity",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 232
+            "line": 238
           },
           "type": {
             "kind": "Optional",
@@ -27575,7 +27671,7 @@
           "name": "CloudShadows",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 233
+            "line": 239
           },
           "type": {
             "kind": "Optional",
@@ -27589,7 +27685,7 @@
           "name": "SurfaceMoisture",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 235
+            "line": 241
           },
           "description": "Current moisture from 0 (dry) to 1 (saturated). Defaults to 0.",
           "type": {
@@ -27604,7 +27700,7 @@
           "name": "BounceLight",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 236
+            "line": 242
           },
           "type": {
             "kind": "Optional",
@@ -27620,7 +27716,7 @@
       "events": [],
       "source": {
         "file": "src/classes/services/LightingService.d.luau",
-        "line": 201
+        "line": 207
       },
       "description": "Optional multipliers from 0.25 to 4, except Temperature (offset), moisture and the weights below."
     },
@@ -27634,7 +27730,7 @@
           "name": "SetLightOverrides",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 241
+            "line": 247
           },
           "description": "CLIENT. Atomically replace up to 256 placed light rules. Rules persist across profile changes and world reloads until replaced or cleared with nil.",
           "parameters": [
@@ -27658,7 +27754,7 @@
           "name": "SetLightVolumes",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 243
+            "line": 249
           },
           "description": "CLIENT. Replace up to eight local volumes, or clear with nil. Independent of profile edits.",
           "parameters": [
@@ -27682,7 +27778,7 @@
           "name": "SetFoliagePatterns",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 245
+            "line": 251
           },
           "description": "CLIENT. Set lowercase literal substrings of normalized foliage texture paths before loading a world.",
           "parameters": [
@@ -27703,7 +27799,7 @@
           "name": "SetEnvironment",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 247
+            "line": 253
           },
           "description": "CLIENT. Replace local environmental modifiers. Pass nil to clear them.",
           "parameters": [
@@ -27724,7 +27820,7 @@
           "name": "GetResolvedProfile",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 249
+            "line": 255
           },
           "description": "Detached profile after environment blending, or nil in classic mode.",
           "parameters": [],
@@ -27742,7 +27838,7 @@
           "name": "GetProfile",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 251
+            "line": 257
           },
           "description": "Current world lighting, or nil in classic mode. Returns a detached copy.",
           "parameters": [],
@@ -27760,7 +27856,7 @@
           "name": "SetProfile",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 253
+            "line": 259
           },
           "description": "CLIENT. Configure world lighting. Pass nil for classic rendering. UI and previews are unaffected.",
           "parameters": [
@@ -27782,7 +27878,7 @@
       "events": [],
       "source": {
         "file": "src/classes/services/LightingService.d.luau",
-        "line": 239
+        "line": 245
       }
     },
     {

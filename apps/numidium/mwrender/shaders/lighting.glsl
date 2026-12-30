@@ -6,10 +6,11 @@
 layout(set=1,binding=LIGHT_BINDING,std140) uniform Lighting
 {
     vec4 ambient, sun, directionCount, fog, range;
-    vec4 lights[256]; // pairs of position/radius and power/spotlight flag
+    vec4 lights[256]; // pairs of position/radius and power/(1 + cone exponent, zero for point)
     vec4 grid; // projection scales, columns, rows (zero for ordinary forward)
     uvec4 cells[720];
-    vec4 vegetation;
+    vec3 vegetation;
+    float quadraticAttenuation; // packed into the last component, zero for inverse distance
 } scene;
 
 struct LightList

@@ -107,6 +107,8 @@ Run.PreRender:Connect(function(dt)
         assert(creation and creation.Capture and creation.Root.Visible and Services.UIService:IsInputCaptured())
         assert(not opening:Activate() and opening.Caption.Text == '')
         assert(actor:GetAttribute('PlayerControlsDisabled') and actor:GetAttribute('PlayerLookingDisabled'))
+        local light = {Color = Numidium.Vector3.new(1, 1, -1), Offset = Numidium.Vector3.new(0, 0, 0), Radius = 50}
+        assert(not pcall(function() Services.CameraService:SetActorPreview({}, 0, 0, 0, 0, light) end))
         creation:OnInput('Escape')
         creation:OnInput('b')
         assert(creation.Capture and creation.Root.Visible)

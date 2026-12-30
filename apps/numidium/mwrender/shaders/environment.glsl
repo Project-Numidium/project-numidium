@@ -37,7 +37,11 @@ float spotFactor(int i, vec3 point, vec3 toLight)
     // Unlit previews and the separate first-person pass have no cone table.
     if (axis.w <= 0) return 1.;
     vec4 shape = atmosphere.cones[2*i+1];
-    float cone = smoothstep(axis.w,shape.x,-dot(axis.xyz,toLight));
+    float cosine = -dot(axis.xyz,toLight);
+    float cone = smoothstep(axis.w,shape.x,cosine);
+    float exponent = scene.lights[2*i+1].w-1.;
+    if (exponent > 0 && cone > 0)
+        cone *= pow(clamp(cosine,0.,1.),exponent);
     if (cone > 0 && shape.w > 0)
     {
         int layer = int(shape.w)-1;
@@ -104,6 +108,11 @@ float localFalloff(float d)
 {
     float edge = max(0,(d-.75)*4);
     float fade = 1-edge*edge;
+    if (scene.quadraticAttenuation > 0)
+    {
+        // Radius-normalized quadratic decay. Bound the core and taper to zero at the cutoff.
+        return fade*fade/max(.125,scene.quadraticAttenuation*d*d);
+    }
     float original = fade*fade/max(.001,3*d);
     // Match the authored radius and strengthen the pool near the light.
     // A finite core keeps the HDR highlight stable as geometry crosses it.

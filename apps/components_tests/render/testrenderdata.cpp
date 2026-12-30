@@ -1205,6 +1205,14 @@ namespace
 
         Render::Light source{};
         check(Render::LightAnimation(source, 0).sample(1.) == 1, "Steady light lost intensity");
+        check(Render::LightAnimation(source, 0).displacement(2., 8) == glm::dvec3(0), "Steady light moved");
+        source.mFlicker = true;
+        Render::LightAnimation flicker(source, 42);
+        const auto offset = flicker.displacement(2., 8);
+        check(offset != flicker.displacement(3., 8) && glm::length(offset) <= 8
+                && flicker.displacement(2., 0) == glm::dvec3(0),
+            "Flicker must stay within its configured displacement");
+        source.mFlicker = false;
         source.mPulse = true;
         Render::LightAnimation animation(source, 42);
         const float initial = animation.sample(1.);

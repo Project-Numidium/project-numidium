@@ -97,6 +97,7 @@ local function Resolve(id, reference, getRecord, attributes)
         Head = {},
         Replacements = {},
         Textures = {},
+        SpecularTints = {},
         Tints = {},
         Scale = {width, width, height},
         Symmetric = AddWeights(symmetric, npc.SymmetricShapeWeights),
@@ -167,6 +168,8 @@ local function Resolve(id, reference, getRecord, attributes)
         if hair and hair.Model ~= '' then
             AddPart(outfit, outfit.Head, hair.Model, hair.Texture)
             outfit.Tints[hair.Model] = (profile and profile.HairColor) or npc.HairColor
+            -- Keep a broad highlight without turning dark hair white under close lights.
+            outfit.SpecularTints[hair.Model] = 0x524a42
             outfit.MorphModel = hair.Model
             outfit.MorphName = 'HairMorph'
             outfit.MorphAmount = if profile then (profile.Length or 5) / 10 else math.clamp(npc.HairLength, 0, 1)

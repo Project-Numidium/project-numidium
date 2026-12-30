@@ -24,6 +24,10 @@ namespace EsmLoader
             std::string mModel;
             std::string mRecordId;
             float mScale = 1;
+            float mFade = 1;
+            float mFalloff = 1;
+            float mConeDegrees = 0;
+            bool mCastShadows = false;
         };
 
         Render::Color mAmbient;
@@ -34,6 +38,8 @@ namespace EsmLoader
         float mAzimuth;
         float mElevation;
         std::vector<Source> mLights;
+        float mFogClipDistance = 0;
+        float mDirectionalFade = 1;
     };
 
     Interior describeInterior(const CellContent& cell, const LuaV2::RecordCatalog& records);

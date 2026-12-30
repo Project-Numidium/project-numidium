@@ -166,6 +166,7 @@ namespace MWRender
         {
             Render::LightAnimation mAnimation;
             glm::dquat mRotation;
+            Render::LightOverride mAuthored;
             const Render::LightOverride* mSpot = nullptr;
             bool mEnabled = true;
         };
@@ -246,8 +247,20 @@ namespace MWRender
             {
                 mLightIndices.emplace(source.mId, mPlacedLights.size());
                 mPlacedLights.push_back({ Render::LightAnimation(source.mLight, source.mId),
-                    Misc::Convert::placementRotation(source.mPosition.rot) });
+                    Misc::Convert::placementRotation(source.mPosition.rot), {} });
+                if (source.mConeDegrees > 0 && !source.mLight.mNegative)
+                {
+                    auto& cone = mPlacedLights.back().mAuthored;
+                    const float halfAngle = source.mConeDegrees * std::numbers::pi_v<float> / 360.f;
+                    cone.mDirection = { 0, 0, -1 };
+                    cone.mOuterCos = std::cos(halfAngle);
+                    cone.mInnerCos = std::cos(halfAngle * .7f);
+                    cone.mFalloff = source.mFalloff;
+                    cone.mCastShadows = source.mCastShadows;
+                }
             }
+            // Resolve after all insertions so pointers into the placement array stay stable.
+            resolveLights(nullptr);
         }
 
         void init(const VFS::Manager& vfs, Resource::NifFileManager& meshes, std::string_view name,
@@ -262,7 +275,7 @@ namespace MWRender
             mLights->properties.dataVariance = vsg::DYNAMIC_DATA;
             auto& data = *mLights;
             data[0] = color(mRoom.mAmbient);
-            data[1] = color(mRoom.mDirectional);
+            data[1] = color(mRoom.mDirectional) * mRoom.mDirectionalFade;
             data[3] = color(mRoom.mFog);
             data[3].w = 0;
             const bool srgb = format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_R8G8B8A8_SRGB;
@@ -299,14 +312,17 @@ namespace MWRender
                 const auto* rule = mOverrides && !source.mLight.mNegative
                     ? mOverrides->find(source.mModel, source.mRecordId)
                     : nullptr;
-                mPlacedLights[i].mSpot = rule && rule->spot() ? rule : nullptr;
+                if (!rule)
+                    rule = &mPlacedLights[i].mAuthored;
+                mPlacedLights[i].mSpot = rule->spot() ? rule : nullptr;
                 if (mPlacedLights[i].mSpot)
                 {
                     ++matches;
                     mSpotShadows |= rule->mCastShadows;
                 }
             }
-            Log(Debug::Verbose) << "VSG spotlight fixtures: " << matches;
+            if (matches || mOverrides)
+                Log(Debug::Verbose) << "VSG spotlight fixtures: " << matches;
         }
 
         vsg::dvec3 updateLights(const Render::LightingProfile* profile = nullptr)
@@ -322,8 +338,10 @@ namespace MWRender
             const auto projection = mProjection->transform();
             const auto& settings = Settings::shaders();
             const bool clustered = settings.mClusteredLighting;
-            const float multiplier
-                = !clustered && settings.mClassicFalloff ? 1.f : settings.mLightRadiusMultiplier.get();
+            const float multiplier = profile && profile->mLightRadiusScale > 0 ? profile->mLightRadiusScale
+                : !clustered && settings.mClassicFalloff                       ? 1.f
+                                                                               : settings.mLightRadiusMultiplier.get();
+            data[lightingVectors - 1].w = profile ? profile->mQuadraticAttenuation : 0.f;
             mVisibleLights.begin({ multiplier, settings.mMaximumLightDistance, settings.mLightFadeStart },
                 projection[0][0], projection[1][1], projection[2][0], projection[2][1], mProjection->farDistance);
             const auto submit = [&](const vsg::dvec3& position, float radius, const vsg::vec4& power,
@@ -339,8 +357,16 @@ namespace MWRender
                 const auto& source = mRoom.mLights[i];
                 const auto& pos = source.mPosition.pos;
                 const auto& light = source.mLight;
-                const float intensity = state.mAnimation.sample(mSimulationTime) * (light.mNegative ? -1.f : 1.f);
+                const float intensity = source.mFade * state.mAnimation.sample(mSimulationTime)
+                    * (light.mNegative ? -1.f : 1.f);
+                if (intensity == 0)
+                    continue;
                 vsg::dvec3 origin(pos[0], pos[1], pos[2]);
+                if (profile && profile->mFlickerMovement > 0)
+                {
+                    const auto delta = state.mAnimation.displacement(mSimulationTime, profile->mFlickerMovement);
+                    origin += vsg::dvec3(delta.x, delta.y, delta.z);
+                }
                 const auto* spot = strength > 0 ? state.mSpot : nullptr;
                 glm::vec3 axis{};
                 if (spot)
@@ -370,7 +396,7 @@ namespace MWRender
                 const auto& p = light.mPosition;
                 const auto& c = light.mColor;
                 data[offset++] = vsg::vec4(p.x, p.y, p.z, light.mRadius);
-                data[offset++] = vsg::vec4(c.r, c.g, c.b, light.mSpot ? 1.f : 0.f);
+                data[offset++] = vsg::vec4(c.r, c.g, c.b, light.mSpot ? 1.f + light.mSpot->mFalloff : 0.f);
             }
             data[lightGridOffset] = vsg::vec4{};
             if (clustered && !lights.empty())
