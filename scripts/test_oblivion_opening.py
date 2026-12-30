@@ -23,13 +23,13 @@ Run.EngineReady:Connect(function()
     Run.WorldEntered:Connect(function() playing = 0 end)
     Run.PreRender:Connect(function(dt)
         elapsed += dt
-        if elapsed > 145 then
+        if elapsed > 200 then
             Services.MenuService.Quit()
         elseif playing then
             playing += dt
             if world and playing > 3 then
                 Services.MenuService.Quit()
-            elseif not world and playing > 116 then
+            elseif not world and playing > 163 then
                 playing = nil
                 local request = assert(saves:SaveSnapshot('Audience', 'Manual'))
                 request.Completed:Connect(function(status)
@@ -65,6 +65,24 @@ local previous
 local step = 0
 local lastPosition
 local walked = 0
+local heard = {}
+local lastVoice
+local function CheckTaunts(opening)
+    local branches = {
+        Argonian = {0x33339}, Breton = {0x33352, 0x33353}, ['Dark Elf'] = {0x33357, 0x3335b},
+        ['High Elf'] = {0x33365, 0x33366}, Imperial = {0x3334e}, Khajiit = {0x3333d},
+        Nord = {0x33341, 0x33345}, Orc = {0x3336a, 0x3336b}, Redguard = {0x33349, 0x3334a},
+        ['Wood Elf'] = {0x3335f, 0x33360},
+    }
+    for race, starts in branches do
+        for index, sex in {'Male', 'Female'} do
+            local taunts = opening.Taunts(race, sex)
+            assert(taunts[1] == (starts[index] or starts[1]) and taunts[2] and taunts[3] and taunts[4] == 0x4f235,
+                'Incorrect taunts for ' .. race .. ' ' .. sex .. ' ' .. tostring(taunts[1]))
+        end
+    end
+    print('DRETH_BRANCHES', 20)
+end
 Run.PreRender:Connect(function(dt)
     elapsed += dt
     local actor = Services.PlayerService.LocalPlayer.Actor
@@ -84,6 +102,14 @@ Run.PreRender:Connect(function(dt)
         print('OPENING_STAGE', stage, elapsed, walked, emperor and emperor.Position)
         print('SCENE_GATE', stage)
         previous = stage
+    end
+    local current = hud.Opening.Speaking
+    if current and current ~= lastVoice and string.find(current.Path, 'chargentaunt2') then
+        lastVoice = current
+        local expected = ({'0003334e','0003334f','00033350','0004f235'})[#heard + 1]
+        assert(expected and string.find(current.Path, expected .. '_1.mp3', 1, true))
+        print('DRETH_LINE', current.Path, elapsed)
+        table.insert(heard, elapsed)
     end
     if elapsed < nextAction then
         return
@@ -110,6 +136,7 @@ Run.PreRender:Connect(function(dt)
         assert(actor:GetAttribute('PlayerControlsDisabled') and actor:GetAttribute('PlayerLookingDisabled'))
         local light = {Color = Numidium.Vector3.new(1, 1, -1), Offset = Numidium.Vector3.new(0, 0, 0), Radius = 50}
         assert(not pcall(function() Services.CameraService:SetActorPreview({}, 0, 0, 0, 0, light) end))
+        CheckTaunts(opening)
         local date = Services.TimeService:GetTime()
         assert(date.Day == 27 and date.Month == 8 and date.Year == 433 and math.floor(date.Hour) == 1)
         creation:BeginOrbit({DeviceId = 1, LocalX = 0})
@@ -260,6 +287,7 @@ Run.PreRender:Connect(function(dt)
         notice.Continue:FireActivated()
         step = if step == 5.2 then 5.3 else 5.5
     elseif step == 5.5 and stage == 17 and opening.Action == 'Talk' then
+        assert(#heard == 4)
         assert(actor:GetAttribute('Race') == 'Imperial' and actor:GetAttribute('Sex') == 'Female')
         assert(actor:GetAttribute('CharacterName') == 'Aelia')
         assert(opening:Activate())
@@ -277,6 +305,17 @@ Run.PreRender:Connect(function(dt)
     end
 end)
 '''
+
+
+def check_taunt_timing(text):
+    # In a sound-enabled stock installation each Imperial recording must finish
+    # before the next one starts. Allow a small margin for frame sampling.
+    if '  Renderer: OpenAL' not in text:
+        return
+    starts = [float(value) for value in re.findall(r"DRETH_LINE\t[^\t]+\t([0-9.]+)", text)]
+    if len(starts) != 4 or any(b - a < duration - 0.25 for a, b, duration in
+                               zip(starts, starts[1:], (14.00, 10.97, 10.21))):
+        raise SystemExit(f"Unexpected Imperial taunt timing {starts}")
 
 
 def run(binary, data, renderer="vulkan"):
@@ -297,8 +336,10 @@ def run(binary, data, renderer="vulkan"):
         with log.open("w", encoding="utf-8") as output:
             result = subprocess.run([binary, "--replace=config", "--config", profile],
                                     cwd=profile, env={**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE"},
-                                    stdout=output, stderr=subprocess.STDOUT, timeout=185)
+                                    stdout=output, stderr=subprocess.STDOUT, timeout=230)
         text = log.read_text(encoding="utf-8", errors="replace")
+        if name == "client":
+            check_taunt_timing(text)
         if name == "client" and len(re.findall(r"Actor outfit actor:\d+ ", text)) < 20:
             raise SystemExit(f"Missing character previews. See {log}")
         if renderer == "vulkan":

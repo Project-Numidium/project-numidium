@@ -294,7 +294,9 @@ Run `scripts/test_oblivion_opening.py` against the stock archives to exercise th
 - Phase 10 uses the default landscape layer for missing base records and skips missing overlays and overlays that repeat the base.
 - Phase 11 uses the animation tests for synthetic FaceGen, region and terrain cases. Run the actor, dynamic collision, interior, travel, opening and paging scripts against clean game data. For Oblivion, use the stock master, archives and videos without loose replacers. A mod that depends on a native script extender can leave a diagnostic texture at the stock head path.
 
-Lip sync, individual race taunts, later birthsign and class choices, and general SCPT and PACK evaluation remain open.
+Valen Dreth uses the CharGenTaunt2 topic (00032ADF). The client reads its INFO records, matches the speaker, target race and sex, and uses the Charactergen quest variable at index 6 to order the three taunts and shared warning. The opening script handles these equality conditions specifically. It skips unsupported conditions. Response numbers come from TRDT. Scripted stage changes enqueue speech so they cannot interrupt a playing line. The first listener acknowledges the third taunt to start stage 9. After 44 seconds the server can advance without that listener, including in a headless test. Stage 9 allows six seconds for the stock guards warning.
+
+Lip sync, later birthsign and class choices, and general SCPT and PACK evaluation remain open.
 
 Use [test_oblivion_opening.py](../scripts/test_oblivion_opening.py) with the same --numidium and --data arguments as the scene test. It operates the production controls in disposable resources, saves through SaveService and reopens the snapshot in a second process. The installed-data [interior test](../apps/components_tests/esmloader/testinteriors.cpp) exercises invalid requests, a guest joining during the audience, movement and SQLite restoration.
 

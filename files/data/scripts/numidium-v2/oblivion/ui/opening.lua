@@ -6,12 +6,11 @@ local Choices = require('scripts.numidium-v2.oblivion.ui.components.choices')
 local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
 local CharacterCreation = require('scripts.numidium-v2.oblivion.ui.character_creation')
 local QuestNotice = require('scripts.numidium-v2.oblivion.ui.quest_notice')
+local Appearance = require('scripts.numidium-v2.oblivion.appearance')
 local Opening = {}
 Opening.__index = Opening
 
 local voices = {
-    [0x3333f] = 'high elf/m/charactergen_chargentaunt2',
-    [0x4f235] = 'high elf/m/charactergen_chargentaunt2',
     [0x32b0b] = 'imperial/f/charactergen_chargenmain',
     [0x32b0c] = 'imperial/m/charactergen_chargenmain',
     [0x32b0d] = 'imperial/f/charactergen_chargenmain',
@@ -26,8 +25,6 @@ local voices = {
     [0x32b12] = 'imperial/f/charactergen_chargenmain',
 }
 local lines = {
-    [6] = {0x3333f},
-    [9] = {0x4f235},
     [12] = {0x32b0b, 0x32b0c, 0x32b0d},
     [13] = {0x4f12b},
     [15] = {0x24de7},
@@ -35,9 +32,53 @@ local lines = {
     [19] = {0x32b12},
 }
 
+-- CharGenTaunt2 uses equality tests on the speaker, the target and Charactergen.tauntCount.
+-- Reject unfamiliar conditions instead of letting them become unconditional lines.
+local function TauntIndex(conditions, raceId, sex)
+    local index
+    for _, condition in conditions do
+        local fn = condition.FunctionId
+        local flags = condition.Flags
+
+        if fn == 79 and flags == 0 and condition.FormId == 'oblivion.esm:0x2466e' and condition.Parameter2 == 6 then
+            index = condition.Comparison + 1
+        elseif condition.Comparison ~= 1 then
+            return nil
+        elseif fn == 69 and flags == 2 then
+            if condition.FormId ~= raceId then
+                return nil
+            end
+        elseif fn == 70 and flags == 2 then
+            if condition.Parameter1 ~= sex then
+                return nil
+            end
+        elseif fn ~= 72 or flags ~= 0 or condition.FormId ~= 'oblivion.esm:0x25200' then
+            return nil
+        end
+    end
+    return index
+end
+
+function Opening.Taunts(race, sex)
+    local topic = Services.RecordService:GetRecord('oblivion.esm:0x32adf')
+    local raceId = Appearance.RaceId(race)
+    local result = {}
+
+    for _, key in (topic and topic.InfoIds or {}) do
+        local info = Services.RecordService:GetRecord(key)
+        local index = info and TauntIndex(info.TES4Conditions or {}, raceId, if sex == 'Female' then 1 else 0)
+        local id = string.match(key, '^oblivion%.esm:0x(%x+)$')
+
+        if index and id then
+            result[index] = tonumber(id, 16)
+        end
+    end
+    return result
+end
+
 local function Responses(id)
     local record = Services.RecordService:GetRecord(string.format('oblivion.esm:0x%x', id))
-    return if record and record.Responses then record.Responses else {}
+    return if record and record.Responses then record.Responses else {}, record and record.ResponseNumbers
 end
 
 function Opening.new()
@@ -59,6 +100,7 @@ function Opening.new()
     self.Caption.Size = LayoutVector.new(0.8, 0, 0.19, 0)
     self.Caption.Position = LayoutVector.new(0.1, 0, 0.77, 0)
     self.Caption.Parent = self.Root
+    self.Queue = {}
     return self
 end
 
@@ -82,11 +124,17 @@ function Opening:Speak(ids)
         Sound.StopVoice()
         self.Speaking = nil
     end
-    for _, id in ids do
-        for index, text in Responses(id) do
+    self:Enqueue(ids)
+end
+
+function Opening:Enqueue(ids, voice)
+    for _, id in ipairs(ids) do
+        local responses, numbers = Responses(id)
+        for index, text in ipairs(responses) do
+            local number = if numbers then numbers[index] else index
             table.insert(self.Queue, {
                 Text = text,
-                Path = string.format('voice/oblivion.esm/%s_%08x_%d.mp3', voices[id], id, index),
+                Path = string.format('voice/oblivion.esm/%s_%08x_%d.mp3', voice or voices[id], id, number),
             })
         end
     end
@@ -116,7 +164,7 @@ function Opening:Converse(answer)
     local line = if answer == 0 then 0x2ad84 else answer
     self.Talking = true
     self:Speak({line})
-    self.Menu:Show('Uriel Septim', items, nil, nil, table.concat(Responses(line), ' '))
+    self.Menu:Show('Uriel Septim', items, nil, nil, table.concat((Responses(line)), ' '))
 end
 
 function Opening:Activate()
@@ -154,6 +202,7 @@ function Opening:Update(dt)
     end
     if self.Inside and not inside then
         self:Speak({})
+        self.AwaitingTaunts = nil
         self.Menu:Close()
         self.Pending = nil
         self.Talking = nil
@@ -163,10 +212,25 @@ function Opening:Update(dt)
     self.Action = nil
     local prompt = ''
 
-    if stage ~= self.Stage then
+    if not creating and stage ~= self.Stage then
         self.Stage = stage
-        if inside and not creating then
-            self:Speak(lines[stage] or {})
+        if inside and (stage == 6 or stage == 9) then
+            local taunts = Opening.Taunts(actor:GetAttribute('Race'), actor:GetAttribute('Sex'))
+            local voice = 'high elf/m/charactergen_chargentaunt2'
+
+            if stage == 6 then
+                self.AwaitingTaunts = true
+                for index = 1, 3 do
+                    if taunts[index] then
+                        self:Enqueue({taunts[index]}, voice)
+                    end
+                end
+            else
+                self.AwaitingTaunts = nil
+                self:Enqueue({taunts[4]}, voice)
+            end
+        elseif inside and lines[stage] then
+            self:Enqueue(lines[stage])
         end
         if stage ~= 17 then
             self.Pending = nil
@@ -182,10 +246,15 @@ function Opening:Update(dt)
             self.Speaking = nil
         end
     end
-    if not self.Speaking and self.Queue and #self.Queue > 0 then
+    if self.AwaitingTaunts and not self.Speaking and #self.Queue == 0 then
+        self.AwaitingTaunts = nil
+        self.Request:FireServer('TauntsFinished', '')
+    end
+    if not self.Speaking and #self.Queue > 0 then
         self.Speaking = table.remove(self.Queue, 1)
-        self.Remaining = math.max(1.5, #self.Speaking.Text / 22)
         Sound.PlayVoice(self.Speaking.Path)
+        -- Only estimate subtitle duration when there is no audio stream.
+        self.Remaining = if Sound.IsVoiceDone() then math.max(1.5, #self.Speaking.Text / 16) else 0
     end
     if inside and not creating then
         if stage == 13 then

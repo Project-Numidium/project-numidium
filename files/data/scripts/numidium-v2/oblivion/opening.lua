@@ -107,7 +107,9 @@ Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
         return
     end
     if actor:GetAttribute('CharacterName') then
-        if action == 'Answer' then
+        if action == 'TauntsFinished' and Stage() == 6 and actor.Id == clock:GetAttribute('TauntListener') then
+            SetStage(9)
+        elseif action == 'Answer' then
             Answer(actor, name)
         end
         return
@@ -133,6 +135,7 @@ Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
     actor:SetAttribute('PlayerLookingDisabled', nil, true)
     SetQuestStage(player, 'MQ01', 10, false)
     if Stage() == 5 then
+        clock:SetAttribute('TauntListener', actor.Id)
         SetStage(6)
     end
 end)
@@ -209,10 +212,12 @@ local function Update(delta, stage)
         if dreth then
             Walk(dreth, 'CGValenDrethTauntMarker', delta, 95)
         end
-        if elapsed >= 7 then
+        -- A headless session or departed listener cannot acknowledge playback.
+        -- The longest stock three-line sequence runs just under 39 seconds.
+        if elapsed >= 44 then
             SetStage(9)
         end
-    elseif stage == 9 and elapsed >= 3 then
+    elseif stage == 9 and elapsed >= 6 then
         SetStage(10)
     elseif stage == 10 then
         if Escort('A', delta, 150) then

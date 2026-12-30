@@ -354,8 +354,10 @@ namespace
         session.addPlayer(*first);
         scripts.step(movementSeconds);
         const auto clock = graph.find("simulation");
-        check(clock->mState.mAttributes.contains("Seconds") && !clock->mState.mAttributes.contains("Year"),
-            "Unexpected simulation clock");
+        const auto& calendar = clock->mState.mAttributes;
+        check(calendar.contains("Seconds") && std::get<double>(calendar.at("Year")) == 433
+                && std::get<double>(calendar.at("Month")) == 8 && std::get<double>(calendar.at("Day")) == 27,
+            "Unexpected Oblivion starting date");
         finishCreation(session, scripts, actor);
         const auto moved = session.stepPlayer(actor, MovementIntent{ 1, { .mRight = 1, .mYaw = -1, .mPitch = 0.25f } },
             scripts.movement(), movementSeconds);
@@ -1143,7 +1145,7 @@ namespace
         };
         const auto advance = [&](int target) {
             int previous = stage();
-            for (int tick = 0; tick < 4500 && stage() < target; ++tick)
+            for (int tick = 0; tick < 7200 && stage() < target; ++tick)
             {
                 scripts.step(movementSeconds);
                 session.stepKinematics(movementSeconds);
