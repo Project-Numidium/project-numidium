@@ -322,7 +322,7 @@ namespace MWRender
         };
 
         // Snapshot the previous world before its attachments are reused. The history
-        // never contains menus, HUD, bloom or the screen-space water composite.
+        // never contains menus, HUD, bloom or user post-processing.
         struct History final : vsg::Inherit<vsg::Command, History>
         {
             struct Pair
@@ -493,7 +493,7 @@ namespace MWRender
                 return {};
             // composite.frag offsets each axis by at most 0.1. Include
             // filtering and rasterization margins, including on small RTTs.
-            const double margin = .1 * size + 2 + (roughness > 0 ? 1 + 3 * roughness : 0);
+            const double margin = .1 * size + 2 + (roughness > 0 ? 4 : 0);
             const int x = std::max(0, int(std::floor(lo.x * size - margin)));
             const int y = std::max(0, int(std::floor(lo.y * size - margin)));
             return { { x, y },
@@ -680,7 +680,8 @@ namespace MWRender
     }
 
     bool VsgEffects::prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::vec4Array& lights,
-        const VsgExterior* exterior, const Render::LightingProfile& profile, bool separateDepth, const EffectChain& effects, double time)
+        const VsgExterior* exterior, const Render::LightingProfile& profile, bool separateDepth,
+        const EffectChain& effects, double time, const vsg::dvec3& jitter)
     {
         Configuration config;
         // Keep world depth in the scene target. The window depth attachment is
@@ -768,7 +769,7 @@ namespace MWRender
                 params->properties.dataVariance = vsg::DYNAMIC_DATA;
                 mParameters.push_back(params);
             }
-            mData = vsg::vec4Array::create(22u);
+            mData = vsg::vec4Array::create(23u);
             mData->properties.dataVariance = vsg::DYNAMIC_DATA;
         }
         const float height = config.mWater ? (*exterior->water())[3].x : 0;
@@ -776,6 +777,9 @@ namespace MWRender
         const auto& look = static_cast<const vsg::LookAt&>(*camera.viewMatrix);
         const auto inverse = vsg::inverse(look.transform());
         const auto projection = camera.projectionMatrix->transform();
+        // Only scene rasterization uses the subpixel offset. The accumulated
+        // image and mirror both live on stable grids, including off-axis views.
+        const auto stable = config.mAccumulate ? vsg::translate(-jitter) * projection : projection;
         const auto& perspective = static_cast<const vsg::Perspective&>(*camera.projectionMatrix);
         const float farPlane = static_cast<float>(perspective.farDistance);
         auto& view = *mViewData;
@@ -816,11 +820,11 @@ namespace MWRender
         {
             const auto area = underwater
                 ? VkRect2D{}
-                : waterRegion(inverse, projection, height, config.mReflection, profile.mReflectionBlur);
+                : waterRegion(inverse, stable, height, config.mReflection, profile.mReflectionBlur);
             // VSG pushes the camera's dynamic viewport when entering a View.
             // Set it on the camera so it also applies to bins and recompiled branches.
             mReflection->viewportState->set(area.offset.x, area.offset.y, area.extent.width, area.extent.height);
-            mirrorCamera(*mReflection, look, height, projection, area, config.mReflection);
+            mirrorCamera(*mReflection, look, height, stable, area, config.mReflection);
             mMirrorSkipped += area.extent.width == 0;
             mMirrorCoverage
                 += double(area.extent.width) * area.extent.height / (config.mReflection * config.mReflection);
@@ -865,7 +869,7 @@ namespace MWRender
         data[10] = vsg::vec4{ float(config.mWater),
             float(mReflection && mReflection->viewportState->scissors.front().extent.width),
             float(shaderWater || (water.mShader && water.mRefraction)), float(water.mRainRippleDetail.get()) };
-        const auto clip = projection * look.transform();
+        const auto clip = stable * look.transform();
         const auto forward = look.center - look.eye;
         const bool cut = config.mAccumulate
             && (vsg::dot(forward, mPreviousForward) < .85 || std::abs(projection[1][1] - mPreviousScale) > .01);
@@ -884,6 +888,7 @@ namespace MWRender
         data[20] = vsg::vec4(profile.mWaterAbsorption, profile.mWaveStrength, profile.mReflectionBlur,
             underwater ? profile.mUnderwater : 0.f);
         data[21] = vsg::vec4(profile.mEdgeSmoothing, profile.mSharpness, float(upscale), 0);
+        data[22] = config.mAccumulate ? vsg::vec4(float(.5 * jitter.x), float(.5 * jitter.y), 0.f, 0.f) : vsg::vec4{};
         mPreviousClip = clip;
         mPreviousEye = look.eye;
         for (size_t i = 0; i < effects.size(); ++i)
@@ -1052,19 +1057,10 @@ namespace MWRender
         };
         auto screen = vsg::Camera::create(camera->projectionMatrix, camera->viewMatrix,
             vsg::ViewportState::create(0, 0, config.mOutputWidth, config.mOutputHeight));
-        // Feed the resolved world back into history. Keep water, shading
-        // overlays, custom passes and UI outside the feedback loop.
-        if (resolved)
-        {
-            auto pass = litView(makePass(world, CompositeStage::Temporal), mViewData, shadows, sky);
-            resolved->mGraph->addChild(sceneView(camera, pass));
-            graphs.mMain.addChild(resolved->mGraph);
-            world = std::move(*resolved);
-        }
         const bool hdrEffects = !config.mPrograms.empty() && config.mPrograms.front()->mHdr;
         const bool displayEffects = !config.mPrograms.empty() && !config.mPrograms.back()->mHdr;
         // Split the combined shader at the tone mapper only when a linear input is needed.
-        const bool split = config.mWater || hdrEffects || config.mDetailFilter;
+        const bool split = config.mWater || hdrEffects || config.mDetailFilter || config.mAccumulate;
         if (split)
         {
             // VSG collects the visible transparent draws and their transforms once. Replay
@@ -1089,6 +1085,15 @@ namespace MWRender
             world = std::move(water);
         }
 
+        // Resolve the complete jittered image, including the water mask,
+        // foreground transparency and contact shading. Only then run NFX.
+        if (resolved)
+        {
+            auto pass = litView(makePass(world, CompositeStage::Temporal), mViewData, shadows, sky);
+            resolved->mGraph->addChild(sceneView(camera, pass));
+            graphs.mMain.addChild(resolved->mGraph);
+            world = std::move(*resolved);
+        }
         // Carry the same full-resolution scene depth through the chain. A scaled
         // pass changes only the colour input of its successor.
         const auto execute = [&](bool hdr) {

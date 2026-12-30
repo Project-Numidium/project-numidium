@@ -67,7 +67,8 @@ namespace MWRender
         void report(Misc::Performance& stats) const;
         void invalidateShadows();
         bool prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::vec4Array& lights, const VsgExterior* exterior,
-            const Render::LightingProfile& profile, bool separateDepth, const EffectChain& effects, double time);
+            const Render::LightingProfile& profile, bool separateDepth, const EffectChain& effects, double time,
+            const vsg::dvec3& jitter);
         const AuxiliaryViews& auxiliary() const { return mAuxiliary; }
         void attach(const SceneGraphs& graphs, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Camera> camera,
             vsg::ref_ptr<vsg::Group> scene, vsg::ref_ptr<vsg::Group> models, const VsgActors* actors,

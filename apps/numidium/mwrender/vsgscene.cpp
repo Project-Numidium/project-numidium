@@ -551,8 +551,8 @@ namespace MWRender
         impl.updateLights();
         if (impl.mExterior)
             impl.mExterior->setLighting(lighting);
-        const bool changed = impl.mEffects.prepare(
-            extent, *impl.mCamera, *impl.mLights, impl.mExterior.get(), lighting, impl.mActors != nullptr, effects, time);
+        const bool changed = impl.mEffects.prepare(extent, *impl.mCamera, *impl.mLights, impl.mExterior.get(), lighting,
+            impl.mActors != nullptr, effects, time, impl.mProjection->mJitter);
         auto auxiliary = impl.mEffects.auxiliary();
         auxiliary.mMap = drawMap;
         auxiliary.mStats = stats;

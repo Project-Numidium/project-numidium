@@ -226,6 +226,51 @@ end)
 """
 
 
+# Pause the world while the renderer continues to advance its sample sequence.
+PAUSE_WORLD = """
+local paused
+local frames = 0
+Numidium.Services.RunService.PreRender:Connect(function()
+    frames += 1
+    if frames == 45 then
+        paused = Numidium.Services.TimeService:Pause()
+        print('NFX_PAUSED')
+    end
+end)
+"""
+
+STABILITY_FRAMES = range(75, 85)
+STABILITY = """
+local panel = Shaders.new(Game)
+local frames = 0
+Services.RunService.PreRender:Connect(function()
+    if not panel.Ready then return end
+    frames += 1
+    if frames == 5 then
+        panel.Profiles:Select(4)
+    elseif frames == 110 then
+        print('NFX_CAPTURED')
+        Services.MenuService.Quit()
+    end
+end)
+"""
+
+
+def check_stability(profile):
+    # Cover a full eight-position jitter cycle, including the wrap to its first sample.
+    samples = []
+    for n in STABILITY_FRAMES:
+        width, height, rgb = read_frame(next(profile.rglob(f"vsg-ui-{n}.bmp")))
+        samples.append(b"".join(rgb(x, y) for y in range(3, height, 6) for x in range(3, width, 6)))
+    ranges = [max(channel) - min(channel) for channel in zip(*samples, strict=True)]
+    tail = statistics.quantiles(ranges, n=100)[98]
+    print(profile.name, "stationary channel range, mean", round(statistics.mean(ranges), 3), "p99", tail)
+    if max(samples[0]) - min(samples[0]) < 16:
+        raise SystemExit(f"Choose a scene with visible contrast. See {profile}")
+    if tail > 8:
+        raise SystemExit(f"Excessive temporal variation in paused scene. See {profile}")
+
+
 def benchmark(command, profile, env, entry, source, enhanced):
     driver = BENCHMARK.replace("ENHANCED", str(enhanced).lower())
     entry.write_text(source.replace("Shaders.new(Game)", driver), encoding="utf8")
@@ -299,15 +344,26 @@ def run(args, folder, oblivion):
         command.append("--skip-menu")
     if args.benchmark:
         return benchmark(command, profile, env, entry, source, args.enhanced)
-    if args.capture:
-        env["NUMIDIUM_VSG_CAPTURE_FRAMES"] = "85,205,305"
-        entry.write_text(source.replace("Shaders.new(Game)", CAPTURE), encoding="utf8")
+    if args.capture or args.stability:
+        driver = STABILITY if args.stability else CAPTURE
+        if args.stability:
+            with (scripts / "world_ui.v2.lua").open("a", encoding="utf8") as output:
+                output.write(PAUSE_WORLD)
+            env["NUMIDIUM_VSG_CAPTURE_FRAMES"] = ",".join(map(str, STABILITY_FRAMES))
+        else:
+            env["NUMIDIUM_VSG_CAPTURE_FRAMES"] = "85,205,305"
+        entry.write_text(source.replace("Shaders.new(Game)", driver), encoding="utf8")
         log = profile / "capture.log"
         with log.open("w", encoding="utf8") as stream:
             subprocess.run(command, cwd=profile, env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=120, check=True)
         text = log.read_text(encoding="utf8", errors="replace")
         if " E] " in text or "NFX_CAPTURED" not in text or "bloom=1" not in text:
             raise SystemExit(f"Capture failed. See {log}")
+        if args.stability:
+            setup, captured, _ = text.partition(f"VSG captured UI frame {STABILITY_FRAMES.start}")
+            if not captured or "NFX_PAUSED" not in setup or "accumulate=1" not in setup:
+                raise SystemExit(f"Missing paused scene or temporal AA. See {log}")
+            return check_stability(profile)
         if args.animated_water and not oblivion:
             reflections = re.findall(r"VSG effects: water=1 reflection=(\d+)", text)
             if ("VSG animated surface:" not in text or not reflections or reflections[0] != "0"
@@ -363,9 +419,11 @@ def run(args, folder, oblivion):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--numidium", type=Path, required=True)
-    parser.add_argument("--benchmark", action="store_true", help="Time Default and both sample passes in ABBA order")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--benchmark", action="store_true", help="Time Default and both sample passes in ABBA order")
     parser.add_argument("--enhanced", action="store_true", help="Benchmark Enhanced instead of sample effects")
-    parser.add_argument("--capture", action="store_true", help="Capture Default, Enhanced and restored Default")
+    mode.add_argument("--stability", action="store_true", help="Check paused Enhanced frames for temporal shimmer")
+    mode.add_argument("--capture", action="store_true", help="Capture Default, Enhanced and restored Default")
     parser.add_argument("--animated-water", action="store_true",
                         help="Start with simple water to verify Enhanced reflections and Default restoration")
     parser.add_argument("--profile", type=Path)

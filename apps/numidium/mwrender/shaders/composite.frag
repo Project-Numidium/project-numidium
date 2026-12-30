@@ -14,6 +14,7 @@ layout(set=1,binding=0) uniform Frame
     vec4 shading; // AO radius, slice count, contact reach, temporal strength
     vec4 optics; // absorption, wave strength, reflection roughness, underwater haze
     vec4 detail; // spatial AA, sharpening, scaled world
+    vec4 jitter; // current raster displacement in normalized texture coordinates
 } fx;
 #define LIGHT_BINDING 1
 #include "lighting.glsl"
@@ -75,7 +76,17 @@ vec3 water(vec3 camera, vec3 ray, float t, float depth, vec3 below)
         return mix(below,color,clamp(surface.a*env.rippleCount.y,0,1));
     }
     // Match the world-space bands of the compatibility water material.
-    vec2 waveUV = pos * (3.0*75.0/(8192.0*5.0));
+    const float waveScale = 3.0*75.0/(8192.0*5.0);
+    vec2 waveUV = pos * waveScale;
+    // Ray-plane differentials are valid even along a shoreline where the
+    // other lanes of the derivative quad may not be rendering water.
+    vec2 stepRay = 2./(fx.projection.xy*textureSize(worldDepth,0));
+    vec3 dx = fx.inverseView[0].xyz*stepRay.x;
+    vec3 dy = fx.inverseView[1].xyz*stepRay.y;
+    vec2 footprintX = (dx.xy-ray.xy*(dx.z/ray.z))*(waveScale*t);
+    vec2 footprintY = (dy.xy-ray.xy*(dy.z/ray.z))*(waveScale*t);
+    float footprint = max(length(footprintX),length(footprintY));
+    float distant = smoothstep(0,.18,fx.optics.z)*smoothstep(.025,.35,footprint);
     const float scales[6] = float[](.05,.1,.25,.5,1,2);
     const float speeds[6] = float[](.04,.08,.07,.09,.4,.7);
     const vec2 drift[6] = vec2[](vec2(-.015,-.005),vec2(.02,.015),vec2(-.04,-.03),
@@ -88,7 +99,9 @@ vec3 water(vec3 camera, vec3 ray, float t, float depth, vec3 below)
             - .05*previous.xy/max(.05,previous.z);
         // Use the undistorted footprint so dependent wave offsets do not
         // cause abrupt mip changes on adjacent pixels at grazing angles.
-        previous = textureGrad(surfaceMap,coord,dFdx(waveUV)*scales[i],dFdy(waveUV)*scales[i]).rgb*2-1;
+        previous = textureGrad(surfaceMap,coord,footprintX*scales[i],footprintY*scales[i]).rgb*2-1;
+        // Damp unresolved slopes before they displace the next wave band.
+        previous.xy *= 1-distant*smoothstep(.015,.15,footprint*scales[i]);
         vec3 wave = previous*(1+rain*float(i/2));
         sum += wave;
         scatter += wave*(i<2 ? .5 : (i<4 ? .2 : .1));
@@ -109,13 +122,13 @@ vec3 water(vec3 camera, vec3 ray, float t, float depth, vec3 below)
     vec3 n = normalize((sum+ripple)*vec3(-bump,-bump,1));
     bool submerged = env.water.z > .5;
     float fresnel = clamp(fresnel_dielectric(dir,n,submerged ? 1/1.333 : 1.333),0,1);
-    vec2 distortion = n.xy*vec2(.1,-.1);
+    vec2 distortion = n.xy*vec2(.1,-.1)*(1-.55*distant);
     vec3 reflected = mix(sceneColor(scene.fog.rgb),sceneColor(env.sky.rgb),clamp(reflect(dir,n).z*2,0,1));
     if (fx.enabled.y>0)
     {
         vec2 edge = min(uv,1-uv);
-        float rough = fx.optics.z;
-        vec2 coord = uv + distortion*mix(1,smoothstep(0,.08,min(edge.x,edge.y)),rough);
+        float rough = mix(fx.optics.z,.8,distant*.65);
+        vec2 coord = uv - fx.jitter.xy + distortion*mix(1,smoothstep(0,.08,min(edge.x,edge.y)),rough);
         coord.x = 1-coord.x;
         vec3 mirror = readTarget(textureLod(mirrorColor,coord,0).rgb);
         if (rough > 0)
@@ -160,7 +173,7 @@ vec3 water(vec3 camera, vec3 ray, float t, float depth, vec3 below)
         refracted = mix(deep,refracted,transmittance);
     }
 
-    vec3 specNormal = normalize(n*vec3(5,5,1));
+    vec3 specNormal = normalize(vec3(n.xy*mix(5,1.5,distant),n.z));
     float phong = max(dot(reflect(dir,specNormal),sunDirection),0);
     float sunVisibility = clamp(env.sunSpecular.a/.15,0,1)*light;
     float specular = clamp(1.5*pow(atan(phong*1.55),256),0,1)*sunVisibility;
@@ -168,7 +181,7 @@ vec3 water(vec3 camera, vec3 ray, float t, float depth, vec3 below)
     {
         float alignment = max(0,dot(reflect(dir,n),sunDirection));
         float sheen = pow(alignment,mix(180,32,fx.optics.z))*sunVisibility;
-        specular = mix(specular,sheen,fx.optics.z);
+        specular = mix(specular,sheen,mix(fx.optics.z,1,distant));
     }
     if (fx.offset.z > 0 && sunDirection.z > 0)
     {
@@ -269,22 +282,29 @@ vec3 reconstruct(float depth)
     return mix(current,history,.5*(1-smoothstep(1,20,motion)));
 }
 
-// Recursively accumulate only the world. Reject disocclusions using
-// reverse depth and clip the reprojected sample to local colour variance.
+// Raster samples move each frame, but the history and output grid do not.
+// Reconstruct current colour at the unjittered pixel centre. Reproject using
+// the stable camera matrices so the previous result is never shifted twice.
 vec3 temporalResolve(float depth)
 {
-    vec3 current = textureLod(worldColor,uv,0).rgb;
-    if (depth <= 0 || fx.reconstruction.x == 0) return current;
+    vec2 pixel = 1./textureSize(worldColor,0);
+    vec2 sampleUV = uv+fx.jitter.xy;
+    vec3 current = textureLod(worldColor,sampleUV,0).rgb;
+    if (fx.reconstruction.x == 0) return current;
     vec4 clip = fx.previousFromCurrent*vec4(2*uv-1,depth,1);
     if (clip.w <= 0) return current;
     vec3 p = clip.xyz/clip.w;
     vec2 coord = .5*p.xy+.5;
-    vec2 pixel = 1./textureSize(worldColor,0);
-    if (p.z <= 0 || p.z > 1 || any(greaterThan(abs(coord-.5),.5-.5*pixel))) return current;
-    float error = abs(textureLod(lastDepth,coord,0).r-p.z)/max(p.z,1e-7);
-    if (error >= .02) return current;
-    vec3 sum = current, squares = current*current;
-    vec3 low = current, high = current;
+    if (p.z < -1e-7 || p.z > 1 || any(greaterThan(abs(coord-.5),.5-.5*pixel))) return current;
+    float motion = length((coord-uv)/pixel);
+    float oldDepth = textureLod(lastDepth,coord,0).r;
+    float error = abs(oldDepth-p.z)/max(p.z,1e-7);
+    float moving = smoothstep(.02,1,motion);
+    if (moving == 1 && error >= .02) return current;
+
+    vec3 center = textureLod(worldColor,uv,0).rgb;
+    vec3 sum = center, squares = center*center;
+    vec3 low = center, high = center;
     const vec2 crossUV[] = vec2[](vec2(-1,0),vec2(1,0),vec2(0,1),vec2(0,-1));
     for (int i=0; i<4; ++i)
     {
@@ -297,12 +317,16 @@ vec3 temporalResolve(float depth)
     vec3 mean = .2*sum;
     vec3 sigma = sqrt(max(.2*squares-mean*mean,vec3(0)));
     vec3 history = textureLod(lastColor,coord,0).rgb;
-    float motion = length((coord-uv)/pixel);
-    float change = abs(dot(history-current,luma))/(.03+dot(high,luma));
-    float trust = (1-smoothstep(.003,.02,error))*(1-.8*smoothstep(1,24,motion));
-    trust *= 1-.85*smoothstep(.15,.7,change);
-    history = clamp(history,max(low,mean-1.4*sigma),min(high,mean+1.4*sigma));
-    return mix(current,history,min(.92,fx.shading.w)*trust);
+    // A subpixel silhouette can alternate between sky and geometry without
+    // a disocclusion. Keep its coverage while stationary, but clip stale
+    // colours even then, so moving actors cannot leave long trails.
+    float clipWidth = mix(2.,1.4,moving);
+    vec3 bounded = clamp(history,max(low,mean-clipWidth*sigma),min(high,mean+clipWidth*sigma));
+    float change = abs(dot(bounded-current,luma))/(.03+dot(high,luma));
+    float trust = 1-moving*smoothstep(.003,.02,error);
+    trust *= 1-.8*smoothstep(1,24,motion);
+    trust *= 1-.85*moving*smoothstep(.15,.7,change);
+    return mix(current,bounded,min(.92,fx.shading.w)*trust);
 }
 
 // Five bilinear samples approximate a separable Catmull-Rom filter. Omit
