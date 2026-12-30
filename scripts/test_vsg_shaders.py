@@ -317,6 +317,86 @@ end)
 """
 
 
+# Compare Enhanced with each suspect effect disabled separately, at fixed exposure.
+ISOLATE = """
+local panel = Shaders.new(Game)
+local lighting = Services.LightingService
+local profile = table.clone(Game.EnhancedLighting)
+profile.EyeAdaptation = 0
+local frame = 0
+Services.RunService.PreRender:Connect(function()
+    if not panel.Ready then return end
+    frame += 1
+    if frame == 10 then
+        lighting:SetProfile(profile)
+    elseif frame == 105 then
+        profile.FIRST_SETTING = 0
+        lighting:SetProfile(profile)
+    elseif frame == 225 then
+        profile.FIRST_SETTING = Game.EnhancedLighting.FIRST_SETTING
+        profile.SECOND_SETTING = 0
+        lighting:SetProfile(profile)
+    elseif frame == 325 then
+        lighting:SetProfile(Game.LightingProfile)
+    elseif frame == 365 then
+        print('NFX_CAPTURED')
+        Services.MenuService.Quit()
+    end
+end)
+"""
+
+
+def check_transparency(profile):
+    # InteriorLeaves and InteriorTapestry frame matte objects against dark backgrounds.
+    # A broken coverage mask produces a bright silhouette when reflections are active.
+    def sample(frame):
+        width, height, rgb = read_frame(next(profile.rglob(f"vsg-ui-{frame}.bmp")))
+        return b"".join(rgb(x, y) for y in range(0, height, 4) for x in range(width // 3, 2 * width // 3, 4))
+
+    enhanced = sample(85)
+    if max(enhanced) - min(enhanced) < 32:
+        raise SystemExit(f"Expected a visible subject in the centre of the frame. See {profile}")
+    for name, frame in (("probe", 205), ("screen reflections", 305)):
+        # Ignore isolated bright pixels. The broken mask lights up entire transparent patches.
+        changes = [a - b for a, b in zip(enhanced, sample(frame), strict=True)]
+        gain = statistics.quantiles(changes, n=200)[-1]
+        print(name, "p99.5 channel gain", round(gain, 2))
+        if gain > 24:
+            raise SystemExit(f"Excessive {name} on transparent geometry. See {profile}")
+
+
+def check_lanterns(profile):
+    # Regions relative to the centre and height of the Lanterns save's 1920x1009 view.
+    def red_channel(frame):
+        width, height, rgb = read_frame(next(profile.rglob(f"vsg-ui-{frame}.bmp")))
+        return lambda x, y: rgb(round(width / 2 + (x - 960) * height / 1009), round(y * height / 1009))[0]
+
+    enhanced, no_bounce, no_contact = map(red_channel, (85, 205, 305))
+
+    def columns(reference, left, right, top, bottom):
+        return [statistics.mean(enhanced(x, y) - reference(x, y) for y in range(top, bottom))
+                for x in range(left, right)]
+
+    # Subtraction removes the wall texture. A displaced lantern leaves a pair of
+    # sharp edges, while undersampled shadows leave repeated narrow dark stripes.
+    def roughness(values, step):
+        return statistics.mean(abs(a - 2 * b + c)
+                               for a, b, c in zip(values, values[step:], values[2 * step:]))
+
+    if statistics.mean(enhanced(x, 302) for x in range(1075, 1128)) < 160:
+        raise SystemExit(f"Expected the illuminated lantern in view. Check the save and FOV in {profile}")
+    ghost = roughness(columns(no_bounce, 850, 955, 370, 485), 4)
+    shadow = columns(no_contact, 1000, 1070, 680, 840)
+    bands = roughness(shadow, 2)
+    bounce = statistics.mean(columns(no_bounce, 1010, 1050, 260, 360))
+    print("Lanterns edge and band scores", round(ghost, 3), round(bands, 3),
+          "local bounce and contact", round(bounce, 3), round(min(shadow), 3))
+    if bounce < 1 or min(shadow) > -1:
+        raise SystemExit(f"Missing local bounce or contact shading. See {profile}")
+    if ghost > 1 or bands > .7:
+        raise SystemExit(f"Displaced light or banded contact shadows. See {profile}")
+
+
 def add_material_fixture(profile):
     # Linear RGBA DDS with alternating metal strips and an independent relief pattern.
     textures = profile / "data/textures"
@@ -434,12 +514,17 @@ def run(args, folder, oblivion):
         command.append("--skip-menu")
     if args.benchmark:
         return benchmark(command, profile, env, entry, source, args.enhanced)
-    if args.capture or args.stability or args.materials:
+    isolate = args.lanterns or args.transparency
+    if args.capture or args.stability or args.materials or isolate:
         driver = STABILITY if args.stability else CAPTURE
         if args.materials:
             add_material_fixture(profile)
             driver = MATERIALS
-        if args.stability or args.materials:
+        if isolate:
+            first, second = (("ReflectionProbe", "Reflections") if args.transparency
+                             else ("IndirectLight", "ContactShadows"))
+            driver = ISOLATE.replace("FIRST_SETTING", first).replace("SECOND_SETTING", second)
+        if args.stability or args.materials or isolate:
             with (scripts / "world_ui.v2.lua").open("a", encoding="utf8") as output:
                 output.write(PAUSE_WORLD)
         if args.stability:
@@ -453,7 +538,8 @@ def run(args, folder, oblivion):
         text = log.read_text(encoding="utf8", errors="replace")
         if " E] " in text or "NFX_CAPTURED" not in text or "bloom=1" not in text:
             raise SystemExit(f"Capture failed. See {log}")
-        if "meter=1" not in text:
+        # The indoor transparency comparison fixes exposure and has no sun glare to meter.
+        if not args.transparency and "meter=1" not in text:
             raise SystemExit(f"Enhanced exposure pass missing. See {log}")
         graphs = re.findall(r"VSG effects: .*?cloudSize=(\d+) volumeQuality=(\d+) meter=(\d+)", text)
         surface = re.findall(r"traceQuality=(\d+) probe=(\d+) rain=(\d+)", text)
@@ -475,6 +561,10 @@ def run(args, folder, oblivion):
             if not captured or "NFX_PAUSED" not in setup or "accumulate=1" not in setup:
                 raise SystemExit(f"Missing paused scene or temporal AA. See {log}")
             return check_stability(profile)
+        if isolate:
+            if "NFX_PAUSED" not in text.partition("VSG captured UI frame 85")[0]:
+                raise SystemExit(f"Scene did not pause before the first capture. See {log}")
+            return check_transparency(profile) if args.transparency else check_lanterns(profile)
         if args.animated_water and not oblivion:
             reflections = re.findall(r"VSG effects: water=1 reflection=(\d+)", text)
             if ("VSG animated surface:" not in text or not reflections or reflections[0] != "0"
@@ -543,17 +633,26 @@ if __name__ == "__main__":
     mode.add_argument("--benchmark", action="store_true", help="Time Default and both sample passes in ABBA order")
     parser.add_argument("--enhanced", action="store_true", help="Benchmark Enhanced instead of sample effects")
     mode.add_argument("--stability", action="store_true", help="Check paused Enhanced frames for temporal shimmer")
+    mode.add_argument("--transparency", action="store_true",
+                      help="Check reflections with --snapshot InteriorLeaves or InteriorTapestry")
+    mode.add_argument("--lanterns", action="store_true", help="Check bounce and contact shadows in the Lanterns save")
     mode.add_argument("--materials", action="store_true", help="Check parallax and rain in a Balmora street save")
     mode.add_argument("--capture", action="store_true", help="Capture Default, Enhanced and restored Default")
     parser.add_argument("--animated-water", action="store_true",
                         help="Start with simple water to verify Enhanced reflections and Default restoration")
     parser.add_argument("--profile", type=Path)
     parser.add_argument("--world", type=uuid.UUID)
-    parser.add_argument("--snapshot", default="FPSTest")
+    parser.add_argument("--snapshot", help="Save name (defaults to FPSTest, or Lanterns with --lanterns)")
     parser.add_argument("--oblivion", type=Path, help="Oblivion Data directory")
     options = parser.parse_args()
+    if options.transparency and (options.oblivion or not options.snapshot):
+        parser.error("--transparency requires a Morrowind --snapshot of leaves or tapestry")
+    if options.snapshot is None:
+        options.snapshot = "Lanterns" if options.lanterns else "FPSTest"
     if bool(options.profile) != bool(options.world) or not (options.world or options.oblivion):
         parser.error("Supply --profile and --world or --oblivion")
+    if options.lanterns and options.oblivion:
+        parser.error("--lanterns requires a Morrowind snapshot only")
     if options.materials and options.oblivion:
         parser.error("--materials requires a Morrowind snapshot only")
     root = Path(__file__).resolve().parents[1] / "ai-tests"
