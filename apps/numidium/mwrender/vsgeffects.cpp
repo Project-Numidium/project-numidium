@@ -32,13 +32,13 @@ namespace MWRender
     {
         struct Layer
         {
-            double mRadius = 0, mReach = 0;
+            double mRadius = 0, mReach = 0, mUpdated = 0;
             vsg::dvec3 mCenter, mSun;
             vsg::dmat4 mClip;
             bool mDirty = true;
         };
         std::array<Layer, maxCascades> mLayers;
-        unsigned mHits = 0, mRequests = 0;
+        unsigned mHits = 0, mRequests = 0, mNearHits = 0;
     };
 
     void VsgEffects::report(Misc::Performance& stats) const
@@ -608,7 +608,7 @@ namespace MWRender
         // its texel scale. Extend towards the light to include off-screen casters.
         void fitCascades(const std::vector<vsg::ref_ptr<vsg::Camera>>& cameras, vsg::vec4Array& data,
             const vsg::dmat4& inverse, const vsg::dmat4& projection, vsg::dvec3 sun, unsigned resolution,
-            double nearPlane, double farPlane, AuxiliaryViews* culling, auto* cache)
+            double nearPlane, double farPlane, AuxiliaryViews* culling, auto* cache, double time)
         {
             const auto& settings = Settings::shadows();
             const double limit = settings.mMaximumShadowMapDistance;
@@ -638,12 +638,16 @@ namespace MWRender
                 if (cache)
                 {
                     auto& layer = cache->mLayers[i];
-                    // The slice sphere includes a 6% guard. Keep the original
-                    // light-space camera while the new slice still fits, with a
-                    // margin for filtering. Never sample cached depth with a new matrix.
+                    // Follow every change of sunlight in the nearest slice. More distant slices
+                    // may reuse sub-texel motion briefly, even at a very slow time scale.
+                    // A stationary sun has no expiry. Keep depth and its matrix together.
+                    const double age = time - layer.mUpdated;
+                    const double interval = i == 1 ? 1. / 30. : 1. / 20.;
+                    const bool sameLight = layer.mSun == sun
+                        || (i > 0 && age >= 0 && age < interval && vsg::length(layer.mSun - sun) <= .5 / resolution);
+                    // The slice sphere includes a 6% guard. Leave a margin for filtering.
                     const bool hit = !layer.mDirty && layer.mRadius == radius && layer.mReach == reach
-                        && vsg::length(layer.mCenter - center) <= .04 * radius
-                        && vsg::length(layer.mSun - sun) <= .5 / resolution;
+                        && vsg::length(layer.mCenter - center) <= .04 * radius && sameLight;
                     if (!hit)
                     {
                         layer.mDirty = true;
@@ -651,10 +655,12 @@ namespace MWRender
                         layer.mReach = reach;
                         layer.mCenter = center;
                         layer.mSun = sun;
+                        layer.mUpdated = time;
                         layer.mClip = shadowCamera(*cameras[i], center, sun, radius, reach, resolution);
                     }
                     worldClip = layer.mClip;
                     cache->mHits += hit;
+                    cache->mNearHits += hit && i == 0;
                     ++cache->mRequests;
                 }
                 else
@@ -706,7 +712,7 @@ namespace MWRender
         return litView(scene, viewData());
     }
 
-    bool VsgEffects::prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::vec4Array& lights,
+    bool VsgEffects::prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::dvec3& lightDirection,
         const VsgExterior* exterior, const Render::LightingProfile& profile, bool separateDepth,
         const EffectChain& effects, double time, const vsg::dvec3& jitter)
     {
@@ -893,14 +899,15 @@ namespace MWRender
         }
         if (config.mCascades)
         {
-            fitCascades(mCascades, view, inverse, projection, (inverse * vsg::dvec4(vsg::dvec3(lights[2].xyz), 0.)).xyz,
-                config.mShadow, perspective.nearDistance, perspective.farDistance,
-                config.mObjects ? &mAuxiliary : nullptr, mCache.get());
+            fitCascades(mCascades, view, inverse, projection, lightDirection, config.mShadow,
+                perspective.nearDistance, perspective.farDistance, config.mObjects ? &mAuxiliary : nullptr, mCache.get(),
+                time);
             if (mCache && mCache->mRequests >= 120 * config.mCascades)
             {
                 if (std::getenv("NUMIDIUM_VSG_PROFILE"))
-                    Log(Debug::Info) << "VSG cached cascades: " << mCache->mHits << " of " << mCache->mRequests;
-                mCache->mHits = mCache->mRequests = 0;
+                    Log(Debug::Info) << "VSG cached cascades: " << mCache->mHits << " of " << mCache->mRequests
+                                     << ", nearest: " << mCache->mNearHits << " of 120";
+                mCache->mHits = mCache->mRequests = mCache->mNearHits = 0;
             }
         }
         view.dirty();

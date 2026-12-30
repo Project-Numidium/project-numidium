@@ -277,13 +277,13 @@ namespace MWRender
                 updateLights();
         }
 
-        void updateLights()
+        vsg::dvec3 updateLights()
         {
             const auto matrix = mLook->transform();
             const double a = vsg::radians(mRoom.mAzimuth), e = vsg::radians(mRoom.mElevation);
+            const vsg::dvec3 sun(std::sin(a) * std::cos(e), std::cos(a) * std::cos(e), std::sin(e));
             auto& data = *mLights;
-            data[2] = vsg::vec4(
-                matrix * vsg::dvec4(std::sin(a) * std::cos(e), std::cos(a) * std::cos(e), std::sin(e), 0.0));
+            data[2] = vsg::vec4(matrix * vsg::dvec4(sun, 0.0));
             const auto projection = mProjection->transform();
             const auto& settings = Settings::shaders();
             const bool clustered = settings.mClusteredLighting;
@@ -340,6 +340,7 @@ namespace MWRender
                 std::memcpy(&data[lightGridOffset + 1], grid.mCells.data(), sizeof(grid.mCells));
             }
             mLights->dirty();
+            return sun;
         }
     };
 
@@ -556,10 +557,12 @@ namespace MWRender
         (*impl.mLights)[3].w = float(lighting.mExposure > 0);
         (*impl.mLights)[lightingVectors - 1].x
             = impl.mExterior && impl.mExterior->hasTerrain() ? lighting.mWindResponse : 0.f;
-        impl.updateLights();
+        // Preserve the world direction. Round-tripping the float view-space light through
+        // the camera would invalidate stationary shadows on small camera rotations.
+        const auto sun = impl.updateLights();
         if (impl.mExterior)
             impl.mExterior->setLighting(lighting);
-        const bool changed = impl.mEffects.prepare(extent, *impl.mCamera, *impl.mLights, impl.mExterior.get(), lighting,
+        const bool changed = impl.mEffects.prepare(extent, *impl.mCamera, sun, impl.mExterior.get(), lighting,
             impl.mActors != nullptr, effects, time, impl.mProjection->mJitter);
         auto auxiliary = impl.mEffects.auxiliary();
         auxiliary.mMap = drawMap;

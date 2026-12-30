@@ -77,7 +77,7 @@ namespace MWRender
         static constexpr VkFormat hdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
         void report(Misc::Performance& stats) const;
         void invalidateShadows();
-        bool prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::vec4Array& lights, const VsgExterior* exterior,
+        bool prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::dvec3& lightDirection, const VsgExterior* exterior,
             const Render::LightingProfile& profile, bool separateDepth, const EffectChain& effects, double time,
             const vsg::dvec3& jitter);
         const AuxiliaryViews& auxiliary() const { return mAuxiliary; }
