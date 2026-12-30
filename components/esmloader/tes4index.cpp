@@ -25,6 +25,7 @@
 #include <components/esm4/loadstat.hpp>
 #include <components/esm4/loadweap.hpp>
 #include <components/esm4/readerutils.hpp>
+#include <components/esm4/script.hpp>
 #include <components/esm4/soundparams.hpp>
 #include <components/files/conversion.hpp>
 #include <components/files/openfile.hpp>
@@ -214,7 +215,11 @@ namespace EsmLoader
             }
             reader.getRecordData();
             LuaV2::RecordDefinition record{ &type, id };
+            if (reader.grp().type == Grp_TopicChild)
+                record.mFields["TopicId"] = index.key(ESM::FormId::fromUint32(reader.grp().label.value));
             auto& responses = record.mArrays["Responses"];
+            auto& numbers = record.mArrays["ResponseNumbers"];
+            unsigned char number = 0;
             while (reader.getSubRecordHeader())
             {
                 if (reader.subRecordHeader().typeId == ESM::fourCC("NAM1"))
@@ -222,6 +227,35 @@ namespace EsmLoader
                     std::string text;
                     reader.getLocalizedString(text);
                     responses.emplace_back(std::move(text));
+                    numbers.emplace_back(double(number ? number : responses.size()));
+                    number = 0;
+                }
+                else if (reader.subRecordHeader().typeId == ESM::fourCC("TRDT")
+                    && reader.subRecordHeader().dataSize == 16)
+                {
+                    std::array<unsigned char, 16> data{};
+                    reader.get(data);
+                    number = data[12];
+                }
+                else if (reader.subRecordHeader().typeId == ESM::fourCC("CTDA")
+                    && reader.subRecordHeader().dataSize == 24)
+                {
+                    TargetCondition condition{};
+                    reader.get(&condition, 24);
+                    auto& row = record.mRows["TES4Conditions"].emplace_back();
+                    row["Flags"] = double(condition.condition & 0xff);
+                    row["FunctionId"] = double(condition.functionIndex);
+                    row["Comparison"] = double(condition.comparison);
+                    row["Parameter1"] = double(condition.param1);
+                    row["Parameter2"] = double(condition.param2);
+                    // GetIsRace, GetIsID and GetQuestVariable take a form as their first operand.
+                    if (condition.functionIndex == 69 || condition.functionIndex == 72 || condition.functionIndex == 79)
+                    {
+                        auto form = ESM::FormId::fromUint32(condition.param1);
+                        reader.adjustFormId(form);
+                        if (!form.isZeroOrUnset() && form.mContentFile < index.mNames.size())
+                            row["FormId"] = index.key(form);
+                    }
                 }
                 else
                     reader.skipSubRecordData();
@@ -541,6 +575,18 @@ namespace EsmLoader
         }
         if (!index)
             return {};
+        // Collect effective INFO records after all plugin overrides and deletions.
+        static constexpr LuaV2::RecordType topicType{ "DIAL", "DialogueRecord", &LuaV2::recordBase };
+        std::map<std::string, std::vector<LuaV2::Value>> topics;
+        for (const auto& [key, info] : records->collection("INFO"))
+            if (const auto it = info.mFields.find("TopicId"); it != info.mFields.end())
+                topics[std::get<std::string>(it->second)].emplace_back(info.mId);
+        for (auto& [id, ids] : topics)
+        {
+            LuaV2::RecordDefinition topic{ &topicType, id };
+            topic.mArrays["InfoIds"] = std::move(ids);
+            records->insert(std::move(topic));
+        }
         environment.publish(*index, *records);
         for (const auto& [id, location] : index->mLocations)
             if (auto it = index->mInteriors.find(location.mCell); it != index->mInteriors.end())

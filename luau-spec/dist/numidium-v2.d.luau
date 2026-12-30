@@ -1011,11 +1011,17 @@ declare extern type DialogueInfoRecord extends Record with
     read Conditions: {DialogueCondition}
     --- Localized response fragments in playback order for multi-response records.
     read Responses: {string}?
+    --- TES4 voice file suffixes in response order.
+    read ResponseNumbers: {number}?
+    --- TES4 CTDA operands. FormId resolves the first operand for race, identity and quest variable checks.
+    read TES4Conditions: {{Flags: number, FunctionId: number, Comparison: number, Parameter1: number, Parameter2: number, FormId: string?}}?
 end
 
 -- src/classes/DialogueRecord.d.luau
 declare extern type DialogueRecord extends Record with
     read Type: number
+    --- TES4 child INFO record IDs after plugin overrides. Conditions determine selection.
+    read InfoIds: {string}?
 end
 
 -- src/classes/Door.d.luau

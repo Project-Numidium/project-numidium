@@ -10042,6 +10042,90 @@
               }
             }
           }
+        },
+        {
+          "name": "ResponseNumbers",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 25
+          },
+          "description": "TES4 voice file suffixes in response order.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          }
+        },
+        {
+          "name": "TES4Conditions",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 27
+          },
+          "description": "TES4 CTDA operands. FormId resolves the first operand for race, identity and quest variable checks.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "Flags",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "FunctionId",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Comparison",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Parameter1",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Parameter2",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "FormId",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
         }
       ],
       "methods": [],
@@ -10067,6 +10151,25 @@
           "type": {
             "kind": "Primitive",
             "name": "number"
+          }
+        },
+        {
+          "name": "InfoIds",
+          "source": {
+            "file": "src/classes/DialogueRecord.d.luau",
+            "line": 4
+          },
+          "description": "TES4 child INFO record IDs after plugin overrides. Conditions determine selection.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
           }
         }
       ],
