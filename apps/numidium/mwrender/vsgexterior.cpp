@@ -1,4 +1,5 @@
 #include "vsgexterior.hpp"
+#include "vsgbounce.hpp"
 #include <components/misc/streamingprofile.hpp>
 
 #include "vsgviews.hpp"
@@ -194,7 +195,13 @@ namespace MWRender
         MistGrid mMistGrid{};
         Terrain::PageSource mView;
         // Grid changes rebuild parent transforms even when the stitched terrain mesh is unchanged.
-        std::map<std::uint64_t, vsg::ref_ptr<vsg::Node>> mTiles;
+        struct Tile
+        {
+            vsg::ref_ptr<vsg::Node> mNode;
+            BounceMesh mMesh;
+            vsg::dmat4 mTransform;
+        };
+        std::map<std::uint64_t, Tile> mTiles;
         unsigned mMask = 0;
         // LandTile views borrow the current selection. Only copied resource
         // names cross threads. The texture cache outlives the pending task.
@@ -280,15 +287,17 @@ namespace MWRender
             return state;
         }
 
-        vsg::ref_ptr<vsg::Node> tile(const Terrain::LandTile& mesh, size_t& layers, size_t& draws)
+        Tile tile(const Terrain::LandTile& mesh, size_t& layers, size_t& draws)
         {
             const auto count = mesh.mCount;
             auto indices = vsg::uintArray::create(static_cast<unsigned>(mesh.mIndices.size()));
             std::copy(mesh.mIndices.begin(), mesh.mIndices.end(), indices->begin());
             auto draw = vsg::VertexIndexDraw::create();
-            draw->assignArrays(vsg::DataList{ vertices<vsg::vec3Array>(mesh.mPositions, count),
-                vertices<vsg::vec3Array>(mesh.mNormals, count), vertices<vsg::ubvec4Array>(mesh.mColors, count),
-                vertices<vsg::vec2Array>(mesh.mUV, count) });
+            Tile result;
+            result.mMesh.mWide = indices;
+            result.mMesh.mPositions = vertices<vsg::vec3Array>(mesh.mPositions, count);
+            draw->assignArrays(vsg::DataList{ result.mMesh.mPositions, vertices<vsg::vec3Array>(mesh.mNormals, count),
+                vertices<vsg::ubvec4Array>(mesh.mColors, count), vertices<vsg::vec2Array>(mesh.mUV, count) });
             draw->assignIndices(indices);
             draw->indexCount = static_cast<uint32_t>(indices->size());
             draw->instanceCount = 1;
@@ -310,6 +319,8 @@ namespace MWRender
                 vsg::ImageInfoList maps;
                 for (const auto& item : group)
                     maps.push_back(mTextures.load(item.mDiffuse));
+                if (passes->children.empty())
+                    result.mMesh.mAlbedo = VsgBounce::averageColour(*maps.front(), .45f);
                 maps.resize(layersPerPass, maps.front());
                 auto params = vsg::vec4Array::create(3u);
                 (*params)[2] = vsg::vec4{ mesh.mGrid.x, mesh.mGrid.y, mesh.mGrid.z,
@@ -327,7 +338,12 @@ namespace MWRender
             layers += mesh.mLayers.size();
             draws += passes->children.size();
             const auto& center = mesh.mCenter;
-            return vsg::CullNode::create(vsg::dsphere(center.x, center.y, center.z, mesh.mRadius), model);
+            result.mTransform = model->matrix;
+            const vsg::dvec3 origin(mesh.mOrigin.x, mesh.mOrigin.y, mesh.mOrigin.z);
+            const vsg::dvec3 world(center.x, center.y, center.z);
+            result.mMesh.mSphere = vsg::dsphere(world - origin, mesh.mRadius);
+            result.mNode = vsg::CullNode::create(vsg::dsphere(world, mesh.mRadius), model);
+            return result;
         }
 
         void setFrame(unsigned mask, const ExteriorFrame& frame)
@@ -574,7 +590,7 @@ namespace MWRender
                 else
                     node = tile(mStaged.at(key), layers, draws);
                 if (mMask & Mask_Terrain)
-                    mLand->addChild(node);
+                    mLand->addChild(node.mNode);
             }
             mTiles = std::move(next);
             mStaged.clear();
@@ -696,6 +712,15 @@ namespace MWRender
             }
         }
         return grid;
+    }
+
+    void VsgExterior::gather(VsgBounce& field) const
+    {
+        if (mImpl->mMask & Mask_Terrain)
+            for (const auto& [id, tile] : mImpl->mTiles)
+                field.geometry(tile.mNode.get(), tile.mMesh, tile.mTransform);
+        if (mImpl->mFront)
+            mImpl->mFront->gather(field);
     }
 
     bool VsgExterior::hasTerrain() const

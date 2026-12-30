@@ -19,6 +19,7 @@ namespace Resource
 
 namespace MWRender
 {
+    class VsgBounce;
     struct AuxiliaryViews;
     class VsgActors
     {
@@ -30,6 +31,7 @@ namespace MWRender
         ~VsgActors();
         void sharePageResources(const VsgActors& source);
         void enablePaging(vsg::ref_ptr<vsg::Camera> camera, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount);
+        void gather(VsgBounce& field) const;
         void prepare(const AuxiliaryViews& views, unsigned slot);
         vsg::ref_ptr<vsg::Group> compute() const;
         enum class Mode

@@ -247,11 +247,13 @@ vec4 scatterGrid()
     float indoor = fx.scatter.w;
     float density = indoor*.00019;
     vec3 light = scatteredLights(point,ray,segment)*(1+indoor);
-    if (density > 0 && room.anchor.w > 0 && room.response.w > 0)
-        light += worldBounce(world,vec3(0))*(density*room.response.w);
+    float mist=fx.mist.x>0 ? groundMist(world) : 0.;
+    float medium=density+.00012*mist;
+    if (room.anchor.w > 0 && room.response.w > 0 && medium > 0 && fx.media.z<=0)
+        light += worldBounce(world,vec3(0),true)*(medium*room.response.w);
     // Only boost local emitters, leaving authored media and clear-air beams alone.
     if (fx.mist.x > 0 && any(greaterThan(light,vec3(0))))
-        light *= 1+1.8*groundMist(world);
+        light *= 1+1.8*mist;
     if (fx.media.z > 0)
         light += submergedLight(point,world,ray);
     else

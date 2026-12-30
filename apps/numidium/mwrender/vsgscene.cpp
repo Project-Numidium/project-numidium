@@ -400,7 +400,10 @@ namespace MWRender
                 submit(pos.xyz, static_cast<float>(pos.w), power);
 
             if (mBounce && profile)
-                mBounce->finish(*profile, sun, data[1].xyz);
+            {
+                const auto sky = mOutside && mExterior ? mExterior->skyLight() : vsg::vec4{};
+                mBounce->finish(*profile, sun, data[1].xyz, sky, mOutside ? data[0].xyz : vsg::vec3{});
+            }
 
             // The uniform contains the whole view. Only lights reaching a fragment consume
             // that fragment's budget, so unrelated fixtures cannot darken another room.
@@ -547,7 +550,7 @@ namespace MWRender
         beforeWrite();
         // Keep the page cache, actor instances and camera when the active grid moves.
         auto& impl = *mImpl;
-        if (impl.mBounce)
+        if (impl.mBounce && !impl.mOutside)
             impl.mBounce->invalidate();
         impl.mModels->populate(*resources.getNifFileManager(), cell.mPlacements);
         impl.setLighting(lighting);
@@ -662,33 +665,39 @@ namespace MWRender
         (*impl.mLights)[3].w = float(lighting.mExposure > 0);
         (*impl.mLights)[lightingVectors - 1].x
             = impl.mExterior && impl.mExterior->hasTerrain() ? lighting.mWindResponse : 0.f;
-        const bool bounce = !impl.mOutside && impl.mIndirect && lighting.mWorldBounce > 0 && lighting.mBounceQuality > 0;
-        const bool fieldChanged = bounce != bool(impl.mBounce);
+        const int quality = impl.mIndirect && lighting.mWorldBounce > 0 ? lighting.mBounceQuality : 0;
+        const bool fieldChanged = quality != (impl.mBounce ? impl.mBounce->quality() : 0);
         if (fieldChanged)
         {
-            if (bounce)
-            {
-                impl.mBounce = std::make_unique<VsgBounce>();
-                impl.mCompute->addChild(impl.mBounce->commands());
-                impl.mEffects.mBounceField = impl.mBounce->field();
-            }
-            else
+            if (impl.mBounce)
             {
                 std::erase(impl.mCompute->children, vsg::ref_ptr<vsg::Node>(impl.mBounce->commands()));
                 impl.mEffects.mBounceField = {};
                 impl.mBounce.reset();
             }
+            if (quality)
+            {
+                impl.mBounce = std::make_unique<VsgBounce>(quality);
+                impl.mCompute->addChild(impl.mBounce->commands());
+                impl.mEffects.mBounceField = impl.mBounce->field();
+            }
         }
         if (impl.mBounce)
         {
-            impl.mBounce->begin(impl.mLook->eye, lighting);
+            impl.mBounce->begin(impl.mLook->eye, lighting, impl.mOutside);
             impl.mModels->gather(*impl.mBounce);
+            if (impl.mActors)
+                impl.mActors->gather(*impl.mBounce);
+            if (impl.mTransient)
+                impl.mTransient->gather(*impl.mBounce);
+            if (impl.mOutside && impl.mExterior)
+                impl.mExterior->gather(*impl.mBounce);
         }
         // Preserve the world direction. Round-tripping the float view-space light through
         // the camera would invalidate stationary shadows on small camera rotations.
-        const auto sun = impl.updateLights(&lighting);
         if (impl.mExterior)
             impl.mExterior->setLighting(lighting);
+        const auto sun = impl.updateLights(&lighting);
         const bool changed = impl.mEffects.prepare(extent, *impl.mCamera, sun, impl.mExterior.get(), lighting,
             impl.mActors != nullptr, effects, time, impl.mProjection->mJitter, impl.mSelectedLights, impl.mSpotShadows);
         auto auxiliary = impl.mEffects.auxiliary();

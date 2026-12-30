@@ -201,32 +201,6 @@ namespace MWRender
             return result;
         }
 
-        // The coarsest mip provides a stable material colour without a GPU readback.
-        vsg::vec3 averageColour(const vsg::ImageInfo& image, float fallback)
-        {
-            const auto& pixels = image.imageView->image->data;
-            if (!pixels || !pixels->dataPointer())
-                return vsg::vec3(fallback, fallback, fallback);
-            const auto* bytes = static_cast<const unsigned char*>(pixels->dataPointer());
-            const size_t size = pixels->dataSize();
-            const auto format = pixels->properties.format;
-            if (format == VK_FORMAT_R8G8B8A8_UNORM && size >= 4)
-            {
-                const auto* p = bytes + size - 4;
-                return vsg::vec3(p[0], p[1], p[2]) / 255.f;
-            }
-            if (size >= 8 && (format == VK_FORMAT_BC1_RGB_UNORM_BLOCK || format == VK_FORMAT_BC1_RGBA_UNORM_BLOCK
-                                 || format == VK_FORMAT_BC2_UNORM_BLOCK || format == VK_FORMAT_BC3_UNORM_BLOCK))
-            {
-                const auto* p = bytes + size - 8;
-                const auto endpoint = [](unsigned value) {
-                    return vsg::vec3((value >> 11) / 31.f, ((value >> 5) & 63) / 63.f, (value & 31) / 31.f);
-                };
-                return (endpoint(p[0] + 256 * p[1]) + endpoint(p[2] + 256 * p[3])) * .5f;
-            }
-            return { fallback, fallback, fallback };
-        }
-
         vsg::ref_ptr<vsg::ushortArray> triangles(const Render::MeshView& mesh)
         {
             const auto indices = Render::triangleIndices(mesh);
@@ -432,10 +406,11 @@ namespace MWRender
                 if (!props.blended() && data[4].x == 0)
                 {
                     patch = std::make_shared<BounceMesh>();
+                    patch->mSphere = sphere;
                     patch->mPositions = positions;
                     patch->mIndices = indices;
-                    patch->mAlbedo = averageColour(*diffuse, .62f) * data[0].xyz;
-                    patch->mEmission = averageColour(*emission, 0.f) + data[2].xyz * data[2].w;
+                    patch->mAlbedo = VsgBounce::averageColour(*diffuse, .62f) * data[0].xyz;
+                    patch->mEmission = VsgBounce::averageColour(*emission, 0.f) + data[2].xyz * data[2].w;
                 }
                 if (meshDraw)
                 {

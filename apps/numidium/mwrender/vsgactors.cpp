@@ -1,4 +1,5 @@
 #include "vsgactors.hpp"
+#include "vsgbounce.hpp"
 #include "vsgpages.hpp"
 #include "vsgviews.hpp"
 
@@ -98,6 +99,7 @@ namespace MWRender
             std::uint64_t mGroup = 0;
             unsigned mMask = 0;
             bool mHands = false;
+            vsg::vec3 mAlbedo{ .5f, .5f, .5f };
             float mSurfaceFlags = 0;
             Render::TexturePtr mPacked;
             bool mCast = true;
@@ -124,6 +126,10 @@ namespace MWRender
             vsg::ref_ptr<vsg::vec4Array> mAnimatedMaterial;
             vsg::ref_ptr<vsg::Draw> mSprites;
             vsg::ref_ptr<vsg::vec4Array> mParticles;
+            bool mLuminousSprites = false;
+            vsg::dsphere mBounds;
+            vsg::vec3 mGlow{};
+            vsg::vec3 mEmission{};
             bool mSeen = false;
 
             void update(const glm::dmat4& world, const Render::Deformation* streams)
@@ -428,6 +434,10 @@ namespace MWRender
         void create(Part& part, Render::ScenePath path, bool cast)
         {
             const auto& geom = *path.back()->mMesh;
+            if (path.front()->mMask == Mask_Actor || path.front()->mMask == Mask_Player || geom.mSkin)
+                part.mSurfaceFlags += 2048.f;
+            const auto& bounds = geom.mBounds;
+            part.mBounds = vsg::dsphere(bounds.mCenter.x, bounds.mCenter.y, bounds.mCenter.z, bounds.mRadius);
             const auto& skin = geom.mSkin;
             const bool morph = !geom.mMorphs.empty()
                 || (path.back()->mDeformation && !path.back()->mDeformation->mPositions.empty());
@@ -437,6 +447,10 @@ namespace MWRender
             const bool grass = !geom.mOrigins.empty()
                 && std::ranges::any_of(path, [](const auto* node) { return node->mMask == Mask_Groundcover; });
             auto surface = Render::resolveSurface(path);
+            if (surface.mGlow && !surface.mStrands)
+                part.mGlow = VsgBounce::averageColour(*image(surface.mGlow), 0.f);
+            if (surface.mColors)
+                part.mEmission = color(surface.mColors->mEmission).xyz * surface.mColors->mEmission.w;
             if (mAssets && surface.mBase && !surface.mBaseFrames && !surface.mStrands)
             {
                 const auto& name = surface.mBase->mName;
@@ -467,6 +481,8 @@ namespace MWRender
                 part.mPage->mSolid
                     = !part.mPage->mFoliage && !part.mPage->mBlend && !surface.mTest.value_or(0) && !surface.mFacing;
                 part.mPage->mGeometry = path.back()->mMesh;
+                if (part.mPage->mSolid && surface.mBase)
+                    part.mAlbedo = VsgBounce::averageColour(*image(surface.mBase), .5f);
                 part.mPage->mBinding = binding(part, surface, material, {});
                 return;
             }
@@ -593,6 +609,7 @@ namespace MWRender
             {
                 const auto surface = Render::resolveSurface(path);
                 const bool additive = surface.mAdditive.value_or(false);
+                part.mLuminousSprites = additive;
                 // Stable instance storage as particles are born and expire.
                 const auto capacity = std::bit_ceil(std::max(count, 64u));
                 part.mParticles = vsg::vec4Array::create(capacity * stride);
@@ -862,6 +879,61 @@ namespace MWRender
         mImpl->mStarField = stars;
         mImpl->mStarOpacity = opacity;
         return mImpl->update(scene);
+    }
+
+    void VsgActors::gather(VsgBounce& field) const
+    {
+        for (const auto& [path, part] : mImpl->mParts)
+        {
+            const auto& page = part.mPage;
+            if (!part.mSeen)
+                continue;
+            if (!page && part.mRoot)
+            {
+                const auto& world = part.mRoot->matrix;
+                const auto scale = static_cast<float>(vsg::length(world[0].xyz));
+                if (part.mLuminousSprites && part.mSprites && part.mSprites->instanceCount)
+                {
+                    // Combine each group of nearby sprites by projected area, including alpha fades.
+                    const auto& data = *part.mParticles;
+                    for (unsigned first = 0; first < part.mSprites->instanceCount; first += 16)
+                    {
+                        vsg::vec3 center{}, tint{};
+                        float total = 0;
+                        for (unsigned i = first; i < std::min(first + 16, part.mSprites->instanceCount); ++i)
+                        {
+                            const auto& p = data[i * 5];
+                            const auto& c = data[i * 5 + 1];
+                            const float area = p.w * p.w * std::clamp(c.w, 0.f, 1.f);
+                            center += p.xyz * area;
+                            tint += c.xyz * area;
+                            total += area;
+                        }
+                        if (total > 0)
+                            field.emitter(world * vsg::dvec3(center / total), std::sqrt(total) * scale, tint / total);
+                    }
+                }
+                else if (part.mBounds.radius > 0 && !part.mHands)
+                {
+                    const auto e
+                        = part.mAnimatedMaterial ? (*part.mAnimatedMaterial)[2] : vsg::vec4(part.mEmission, 1.f);
+                    const auto brightness = part.mGlow + e.xyz * e.w;
+                    if (vsg::dot(brightness, brightness) > .0001f)
+                        field.emitter(
+                            world * part.mBounds.center, float(part.mBounds.radius) * scale * .6f, brightness);
+                }
+            }
+            if (!page || !page->mSolid)
+                continue;
+            const auto& bounds = page->mGeometry->mBounds;
+            const auto& center = bounds.mCenter;
+            BounceMesh mesh;
+            mesh.mNative = page->mGeometry;
+            mesh.mSphere = vsg::dsphere(center.x, center.y, center.z, bounds.mRadius);
+            mesh.mEmission = part.mEmission + part.mGlow;
+            mesh.mAlbedo = part.mAlbedo;
+            field.geometry(page.get(), mesh, page->mTransform);
+        }
     }
 
     bool VsgActors::playerChanged() const

@@ -51,6 +51,7 @@ void main()
     float cosine = max(dot(normal,scene.directionCount.xyz),0);
     vec3 light = ambientLight(scene.ambient.rgb,normal) + directLight() * (cosine > 0 ? cosine*visibility(position,normal,plane) : 0);
     int remaining = int(scene.sun.w);
+    light += surfaceBounce(position,normal,false);
     LightList candidates = lightsAt(position);
     for (int i=nextLight(candidates); i<int(scene.directionCount.w); i=nextLight(candidates))
     {

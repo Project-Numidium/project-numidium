@@ -21,6 +21,7 @@ namespace Resource
 
 namespace MWRender
 {
+    class VsgBounce;
     struct AuxiliaryViews;
     class VsgExterior
     {
@@ -33,6 +34,7 @@ namespace MWRender
         ~VsgExterior();
         vsg::ref_ptr<vsg::Group> enablePaging(
             vsg::ref_ptr<vsg::Camera> camera, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount);
+        void gather(VsgBounce& field) const;
         void prepare(const AuxiliaryViews& views, unsigned slot);
         void setFrame(unsigned mask, const ExteriorFrame& frame);
         bool hasTerrain() const;

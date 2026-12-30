@@ -1,29 +1,163 @@
 #version 450
 
-// Interior surface transport. All distances during the solve are in grid cells.
+// Cell addresses wrap independently of the camera. Moving by a few cells reuses
+// overlapping patches and invalidates transport only within ray reach of a seam.
 layout(local_size_x=64) in;
-layout(push_constant) uniform Step { uint pass; };
+layout(push_constant) uniform Step { uint pass, work; };
 layout(std430,set=0,binding=0) readonly buffer Sources {
-    vec4 origin, settings, sun, daylight, history;
+    vec4 origin, settings, sun, daylight, scroll, ambient, sky, lattice;
     vec4 lights[];
 };
-layout(std430,set=0,binding=1) readonly buffer Geometry { vec4 patchData[]; };
+const ivec3 size=ivec3(32,32,20);
+const int count=32*32*20, faces=count*6;
+layout(std430,set=0,binding=1) buffer Cache {
+    uint mask[count];
+    uvec4 patches[faces];
+    uvec2 primary[faces];
+    uvec2 secondary[faces];
+    float openness[faces+faces/8];
+    uint links[];
+};
+struct Triangle { vec4 a,b,c; };
+layout(std430,set=0,binding=2) readonly buffer Batch { Triangle triangles[]; };
 layout(std430,set=0,binding=4) buffer Field {
     vec4 anchor, response;
     vec4 energy[];
 };
-const ivec3 size = ivec3(32,32,20);
-const int count = 32*32*20;
-const ivec3 directions[26] = ivec3[](
-    ivec3(1,0,0),ivec3(-1,0,0),ivec3(0,1,0),ivec3(0,-1,0),ivec3(0,0,1),ivec3(0,0,-1),
-    ivec3(1,1,0),ivec3(-1,1,0),ivec3(1,-1,0),ivec3(-1,-1,0),
-    ivec3(1,0,1),ivec3(-1,0,1),ivec3(1,0,-1),ivec3(-1,0,-1),
-    ivec3(0,1,1),ivec3(0,-1,1),ivec3(0,1,-1),ivec3(0,-1,-1),
-    ivec3(1,1,1),ivec3(-1,1,1),ivec3(1,-1,1),ivec3(-1,-1,1),
-    ivec3(1,1,-1),ivec3(-1,1,-1),ivec3(1,-1,-1),ivec3(-1,-1,-1));
 
 bool inside(ivec3 p) { return all(greaterThanEqual(p,ivec3(0))) && all(lessThan(p,size)); }
-int indexOf(ivec3 p) { return p.x+size.x*(p.y+size.y*p.z); }
+ivec3 cell(int id,ivec3 extent) { return ivec3(id%extent.x,id/extent.x%extent.y,id/(extent.x*extent.y)); }
+int address(ivec3 p,ivec3 extent)
+{
+    ivec3 q=ivec3(mod(vec3(p),vec3(extent)));
+    return q.x+extent.x*(q.y+extent.y*q.z);
+}
+int indexOf(ivec3 p) { return address(p+ivec3(lattice.xyz),size); }
+vec3 direction(int face)
+{
+    vec3 d=vec3(0);
+    d[face/2]=(face&1)==0 ? 1. : -1.;
+    return d;
+}
+int reach() { return 6+2*int(settings.y); }
+bool rebuild(ivec3 p,int margin)
+{
+    if(scroll.w>0)return true;
+    if(ambient.w==0)return false;
+    vec4 row=lights[640+p.y+32*p.z];
+    uint bits=uint(row[(margin>0?2:0)+p.x/16]);
+    return (bits&(1u<<(p.x&15)))!=0;
+}
+
+vec3 patchNormal(int id)
+{
+    vec3 n=vec3(unpackUnorm4x8(patches[id].x).xy*2.-1.,0.);
+    int axis=(id%6)/2;
+    vec3 v=direction(id%6);
+    v[(axis+1)%3]=n.x;
+    v[(axis+2)%3]=n.y;
+    return normalize(v);
+}
+float planeDepth(int id) { return unpackUnorm4x8(patches[id].x).z-.5; }
+float coverage(int id) { return min(1.,float(patches[id].w)/4096.); }
+
+// Separating axes of a triangle edge against the three axes of a unit cube.
+bool separated(vec3 edge, vec3 a, vec3 b)
+{
+    vec3 x=cross(edge,a), y=cross(edge,b);
+    vec3 radius=.501*(abs(edge.yzx)+abs(edge.zxy));
+    return any(greaterThan(min(x,y),radius)) || any(lessThan(max(x,y),-radius));
+}
+
+void voxelize(int index)
+{
+    Triangle t=triangles[index];
+    vec3 a=t.a.xyz,b=t.b.xyz,c=t.c.xyz;
+    vec3 normal=cross(b-a,c-a);
+    float area=length(normal)*.5;
+    if(!(area>.0001))return;
+    vec3 n=normal/(area*2.);
+    vec3 extent=abs(n);
+    int k=extent.x>=max(extent.y,extent.z)?0:extent.y>=extent.z?1:2;
+    int face=k*2+int(n[k]<0);
+    ivec3 low=ivec3(clamp(floor(min(a,min(b,c))),vec3(0),vec3(size)));
+    ivec3 high=ivec3(clamp(floor(max(a,max(b,c))),vec3(-1),vec3(size-1)));
+    vec3 lengths=max(b,max(c,a))-min(a,min(b,c));
+    float cells=max(1.,lengths[(k+1)%3]*lengths[(k+2)%3]*.5);
+    float weight=min(1.,area/cells);
+    uint rank=uint(1.+weight*254.)<<24;
+    for(int z=low.z;z<=high.z;++z)
+    for(int y=low.y;y<=high.y;++y)
+    for(int x=low.x;x<=high.x;++x)
+    {
+        ivec3 p=ivec3(x,y,z);
+        if(!rebuild(p,0))continue;
+        vec3 o=vec3(p)+.5;
+        float d=dot(a-o,n);
+        if(abs(d)>dot(extent,vec3(.501)) || separated(b-a,a-o,c-o)
+            || separated(c-b,b-o,a-o) || separated(a-c,c-o,b-o))continue;
+        int slot=indexOf(p), id=slot*6+face;
+        vec2 slope=vec2(n[(k+1)%3],n[(k+2)%3])/extent[k];
+        atomicOr(mask[slot],1u<<face);
+        atomicMax(patches[id].x,rank|packUnorm4x8(vec4(.5+.5*slope,.5+d/extent[k],0)));
+        atomicMax(patches[id].y,rank|uint(t.a.w));
+        atomicMax(patches[id].z,uint(t.b.w));
+        atomicAdd(patches[id].w,max(1u,uint(weight*4096.)));
+    }
+}
+
+int rayCount() { return 8<<int(settings.y); }
+
+// Each link holds the physical face address and first-hit distance.
+// Cosine-weighted hemisphere sampling bakes the angular response into the distribution.
+uint trace(vec3 p,vec3 dir,float jitter)
+{
+    int previous=-1;
+    for(float t=.55;t<=reach();t+=.8)
+    {
+        ivec3 q=ivec3(floor(p+dir*t));
+        if(!inside(q))break;
+        int slot=indexOf(q);
+        if(previous==slot)continue;
+        previous=slot;
+        uint bits=mask[slot];
+        int hit=-1;
+        float best=0.;
+        while(bits!=0)
+        {
+            int face=findLSB(bits);
+            bits&=bits-1;
+            int id=6*slot+face;
+            float facing=-dot(dir,patchNormal(id));
+            if(facing>best && coverage(id)>jitter)
+            {
+                best=facing;
+                hit=id;
+            }
+        }
+        if(hit>=0)return uint(hit+1)|(uint(16.*t)<<18);
+    }
+    return 0u;
+}
+
+void connect(int id,vec3 p,vec3 n)
+{
+    vec3 tangent=normalize(cross(n,abs(n.z)>.95?vec3(1,0,0):vec3(0,0,1)));
+    vec3 bitangent=cross(n,tangent);
+    float rotate=float((uint(id)*2654435761u)>>16)*.0000958738;
+    int rays=rayCount();
+    float openSky=0.;
+    for(int i=0;i<rays;++i)
+    {
+        float angle=rotate+2.39996323*i;
+        float r=(i+.5)/rays;
+        vec3 dir=n*sqrt(1.-r)+sqrt(r)*(tangent*cos(angle)+bitangent*sin(angle));
+        uint hit=trace(p,dir,fract(i*.75487766+rotate));
+        links[id*rays+i]=hit;
+        if(hit==0u && dir.z>0.)openSky+=1.;
+    }
+    openness[id]=openSky/float(rays);
+}
 
 vec3 linearColor(vec3 c)
 {
@@ -39,10 +173,41 @@ float visibility(vec3 p, vec3 dir, float lengthToLight)
     {
         ivec3 q = ivec3(floor(p+dir*t));
         if (!inside(q)) break;
-        weight *= 1-smoothstep(.06,.8,patchData[3*indexOf(q)].w);
+        int slot=indexOf(q);
+        uint bits=mask[slot];
+        float solid=0;
+        while(bits!=0u)
+        {
+            int side=findLSB(bits);
+            bits&=bits-1;
+            solid=max(solid,coverage(6*slot+side)*abs(dir[side/2]));
+        }
+        weight *= 1.-smoothstep(.08,.85,solid);
         if (weight < .02) return 0;
     }
     return weight;
+}
+
+// Approximate each moving luminous area by a sphere of equivalent projected area.
+// Particles and glow maps feed both the room's surfaces and the free-space probes.
+vec3 emission(vec3 p,vec3 n)
+{
+    vec3 sum=vec3(0);
+    for(int j=0;j<int(lattice.w);++j)
+    {
+        vec4 emitter=lights[512+2*j];
+        vec3 delta=emitter.xyz-p;
+        float radius=emitter.w;
+        float range=max(2.,5.*radius);
+        float d2=dot(delta,delta);
+        if(d2>=range*range)continue;
+        float d=sqrt(d2);
+        vec3 l=delta/max(.001,d);
+        float projected=max(0.,(dot(n,l)*d+radius)/(d+radius));
+        float solid=radius*radius/(d2+radius*radius);
+        sum+=linearColor(lights[513+2*j].rgb)*projected*solid*visibility(p,l,d)*(1.-smoothstep(.6*range,range,d));
+    }
+    return sum*(1.+daylight.w);
 }
 
 vec3 inject(vec3 p, vec3 n)
@@ -71,68 +236,105 @@ vec3 inject(vec3 p, vec3 n)
         float falloff = (1-edge*edge)*(1-edge*edge) / max(.125,sun.w > 0 ? sun.w*d*d : 3*d);
         e += linearColor(power.rgb)*(visibility(p,l,dist)*cosine*falloff);
     }
-    return max(e,vec3(0));
+    return max(e+emission(p,n),vec3(0));
 }
 
-// Trace a fixed world-space stencil. The first substantial surface along each
-// direction blocks the patches beyond it, even if that surface is unlit.
-vec3 gatherField(ivec3 p, vec3 n, int offset, bool volume)
+
+uvec2 encodeFlux(vec3 v)
 {
-    int rays = settings.y < 2 ? 6 : settings.y < 3 ? 18 : 26;
-    int steps = 4 + 2*int(settings.y);
-    vec3 total = vec3(0);
-    for (int j=0;j<rays;++j)
+    v=clamp(v,vec3(0),vec3(5));
+    return uvec2(packHalf2x16(v.xy),packHalf2x16(vec2(v.z,0)));
+}
+vec3 decodeFlux(uvec2 v)
+{
+    return vec3(unpackHalf2x16(v.x),unpackHalf2x16(v.y).x);
+}
+vec4 gatherLinks(int id,bool finalBounce)
+{
+    vec3 light=vec3(0);
+    float distanceSum=0;
+    int rays=rayCount();
+    for(int i=0;i<rays;++i)
     {
-        ivec3 stepDir = directions[j];
-        vec3 dir = normalize(vec3(stepDir));
-        float incidence = volume ? 1. : 4.*max(dot(n,dir),0);
-        if (incidence <= 0) continue;
-        float transmission = 1;
-        ivec3 q = p;
-        for (int k=1;k<=steps;++k)
+        uint link=links[id*rays+i];
+        if(link==0)
         {
-            q += stepDir;
-            if (!inside(q)) break;
-            int index = indexOf(q);
-            vec4 surface = patchData[3*index];
-            if (surface.w <= .02) continue;
-            float facing = clamp(.35-dot(dir,surface.xyz),0,1);
-            float coverage = smoothstep(.02,.75,surface.w);
-            total += energy[offset+index].rgb*(transmission*coverage*facing*incidence);
-            transmission *= 1-coverage;
-            if (transmission < .04) break;
+            distanceSum+=reach();
+            continue;
         }
+        int target=int(link&0x3ffffu)-1;
+        distanceSum+=float(link>>18)/16.;
+        light+=decodeFlux(finalBounce?secondary[target]:primary[target]);
     }
-    return total/float(rays);
+    return vec4(light,distanceSum)/float(rays);
 }
 
 void main()
 {
-    int i = int(gl_GlobalInvocationID.x);
-    ivec3 p = ivec3(i%size.x,(i/size.x)%size.y,i/(size.x*size.y));
-    vec4 surface = patchData[3*i];
-    vec3 n = surface.xyz/max(length(surface.xyz),.001);
-    if (pass < 2)
+    int i=int(gl_GlobalInvocationID.x);
+    if(i>=int(work))return;
+    if(pass==0)
     {
-        vec3 reflected = vec3(0);
-        if (surface.w > .02)
-        {
-            vec3 albedo = clamp(linearColor(patchData[3*i+1].rgb),vec3(0),vec3(.85));
-            if (pass == 0)
-                reflected = albedo*inject(vec3(p)+.5,n)+linearColor(patchData[3*i+2].rgb)*(1+daylight.w);
-            else
-                reflected = energy[count+i].rgb+albedo*gatherField(p,n,count,false);
-        }
-        energy[(int(pass)+1)*count+i] = vec4(min(reflected,vec3(4)),0);
+        ivec3 p=cell(i,size);
+        if(!rebuild(p,0))return;
+        int slot=indexOf(p);
+        mask[slot]=0;
+        for(int f=0;f<6;++f)patches[6*slot+f]=uvec4(0);
         return;
     }
-    if (i == 0)
+    if(pass==1)
     {
-        anchor = origin;
-        response = settings;
+        voxelize(i);
+        return;
     }
-    vec3 light = gatherField(p,n,2*count,true);
-    if (history.x == 0)
-        light = mix(energy[i].rgb,light,.4);
-    energy[i] = vec4(light,surface.w);
+    if(i==0 && pass==5)
+    {
+        anchor=origin;
+        response=settings;
+    }
+    bool probe=i>=faces;
+    int side=i%6;
+    ivec3 q=probe?cell((i-faces)/6,size/2)*2:cell(i/6,size);
+    int id=probe?faces+6*address((q+ivec3(lattice.xyz))/2,size/2)+side:6*indexOf(q)+side;
+    if(!probe && patches[id].w<64u)
+    {
+        if(pass==5)energy[id]=vec4(0);
+        if(pass==3)primary[id]=secondary[id]=uvec2(0);
+        return;
+    }
+    if(pass==2 && !rebuild(q,reach()+3))return;
+    vec3 n=probe?direction(side):patchNormal(id);
+    vec3 pos=vec3(q)+(probe?vec3(1):vec3(.5)+direction(side)*planeDepth(id)+.48*n);
+    if(pass==2)
+    {
+        connect(id,pos,n);
+        return;
+    }
+    if(pass==3)
+    {
+        vec3 base=unpackUnorm4x8(patches[id].y).rgb;
+        vec3 emitted=4.*unpackUnorm4x8(patches[id].z).rgb;
+        // Only sky-facing, unoccluded rays let the weather-driven environment
+        // reach a reflector. The receiver already gets its own direct ambient.
+        vec3 incident=inject(pos,n)+openness[id]*(linearColor(ambient.rgb)+sky.w*linearColor(sky.rgb));
+        vec3 reflected=min(linearColor(base),vec3(.8))*incident+linearColor(emitted)*(1+daylight.w);
+        primary[id]=encodeFlux(reflected);
+        return;
+    }
+    if(pass==4)
+    {
+        vec3 base=unpackUnorm4x8(patches[id].y).rgb;
+        vec3 incoming=gatherLinks(id,false).rgb;
+        secondary[id]=encodeFlux(decodeFlux(primary[id])+min(linearColor(base),vec3(.8))*incoming);
+        return;
+    }
+    vec4 value=gatherLinks(id,true);
+    // Open directions see the diffuse sky even when no nearby patch faces the
+    // receiver (rooftops, bridge spans). This term also reaches moving actors.
+    value.rgb+=.45*openness[id]*sky.w*linearColor(sky.rgb);
+    if(probe)value.rgb+=emission(pos,n);
+    else value.w=1.+planeDepth(id);
+    if(!rebuild(q,0) && energy[id].a>0)
+        value.rgb=mix(energy[id].rgb,value.rgb,.4);
+    energy[id]=value;
 }

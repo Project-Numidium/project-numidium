@@ -30,42 +30,101 @@ layout(set=0,binding=1) uniform sampler2DArray shadowDepth;
 layout(set=0,binding=2) uniform sampler2D skyColor;
 
 // A zero spacing selects the neutral descriptor used by previews and other games.
-layout(std430,set=0,binding=4) readonly buffer InteriorField
+layout(std430,set=0,binding=4) readonly buffer IrradianceField
 {
     vec4 anchor, response;
     vec4 energy[];
 } room;
 
-vec3 worldBounce(vec3 world, vec3 normal)
+int fieldAddress(ivec3 p,ivec3 extent)
 {
-    if (room.anchor.w <= 0) return vec3(0);
-    vec3 coord = (world-room.anchor.xyz)/room.anchor.w-.5+.65*normal;
-    vec3 bounds = vec3(31,31,19);
-    vec3 edge = min(coord,bounds-coord);
-    float fade = smoothstep(0,2,min(edge.x,min(edge.y,edge.z)));
-    if (fade <= 0) return vec3(0);
-    ivec3 base = ivec3(floor(coord));
-    vec3 f = fract(coord);
-    vec3 sum = vec3(0);
-    float weight = 0;
-    for (int i=0;i<8;++i)
-    {
-        ivec3 offset = ivec3(i&1,(i>>1)&1,i>>2);
-        ivec3 p = base+offset;
-        vec4 light = room.energy[p.x+32*(p.y+32*p.z)];
-        vec3 w = mix(1-f,f,vec3(offset));
-        float visible = w.x*w.y*w.z*(1-.9*light.a);
-        sum += visible*light.rgb;
-        weight += visible;
-    }
-    return sum*(room.response.z*fade/max(.12,weight));
+    ivec3 q=ivec3(mod(vec3(p),vec3(extent)));
+    return q.x+extent.x*(q.y+extent.y*q.z);
+}
+int majorAxis(vec3 v)
+{
+    vec3 d=abs(v);
+    return d.x>=max(d.y,d.z)?0:d.y>=d.z?1:2;
 }
 
-vec3 surfaceBounce(vec3 position, vec3 normal)
+// Six directional samples per free-space probe. Downweight probes when their
+// recorded mean free path ends before the receiver. Fog has no preferred normal.
+vec3 probeBounce(vec3 p,ivec3 offset,vec3 n)
 {
-    if (room.anchor.w <= 0) return vec3(0);
-    mat3 world = mat3(atmosphere.worldAxis[0].xyz,atmosphere.worldAxis[1].xyz,atmosphere.worldAxis[2].xyz);
-    return worldBounce(atmosphere.origin.xyz+world*position,world*normal);
+    vec3 coord=(p-1.)*.5;
+    ivec3 base=ivec3(floor(coord));
+    vec3 f=fract(coord);
+    bool volume=dot(n,n)<.01;
+    vec3 light=vec3(0);
+    float total=0;
+    for(int i=0;i<8;++i)
+    {
+        ivec3 stepDir=ivec3(i&1,(i>>1)&1,i>>2);
+        ivec3 q=base+stepDir;
+        vec3 w=mix(1.-f,f,vec3(stepDir));
+        int id=122880+6*fieldAddress(q+offset/2,ivec3(16,16,10));
+        vec3 delta=p-vec3(2*q+1);
+        int k=majorAxis(delta);
+        float depth=room.energy[id+2*k+int(delta[k]<0)].a;
+        float weight=w.x*w.y*w.z*(1.-smoothstep(depth+.1,depth+1.2,length(delta)));
+        vec3 value=vec3(0);
+        for(int axis=0;axis<3;++axis)
+        {
+            int face=id+2*axis;
+            if(volume)value+=(room.energy[face].rgb+room.energy[face+1].rgb)/6.;
+            else value+=room.energy[face+int(n[axis]<0)].rgb*n[axis]*n[axis];
+        }
+        light+=value*weight;
+        total+=weight;
+    }
+    return light/max(.08,total);
+}
+
+vec3 worldBounce(vec3 world,vec3 normal,bool actor)
+{
+    if(room.anchor.w<=0)return vec3(0);
+    vec3 p=(world-room.anchor.xyz)/room.anchor.w;
+    vec3 edge=min(p,vec3(32,32,20)-p);
+    float fade=smoothstep(1.,3.,min(edge.x,min(edge.y,edge.z)));
+    if(fade<=0)return vec3(0);
+    ivec3 offset=ivec3(round(room.anchor.xyz/room.anchor.w));
+    float scale=room.response.z*fade;
+    // Actors move independently of the static patches. Sample at the visible
+    // skin depth with the actual fragment normal, including hair and gear.
+    if(actor)return scale*probeBounce(p+.18*normal,offset,normal);
+
+    // Reconstruct directly at fragment depth. Reject nearby but non-coplanar
+    // patches (for example a wall behind a door), then fill gaps with probes.
+    vec3 coord=p-.5;
+    ivec3 base=ivec3(floor(coord));
+    vec3 f=fract(coord);
+    int k=majorAxis(normal);
+    int side=2*k+int(normal[k]<0.);
+    vec3 sum=vec3(0);
+    float total=0;
+    for(int i=0;i<8;++i)
+    {
+        ivec3 stepDir=ivec3(i&1,(i>>1)&1,i>>2);
+        ivec3 q=base+stepDir;
+        vec4 light=room.energy[6*fieldAddress(q+offset,ivec3(32,32,20))+side];
+        if(light.a==0)continue;
+        vec3 delta=coord-vec3(q);
+        delta[k]-=sign(normal[k])*(light.a-1.);
+        vec3 w=mix(1.-f,f,vec3(stepDir));
+        float weight=w.x*w.y*w.z*(1.-smoothstep(.15,.65,abs(dot(normal,delta))));
+        sum+=light.rgb*weight;
+        total+=weight;
+    }
+    float confidence=smoothstep(.02,.45,total)*.8;
+    vec3 ambient=probeBounce(p+.45*normal,offset,normal);
+    return scale*mix(ambient,sum/max(total,.01),confidence);
+}
+
+vec3 surfaceBounce(vec3 position,vec3 normal,bool actor)
+{
+    if(room.anchor.w<=0)return vec3(0);
+    mat3 world=mat3(atmosphere.worldAxis[0].xyz,atmosphere.worldAxis[1].xyz,atmosphere.worldAxis[2].xyz);
+    return worldBounce(atmosphere.origin.xyz+world*position,world*normal,actor);
 }
 
 // The main eye frame is shared by the mirror, water and volume passes.
@@ -120,6 +179,8 @@ vec3 ambientLight(vec3 color, vec3 normal)
     // Both reflected and primary normals are expressed in the main eye basis.
     float hemisphere = .5+.5*dot(normal,atmosphere.waterPlane.xyz);
     vec3 sky = sceneColor(atmosphere.skyLight.rgb);
+    // The field carries directional sky irradiance inside its bounds. Keep
+    // the hemisphere for the baseline ambient term and distant scenery.
     vec3 result = ambient*(1+sky*(hemisphere*atmosphere.skyLight.w));
     if (atmosphere.materialLight.x > 0)
     {
