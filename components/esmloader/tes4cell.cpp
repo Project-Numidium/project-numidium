@@ -273,6 +273,8 @@ namespace EsmLoader
                     auto& activator = cell.mActivators[placement];
                     activator = cell.scenery(placement, *mRecords).value();
                     activator.mAttributes["ReferenceId"] = item.mKey;
+                    if (ref.mOwner.mIndex)
+                        activator.mAttributes["OwnerId"] = key(ref.mOwner);
                     if (base->mFields.contains("ScriptId"))
                         activator.mAttributes["Scripted"] = true;
                     if (const auto track = mMechanisms.find(item.mKey); track != mMechanisms.end())

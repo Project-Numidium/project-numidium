@@ -2019,6 +2019,7 @@ end
 -- src/classes/TES4NPCRecord.d.luau
 declare extern type TES4NPCRecord extends ActorRecord with
     read RaceId: string
+    read SpellIds: {string}
     read HairId: string
     read EyesId: string
     read IsFemale: boolean
@@ -2030,6 +2031,9 @@ end
 -- src/classes/TES4RaceRecord.d.luau
 declare extern type TES4RaceRecord extends Record with
     read Description: string
+    --- Strength, Intelligence, Willpower, Agility, Speed, Endurance, Personality and Luck in TES4 order.
+    read MaleAttributes: {number}
+    read FemaleAttributes: {number}
     read MaleHeight: number
     read MaleWeight: number
     read FemaleHeight: number
@@ -2072,6 +2076,12 @@ declare extern type TES4SoundRecord extends Record with
     read Loop: boolean
     read Spatial: boolean
     read IgnoreEnvironment: boolean
+end
+
+-- src/classes/TES4SpellRecord.d.luau
+declare extern type TES4SpellRecord extends Record with
+    --- Ordered effect codes and icon paths relative to the game's icon directory.
+    read Effects: {{Code: string, Icon: string}}
 end
 
 -- src/classes/TES4WearableRecord.d.luau

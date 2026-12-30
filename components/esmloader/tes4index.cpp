@@ -78,6 +78,8 @@ namespace EsmLoader
                 record.mName = value.mFullName;
             if constexpr (requires { value.mModel; })
                 record.mModel = value.mModel.getOriginal();
+            if constexpr (std::is_same_v<T, Weapon>)
+                record.mFields["Icon"] = value.mIcon;
             if constexpr (std::is_same_v<T, Armor> || std::is_same_v<T, Clothing>)
             {
                 record.mModel = value.mModelMaleWorld.empty() ? value.mModelFemaleWorld.getOriginal()
@@ -121,6 +123,9 @@ namespace EsmLoader
                 if constexpr (std::is_same_v<T, Npc>)
                 {
                     record.mFields["RaceId"] = reference(value.mRace);
+                    auto& spells = record.mArrays["SpellIds"];
+                    for (auto spell : value.mSpell)
+                        spells.emplace_back(reference(spell));
                     record.mFields["HairId"] = reference(value.mHair);
                     record.mFields["EyesId"] = reference(value.mEyes);
                     record.mFields["IsFemale"] = bool(value.mBaseConfig.tes4.flags & Npc::TES4_Female);
@@ -141,6 +146,13 @@ namespace EsmLoader
                 {
                     const auto scale = [](float f) { return std::isfinite(f) && f > 0 ? double(f) : 1.; };
                     record.mFields["Description"] = value.mDesc;
+                    const auto attributes = [&](const char* key, const AttributeValues& values) {
+                        record.mArrays[key] = { double(values.strength), double(values.intelligence),
+                            double(values.willpower), double(values.agility), double(values.speed),
+                            double(values.endurance), double(values.personality), double(values.luck) };
+                    };
+                    attributes("MaleAttributes", value.mAttribMale);
+                    attributes("FemaleAttributes", value.mAttribFemale);
                     record.mFields["MaleHeight"] = scale(value.mHeightMale);
                     record.mFields["MaleWeight"] = scale(value.mWeightMale);
                     record.mFields["FemaleHeight"] = scale(value.mHeightFemale);
@@ -202,6 +214,76 @@ namespace EsmLoader
             }
             records.insert(std::move(record));
         }
+
+        // TES4 spells reference effects by four-character code, independent of plugin load order.
+        struct MagicIndex
+        {
+            struct Spell
+            {
+                std::string mEditorId, mName;
+                std::vector<std::string> mEffects;
+            };
+            std::map<std::string, Spell> mSpells;
+            std::map<std::string, std::pair<std::string, std::string>> mEffects;
+
+            void read(Reader& reader, const Tes4Index& index)
+            {
+                const auto id = index.key(reader.getFormIdFromHeader());
+                const bool effect = reader.hdr().record.typeId == REC_MGEF;
+                if (reader.hdr().record.flags & Rec_Deleted)
+                {
+                    if (effect)
+                        mEffects.erase(id);
+                    else
+                        mSpells.erase(id);
+                    reader.skipRecordData();
+                    return;
+                }
+                reader.getRecordData();
+                Spell spell;
+                std::string icon;
+                while (reader.getSubRecordHeader())
+                {
+                    const auto& sub = reader.subRecordHeader();
+                    if (sub.typeId == ESM::fourCC("EDID"))
+                        reader.getZString(spell.mEditorId);
+                    else if (effect && sub.typeId == ESM::fourCC("ICON"))
+                        reader.getZString(icon);
+                    else if (!effect && sub.typeId == ESM::fourCC("FULL") && spell.mEffects.empty())
+                        reader.getLocalizedString(spell.mName);
+                    else if (!effect && sub.typeId == ESM::fourCC("EFID") && sub.dataSize == 4)
+                    {
+                        char code[4];
+                        reader.get(code);
+                        spell.mEffects.emplace_back(code, 4);
+                    }
+                    else
+                        reader.skipSubRecordData();
+                }
+                if (effect)
+                    mEffects[id] = { std::move(spell.mEditorId), std::move(icon) };
+                else
+                    mSpells[id] = std::move(spell);
+            }
+
+            void publish(LuaV2::RecordCatalog& records) const
+            {
+                static constexpr LuaV2::RecordType type{ "SPEL", "TES4SpellRecord", &LuaV2::recordBase };
+                std::map<std::string, std::string> icons;
+                for (const auto& [id, effect] : mEffects)
+                    icons[effect.first] = effect.second;
+                for (const auto& [id, spell] : mSpells)
+                {
+                    LuaV2::RecordDefinition record{ &type, id };
+                    record.mName = spell.mName;
+                    record.mFields["EditorId"] = spell.mEditorId;
+                    auto& effects = record.mRows["Effects"];
+                    for (const auto& code : spell.mEffects)
+                        effects.push_back({ { "Code", code }, { "Icon", icons[code] } });
+                    records.insert(std::move(record));
+                }
+            }
+        };
 
         void readResponses(Reader& reader, const Tes4Index& index, LuaV2::RecordCatalog& records)
         {
@@ -480,6 +562,7 @@ namespace EsmLoader
         std::shared_ptr<Tes4Index> index;
         std::shared_ptr<LuaV2::RecordCatalog> records;
         EnvironmentIndex environment;
+        MagicIndex magic;
         ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);
         for (std::size_t file = 0; file < files.size(); ++file)
         {
@@ -528,6 +611,11 @@ namespace EsmLoader
                     if (progress && ++count % 1024 == 0)
                         progress(file, static_cast<float>(source.getFileOffset()) / source.getFileSize());
                     const auto& header = source.hdr().record;
+                    if (header.typeId == REC_SPEL || header.typeId == REC_MGEF)
+                    {
+                        magic.read(source, *index);
+                        return true;
+                    }
                     if (header.typeId == REC_REGN || (header.typeId == REC_CELL && worldGroup))
                     {
                         const auto id = source.getFormIdFromHeader();
@@ -587,6 +675,7 @@ namespace EsmLoader
             topic.mArrays["InfoIds"] = std::move(ids);
             records->insert(std::move(topic));
         }
+        magic.publish(*records);
         environment.publish(*index, *records);
         for (const auto& [id, location] : index->mLocations)
             if (auto it = index->mInteriors.find(location.mCell); it != index->mInteriors.end())
