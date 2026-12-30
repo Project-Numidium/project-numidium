@@ -2,6 +2,7 @@
 #define NUMIDIUM_COMPONENTS_NIF_LOCOMOTION_HPP
 
 #include "animation.hpp"
+#include <components/misc/strings/lower.hpp>
 
 #include <cmath>
 
@@ -18,7 +19,19 @@ namespace Nif
         void load(NIFFilePtr file, const std::string& root)
         {
             mClip.load(std::move(file));
-            const auto it = mClip.mTracks.find(root);
+            // A mounted clip can contain both rider and mount tracks. Prefer its
+            // authored accumulation root even when the default bone also exists.
+            auto it = mClip.mTracks.end();
+            for (const auto& record : mClip.mFile->mRecords)
+            {
+                const auto* sequence = dynamic_cast<const NiControllerSequence*>(record.get());
+                if (!sequence || !(sequence->mStopTime > sequence->mStartTime))
+                    continue;
+                it = mClip.mTracks.find(Misc::StringUtils::lowerCase(sequence->mAccumRootName));
+                break;
+            }
+            if (it == mClip.mTracks.end())
+                it = mClip.mTracks.find(root);
             mRoot = it == mClip.mTracks.end() ? nullptr : &it->second;
             mStride = 0;
             if (mRoot)

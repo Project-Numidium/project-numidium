@@ -32,6 +32,9 @@ Services.RunService.Heartbeat:Connect(function(dt)
 
     if not moved then
         local records = Services.RecordService
+        local horse = records:GetRecord('oblivion.esm:0x1f11a')
+        assert(horse.ClassName == 'TES4CreatureRecord' and horse:IsA('ActorRecord'))
+        assert(horse.Model ~= '' and horse.BaseScale > 0 and #horse.Parts > 1)
         local cell = records:GetRecord('oblivion.esm:0x5fc6')
         assert(cell.ClassName == 'TES4ExteriorCellRecord' and #cell.RegionIds > 1)
         assert(cell.WorldspaceId == 'oblivion.esm:0x3c' and cell.WeatherRegionId)

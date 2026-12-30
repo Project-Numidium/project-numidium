@@ -32,44 +32,49 @@ local function AddPart(outfit, group, model, texture)
     end
 end
 
-local function Wear(outfit, npc, getRecord, female, firstPerson)
+local headSlots = 0x03
+local armSlots = 0x14
+
+local function Wear(outfit, equipped, getRecord, female, firstPerson)
     local covered = 0
-    local mask = if firstPerson then 20 else 0x81ff
+    for _, id in equipped do
+        local item = getRecord(id)
+        if not item or not item.Slots or (firstPerson and not bit32.btest(item.Slots, armSlots)) then
+            continue
+        end
 
-    -- Prefer armor over clothing, retaining the authored inventory order on ties.
-    for _, armor in {true, false} do
-        for _, entry in npc.Contents do
-            local item = getRecord(entry.RecordId)
-            if not item or item.Armor ~= armor or entry.Count == 0 then
-                continue
-            end
-
-            local slots = item.Slots
-            if bit32.band(slots, mask) == 0 or bit32.band(slots, covered) ~= 0 then
-                continue
-            end
-
-            local model = if female and item.FemaleModel ~= '' then item.FemaleModel else item.MaleModel
-            if model == '' then
-                model = item.FemaleModel
-            end
-            if model ~= '' then
-                if bit32.band(slots, 3) ~= 0 then
-                    outfit.Helmet = model
-                else
-                    AddPart(outfit, outfit.Body, model)
-                end
-                covered = bit32.bor(covered, slots)
-            end
+        local model = if female and item.FemaleModel ~= '' then item.FemaleModel else item.MaleModel
+        if model == '' then
+            model = item.FemaleModel
+        end
+        if model ~= '' then
+            local group = if bit32.btest(item.Slots, headSlots) then outfit.Headgear else outfit.Body
+            AddPart(outfit, group, model)
+            covered = bit32.bor(covered, item.Slots)
         end
     end
-
     return covered
 end
 
 local function Resolve(id, reference, getRecord, attributes, firstPerson, slots)
     local player = reference == 'Player'
-    local npc = getRecord(if player then 'oblivion.esm:0x7' else id)
+    local npc = getRecord(id)
+    if npc and npc.Parts then
+        local directory = npc.Model:gsub('\\', '/'):match('^.*/') or ''
+        local scale = (attributes.Scale or 1) * npc.BaseScale
+        local outfit = {
+            Body = {}, Sockets = {}, Head = {}, Textures = {}, Replacements = {}, Tints = {}, Strands = {},
+            Scale = {scale, scale, scale},
+            Rig = Animation.Rig(npc.Model, directory, true),
+        }
+        for _, part in npc.Parts do
+            AddPart(outfit, outfit.Body, directory .. part)
+        end
+        if #outfit.Body == 0 then
+            AddPart(outfit, outfit.Body, npc.Model)
+        end
+        return outfit
+    end
     if not npc or not npc.RaceId then
         return nil
     end
@@ -90,11 +95,12 @@ local function Resolve(id, reference, getRecord, attributes, firstPerson, slots)
         Body = {},
         Sockets = {},
         Head = {},
+        Headgear = {},
         Replacements = {},
         Textures = {},
         Strands = {},
         Tints = {},
-        Scale = {width, width, height},
+        Scale = {width * (attributes.Scale or 1), width * (attributes.Scale or 1), height * (attributes.Scale or 1)},
         Symmetric = AddWeights(symmetric, npc.SymmetricShapeWeights),
         Asymmetric = AddWeights(asymmetric, npc.AsymmetricShapeWeights),
         TextureWeights = AddWeights(if femaleFace then race.FemaleTextureWeights else race.TextureWeights, npc.TextureWeights),
@@ -108,7 +114,10 @@ local function Resolve(id, reference, getRecord, attributes, firstPerson, slots)
         outfit.Controls = Appearance.Controls(profile)
     end
 
-    local covered = Wear(outfit, npc, getRecord, female, firstPerson)
+    if not firstPerson and npc.Model ~= '' then
+        outfit.Rig = Animation.Rig(npc.Model, '', false)
+    end
+    local covered = Wear(outfit, slots, getRecord, female, firstPerson)
     local weaponId = slots.CarriedRight or attributes.EquippedWeaponId
     local weapon = weaponId and getRecord(weaponId)
     if weapon and weapon.WeaponType and weapon.Model ~= '' then
@@ -154,8 +163,9 @@ local function Resolve(id, reference, getRecord, attributes, firstPerson, slots)
         return outfit
     end
 
+    local head = if female and #race.FemaleHeadParts > 0 then race.FemaleHeadParts else race.HeadParts
+    outfit.HeadReference = if head[1] then head[1].Model else nil
     if bit32.band(covered, 1) == 0 then
-        local head = if female and #race.FemaleHeadParts > 0 then race.FemaleHeadParts else race.HeadParts
         local eyes = if profile then getRecord(profile.EyesId or '') or getRecord(race.EyeChoices[1] or '') else getRecord(npc.EyesId)
         local skipEar = if female then 2 else 3
 
@@ -167,8 +177,10 @@ local function Resolve(id, reference, getRecord, attributes, firstPerson, slots)
         end
     end
     -- Helmets are exported in the neutral FaceGen space, like hair.
-    AddPart(outfit, outfit.Head, outfit.Helmet)
-    if bit32.band(covered, 3) == 0 then
+    for _, model in outfit.Headgear do
+        AddPart(outfit, outfit.Head, model)
+    end
+    if bit32.band(covered, headSlots) == 0 then
         -- TES4 uses the first race hair choice when the NPC omits its own hair.
         local hair = if profile then getRecord(profile.HairId or '') else getRecord(npc.HairId)
         if not hair and race.HairChoices[1] then
@@ -187,64 +199,31 @@ local function Resolve(id, reference, getRecord, attributes, firstPerson, slots)
     return outfit
 end
 
-local weaponGroups = {[0] = 'onehand', 'twohand', 'onehand', 'twohand', 'staff', 'bow'}
-
-local function Poses(directory)
-    local poses = {}
-
-    for _, group in {'handtohand', 'onehand', 'twohand', 'staff', 'bow'} do
-        for _, suffix in {'idle', 'blockidle'} do
-            local name = group .. suffix
-            poses[name] = directory .. name .. '.kf'
-        end
-    end
-
-    return poses
-end
-
 return {
-    UpperBody = 'Bip01 Spine',
-    Poses = Poses('characters/_male/'),
-    ViewSkeleton = 'characters/_1stperson/skeleton.nif',
-    ViewPoses = Poses('characters/_1stperson/'),
+    UpperBody = Animation.UpperBody,
+    Poses = Animation.Poses,
+    ViewSkeleton = Animation.ViewSkeleton,
+    ViewPoses = Animation.ViewPoses,
+    Motions = Animation.Motions,
+    SelectPose = Animation.SelectPose,
+    OnKey = Animation.OnKey,
+    UpdateDistance = 1500,
+    UpdateInterval = 1 / 20,
+    SelectMotion = Animation.SelectMotion,
     -- Sample the equipped sleeves as well as the hand slot. Only the arm
     -- branches of a full-body mesh belong in the camera-relative rig.
     ViewBones = {'Bip01 L UpperArm', 'Bip01 R UpperArm'},
     ViewOffset = {0, 3, -116},
     ViewScale = 0.42,
-    AppearanceKeys = {'Race', 'Sex', 'HairId', 'EyesId', 'HairColor', 'Length', 'Age', 'Shade',
+    AppearanceKeys = {'Scale', 'Race', 'Sex', 'HairId', 'EyesId', 'HairColor', 'Length', 'Age', 'Shade',
         'Flush', 'Chin', 'Nose', 'EyesHeight', 'FaceAxes', 'EquippedWeaponId'},
     ViewLower = 55,
-    SelectPose = function(stance, blocking, weaponType)
-        if stance ~= 'Weapon' then
-            return nil
-        end
-
-        local group = weaponGroups[weaponType] or 'handtohand'
-        return group .. (if blocking then 'blockidle' else 'idle')
-    end,
     FaceControls = 'facegen/si.ctl',
     Skeleton = 'characters/_male/skeleton.nif',
     HeadBone = 'Bip01 Head',
     MotionRoot = 'Bip01',
     BlendSeconds = 0.16,
     SnapDistance = 128,
-    Motions = {
-        Idle = 'characters/_male/idle.kf',
-        Walk = 'characters/_male/walkforward.kf',
-        Run = 'characters/_male/walkfastforward.kf',
-        Left = 'characters/_male/walkturnleft.kf',
-        Right = 'characters/_male/walkturnright.kf',
-    },
-    SelectMotion = function(speed, turn, previous, running)
-        if speed > (if previous == 'Walk' or previous == 'Run' then 2 else 5) then
-            return if running then 'Run' else 'Walk', true
-        elseif math.abs(turn) > 0.3 then
-            return if turn < 0 then 'Left' else 'Right', false
-        end
-
-        return 'Idle', false
-    end,
     Textures = {
         ['textures/facegen/ears/human/earshuman.dds'] = 'textures/characters/imperial/earshuman.dds',
         ['textures/grey.dds'] = 'textures/characters/hair/grey.dds',

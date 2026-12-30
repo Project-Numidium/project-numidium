@@ -341,7 +341,7 @@ namespace
         SessionScripts scripts(session);
         session.prepareSpawn(scripts.movement());
         const auto& graph = *session.graph();
-        check(graph.mSimulate && graph.mGameSettings.empty() && !graph.mCombatEnabled && !graph.mExecuteInventory
+        check(graph.mSimulate && graph.mGameSettings.empty() && !graph.mCombatEnabled && graph.mExecuteInventory
                 && !graph.mPlaceActors && !graph.mTimePassage && !graph.mRestAction,
             "Incorrect simulation services");
         check(scripts.activation().decide({ .mTargetType = "Door", .mSource = "Player" })
@@ -440,7 +440,7 @@ namespace
                 auto scripts = std::make_shared<LuaV2::Bundle>(*clientContent.mScripts);
                 scripts->mSources.push_back({ LuaV2::ScriptKind::Client, "pause.lua", R"(
             local services = Numidium.Services
-            assert(not services.WeatherService and not services.CombatService and not services.InventoryService)
+            assert(not services.WeatherService and not services.CombatService and services.InventoryService)
             local pause = services.TimeService:Pause()
             assert((pause ~= nil) == services.MultiplayerService.IsPrivate)
             services.RunService.PreRender:Connect(function()
@@ -1185,6 +1185,11 @@ namespace
         send({ "Answer", "Finish" });
         check(stage() == 6 && actor->mState.mAttributes.at("CharacterName") == LuaV2::Value(std::string("Aelia")),
             "Repeated character generation or skipped audience");
+        const auto irons = graph->equipped(actor->mState.mId, "Hands");
+        check(irons && irons->mState.mRecord == "record:oblivion.esm:0xbe335"
+                && graph->equipped(actor->mState.mId, "UpperBody")
+                && graph->equipped(actor->mState.mId, "LowerBody")
+                && graph->equipped(std::to_string(0x32a17), "Hair"), "Missing starting equipment");
         const auto ready = readMovement(makeMovement({ 2, { .mRun = true, .mStance = LuaV2::Stance::Weapon,
             .mThirdPerson = true, .mBlocking = true } }));
         check(ready && ready->mInput.mBlocking && ready->mInput.mThirdPerson && ready->mInput.mRun
@@ -1269,6 +1274,11 @@ namespace
         Persistence::Store store(*db);
         store.createSchema();
         restoreInventories(store, session);
+        LuaV2::InventoryRequest remove{ LuaV2::InventoryAction::Unequip, irons->mState.mId, {}, "Head",
+            1, irons->mState.mRevision };
+        check(!graph->mExecuteInventory(actor->mState.mId, remove, true), "Invalid slot accepted");
+        remove.mSlot = "Hands";
+        check(graph->mExecuteInventory(actor->mState.mId, remove, true), "Could not remove wrist irons");
         writeSimulation(store, session);
         writeInventories(store, session);
         WorldSession restored(session.fingerprint(), session.door(), session.identity(), session.scripts(),
@@ -1285,6 +1295,8 @@ namespace
             restored.addPlayer(*saved, false);
             restoreCharacterInventory(store, restored, *saved);
             resumed.dispatchWorldEvents();
+            const auto hands = restored.graph()->equipped("actor:" + std::to_string(saved->mActor.mId), "Hands");
+            check(bool(hands) == (source == guest), "Saved equipment was lost or replaced by the starting outfit");
             const auto& fields
                 = restored.graph()->find("actor:" + std::to_string(saved->mActor.mId))->mState.mAttributes;
             check(std::get<std::string>(fields.at("CharacterName")) == (source == player ? "Aelia" : "Lars")
@@ -1525,7 +1537,7 @@ namespace
         check(motion.advance({ 200, 0, 0 }, 0, 1, .01, .05, 128).mReset, "Actor interpolated a teleport");
         for (const auto* path : { "meshes/characters/_male/idle.kf", "meshes/characters/_male/walkforward.kf",
                  "meshes/characters/_male/walkfastforward.kf", "meshes/characters/_male/walkturnleft.kf",
-                 "meshes/characters/_male/walkturnright.kf" })
+                 "meshes/characters/_male/walkturnright.kf", "meshes/creatures/horse/forward.kf" })
         {
             Nif::LocomotionClip motionClip;
             motionClip.load(load(path), "bip01");
