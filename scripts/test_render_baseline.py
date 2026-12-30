@@ -157,6 +157,13 @@ def capture(binary, data, profile, name, cell, renderer="vulkan", visibility=Non
         with (profile / "settings.cfg").open("a", encoding="utf-8") as settings:
             settings.write("[Water]\nshader = true\n")
     if effects:
+        source = entry.read_text(encoding="utf-8")
+        setup = """if frame == 1 then
+            local game = require('scripts.numidium-v2.game')
+            Services.LightingService:SetProfile(game.EnhancedLighting)
+        end
+        """
+        entry.write_text(source.replace('if frame == 180 then', setup + 'if frame == 180 then'), encoding="utf-8")
         if name == "guild":
             source = entry.read_text(encoding="utf-8").replace(
                 "local samples = {}", "local samples = {}\n    local shot\n    local enchanted\n    local settle = 0")
@@ -166,7 +173,7 @@ def capture(binary, data, profile, name, cell, renderer="vulkan", visibility=Non
                            "[Shadows]\nenable shadows = true\nenable indoor shadows = true\nobject shadows = true\nactor shadows = true\n"
                            f"number of shadow maps = {cascades}\n"
                            "terrain shadows = true\nshadow map resolution = 1024\nmaximum shadow map distance = 4096\n"
-                           "[Post Processing]\nenabled = true\nchain = bloomlinear,adjustments\n")
+                           "[Post Processing]\nenabled = true\nchain = adjustments\n")
             if atmosphere:
                 settings.write("[Fog]\nexponential fog = true\nsky blending = true\nsky blending start = 0.45\n"
                                "sky rtt resolution = 320 180\n"
@@ -213,7 +220,8 @@ def capture(binary, data, profile, name, cell, renderer="vulkan", visibility=Non
         passes = "water=1 reflection=512 shadow=1024" if name in ("seyda", "cave") else "water=0 reflection=0 shadow=1024"
         sky = "320x180" if atmosphere and name == "seyda" else "0x0"
         expected = f"VSG effects: {passes} post=1 cascades={cascades} sky={sky}"
-        if expected not in result.stdout or "VSG skipped unsupported" in result.stdout:
+        if not any(expected in line and "bloom=1" in line for line in result.stdout.splitlines()) or (
+                "VSG skipped unsupported" in result.stdout):
             raise SystemExit(f"Expected effects passes missing in {profile}")
         if name == "guild":
             roots = re.findall(r"VSG effect roots: (\d+)", result.stdout)

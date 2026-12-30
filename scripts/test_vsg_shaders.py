@@ -12,6 +12,7 @@ import time
 import uuid
 
 from test_oblivion_scene import prepare as prepare_prison
+from test_vsg_interiors import read_frame
 from test_vsg_streaming import CLIENT, prepare_snapshot
 
 
@@ -43,21 +44,53 @@ Services.RunService.PreRender:Connect(function(dt)
         assert(Services.UIService:IsInputCaptured())
         assert(p.ById[balance].Stage == 'hdr' and p.ById[vignette].Stage == 'display')
         assert(not p.ById['shaders/effects/other.nfx'])
-        if restart then
-            assert(p.Applied == 2 and #p.Edit.Chain == 2 and p.Edit.Lighting.Exposure == 2)
-            assert(p.Edit.Chain[1].Values.warmth == 0.5)
+        if restart == 2 then
+            assert(p.Applied == 4 and p.Index == 4 and lighting:GetProfile().Bloom > 0)
+            assert(p.Slots[2] and p.Slots[2].Lighting.Exposure == 2)
             p:Select(0)
             assert(p:Apply() and #p.Edit.Chain == 0 and p.Slots[2])
             assert(math.abs(lighting:GetProfile().Exposure - original) < 0.001)
+            assert(lighting:GetProfile().Filmic == 0 and lighting:GetProfile().Bloom == 0)
             panel:Close()
             print('NFX_RESTORED')
+            Services.MenuService.Quit()
+            return
+        elseif restart == 1 then
+            assert(p.Applied == 2 and #p.Edit.Chain == 2 and p.Edit.Lighting.Exposure == 2)
+            assert(p.Edit.Chain[1].Values.warmth == 0.5)
+            assert(math.abs(p.Edit.Lighting.Bloom - Game.EnhancedLighting.Bloom) < 0.001)
+            panel.Slots[5]:FireActivated()
+            assert(p:Apply() and p.Applied == 4)
+            panel:Close()
+            print('NFX_SAVED')
             Services.MenuService.Quit()
             return
         end
         assert(p.Applied == 0 and #p.Edit.Chain == 0)
         assert(math.abs(lighting:GetProfile().Exposure - original) < 0.001)
+        assert(lighting:GetProfile().Contrast == 1 and lighting:GetProfile().Saturation == 1)
+        for field, bad in {Filmic = 2, Temperature = -2, Contrast = 0, Bloom = 0/0, EmissiveBoost = 5} do
+            local invalid = table.clone(Game.EnhancedLighting)
+            invalid[field] = bad
+            assert(not pcall(function() lighting:SetProfile(invalid) end))
+        end
+    elseif frame == 40 then
+        panel.Slots[5]:FireActivated()
+        for field, value in Game.EnhancedLighting do
+            assert(math.abs(lighting:GetProfile()[field] - value) < 0.001, field)
+        end
+        panel.Tabs.Color:FireActivated()
+    elseif frame == 63 then
+        panel.Tabs.Atmosphere:FireActivated()
+    elseif frame == 92 then
+        panel.Tabs.Glow:FireActivated()
     elseif frame == 105 then
-        p:Select(2)
+        p:Change()
+        assert(p.Index == 1 and not p.Slots[1])
+        assert(p:Apply())
+        panel.Slots[3]:FireActivated()
+        assert(p.Index == 2)
+        p.Edit.Lighting = table.clone(Game.EnhancedLighting)
         p:Toggle(p.ById[vignette])
         p:Toggle(p.ById[balance])
         assert(p.Edit.Chain[1].Id == balance)
@@ -65,7 +98,7 @@ Services.RunService.PreRender:Connect(function(dt)
         p.Edit.Lighting.Exposure = 2
         p:Change()
         assert(p:Apply())
-        panel.Effects:FireActivated()
+        panel.Tabs.Effects:FireActivated()
         assert(not pcall(function() shaders:SetChain({{Id = vignette}, {Id = balance}}) end))
         assert(not pcall(function() shaders:SetChain({{Id = balance, Values = {warmth = 10}}}) end))
     elseif frame == 185 then
@@ -73,6 +106,7 @@ Services.RunService.PreRender:Connect(function(dt)
         if total then assert(#passes == 2) end
         print('NFX_TIMINGS',total,passes[1],passes[2])
         panel.Compare:FireActivated()
+        assert(lighting:GetProfile().Bloom == 0)
         assert(p.Comparing and math.abs(lighting:GetProfile().Exposure - original) < 0.001)
     elseif frame == 211 then
         panel.Compare:FireActivated()
@@ -126,7 +160,12 @@ Services.RunService.PreRender:Connect(function(dt)
             Services.MenuService.Quit()
             return
         end
-        shaders:SetChain(if block == 2 or block == 3 then effects else {})
+        local active = block == 2 or block == 3
+        if ENHANCED then
+            Services.LightingService:SetProfile(if active then Game.EnhancedLighting else Game.LightingProfile)
+        else
+            shaders:SetChain(if active then effects else {})
+        end
     elseif elapsed >= 2 then
         local gpu, passes = shaders:GetTimings()
         local frames = monitor:GetSnapshot().FrameTimes
@@ -138,8 +177,27 @@ end)
 """
 
 
-def benchmark(command, profile, env, entry, source):
-    entry.write_text(source.replace("Shaders.new(Game)", BENCHMARK), encoding="utf8")
+CAPTURE = """
+local panel = Shaders.new(Game)
+local frame = 0
+Services.RunService.PreRender:Connect(function()
+    if not panel.Ready then return end
+    frame += 1
+    if frame == 120 then
+        panel.Profiles:Select(4)
+    elseif frame == 240 then
+        panel.Profiles:Select(0)
+    elseif frame == 330 then
+        print('NFX_CAPTURED')
+        Services.MenuService.Quit()
+    end
+end)
+"""
+
+
+def benchmark(command, profile, env, entry, source, enhanced):
+    driver = BENCHMARK.replace("ENHANCED", str(enhanced).lower())
+    entry.write_text(source.replace("Shaders.new(Game)", driver), encoding="utf8")
     log = profile / "benchmark.log"
     env.pop("NUMIDIUM_VSG_CAPTURE_FRAMES")
     with log.open("w", encoding="utf8") as stream:
@@ -148,15 +206,21 @@ def benchmark(command, profile, env, entry, source):
     rows = [line.split("NFX_SAMPLE\t")[1].split() for line in text.splitlines() if "NFX_SAMPLE\t" in line]
     if "NFX_DONE" not in text or " E] " in text or set(row[0] for row in rows) != set("1234"):
         raise SystemExit(f"Incomplete GPU benchmark. See {log}")
-    for blocks, name in (("14", "Default"), ("23", "Color balance + vignette")):
+    if enhanced and "bloom=1" not in text:
+        raise SystemExit(f"Enhanced bloom graph missing. See {log}")
+    for blocks, name in (("14", "Default"), ("23", "Enhanced" if enhanced else "Color balance + vignette")):
         samples = [list(map(float, row[1:])) for row in rows if row[0] in blocks]
         frames, gpu, hdr, display = zip(*samples)
         if blocks == "14" and (max(hdr) or max(display)):
             raise SystemExit(f"Unexpected shader pass on Default. See {log}")
         print(name, len(samples), "frames, median ms", round(statistics.median(frames), 3),
               "p95 ms", round(statistics.quantiles(frames, n=100)[94], 3),
-              "GPU ms", round(statistics.median(gpu), 3), "pass ms", round(statistics.median(hdr), 3),
-              round(statistics.median(display), 3))
+              "GPU ms", round(statistics.median(gpu), 3),
+              "GPU p95 ms", round(statistics.quantiles(gpu, n=100)[94], 3),
+              "GPU mean ms", round(statistics.mean(gpu), 3))
+        if not enhanced:
+            print("Median HDR/display pass ms", round(statistics.median(hdr), 3),
+                  round(statistics.median(display), 3))
 
 
 HEADER = """version: 1
@@ -197,13 +261,31 @@ def run(args, folder, oblivion):
     if oblivion:
         command.append("--skip-menu")
     if args.benchmark:
-        return benchmark(command, profile, env, entry, source)
-    for restart in (False, True):
+        return benchmark(command, profile, env, entry, source, args.enhanced)
+    if args.capture:
+        env["NUMIDIUM_VSG_CAPTURE_FRAMES"] = "85,205,305"
+        entry.write_text(source.replace("Shaders.new(Game)", CAPTURE), encoding="utf8")
+        log = profile / "capture.log"
+        with log.open("w", encoding="utf8") as stream:
+            subprocess.run(command, cwd=profile, env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=120, check=True)
+        text = log.read_text(encoding="utf8", errors="replace")
+        if " E] " in text or "NFX_CAPTURED" not in text or "bloom=1" not in text:
+            raise SystemExit(f"Capture failed. See {log}")
+        # Report drift separately because actors, weather and water animate.
+        captures = []
+        for n in (85, 205, 305):
+            width, height, rgb = read_frame(next(profile.rglob(f"vsg-ui-{n}.bmp")))
+            captures.append(b"".join(rgb(x, y) for x in range(0, width, 8) for y in range(0, height, 8)))
+        for name, frame in zip(("Enhanced", "restored"), captures[1:]):
+            delta = statistics.mean(abs(a - b) for a, b in zip(captures[0], frame, strict=True))
+            print(profile.name, name, "mean absolute channel change", round(delta, 3))
+        return
+    for restart in range(3):
         if restart:
-            env.pop("NUMIDIUM_VSG_CAPTURE_FRAMES")
-        driver = DRIVER.replace("RESTART", str(restart).lower())
+            env.pop("NUMIDIUM_VSG_CAPTURE_FRAMES", None)
+        driver = DRIVER.replace("RESTART", str(restart))
         entry.write_text(source.replace("Shaders.new(Game)", driver), encoding="utf8")
-        log = profile / ("restart.log" if restart else "client.log")
+        log = profile / (f"restart{restart}.log" if restart else "client.log")
         with log.open("w", encoding="utf8") as stream:
             proc = subprocess.Popen(command, cwd=profile, env=env, stdout=stream, stderr=subprocess.STDOUT)
             deadline = time.monotonic() + 100
@@ -223,19 +305,25 @@ def run(args, folder, oblivion):
                     proc.kill()
                     proc.wait()
         text = log.read_text(encoding="utf8", errors="replace")
-        required = ["NFX_RESTORED"] if restart else ["NFX_PASSED", "VSG NFX passes: 3", "NFX_REJECTED"]
+        required = [
+            ["NFX_PASSED", "VSG NFX passes: 3", "NFX_REJECTED", "bloom=1"],
+            ["NFX_SAVED"],
+            ["NFX_RESTORED"],
+        ][restart]
         if proc.returncode or " E] " in text or not all(marker in text for marker in required):
             raise SystemExit(f"Shader test failed. See {log}")
         for line in text.splitlines():
             if "NFX_TIMINGS" in line:
                 print(line)
-        print(profile.name, "default restored" if restart else "shader checks passed", flush=True)
+        print(profile.name, ["shader checks passed", "Enhanced saved", "default restored"][restart], flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--numidium", type=Path, required=True)
     parser.add_argument("--benchmark", action="store_true", help="Time Default and both sample passes in ABBA order")
+    parser.add_argument("--enhanced", action="store_true", help="Benchmark Enhanced instead of sample effects")
+    parser.add_argument("--capture", action="store_true", help="Capture Default, Enhanced and restored Default")
     parser.add_argument("--profile", type=Path)
     parser.add_argument("--world", type=uuid.UUID)
     parser.add_argument("--snapshot", default="FPSTest")
