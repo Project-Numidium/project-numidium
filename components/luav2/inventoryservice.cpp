@@ -3,6 +3,7 @@
 #include "crime.hpp"
 #include "datatypes/math.hpp"
 #include "inventory.hpp"
+#include "sessionrules.hpp"
 #include "morrowindrecords.hpp"
 #include "worldbindings.hpp"
 
@@ -165,7 +166,8 @@ namespace LuaV2
             view.mInventoryService = RegistryRef(lua, -1);
             installEquipmentEvents(lua, view);
             installRules(lua, view);
-            installCrimeRules(lua, view);
+            if (!sessionRules(view.world().mRecords))
+                installCrimeRules(lua, view);
         });
     }
 
@@ -336,43 +338,55 @@ namespace LuaV2
 
         void installRules(lua_State* lua, WorldBindings& view)
         {
-            loadText(lua, sTes3Inventory, "morrowind/inventory.lua");
-            MorrowindRecords::pushEnums(lua);
-            loadText(lua, sTes3Equipment, "morrowind/equipment.lua");
-            call(lua, 0, 1);
-            loadText(lua, sTes3Placement, "morrowind/placement.lua");
-            call(lua, 0, 1);
-            Math::pushVector3Library(lua);
-            call(lua, 4, 3);
-            view.mCapacity = RegistryRef(lua, -1);
-            view.mDecideInventory = RegistryRef(lua, -2);
-            lua_pop(lua, 2);
-            lua_setfield(lua, -2, "RegisterHandler");
+            if (const auto* rules = sessionRules(view.world().mRecords))
+            {
+                loadText(lua, rules->mInventory, "inventory policy");
+                call(lua, 0, 3);
+                view.mInitializeInventory = RegistryRef(lua, -1);
+                view.mDecideInventory = RegistryRef(lua, -2);
+                lua_pop(lua, 2);
+                lua_setfield(lua, -2, "RegisterHandler");
+            }
+            else
+            {
+                loadText(lua, sTes3Inventory, "morrowind/inventory.lua");
+                MorrowindRecords::pushEnums(lua);
+                loadText(lua, sTes3Equipment, "morrowind/equipment.lua");
+                call(lua, 0, 1);
+                loadText(lua, sTes3Placement, "morrowind/placement.lua");
+                call(lua, 0, 1);
+                Math::pushVector3Library(lua);
+                call(lua, 4, 3);
+                view.mCapacity = RegistryRef(lua, -1);
+                view.mDecideInventory = RegistryRef(lua, -2);
+                lua_pop(lua, 2);
+                lua_setfield(lua, -2, "RegisterHandler");
 
-            view.world().mCalculateLoad = [&view](const ObjectPtr& actor, double weight) {
-                World::Load load{};
-                WorldEvaluation guard(view.world());
-                runProtected(view.mCapacity.state(), [&](lua_State* state) {
-                    view.mCapacity.push(state);
-                    view.push(state, actor);
-                    const auto& settings = view.world().mGameSettings;
-                    auto it = settings.find("fencumbrancestrmult");
-                    const auto* multiplier = it == settings.end() ? nullptr : std::get_if<double>(&it->second);
-                    lua_pushnumber(state, multiplier ? *multiplier : 5.);
-                    lua_pushnumber(state, weight);
+                view.world().mCalculateLoad = [&view](const ObjectPtr& actor, double weight) {
+                    World::Load load{};
+                    WorldEvaluation guard(view.world());
+                    runProtected(view.mCapacity.state(), [&](lua_State* state) {
+                        view.mCapacity.push(state);
+                        view.push(state, actor);
+                        const auto& settings = view.world().mGameSettings;
+                        auto it = settings.find("fencumbrancestrmult");
+                        const auto* multiplier = it == settings.end() ? nullptr : std::get_if<double>(&it->second);
+                        lua_pushnumber(state, multiplier ? *multiplier : 5.);
+                        lua_pushnumber(state, weight);
 
-                    const auto& actors = view.world().mInventorySystem->catalog().mActors;
-                    const auto base = actors.find(actor->mState.mRecord);
-                    if (base != actors.end() && base->second.mAttributes.contains("Strength"))
-                        lua_pushnumber(state, base->second.mAttributes.at("Strength"));
-                    else
-                        lua_pushnil(state);
-                    call(state, 4, 2);
-                    load.mCapacity = static_cast<float>(checkNumber(state, -2));
-                    load.mEncumbrance = static_cast<float>(checkNumber(state, -1));
-                });
-                return load;
-            };
+                        const auto& actors = view.world().mInventorySystem->catalog().mActors;
+                        const auto base = actors.find(actor->mState.mRecord);
+                        if (base != actors.end() && base->second.mAttributes.contains("Strength"))
+                            lua_pushnumber(state, base->second.mAttributes.at("Strength"));
+                        else
+                            lua_pushnil(state);
+                        call(state, 4, 2);
+                        load.mCapacity = static_cast<float>(checkNumber(state, -2));
+                        load.mEncumbrance = static_cast<float>(checkNumber(state, -1));
+                    });
+                    return load;
+                };
+            }
             view.world().mInventoryRule = [&view](const ObjectPtr& actor, const InventoryRequest& input,
                                               const ObjectPtr& item, const ObjectPtr& destination) {
                 std::optional<World::InventoryDecision> result;

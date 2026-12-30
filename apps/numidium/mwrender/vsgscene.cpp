@@ -97,7 +97,7 @@ namespace MWRender
                     if (!options.mCamera.empty())
                         return;
 
-                    loadText(lua, rules->mSource, rules->mPath);
+                    loadText(lua, rules->mSource, rules->mPath.c_str());
                     call(lua, 0, 1);
                     lua_rawgetfield(lua, -1, "StartingCell");
                     if (Misc::StringUtils::ciEqual(checkString(lua, -1), world.mCellName))

@@ -49,6 +49,8 @@ namespace EsmLoader
                 [](std::string_view fallback) -> std::string_view {
                     if constexpr (std::is_same_v<T, Npc>)
                         return "TES4NPCRecord";
+                    if constexpr (std::is_same_v<T, Creature>)
+                        return "TES4CreatureRecord";
                     if constexpr (std::is_same_v<T, Race>)
                         return "TES4RaceRecord";
                     if constexpr (std::is_same_v<T, Hair>)
@@ -99,6 +101,24 @@ namespace EsmLoader
                 else
                     record.mFields["Slots"] = double(value.mClothingFlags & 0xffff);
             }
+            if constexpr (std::is_same_v<T, Creature>)
+            {
+                record.mFields["BaseScale"] = std::isfinite(value.mBaseScale) && value.mBaseScale > 0
+                    ? double(value.mBaseScale) : 1.;
+                for (const auto& part : value.mNif)
+                    record.mArrays["Parts"].emplace_back(part);
+                record.mArrays.try_emplace("Parts");
+            }
+            if constexpr (std::is_same_v<T, Armor>)
+            {
+                record.mFields["Weight"] = double(value.mData.mWeight);
+                record.mFields["Value"] = double(value.mData.mValue);
+            }
+            else if constexpr (requires { value.mData.weight; value.mData.value; })
+            {
+                record.mFields["Weight"] = double(value.mData.weight);
+                record.mFields["Value"] = double(value.mData.value);
+            }
             if constexpr (requires { value.mScriptId; })
                 if (value.mScriptId.mIndex)
                     record.mFields["ScriptId"] = index.key(value.mScriptId);
@@ -110,6 +130,17 @@ namespace EsmLoader
                 record.mFields["Fade"] = double(value.mFade);
                 record.mFields["Falloff"] = double(value.mData.falloff);
                 record.mFields["FieldOfView"] = double(value.mData.FOV);
+            }
+            if constexpr (std::is_same_v<T, Npc> || std::is_same_v<T, Creature>)
+            {
+                auto& contents = record.mRows["Contents"];
+                for (const auto& item : value.mInventory)
+                {
+                    const auto form = ESM::FormId::fromUint32(item.item);
+                    if (form.mIndex && size_t(form.mContentFile) < index.mNames.size())
+                        contents.push_back({ { "RecordId", index.key(form) },
+                            { "Count", double(static_cast<int32_t>(item.count)) } });
+                }
             }
             if constexpr (std::is_same_v<T, Npc> || std::is_same_v<T, Race>)
             {
@@ -138,14 +169,6 @@ namespace EsmLoader
                     record.mFields["HairLength"] = std::isfinite(value.mHairLength) ? double(value.mHairLength) : 0.;
                     const auto& rgb = value.mHairColour;
                     record.mFields["HairColor"] = double((rgb.mRed << 16) | (rgb.mGreen << 8) | rgb.mBlue);
-                    auto& contents = record.mRows["Contents"];
-                    for (const auto& item : value.mInventory)
-                    {
-                        const auto key = reference(ESM::FormId::fromUint32(item.item));
-                        if (!key.empty())
-                            contents.push_back(
-                                { { "RecordId", key }, { "Count", double(static_cast<int32_t>(item.count)) } });
-                    }
                 }
                 else
                 {
@@ -602,6 +625,8 @@ namespace EsmLoader
             {
                 records = std::make_shared<LuaV2::RecordCatalog>(LuaV2::sessionRulesFor(format));
                 index->mRecords = records;
+                if (!records->sessionRules())
+                    throw std::runtime_error("Missing game session registration");
                 index->mMechanisms = records->sessionRules()->mechanisms();
             }
             reader.setGameFormat(format);

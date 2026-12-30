@@ -7,21 +7,91 @@
 #include <stdexcept>
 
 #include <components/lua/binding.hpp>
-#include <luav2/sessiondata.hpp>
+#include <components/files/fixedpath.hpp>
+#include <fstream>
+#include <sstream>
 
 namespace LuaV2
 {
+    namespace
+    {
+        // Preparation executes before any mod VFS is active. Read only the installation's
+        // policy directory, never a network path, plugin override or save-provided script.
+        std::map<ESM::GameFormat, SessionRules> loadRegistry()
+        {
+            const Files::FixedPath paths("numidium");
+            const auto base = std::filesystem::path("resources/vfs/scripts/numidium-v2");
+            auto directory = paths.getLocalPath() / base;
+            if (!std::filesystem::exists(directory / "session_registry.lua"))
+                directory = paths.getGlobalDataPath() / base;
+            const auto read = [&](const std::string& name) {
+                const std::filesystem::path path(name);
+                if (path.has_root_path() || name.find("..") != name.npos || path.extension() != ".lua")
+                    throw std::invalid_argument("Invalid session module " + name);
+                std::ifstream input(directory / path);
+                if (!input)
+                    throw std::runtime_error("Missing installed session module " + name);
+                return std::string(std::istreambuf_iterator<char>(input), {});
+            };
+            std::map<ESM::GameFormat, SessionRules> result;
+            Runtime runtime(Role::Server, std::make_shared<Bundle>());
+            runtime.withState([&](lua_State* lua) {
+                using namespace LuaUtil::Binding;
+                loadText(lua, read("session_registry.lua"), "session_registry.lua");
+                call(lua, 0, 1);
+                lua_pushnil(lua);
+                while (lua_next(lua, -2))
+                {
+                    ESM::GameFormat format{};
+                    std::istringstream stream{ std::string(checkString(lua, -2)) };
+                    if (!(stream >> format) || !lua_istable(lua, -1) || result.contains(format))
+                        throw std::runtime_error("Invalid session registration");
+                    auto& rules = result[format];
+                    const auto module = [&](const char* key, std::string* entry = nullptr) {
+                        lua_rawgetfield(lua, -1, key);
+                        std::string source;
+                        if (lua_istable(lua, -1))
+                        {
+                            const int count = lua_objlen(lua, -1);
+                            if (count % 2 == 0)
+                                throw std::runtime_error("Expected module dependencies followed by an entry");
+                            const auto at = [&](int i) {
+                                lua_rawgeti(lua, -1, i);
+                                std::string value(checkString(lua, -1));
+                                lua_pop(lua, 1);
+                                return value;
+                            };
+                            for (int i = 1; i < count; i += 2)
+                                source += "local " + at(i) + " = (function()\n" + read(at(i+1)) + "\nend)()\n";
+                            const auto path = at(count);
+                            if (entry)
+                                *entry = path;
+                            source += read(path);
+                        }
+                        lua_pop(lua, 1);
+                        return source;
+                    };
+                    rules.mSource = module("Session", &rules.mPath);
+                    rules.mScenario = module("Simulation");
+                    rules.mActorModels = module("Actors");
+                    rules.mInventory = module("Inventory");
+                    if (rules.mSource.empty())
+                        throw std::runtime_error("Missing session entry point");
+                    lua_pop(lua, 1);
+                }
+                lua_pop(lua, 1);
+            });
+            return result;
+        }
+    }
+
     const SessionRules* sessionRulesFor(ESM::GameFormat format)
     {
-        switch (format)
-        {
-            case ESM::GameFormat::TES3:
-                return nullptr; // Existing TES3 service modules.
-            case ESM::GameFormat::TES4:
-                return &sOblivionSession;
-            default:
-                throw std::runtime_error("No session rules for the selected game format");
-        }
+        if (format == ESM::GameFormat::TES3 || format == ESM::GameFormat::Unknown)
+            return nullptr;
+        static const auto policies = loadRegistry();
+        const auto it = policies.find(format);
+        return it == policies.end() ? nullptr : &it->second;
     }
 
     const SessionRules* sessionRules(const std::shared_ptr<const RecordCatalog>& records)
@@ -65,7 +135,7 @@ namespace LuaV2
 
     void SessionRules::pushFunction(lua_State* lua, const char* name) const
     {
-        LuaUtil::Binding::loadText(lua, mSource, mPath);
+        LuaUtil::Binding::loadText(lua, mSource, mPath.c_str());
         LuaUtil::Binding::call(lua, 0, 1);
         lua_getfield(lua, -1, name);
         lua_remove(lua, -2);

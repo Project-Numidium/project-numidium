@@ -1,0 +1,85 @@
+-- Server-only. The stack owns the selected slot. Coverage can span multiple slots.
+local handlers = {}
+local names = {'Head', 'Hair', 'UpperBody', 'LowerBody', 'Hands', 'Feet', 'RightRing', 'LeftRing',
+    'Amulet', 'CarriedRight', 'BackWeapon', 'SideWeapon', 'Quiver', 'CarriedLeft', 'Torch', 'Tail'}
+
+local function Slot(record)
+    if record:IsA('TES4WeaponRecord') then
+        return 'CarriedRight'
+    elseif record:IsA('TES4WearableRecord') then
+        for index, name in names do
+            if bit32.btest(record.Slots, bit32.lshift(1, index - 1)) then
+                return name
+            end
+        end
+    end
+
+    return nil
+end
+
+local function RegisterHandler(_, handler)
+    table.insert(handlers, handler)
+end
+
+local function Decide(actor, action, item, destination, slot, count)
+    if action ~= 'Equip' and action ~= 'Unequip' then
+        return false
+    end
+
+    local record = item.Record
+    if not record or Slot(record) ~= slot then
+        return false
+    end
+
+    if action == 'Equip' then
+        if item.EquippedSlot then
+            return false
+        end
+
+        if record:IsA('TES4WearableRecord') then
+            for other, worn in actor.Equipment:GetRecords() do
+                if other ~= slot and worn:IsA('TES4WearableRecord') and bit32.btest(worn.Slots, record.Slots) then
+                    return false
+                end
+            end
+        end
+    end
+
+    for _, handler in handlers do
+        if handler(actor, action, item, destination, slot, count) == false then
+            return false
+        end
+    end
+
+    return if action == 'Equip' then 'EquipOne' else true
+end
+
+local function Initialize(actor, inventory)
+    inventory:Resolve(actor.Inventory)
+    local candidates = {}
+
+    for _, item in actor.Inventory:GetItems() do
+        local record = item.Record
+        local slot = record and Slot(record)
+
+        if slot then
+            local priority = if record:IsA('TES4WearableRecord') and record.Armor then 1 else 0
+            table.insert(candidates, {Item = item, Slot = slot, Priority = priority, Id = record.RecordId})
+        end
+    end
+
+    table.sort(candidates, function(a, b)
+        if a.Priority ~= b.Priority then
+            return a.Priority > b.Priority
+        end
+        return a.Id < b.Id
+    end)
+
+    for _, candidate in candidates do
+        if not actor.Equipment:GetRecord(candidate.Slot) then
+            inventory:Execute(actor, 'Equip', candidate.Item, 1, nil, candidate.Slot)
+        end
+    end
+end
+
+return RegisterHandler, Decide, Initialize

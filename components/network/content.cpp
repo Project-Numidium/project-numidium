@@ -404,7 +404,7 @@ namespace Network::Content
         if (const auto* rules = LuaV2::sessionRules(records))
         {
             Sha256 policy;
-            policy.add(rules->mPath, std::string_view(rules->mPath).size());
+            policy.add(rules->mPath.data(), rules->mPath.size());
             policy.add(rules->mSource.data(), rules->mSource.size());
             const auto digest = policy.finish();
             manifest.add(digest.data(), digest.size());
@@ -426,8 +426,11 @@ namespace Network::Content
             *saveFingerprint = savedContent.finish();
         // Scenario changes affect live peers. They migrate their own saved pages and
         // do not change the installed content or character prediction contract.
-        if (const auto* rules = LuaV2::sessionRules(records); rules && !rules->mScenario.empty())
-            manifest.add(rules->mScenario.data(), rules->mScenario.size());
+        if (const auto* rules = LuaV2::sessionRules(records))
+        {
+            for (const auto* source : { &rules->mScenario, &rules->mActorModels, &rules->mInventory })
+                manifest.add(source->data(), source->size());
+        }
         scripts->mRecords = std::move(records);
         return { manifest.finish(), std::move(scripts) };
     }

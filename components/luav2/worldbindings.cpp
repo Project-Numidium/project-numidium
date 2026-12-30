@@ -87,9 +87,11 @@ namespace LuaV2
         });
         registerPersistence(mRuntime, *this, role);
         registerReplication(mRuntime, *this);
-        if (!sessionRules(mWorld->mRecords))
-        {
+        const auto* rules = sessionRules(mWorld->mRecords);
+        if (!rules || !rules->mInventory.empty())
             registerInventoryService(mRuntime, *this);
+        if (!rules)
+        {
             registerInteractionService(mRuntime, *this);
         }
         mRuntime.registerService(role, "RecordService", [&](lua_State* lua) {
@@ -290,6 +292,25 @@ namespace LuaV2
 
     void WorldBindings::dispatch()
     {
+        if (mInitializeInventory.state() && !mWorld->mPendingInventories.empty())
+        {
+            // World and character restores finish before dispatch. Never reroll a saved bag.
+            const auto pending = std::exchange(mWorld->mPendingInventories, {});
+            runProtected(mInitializeInventory.state(), [&](lua_State* lua) {
+                for (const auto& id : pending)
+                {
+                    auto actor = mWorld->find(id);
+                    auto bag = mWorld->find("inventory:" + id);
+                    if (!actor || !bag || bag->mState.mResolved)
+                        continue;
+                    mInitializeInventory.push(lua);
+                    push(lua, actor);
+                    mInventoryService.push(lua);
+                    call(lua, 2, 0);
+                    bag->mPrivate["LoadoutInitialized"] = true;
+                }
+            });
+        }
         for (const auto& activation : std::exchange(mInbox->mActivations, {}))
             dispatchActivation(activation);
         for (const auto& message : std::exchange(mInbox->mRemoteEvents, {}))

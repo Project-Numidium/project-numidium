@@ -9011,7 +9011,7 @@
           }
         },
         {
-          "name": "UsePressed",
+          "name": "Blocking",
           "source": {
             "file": "src/classes/ControlActions.d.luau",
             "line": 3
@@ -9025,10 +9025,24 @@
           }
         },
         {
-          "name": "AttackType",
+          "name": "UsePressed",
           "source": {
             "file": "src/classes/ControlActions.d.luau",
             "line": 4
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          }
+        },
+        {
+          "name": "AttackType",
+          "source": {
+            "file": "src/classes/ControlActions.d.luau",
+            "line": 5
           },
           "type": {
             "kind": "Optional",
@@ -9042,7 +9056,7 @@
           "name": "Stance",
           "source": {
             "file": "src/classes/ControlActions.d.luau",
-            "line": 5
+            "line": 6
           },
           "type": {
             "kind": "Optional",
@@ -9069,7 +9083,7 @@
           "name": "Window",
           "source": {
             "file": "src/classes/ControlActions.d.luau",
-            "line": 6
+            "line": 7
           },
           "type": {
             "kind": "Optional",
@@ -19445,6 +19459,47 @@
       }
     },
     {
+      "name": "TES4CreatureRecord",
+      "kind": "Class",
+      "extends": "ActorRecord",
+      "properties": [
+        {
+          "name": "BaseScale",
+          "source": {
+            "file": "src/classes/TES4CreatureRecord.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Parts",
+          "source": {
+            "file": "src/classes/TES4CreatureRecord.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/TES4CreatureRecord.d.luau",
+        "line": 1
+      }
+    },
+    {
       "name": "TES4ExteriorCellRecord",
       "kind": "Class",
       "extends": "Record",
@@ -23983,13 +24038,149 @@
       "name": "InputActionService",
       "kind": "Service",
       "exported": true,
-      "properties": [],
+      "properties": [
+        {
+          "name": "RegisterAction",
+          "source": {
+            "file": "src/classes/services/InputActionService.d.luau",
+            "line": 4
+          },
+          "description": "Application CLIENT. Use game-qualified action IDs. Bind using Key:<scancode name>,\nMouse:<button number>, Button:<SDL gamepad name> or Axis:<positive SDL axis>.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Function",
+              "parameters": [
+                {
+                  "name": "self",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "InputActionService"
+                  }
+                },
+                {
+                  "name": "id",
+                  "type": {
+                    "kind": "Primitive",
+                    "name": "string"
+                  }
+                },
+                {
+                  "name": "keyboard",
+                  "type": {
+                    "kind": "Primitive",
+                    "name": "string"
+                  }
+                },
+                {
+                  "name": "controller",
+                  "type": {
+                    "kind": "Primitive",
+                    "name": "string"
+                  }
+                }
+              ],
+              "returns": []
+            }
+          }
+        },
+        {
+          "name": "GetActionBinding",
+          "source": {
+            "file": "src/classes/services/InputActionService.d.luau",
+            "line": 5
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Function",
+              "parameters": [
+                {
+                  "name": "self",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "InputActionService"
+                  }
+                },
+                {
+                  "name": "id",
+                  "type": {
+                    "kind": "Primitive",
+                    "name": "string"
+                  }
+                },
+                {
+                  "name": "set",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "InputSet"
+                  }
+                }
+              ],
+              "returns": [
+                {
+                  "kind": "Primitive",
+                  "name": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "SetActionBinding",
+          "source": {
+            "file": "src/classes/services/InputActionService.d.luau",
+            "line": 7
+          },
+          "description": "Persist an override; nil restores the registered default. Conflicts swap bindings.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Function",
+              "parameters": [
+                {
+                  "name": "self",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "InputActionService"
+                  }
+                },
+                {
+                  "name": "id",
+                  "type": {
+                    "kind": "Primitive",
+                    "name": "string"
+                  }
+                },
+                {
+                  "name": "set",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "InputSet"
+                  }
+                },
+                {
+                  "name": "token",
+                  "type": {
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  }
+                }
+              ],
+              "returns": []
+            }
+          }
+        }
+      ],
       "methods": [
         {
           "name": "IsPressed",
           "source": {
             "file": "src/classes/services/InputActionService.d.luau",
-            "line": 3
+            "line": 9
           },
           "description": "Current state of a bound action, independent of the device.",
           "parameters": [
@@ -24012,7 +24203,7 @@
           "name": "WasPressed",
           "source": {
             "file": "src/classes/services/InputActionService.d.luau",
-            "line": 5
+            "line": 11
           },
           "description": "True during InputStep when a binding activated, including a press released in the same frame.",
           "parameters": [
@@ -24035,7 +24226,7 @@
           "name": "GetValue",
           "source": {
             "file": "src/classes/services/InputActionService.d.luau",
-            "line": 7
+            "line": 13
           },
           "description": "Signed for movement and look axes, otherwise between zero and one.",
           "parameters": [
@@ -24058,7 +24249,7 @@
           "name": "GetBindableActions",
           "source": {
             "file": "src/classes/services/InputActionService.d.luau",
-            "line": 9
+            "line": 15
           },
           "parameters": [
             {
@@ -24083,7 +24274,7 @@
           "name": "GetBinding",
           "source": {
             "file": "src/classes/services/InputActionService.d.luau",
-            "line": 10
+            "line": 16
           },
           "parameters": [
             {
@@ -24115,7 +24306,7 @@
           "name": "BeginRebind",
           "source": {
             "file": "src/classes/services/InputActionService.d.luau",
-            "line": 11
+            "line": 17
           },
           "parameters": [
             {
@@ -24144,7 +24335,7 @@
           "name": "ResetBindings",
           "source": {
             "file": "src/classes/services/InputActionService.d.luau",
-            "line": 12
+            "line": 18
           },
           "parameters": [
             {
@@ -24161,7 +24352,7 @@
           "name": "SaveBindings",
           "source": {
             "file": "src/classes/services/InputActionService.d.luau",
-            "line": 13
+            "line": 19
           },
           "parameters": [],
           "returns": []
@@ -24173,7 +24364,7 @@
           "name": "BindingChanged",
           "source": {
             "file": "src/classes/services/InputActionService.d.luau",
-            "line": 8
+            "line": 14
           },
           "type": {
             "kind": "Reference",

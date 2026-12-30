@@ -1,4 +1,5 @@
 #include "inventory.hpp"
+#include "sessionrules.hpp"
 
 #include <components/debug/debuglog.hpp>
 
@@ -64,7 +65,10 @@ namespace LuaV2
             .mCapacity = owner->mState.mCapacity });
         if (isA(owner->mState.mKind, "Actor"))
             mWorld.put({ .mId = "equipment:" + actor, .mKind = Kind::Equipment, .mParent = actor });
-        if (initialize)
+        const auto* rules = sessionRules(mWorld.mRecords);
+        if (rules && !rules->mInventory.empty() && isA(owner->mState.mKind, "Actor"))
+            mWorld.mPendingInventories.insert(actor);
+        else if (initialize)
         {
             resolve(inventory, 1);
             updateLoad(actor);

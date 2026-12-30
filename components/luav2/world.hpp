@@ -297,6 +297,7 @@ namespace LuaV2
         std::function<void(double)> mSimulate;
         std::function<void()> mUpdateRegions;
         // Authored actors wait for collision in their cell. An unloaded cell may still have pending actors.
+        std::set<std::string> mPendingInventories;
         std::set<std::string> mPendingPlacements;
         std::function<void()> mPlaceActors;
         std::function<bool(std::string_view)> mHasCell;

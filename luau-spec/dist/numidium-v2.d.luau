@@ -912,6 +912,7 @@ end
 -- src/classes/ControlActions.d.luau
 export type ControlActions = {
     Use: boolean,
+    Blocking: boolean?,
     UsePressed: boolean?,
     AttackType: string?,
     Stance: ("Nothing" | "Weapon" | "Spell")?,
@@ -2001,6 +2002,12 @@ export type TES4BodyPart = {
     Texture: string,
 }
 
+-- src/classes/TES4CreatureRecord.d.luau
+declare extern type TES4CreatureRecord extends ActorRecord with
+    read BaseScale: number
+    read Parts: {string}
+end
+
 -- src/classes/TES4ExteriorCellRecord.d.luau
 declare extern type TES4ExteriorCellRecord extends Record with
     read GridX: number
@@ -2399,6 +2406,12 @@ export type FontService = {
 
 -- src/classes/services/InputActionService.d.luau
 export type InputActionService = {
+    --- Application CLIENT. Use game-qualified action IDs. Bind using Key:<scancode name>,
+    --- Mouse:<button number>, Button:<SDL gamepad name> or Axis:<positive SDL axis>.
+    RegisterAction: ((self: InputActionService, id: string, keyboard: string, controller: string) -> ())?,
+    GetActionBinding: ((self: InputActionService, id: string, set: InputSet) -> string)?,
+    --- Persist an override; nil restores the registered default. Conflicts swap bindings.
+    SetActionBinding: ((self: InputActionService, id: string, set: InputSet, token: string?) -> ())?,
     --- Current state of a bound action, independent of the device.
     IsPressed: (self: InputActionService, id: string) -> boolean,
     --- True during InputStep when a binding activated, including a press released in the same frame.

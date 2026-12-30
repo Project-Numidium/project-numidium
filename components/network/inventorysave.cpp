@@ -92,7 +92,7 @@ namespace Network
         {
             LuaV2::Attributes data;
             for (const auto& [key, value] : source)
-                if (key == "GoldPool" || key.starts_with("Spell:") || key.starts_with("Skill:")
+                if (key == "GoldPool" || key == "LoadoutInitialized" || key.starts_with("Spell:") || key.starts_with("Skill:")
                     || key.starts_with("Disposition:"))
                     data.emplace(key, value);
             return attributes(data);
@@ -782,6 +782,12 @@ namespace Network
         const auto stats = store.read(schema, { Scope::Character, player.mCharacter.toString(), "services" });
         if (stats)
             world.graph()->find(inventory.mId)->mPrivate = readAttributes(*stats);
+        // Earlier replica characters saved an empty placeholder inventory.
+        const auto bag = world.graph()->find(inventory.mId);
+        if (world.graph()->mPendingInventories.contains(actor) && !bag->mPrivate.contains("LoadoutInitialized")
+            && gear.mSlots.empty() && std::ranges::none_of(world.graph()->objects(),
+                [&](const auto& entry) { return entry.second->mState.mParent == inventory.mId; }))
+            return false;
         inventory.mResolved = true;
         world.graph()->put(std::move(inventory));
         world.graph()->put(std::move(gear));

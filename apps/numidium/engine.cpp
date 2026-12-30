@@ -1,5 +1,6 @@
 #include "engine.hpp"
 #include <MyGUI_VertexData.h>
+#include <components/luav2/sessionrules.hpp>
 #include <components/misc/vector.hpp>
 #include <components/myguiplatform/uibatch.hpp>
 #include <components/sceneutil/frameloop.hpp>
@@ -843,8 +844,8 @@ void NUMIDIUM::Engine::prepareEngine()
     mClient->prepareContent(*mWorld);
     // Replica scenes use the record store independently of the native player and gameplay windows.
     const auto& formats = mWorld->getGameFormats();
-    const bool replicaScene = std::ranges::find(formats, ESM::GameFormat::TES4) != formats.end()
-        && std::ranges::find(formats, ESM::GameFormat::TES3) == formats.end();
+    const bool replicaScene = std::ranges::find(formats, ESM::GameFormat::TES3) == formats.end()
+        && std::ranges::any_of(formats, [](auto format) { return LuaV2::sessionRulesFor(format) != nullptr; });
     dataLoading = std::async(std::launch::async, [&] {
         if (replicaScene)
             mWorld->getStore().setUp();

@@ -307,6 +307,9 @@ namespace Network
                 if (name == "Strength" || name == "Feather" || name == "Burden")
                     mInventory->updateLoad(id);
             };
+        }
+        if (!rules || !rules->mInventory.empty())
+        {
             mObjects->mExecuteInventory = [this](std::string_view actor, const LuaV2::InventoryRequest& input,
                                               bool privileged) { return mInventory->execute(actor, input, privileged); };
         }

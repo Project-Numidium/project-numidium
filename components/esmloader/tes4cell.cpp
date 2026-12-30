@@ -238,16 +238,18 @@ namespace EsmLoader
             else if (location.mType != ESM4::REC_REFR)
             {
                 item.mDisposition = Tes4Disposition::Actor;
-                if (base && location.mType == ESM4::REC_ACHR)
+                if (base && base->mType->isA("ActorRecord"))
                 {
                     LuaV2::ObjectState actor{ .mId = std::to_string(id.toUint32()),
-                        .mKind = LuaV2::Kind::NPC,
+                        .mKind = location.mType == ESM4::REC_ACHR ? LuaV2::Kind::NPC : LuaV2::Kind::Creature,
                         .mName = base->mName,
                         .mParent = "cell:" + cell.mCellName,
                         .mRecord = "record:" + item.mBaseKey,
                         .mPosition = { ref.mPos.pos[0], ref.mPos.pos[1], ref.mPos.pos[2] },
                         .mRotation = { ref.mPos.rot[0], ref.mPos.rot[1], ref.mPos.rot[2] },
                         .mNetworkId = id.toUint32() };
+                    if (std::isfinite(ref.mScale) && ref.mScale > 0 && ref.mScale != 1)
+                        actor.mAttributes["Scale"] = double(ref.mScale);
                     actor.mAttributes["ReferenceId"] = item.mKey;
                     actor.mAttributes["EditorId"] = ref.mEditorId;
                     cell.mObjects.push_back(std::move(actor));
@@ -340,6 +342,32 @@ namespace EsmLoader
         WorldContent result;
         result.mRecords = catalog->mTes4->mRecords;
         result.mIndex = catalog;
+        // Index prototypes once, after plugin overrides. Live stacks are allocated
+        // lazily for active actors by the same inventory system as other formats.
+        using LuaV2::Kind;
+        for (const auto& [type, kind] : { std::pair{ "ARMO", Kind::Armor }, { "CLOT", Kind::Clothing },
+                 { "WEAP", Kind::Weapon }, { "MISC", Kind::Miscellaneous }, { "INGR", Kind::Ingredient } })
+            for (const auto& [id, item] : result.mRecords->collection(type))
+            {
+                const auto weight = item.mFields.find("Weight");
+                const auto mass = weight == item.mFields.end() ? 0. : std::get<double>(weight->second);
+                const auto key = "record:" + id;
+                result.mInventory.mRecords.emplace(key, LuaV2::ObjectState{ .mKind = kind, .mName = item.mName,
+                    .mRecord = key, .mModel = item.mModel,
+                    .mStack = LuaV2::ItemStack{ .mWeight = std::isfinite(mass) && mass > 0 ? float(mass) : 0.f } });
+            }
+        for (const auto* type : { "NPC_", "CREA" })
+            for (const auto& [id, actor] : result.mRecords->collection(type))
+            {
+                auto& contents = result.mInventory.mContents["record:" + id];
+                for (const auto& entry : actor.mRows.at("Contents"))
+                {
+                    const auto count = std::abs(std::get<double>(entry.at("Count")));
+                    if (count > 0 && count <= INT32_MAX)
+                        contents.mEntries.push_back({ "record:" + std::get<std::string>(entry.at("RecordId")),
+                            static_cast<std::uint32_t>(count) });
+                }
+            }
         if (!fallback.empty() && !result.resolveCell(cell))
             cell = fallback;
         static_cast<CellContent&>(result) = result.readCell(cell);

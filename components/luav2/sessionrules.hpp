@@ -24,10 +24,11 @@ namespace LuaV2
     // The catalog selects trusted policy even without a user CLIENT entry.
     struct SessionRules
     {
-        const char* mPath;
-        std::string_view mSource;
-        std::string_view mScenario;
-        std::string_view mActorModels;
+        std::string mPath;
+        std::string mSource;
+        std::string mScenario;
+        std::string mActorModels;
+        std::string mInventory;
         std::map<std::string, Mechanism> mechanisms() const;
         void pushFunction(lua_State* lua, const char* name) const;
     };
