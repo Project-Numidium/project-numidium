@@ -14,8 +14,12 @@ function member(type, group, name) {
 test('world lighting exposes a complete client profile', () => {
     assert.ok(member('Services', 'properties', 'LightingService'));
     assert.ok(member('LightingService', 'methods', 'SetProfile'));
+    assert.ok(member('LightingService', 'methods', 'SetEnvironment'));
+    assert.ok(member('LightingService', 'methods', 'GetResolvedProfile'));
     for (const field of ['Exposure', 'AmbientOcclusion', 'ContactShadows', 'ShadowSoftness', 'SunScattering', 'SkyLight',
-        'Filmic', 'Contrast', 'Saturation', 'Temperature', 'ShadowLift', 'BounceLight', 'SpecularResponse', 'AerialPerspective', 'HeightFog', 'EmissiveBoost', 'Bloom', 'BloomThreshold', 'BloomRadius'])
+        'Filmic', 'Contrast', 'Saturation', 'Temperature', 'ShadowLift', 'BounceLight', 'SpecularResponse', 'AerialPerspective', 'HeightFog', 'EmissiveBoost', 'Bloom', 'BloomThreshold', 'BloomRadius',
+        'OcclusionRadius', 'OcclusionSlices', 'ContactLength', 'ReflectionDetail', 'WaterAbsorption', 'WaveStrength', 'ReflectionBlur', 'EdgeSmoothing', 'Sharpness',
+        'Underwater', 'TemporalAA', 'Penumbra', 'EnvironmentBlend'])
         assert.ok(member('LightingProfile', 'properties', field));
 });
 

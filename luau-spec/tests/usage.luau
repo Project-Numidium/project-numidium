@@ -339,6 +339,15 @@ local profile = lighting:GetProfile()
 if profile then
     profile.Filmic = 1
     profile.Bloom = 0.2
+    profile.OcclusionRadius = 32
+    profile.ReflectionDetail = 2
+    profile.EdgeSmoothing = 0.7
+    profile.Sharpness = 0.18
+    profile.TemporalAA = 0.7
+    profile.EnvironmentBlend = 1
+    lighting:SetEnvironment({Exposure = 0.95, Temperature = -0.1})
+    print(lighting:GetResolvedProfile())
+    lighting:SetEnvironment(nil)
     lighting:SetProfile(profile)
 end
 if shaders then

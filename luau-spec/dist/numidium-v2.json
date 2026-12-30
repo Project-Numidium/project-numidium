@@ -24817,6 +24817,201 @@
               "name": "number"
             }
           }
+        },
+        {
+          "name": "OcclusionRadius",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 39
+          },
+          "description": "Radius in world units. Zero uses the original kernel. Range 0 to 64, default 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "OcclusionSlices",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 41
+          },
+          "description": "Number of horizon slices (integer). Range 2 to 6, default 3.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "ContactLength",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 43
+          },
+          "description": "Screen-space ray length in world units. Zero uses the original five steps. Range 0 to 48, default 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "ReflectionDetail",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 45
+          },
+          "description": "Integer level. -1 follows settings, 0 sky, 1 terrain, 2 objects, 3 effects, 4 actors. Range -1 to 4, default -1.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "WaterAbsorption",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 47
+          },
+          "description": "Depth-dependent light absorption. Range 0 to 1, default 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "WaveStrength",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 49
+          },
+          "description": "Water surface slope multiplier. Range 0 to 2, default 1.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "ReflectionBlur",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 51
+          },
+          "description": "Reflection roughness and horizon filtering. Range 0 to 1, default 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "EdgeSmoothing",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 53
+          },
+          "description": "Directional spatial anti-aliasing. Range 0 to 1, default 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Sharpness",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 55
+          },
+          "description": "Contrast-adaptive sharpening. Range 0 to 1, default 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Underwater",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 57
+          },
+          "description": "Underwater extinction and scattering, 0 to 1.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Penumbra",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 59
+          },
+          "description": "Blocker-dependent shadow filtering, 0 to 1.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "TemporalAA",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 61
+          },
+          "description": "Accumulated temporal AA, 0 to 1. Zero follows video settings.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "EnvironmentBlend",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 63
+          },
+          "description": "Influence of the local environment, 0 to 1. Zero retains the base profile.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
         }
       ],
       "methods": [],
@@ -24828,16 +25023,210 @@
       }
     },
     {
+      "name": "LightingEnvironment",
+      "kind": "Service",
+      "exported": true,
+      "properties": [
+        {
+          "name": "Exposure",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 68
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Saturation",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 69
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Temperature",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 70
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "SkyLight",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 71
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "SunScattering",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 72
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "HeightFog",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 73
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "AerialPerspective",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 74
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Bloom",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 75
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "WaveStrength",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 76
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "BounceLight",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 77
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/services/LightingService.d.luau",
+        "line": 67
+      },
+      "description": "Optional multipliers from 0.25 to 4, except Temperature which is an offset from -1 to 1."
+    },
+    {
       "name": "LightingService",
       "kind": "Service",
       "exported": true,
       "properties": [],
       "methods": [
         {
+          "name": "SetEnvironment",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 82
+          },
+          "description": "CLIENT. Replace local environmental modifiers. Pass nil to clear them.",
+          "parameters": [
+            {
+              "name": "environment",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Reference",
+                  "name": "LightingEnvironment"
+                }
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "GetResolvedProfile",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 84
+          },
+          "description": "Detached profile after environment blending, or nil in classic mode.",
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "LightingProfile"
+              }
+            }
+          ]
+        },
+        {
           "name": "GetProfile",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 42
+            "line": 86
           },
           "description": "Current world lighting, or nil in classic mode. Returns a detached copy.",
           "parameters": [],
@@ -24855,7 +25244,7 @@
           "name": "SetProfile",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 44
+            "line": 88
           },
           "description": "CLIENT. Configure world lighting. Pass nil for classic rendering. UI and previews are unaffected.",
           "parameters": [
@@ -24877,7 +25266,7 @@
       "events": [],
       "source": {
         "file": "src/classes/services/LightingService.d.luau",
-        "line": 40
+        "line": 80
       }
     },
     {

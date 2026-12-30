@@ -201,8 +201,8 @@ namespace MWRender
         vsg::ref_ptr<vsg::Group> mRoot = vsg::Group::create();
         vsg::ref_ptr<vsg::Group> mLand = vsg::Group::create();
         vsg::ref_ptr<vsg::Group> mClouds = vsg::Group::create();
-        Image mSurfaceMap;
-        Render::TexturePtr mLastFrame;
+        Image mSurfaceMap, mAnimatedMap, mWaveMap;
+        Render::TexturePtr mLastFrame, mPendingFrame;
         bool mAnimated = false;
         vsg::ref_ptr<vsg::DescriptorBuffer> mLights;
         vsg::ref_ptr<vsg::PipelineLayout> mLayout, mSkyLayout;
@@ -373,6 +373,7 @@ namespace MWRender
                 {
                     mSurfaceMap = {};
                     mLastFrame = nullptr;
+                    mAnimatedMap = {};
                     mAnimated = animated;
                 }
                 if (sky)
@@ -382,38 +383,11 @@ namespace MWRender
                     state->addChild(SkyMesh().draw(frame, clouds));
                     mClouds->addChild(state);
                 }
-                if (surfaceChanged && water && !animated)
-                {
-                    mSurfaceMap = mTextures.load("textures/numidium/water_nm.png");
-                    mSurfaceMap->sampler->maxLod = VK_LOD_CLAMP_NONE;
-                }
                 mSkyDirty = true;
                 Log(Debug::Verbose) << "VSG atmosphere: clouds=" << current << " next=" << next << " water=" << water
                                     << " moons=" << mPhases[0] << "," << mPhases[1] << " underwater=" << mUnderwater;
             }
-            if (animated && mLastFrame != frame.mSurface)
-            {
-                auto pixels = copyVsgPixels(*frame.mSurface);
-                auto previous = mSurfaceMap ? mSurfaceMap->imageView->image->data : vsg::ref_ptr<vsg::Data>{};
-                if (previous && previous->properties.format == pixels->properties.format
-                    && previous->width() == pixels->width() && previous->height() == pixels->height()
-                    && previous->dataSize() == pixels->dataSize())
-                {
-                    std::memcpy(previous->dataPointer(), pixels->dataPointer(), pixels->dataSize());
-                    previous->dirty();
-                }
-                else
-                {
-                    pixels->properties.dataVariance = vsg::DYNAMIC_DATA;
-                    auto sampler = vsg::Sampler::create();
-                    sampler->maxLod = static_cast<float>(pixels->properties.mipLevels);
-                    mSurfaceMap = vsg::ImageInfo::create(sampler, pixels);
-                    mSkyDirty = true;
-                    Log(Debug::Verbose) << "VSG animated surface: " << frame.mSurface->mWidth << "x"
-                                        << frame.mSurface->mHeight;
-                }
-                mLastFrame = frame.mSurface;
-            }
+            mPendingFrame = animated ? frame.mSurface : nullptr;
             const auto& sun = frame.mSunDirection;
             (*mSkyData)[5] = vsg::vec4(sun[0], sun[1], sun[2], frame.mSunSpecular[3]);
             size_t index = 7;
@@ -443,6 +417,46 @@ namespace MWRender
                 (*data)[4] = vsg::vec4(rotation[0], rotation[1], rotation[2], rotation[3]);
                 data->dirty();
             }
+        }
+
+        // The local profile can switch water materials while gameplay is
+        // paused. Upload animated frames only when that material is active.
+        void selectWater(bool shaderWater)
+        {
+            if (!mDrawWater)
+                return;
+            const bool animated = mAnimated && !shaderWater;
+            if (!animated && !mWaveMap)
+            {
+                mWaveMap = mTextures.load("textures/numidium/water_nm.png");
+                mWaveMap->sampler->maxLod = VK_LOD_CLAMP_NONE;
+            }
+            if (animated && mLastFrame != mPendingFrame)
+            {
+                auto pixels = copyVsgPixels(*mPendingFrame);
+                auto previous = mAnimatedMap ? mAnimatedMap->imageView->image->data : vsg::ref_ptr<vsg::Data>{};
+                if (previous && previous->properties.format == pixels->properties.format
+                    && previous->width() == pixels->width() && previous->height() == pixels->height()
+                    && previous->dataSize() == pixels->dataSize())
+                {
+                    std::memcpy(previous->dataPointer(), pixels->dataPointer(), pixels->dataSize());
+                    previous->dirty();
+                }
+                else
+                {
+                    pixels->properties.dataVariance = vsg::DYNAMIC_DATA;
+                    auto sampler = vsg::Sampler::create();
+                    sampler->maxLod = static_cast<float>(pixels->properties.mipLevels);
+                    mAnimatedMap = vsg::ImageInfo::create(sampler, pixels);
+                    mSkyDirty = true;
+                    Log(Debug::Verbose) << "VSG animated surface: " << mPendingFrame->mWidth << "x"
+                                        << mPendingFrame->mHeight;
+                }
+                mLastFrame = mPendingFrame;
+            }
+            mSurfaceMap = animated ? mAnimatedMap : mWaveMap;
+            (*mWaterData)[5].w = float(animated);
+            mWaterData->dirty();
         }
 
         void publish()
@@ -589,6 +603,7 @@ namespace MWRender
 
     void VsgExterior::setLighting(const Render::LightingProfile& profile)
     {
+        mImpl->selectWater(profile.mReflectionDetail >= 0);
         auto& sky = *mImpl->mSkyData;
         mImpl->mSunScattering = vsg::vec4{};
         mImpl->mSkyLight = vsg::vec4{};

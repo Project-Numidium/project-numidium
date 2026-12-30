@@ -35,6 +35,8 @@ namespace MWRender
             std::vector<std::shared_ptr<const EffectProgram>> mPrograms;
             bool mPost = false;
             bool mTemporal = false;
+            bool mAccumulate = false;
+            bool mDetailFilter = false;
             unsigned mOutputWidth = 0, mOutputHeight = 0;
             bool offscreen() const
             {
@@ -56,7 +58,8 @@ namespace MWRender
         AuxiliaryViews mAuxiliary;
         const vsg::ImageInfo* mBoundSurface = nullptr;
         vsg::dmat4 mPreviousClip;
-        vsg::dvec3 mPreviousEye;
+        vsg::dvec3 mPreviousEye, mPreviousForward{};
+        double mPreviousScale = 0;
         bool mPreviousUnderwater = false;
 
     public:

@@ -13,7 +13,7 @@ layout(set=0,binding=0) uniform ViewEnvironment
     vec4 lighting; // clamp, transparent water pass (-1 behind, +1 in front), exposure (0 for classic), shadow softness
     vec4 visibleSun; // main eye direction and scattering strength
     vec4 skyLight; // sky tint and hemispheric fill strength
-    vec4 materialLight; // diffuse bounce, specular response, emissive boost
+    vec4 materialLight; // diffuse bounce, specular response, emissive boost, penumbra
     vec4 air; // aerial perspective, low mist, camera elevation
 } atmosphere;
 layout(set=0,binding=1) uniform sampler2DArray shadowDepth;
@@ -219,6 +219,19 @@ float visibility(vec3 position, vec3 normal, vec3 planeNormal)
         float origin = p.z-dot(slope,f);
         if (softness > 0)
         {
+            if (atmosphere.materialLight.w > 0)
+            {
+                // Estimate blocker separation in shadow texels. Remove the
+                // receiver slope before measuring it to keep terrain stable.
+                vec4 blockers = textureGather(shadowDepth,vec3(st,layer)).wzxy;
+                vec4 gap = blockers-(origin+vec4(0,slope.x,slope.y,slope.x+slope.y));
+                vec4 occupied = step(vec4(1e-6),gap);
+                float separation = dot(max(gap,vec4(0)),occupied)/max(1,dot(occupied,vec4(1)));
+                mat3 axes = transpose(mat3(atmosphere.lightClip[layer]));
+                float scale = size.x*length(axes[0])/max(1e-7,length(axes[2]));
+                float penumbra = smoothstep(0,12,separation*scale);
+                softness = mix(softness,mix(.2*softness,1,penumbra),atmosphere.materialLight.w);
+            }
             vec4 wx = shadowWeights(f.x,softness), wy = shadowWeights(f.y,softness);
             vec2 texel = 1/size;
             value = shadowBlock(vec3(st-texel,layer),slope,origin-slope.x-slope.y,wx.xy,wy.xy)

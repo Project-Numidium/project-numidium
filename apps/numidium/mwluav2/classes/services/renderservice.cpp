@@ -20,16 +20,18 @@ namespace LuaV2
 
     namespace
     {
+        template <bool Resolved>
         int getLightingProfile(lua_State* lua)
         {
-            const auto& p = *static_cast<Render::LightingProfile*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            const auto& base = *static_cast<Render::LightingProfile*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            const auto p = Resolved ? base.resolved() : base;
             if (p.mExposure <= 0)
             {
                 lua_pushnil(lua);
                 return 1;
             }
             lua_newtable(lua);
-            const auto field = [&](const char* name, float value) {
+            const auto field = [&](const char* name, double value) {
                 lua_pushnumber(lua, value);
                 lua_setfield(lua, -2, name);
             };
@@ -52,8 +54,56 @@ namespace LuaV2
             field("Bloom", p.mBloom);
             field("BloomThreshold", p.mBloomThreshold);
             field("BloomRadius", p.mBloomRadius);
+            field("OcclusionRadius", p.mOcclusionRadius);
+            field("OcclusionSlices", p.mOcclusionSlices);
+            field("ContactLength", p.mContactLength);
+            field("ReflectionDetail", p.mReflectionDetail);
+            field("WaterAbsorption", p.mWaterAbsorption);
+            field("WaveStrength", p.mWaveStrength);
+            field("ReflectionBlur", p.mReflectionBlur);
+            field("EdgeSmoothing", p.mEdgeSmoothing);
+            field("Sharpness", p.mSharpness);
+            field("Underwater", p.mUnderwater);
+            field("Penumbra", p.mPenumbra);
+            field("TemporalAA", p.mTemporalAA);
+            field("EnvironmentBlend", p.mEnvironmentBlend);
             return 1;
         }
+        double lightingNumber(
+            lua_State* lua, const char* name, bool optional, double minimum, double maximum, double fallback)
+        {
+            lua_getfield(lua, 2, name);
+            const double value = optional && lua_isnil(lua, -1) ? fallback : Math::number(lua, -1);
+            lua_pop(lua, 1);
+            if (!(value >= minimum && value <= maximum))
+                throw std::invalid_argument(std::string("Invalid lighting field: ") + name);
+            return value;
+        }
+
+        int setLightingEnvironment(lua_State* lua)
+        {
+            Render::LightingEnvironment environment;
+            if (!lua_isnoneornil(lua, 2))
+            {
+                luaL_checktype(lua, 2, LUA_TTABLE);
+                const auto scale = [lua](const char* name) {
+                    return static_cast<float>(lightingNumber(lua, name, true, .25, 4, 1));
+                };
+                environment.mExposure = scale("Exposure");
+                environment.mSaturation = scale("Saturation");
+                environment.mTemperature = static_cast<float>(lightingNumber(lua, "Temperature", true, -1, 1, 0));
+                environment.mSkyLight = scale("SkyLight");
+                environment.mSunScattering = scale("SunScattering");
+                environment.mHeightFog = scale("HeightFog");
+                environment.mAerialPerspective = scale("AerialPerspective");
+                environment.mBloom = scale("Bloom");
+                environment.mWaveStrength = scale("WaveStrength");
+                environment.mBounceLight = scale("BounceLight");
+            }
+            static_cast<Render::LightingProfile*>(lua_touserdata(lua, lua_upvalueindex(1)))->mEnvironment = environment;
+            return 0;
+        }
+
         int setLightingProfile(lua_State* lua);
         int presentWeather(lua_State* lua);
         int supportsClusteredLighting(lua_State* state);
@@ -68,7 +118,11 @@ namespace LuaV2
         lua_pushlightuserdata(lua, &profile);
         setFunction<setLightingProfile>(lua, "SetProfile", 1);
         lua_pushlightuserdata(lua, &profile);
-        setFunction<getLightingProfile>(lua, "GetProfile", 1);
+        setFunction<getLightingProfile<false>>(lua, "GetProfile", 1);
+        lua_pushlightuserdata(lua, &profile);
+        setFunction<getLightingProfile<true>>(lua, "GetResolvedProfile", 1);
+        lua_pushlightuserdata(lua, &profile);
+        setFunction<setLightingEnvironment>(lua, "SetEnvironment", 1);
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, -2, "LightingService");
     }
@@ -94,14 +148,9 @@ namespace LuaV2
             if (!lua_isnoneornil(lua, 2))
             {
                 luaL_checktype(lua, 2, LUA_TTABLE);
-                const auto read = [&](const char* name, bool optional = false, double minimum = 0, double maximum = 1,
+                const auto read = [lua](const char* name, bool optional = false, double minimum = 0, double maximum = 1,
                                       double fallback = 0) {
-                    lua_getfield(lua, 2, name);
-                    const double value = optional && lua_isnil(lua, -1) ? fallback : Math::number(lua, -1);
-                    lua_pop(lua, 1);
-                    if (!(value >= minimum && value <= maximum))
-                        throw std::invalid_argument(std::string("Invalid lighting profile field: ") + name);
-                    return static_cast<float>(value);
+                    return static_cast<float>(lightingNumber(lua, name, optional, minimum, maximum, fallback));
                 };
                 profile.mExposure = read("Exposure", false, 0.01, 16);
                 profile.mAmbientOcclusion = read("AmbientOcclusion");
@@ -122,8 +171,29 @@ namespace LuaV2
                 profile.mBloom = read("Bloom", true);
                 profile.mBloomThreshold = read("BloomThreshold", true, 0, 4, 1);
                 profile.mBloomRadius = read("BloomRadius", true, 0, 1, 0.5);
+                const auto integer = [&](const char* name, int minimum, int maximum, int fallback) {
+                    const double value = lightingNumber(lua, name, true, minimum, maximum, fallback);
+                    if (static_cast<int>(value) != value)
+                        throw std::invalid_argument(std::string("Expected integer lighting profile field: ") + name);
+                    return static_cast<int>(value);
+                };
+                profile.mOcclusionRadius = read("OcclusionRadius", true, 0, 64, 0);
+                profile.mOcclusionSlices = integer("OcclusionSlices", 2, 6, 3);
+                profile.mContactLength = read("ContactLength", true, 0, 48, 0);
+                profile.mReflectionDetail = integer("ReflectionDetail", -1, 4, -1);
+                profile.mWaterAbsorption = read("WaterAbsorption", true);
+                profile.mWaveStrength = read("WaveStrength", true, 0, 2, 1);
+                profile.mReflectionBlur = read("ReflectionBlur", true);
+                profile.mEdgeSmoothing = read("EdgeSmoothing", true);
+                profile.mSharpness = read("Sharpness", true);
+                profile.mUnderwater = read("Underwater", true);
+                profile.mPenumbra = read("Penumbra", true);
+                profile.mTemporalAA = read("TemporalAA", true);
+                profile.mEnvironmentBlend = read("EnvironmentBlend", true);
             }
-            *static_cast<Render::LightingProfile*>(lua_touserdata(lua, lua_upvalueindex(1))) = profile;
+            auto& target = *static_cast<Render::LightingProfile*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            profile.mEnvironment = target.mEnvironment;
+            target = profile;
             return 0;
         }
 

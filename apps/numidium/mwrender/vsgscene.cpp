@@ -529,11 +529,23 @@ namespace MWRender
     {
         auto& impl = *mImpl;
         impl.mProjection->aspectRatio = double(extent.width) / extent.height;
-        const double offset = Settings::video().mTemporalAntialiasing ? ((impl.mSample++ & 1) ? 0.5 : -0.5) : 0.;
+        const auto lighting = impl.mSupportsHdr ? profile.resolved() : Render::LightingProfile{};
         const double scale = Settings::video().mRenderScale;
-        impl.mProjection->mJitter = { offset / (scale * extent.width), -offset / (scale * extent.height), 0. };
-        // Both scene sources and the final camera projection are ready for this frame.
-        const auto lighting = impl.mSupportsHdr ? profile : Render::LightingProfile{};
+        if (lighting.mTemporalAA > 0)
+        {
+            // Centred eight-sample Halton sequence in pixel units. Use the
+            // actual render extent, including odd-sized scaled windows.
+            const auto sample = impl.mSample++ % 8;
+            constexpr double y[] = { -1, 2, -3, 0, 3, -2, 1, 4 };
+            constexpr double x[] = { 0, -4, 4, -6, 2, -2, 6, -7 };
+            impl.mProjection->mJitter = { (x[sample] + .875) / (8 * std::max(1., std::round(scale * extent.width))),
+                (y[sample] - .5) / (4.5 * std::max(1., std::round(scale * extent.height))), 0. };
+        }
+        else
+        {
+            const double offset = Settings::video().mTemporalAntialiasing ? ((impl.mSample++ & 1) ? 0.5 : -0.5) : 0.;
+            impl.mProjection->mJitter = { offset / (scale * extent.width), -offset / (scale * extent.height), 0. };
+        }
         // Sky draws also run outside litView, so send the target encoding with the fog.
         (*impl.mLights)[3].w = float(lighting.mExposure > 0);
         impl.updateLights();

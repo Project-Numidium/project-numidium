@@ -35,9 +35,53 @@ export type LightingProfile = {
     BloomThreshold: number?,
     --- Radius, 0 to 1. Defaults to 0.5.
     BloomRadius: number?,
+    --- Radius in world units. Zero uses the original kernel. Range 0 to 64, default 0.
+    OcclusionRadius: number?,
+    --- Number of horizon slices (integer). Range 2 to 6, default 3.
+    OcclusionSlices: number?,
+    --- Screen-space ray length in world units. Zero uses the original five steps. Range 0 to 48, default 0.
+    ContactLength: number?,
+    --- Integer level. -1 follows settings, 0 sky, 1 terrain, 2 objects, 3 effects, 4 actors. Range -1 to 4, default -1.
+    ReflectionDetail: number?,
+    --- Depth-dependent light absorption. Range 0 to 1, default 0.
+    WaterAbsorption: number?,
+    --- Water surface slope multiplier. Range 0 to 2, default 1.
+    WaveStrength: number?,
+    --- Reflection roughness and horizon filtering. Range 0 to 1, default 0.
+    ReflectionBlur: number?,
+    --- Directional spatial anti-aliasing. Range 0 to 1, default 0.
+    EdgeSmoothing: number?,
+    --- Contrast-adaptive sharpening. Range 0 to 1, default 0.
+    Sharpness: number?,
+    --- Underwater extinction and scattering, 0 to 1.
+    Underwater: number?,
+    --- Blocker-dependent shadow filtering, 0 to 1.
+    Penumbra: number?,
+    --- Accumulated temporal AA, 0 to 1. Zero follows video settings.
+    TemporalAA: number?,
+    --- Influence of the local environment, 0 to 1. Zero retains the base profile.
+    EnvironmentBlend: number?,
+}
+
+--- Optional multipliers from 0.25 to 4, except Temperature which is an offset from -1 to 1.
+export type LightingEnvironment = {
+    Exposure: number?,
+    Saturation: number?,
+    Temperature: number?,
+    SkyLight: number?,
+    SunScattering: number?,
+    HeightFog: number?,
+    AerialPerspective: number?,
+    Bloom: number?,
+    WaveStrength: number?,
+    BounceLight: number?,
 }
 
 export type LightingService = {
+    --- CLIENT. Replace local environmental modifiers. Pass nil to clear them.
+    SetEnvironment: (self: LightingService, environment: LightingEnvironment?) -> (),
+    --- Detached profile after environment blending, or nil in classic mode.
+    GetResolvedProfile: (self: LightingService) -> LightingProfile?,
     --- Current world lighting, or nil in classic mode. Returns a detached copy.
     GetProfile: (self: LightingService) -> LightingProfile?,
     --- CLIENT. Configure world lighting. Pass nil for classic rendering. UI and previews are unaffected.

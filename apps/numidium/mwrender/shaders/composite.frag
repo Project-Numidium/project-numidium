@@ -11,6 +11,9 @@ layout(set=1,binding=0) uniform Frame
     vec4 projection, offset, enabled, adjust, bloom, grade;
     mat4 previousFromCurrent;
     vec4 reconstruction;
+    vec4 shading; // AO radius, slice count, contact reach, temporal strength
+    vec4 optics; // absorption, wave strength, reflection roughness, underwater haze
+    vec4 detail; // spatial AA, sharpening, scaled world
 } fx;
 #define LIGHT_BINDING 1
 #include "lighting.glsl"
@@ -102,7 +105,7 @@ vec3 water(vec3 camera, vec3 ray, float t, float depth, vec3 below)
         float amplitude = (1-smoothstep(0,2,impulse.z))*exp(-front*front*.002);
         ripple.xy -= 2*amplitude*cos(front*.45)*radial/max(1,r);
     }
-    float bump = mix(.5,2.5,rain);
+    float bump = mix(.5,2.5,rain)*fx.optics.y;
     vec3 n = normalize((sum+ripple)*vec3(-bump,-bump,1));
     bool submerged = env.water.z > .5;
     float fresnel = clamp(fresnel_dielectric(dir,n,submerged ? 1/1.333 : 1.333),0,1);
@@ -110,9 +113,24 @@ vec3 water(vec3 camera, vec3 ray, float t, float depth, vec3 below)
     vec3 reflected = mix(sceneColor(scene.fog.rgb),sceneColor(env.sky.rgb),clamp(reflect(dir,n).z*2,0,1));
     if (fx.enabled.y>0)
     {
-        vec2 coord = uv+distortion;
+        vec2 edge = min(uv,1-uv);
+        float rough = fx.optics.z;
+        vec2 coord = uv + distortion*mix(1,smoothstep(0,.08,min(edge.x,edge.y)),rough);
         coord.x = 1-coord.x;
-        reflected = readTarget(textureLod(mirrorColor,coord,0).rgb);
+        vec3 mirror = readTarget(textureLod(mirrorColor,coord,0).rgb);
+        if (rough > 0)
+        {
+            // Average a small footprint in reflection texels, wider at grazing
+            // angles. Fade to the weather sky outside the valid mirror region.
+            vec2 d = (1+3*rough)*(1-.5*abs(dir.z))/textureSize(mirrorColor,0);
+            vec3 blur = textureLod(mirrorColor,coord+d,0).rgb + textureLod(mirrorColor,coord-d,0).rgb
+                +textureLod(mirrorColor,coord+vec2(d.x,-d.y),0).rgb
+                +textureLod(mirrorColor,coord-vec2(d.x,-d.y),0).rgb;
+            mirror = mix(mirror,readTarget(blur*.25),rough);
+            vec2 margin = min(coord,1-coord);
+            mirror = mix(reflected,mirror,smoothstep(0,.018,min(margin.x,margin.y)));
+        }
+        reflected = mirror;
     }
     reflected = reflected*fog.scale+fog.offset;
 
@@ -131,10 +149,27 @@ vec3 water(vec3 camera, vec3 ray, float t, float depth, vec3 below)
     else if (textureLod(worldDepth,coord,0).r == 0)
         refracted = sceneColor(waterColor*sunFade)*fog.scale+fog.offset;
 
+    if (!submerged && fx.optics.x > 0)
+    {
+        // Account for oblique paths through the water column, with a smooth
+        // shallow transition and more absorption at longer wavelengths.
+        float travel = min(1600,thickness*length(ray));
+        vec3 transmittance = exp(-vec3(.006,.0026,.0019)*travel*fx.optics.x);
+        vec3 scatterLight = sceneColor(scene.ambient.rgb)+.28*sceneColor(scene.sun.rgb)*light*max(sunDirection.z,0);
+        vec3 deep = vec3(.028,.13,.155)*scatterLight*fog.scale+fog.offset;
+        refracted = mix(deep,refracted,transmittance);
+    }
+
     vec3 specNormal = normalize(n*vec3(5,5,1));
     float phong = max(dot(reflect(dir,specNormal),sunDirection),0);
     float sunVisibility = clamp(env.sunSpecular.a/.15,0,1)*light;
     float specular = clamp(1.5*pow(atan(phong*1.55),256),0,1)*sunVisibility;
+    if (fx.optics.z > 0 && !submerged)
+    {
+        float alignment = max(0,dot(reflect(dir,n),sunDirection));
+        float sheen = pow(alignment,mix(180,32,fx.optics.z))*sunVisibility;
+        specular = mix(specular,sheen,fx.optics.z);
+    }
     if (fx.offset.z > 0 && sunDirection.z > 0)
     {
         vec3 sn = normalize((scatter+ripple)*vec3(-bump,-bump,1));
@@ -234,11 +269,127 @@ vec3 reconstruct(float depth)
     return mix(current,history,.5*(1-smoothstep(1,20,motion)));
 }
 
+// Recursively accumulate only the world. Reject disocclusions using
+// reverse depth and clip the reprojected sample to local colour variance.
+vec3 temporalResolve(float depth)
+{
+    vec3 current = textureLod(worldColor,uv,0).rgb;
+    if (depth <= 0 || fx.reconstruction.x == 0) return current;
+    vec4 clip = fx.previousFromCurrent*vec4(2*uv-1,depth,1);
+    if (clip.w <= 0) return current;
+    vec3 p = clip.xyz/clip.w;
+    vec2 coord = .5*p.xy+.5;
+    vec2 pixel = 1./textureSize(worldColor,0);
+    if (p.z <= 0 || p.z > 1 || any(greaterThan(abs(coord-.5),.5-.5*pixel))) return current;
+    float error = abs(textureLod(lastDepth,coord,0).r-p.z)/max(p.z,1e-7);
+    if (error >= .02) return current;
+    vec3 sum = current, squares = current*current;
+    vec3 low = current, high = current;
+    const vec2 crossUV[] = vec2[](vec2(-1,0),vec2(1,0),vec2(0,1),vec2(0,-1));
+    for (int i=0; i<4; ++i)
+    {
+        vec3 c = textureLod(worldColor,uv+crossUV[i]*pixel,0).rgb;
+        sum += c;
+        squares += c*c;
+        low = min(low,c);
+        high = max(high,c);
+    }
+    vec3 mean = .2*sum;
+    vec3 sigma = sqrt(max(.2*squares-mean*mean,vec3(0)));
+    vec3 history = textureLod(lastColor,coord,0).rgb;
+    float motion = length((coord-uv)/pixel);
+    float change = abs(dot(history-current,luma))/(.03+dot(high,luma));
+    float trust = (1-smoothstep(.003,.02,error))*(1-.8*smoothstep(1,24,motion));
+    trust *= 1-.85*smoothstep(.15,.7,change);
+    history = clamp(history,max(low,mean-1.4*sigma),min(high,mean+1.4*sigma));
+    return mix(current,history,min(.92,fx.shading.w)*trust);
+}
+
+// Five bilinear samples approximate a separable Catmull-Rom filter. Omit
+// the four small corner weights and renormalize for constant colours.
+vec3 cubicReconstruction(vec2 pixel)
+{
+    vec2 base = floor(uv/pixel-.5)+.5;
+    vec2 f = uv/pixel-base;
+    vec2 left = -.5*f*(1-f)*(1-f);
+    vec2 right = -.5*f*f*(1-f);
+    vec2 middle = 1-left-right;
+    vec2 mid = (base+f*(.5+f*(2-1.5*f))/middle)*pixel;
+    vec2 lo = (base-1)*pixel;
+    vec2 hi = (base+2)*pixel;
+    vec3 value = textureLod(worldColor,mid,0).rgb*(middle.x*middle.y)
+        + textureLod(worldColor,vec2(lo.x,mid.y),0).rgb*(left.x*middle.y)
+        + textureLod(worldColor,vec2(hi.x,mid.y),0).rgb*(right.x*middle.y)
+        + textureLod(worldColor,vec2(mid.x,lo.y),0).rgb*(middle.x*left.y)
+        + textureLod(worldColor,vec2(mid.x,hi.y),0).rgb*(middle.x*right.y);
+    return value/(1-(left.x+right.x)*(left.y+right.y));
+}
+
+// Edge-directed smoothing and bounded contrast recovery share the four
+// diagonal taps. Run after water and before tonemapping and display NFX.
+vec3 filterDetail(vec3 center)
+{
+    vec2 pixel = 1./textureSize(worldColor,0);
+    vec2 d = .65*pixel;
+    vec3 a = textureLod(worldColor,uv-d,0).rgb;
+    vec3 b = textureLod(worldColor,uv+vec2(d.x,-d.y),0).rgb;
+    vec3 c = textureLod(worldColor,uv+vec2(-d.x,d.y),0).rgb;
+    vec3 e = textureLod(worldColor,uv+d,0).rgb;
+    vec3 low = min(center,min(min(a,b),min(c,e)));
+    vec3 high = max(center,max(max(a,b),max(c,e)));
+    if (fx.detail.z > 0 && fx.shading.w > 0)
+        center = clamp(cubicReconstruction(pixel),low,high);
+    float contrast = dot(high-low,luma)/(.025+dot(high,luma));
+    float edge = smoothstep(.18,.62,contrast);
+    vec3 result = center;
+    if (edge > 0 && fx.detail.x > 0)
+    {
+        vec2 tangent = vec2(dot(a+b-c-e,luma),dot(b+e-a-c,luma));
+        float scale = max(abs(tangent.x),abs(tangent.y));
+        vec2 stepUV = tangent/max(.0001,scale)*pixel*.72;
+        vec3 along = .5*(textureLod(worldColor,uv+stepUV,0).rgb+textureLod(worldColor,uv-stepUV,0).rgb);
+        result = mix(center,clamp(along,low,high),edge*fx.detail.x);
+    }
+    float gain = fx.detail.y*(1-.85*edge)*(1+.45*fx.detail.z);
+    return clamp(result+gain*(center-.25*(a+b+c+e)),low,high);
+}
+
 // Reconstruct from reverse depth. Sample texel centres so a flat or sloped
 // receiver does not occlude itself, including at reduced render scales.
 vec3 eyeAt(vec2 coord, float depth)
 {
     return vec3((2*coord-1+fx.offset.xy)/fx.projection.xy,-1)*distanceAt(depth);
+}
+
+// Measure the highest local horizon in each direction. Opposite rays
+// share a slice, and repeated samples of one wall only count once.
+float horizonOcclusion(vec2 center, vec2 size, vec3 eye, vec3 normal)
+{
+    float radius = fx.shading.x;
+    float reach = clamp(.5*radius*abs(fx.projection.y)*size.y/-eye.z,3,52);
+    float occlusion = 0;
+    int count = int(fx.shading.y);
+    for (int i=0; i<count; ++i)
+    {
+        float angle = (float(i)+.25)*3.14159265/float(count);
+        vec2 axis = vec2(cos(angle),sin(angle));
+        for (int side=-1; side<=1; side+=2)
+        {
+            float horizon = 0;
+            for (int j=1; j<=3; ++j)
+            {
+                float offset = 1+reach*(float(j*j)/10);
+                vec2 p = center+round(axis*(offset*side))/size;
+                if (any(greaterThan(abs(p-.5),vec2(.5)))) break;
+                vec3 delta = eyeAt(p,textureLod(worldDepth,p,0).r)-eye;
+                float d2 = max(.01,dot(delta,delta));
+                float h = (dot(delta,normal)-.12)*inversesqrt(d2)-.07;
+                horizon = max(horizon,h*max(0,1-d2/(radius*radius)));
+            }
+            occlusion += horizon;
+        }
+    }
+    return occlusion/(2*count);
 }
 
 float nearbyShading(float depth)
@@ -263,7 +414,9 @@ float nearbyShading(float depth)
     normal *= inversesqrt(max(1e-12,dot(normal,normal)));
     if (dot(normal,eye)>0) normal = -normal;
     float ao = 0;
-    if (strength.x > 0)
+    if (strength.x > 0 && fx.shading.x > 0)
+        ao = 8*horizonOcclusion(center,size,eye,normal);
+    else if (strength.x > 0)
     {
         // Fixed, interleaved radii avoid frame noise and preserve thin detail.
         const vec2 kernel[] = vec2[](vec2(.18,0),vec2(-.21,.2),vec2(.03,-.4),vec2(.32,.42),
@@ -287,9 +440,10 @@ float nearbyShading(float depth)
     {
         // March only a short segment towards the light. Reject distant
         // foreground occluders and fade hits as the ray leaves the screen.
-        for (int i=1; i<=5; ++i)
+        int steps = fx.shading.z > 0 ? 8 : 5;
+        for (int i=1; i<=steps; ++i)
         {
-            float t = float(i*i)*.48;
+            float t = float(i*i)*(fx.shading.z > 0 ? fx.shading.z/64 : .48);
             vec3 point = eye+sun*t;
             if (point.z >= 0) break;
             vec2 coord = .5*(point.xy*fx.projection.xy/-point.z-fx.offset.xy+1);
@@ -301,7 +455,16 @@ float nearbyShading(float depth)
             float gap = -point.z+sampleEye.z;
             float hit = smoothstep(.2,.6,gap)*(1-smoothstep(2,5,gap));
             hit *= smoothstep(.08,.3,dot(normal,sampleEye-eye));
-            contact = max(contact,hit*(1-t/16)*smoothstep(0,.02,edge));
+            float falloff = 1-t/16;
+            if (fx.shading.z > 0)
+            {
+                // Increase thickness only as the ray footprint grows.
+                float bias = clamp(-point.z/(size.y*abs(fx.projection.y)),.12,.9);
+                hit = smoothstep(bias,2*bias,gap)*(1-smoothstep(2+.12*t,5+.2*t,gap));
+                hit *= smoothstep(.08,.32,dot(normal,sampleEye-eye));
+                falloff = 1-smoothstep(.45,1,t/fx.shading.z);
+            }
+            contact = max(contact,hit*falloff*smoothstep(0,.02,edge));
         }
     }
     return 1-fade*min(.6,ao*(strength.x/8)+contact*direct);
@@ -333,6 +496,12 @@ vec3 bloomFilter()
 
 void main()
 {
+    if (stage == 7)
+    {
+        gl_FragDepth = textureLod(worldDepth,uv,0).r;
+        outColor = vec4(temporalResolve(gl_FragDepth),1);
+        return;
+    }
     if (stage >= 4)
     {
         outColor = vec4(bloomFilter(),1);
@@ -351,10 +520,12 @@ void main()
     if (stage == 2)
     {
         gl_FragDepth = depth;
-        outColor = vec4(post(texture(worldColor,uv).rgb,depth),1);
+        vec3 color = texture(worldColor,uv).rgb;
+        if (fx.detail.x > 0 || fx.detail.y > 0) color = filterDetail(color);
+        outColor = vec4(post(color,depth),1);
         return;
     }
-    vec3 rgb = reconstruct(depth);
+    vec3 rgb = fx.shading.w > 0 ? texture(worldColor,uv).rgb : reconstruct(depth);
     bool surface = false;
     if (fx.enabled.x>0 && abs(ray.z)>1e-6)
     {
@@ -366,6 +537,17 @@ void main()
             depth = dw;
             surface = true;
         }
+    }
+    if (fx.optics.w > 0)
+    {
+        // Use the nearer of the exit surface and the scene. The game already
+        // applies underwater visibility, so only add the spectral component.
+        float path = min(2500,distanceAt(depth)*length(ray));
+        vec3 transmission = exp(-path*fx.optics.w*vec3(.0024,.0011,.00075));
+        float upward = clamp(normalize(ray).z*.5+.5,0,1);
+        vec3 haze = sceneColor(scene.fog.rgb)*vec3(.5,.97,1.12)
+            + sceneColor(scene.ambient.rgb)*vec3(.015,.065,.083)*upward;
+        rgb = mix(haze,rgb,transmission);
     }
     // Apply once, before the foreground transparent bin and tone mapping.
     if (!surface) rgb *= nearbyShading(depth);

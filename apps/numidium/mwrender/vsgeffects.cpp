@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <optional>
 #include <set>
 #include <utility>
 
@@ -411,7 +412,8 @@ namespace MWRender
             Copy,
             BloomExtract,
             BloomDown,
-            BloomUp
+            BloomUp,
+            Temporal
         };
 
         vsg::ref_ptr<vsg::StateGroup> composite(const vsg::Descriptors& descriptors, CompositeStage stage, const EffectProgram* program = nullptr)
@@ -433,8 +435,8 @@ namespace MWRender
             raster->cullMode = VK_CULL_MODE_NONE;
             auto depth = vsg::DepthStencilState::create();
             depth->depthCompareOp = VK_COMPARE_OP_ALWAYS;
-            depth->depthTestEnable = stage == CompositeStage::Water;
-            depth->depthWriteEnable = stage == CompositeStage::Water;
+            depth->depthTestEnable = stage == CompositeStage::Water || stage == CompositeStage::Temporal;
+            depth->depthWriteEnable = depth->depthTestEnable;
             auto states
                 = vsg::GraphicsPipelineStates{ vsg::VertexInputState::create(), vsg::InputAssemblyState::create(),
                       raster, vsg::MultisampleState::create(), vsg::ColorBlendState::create(), depth };
@@ -454,7 +456,8 @@ namespace MWRender
         // The composite reconstructs a world ray from UV. Its vertical
         // component is affine, so extrema of the visible water footprint
         // occur at corners and at the intersections with the four edges.
-        VkRect2D waterRegion(const vsg::dmat4& inverse, const vsg::dmat4& projection, double height, unsigned size)
+        VkRect2D waterRegion(
+            const vsg::dmat4& inverse, const vsg::dmat4& projection, double height, unsigned size, float roughness)
         {
             const double dz = height - inverse[3].z;
             if (std::abs(dz) < .01 || std::getenv("NUMIDIUM_VSG_FULL_REFLECTION"))
@@ -490,7 +493,7 @@ namespace MWRender
                 return {};
             // composite.frag offsets each axis by at most 0.1. Include
             // filtering and rasterization margins, including on small RTTs.
-            const double margin = .1 * size + 2;
+            const double margin = .1 * size + 2 + (roughness > 0 ? 1 + 3 * roughness : 0);
             const int x = std::max(0, int(std::floor(lo.x * size - margin)));
             const int y = std::max(0, int(std::floor(lo.y * size - margin)));
             return { { x, y },
@@ -690,7 +693,10 @@ namespace MWRender
         const double scale = Settings::video().mRenderScale;
         config.mWidth = std::max(1u, static_cast<unsigned>(std::round(extent.width * scale)));
         config.mHeight = std::max(1u, static_cast<unsigned>(std::round(extent.height * scale)));
-        config.mTemporal = Settings::video().mTemporalAntialiasing;
+        config.mAccumulate = profile.mTemporalAA > 0;
+        config.mTemporal = config.mAccumulate || Settings::video().mTemporalAntialiasing;
+        const bool upscale = config.mWidth < extent.width || config.mHeight < extent.height;
+        config.mDetailFilter = profile.mSharpness > 0 || profile.mEdgeSmoothing > 0 || (upscale && config.mAccumulate);
         camera.viewportState->set(0, 0, config.mWidth, config.mHeight);
         config.mWater = exterior && exterior->surfaceMap();
         const auto& water = Settings::water();
@@ -702,9 +708,10 @@ namespace MWRender
         // Keep attachments across surface crossings. An empty mirror region skips
         // recording underwater, and the fog uniform disables sky sampling.
         const bool underwater = exterior && (*exterior->water())[3].z != 0;
-        if (config.mWater && water.mShader)
+        const bool shaderWater = profile.mReflectionDetail >= 0;
+        if (config.mWater && (water.mShader || shaderWater))
         {
-            config.mDetail = water.mReflectionDetail;
+            config.mDetail = shaderWater ? profile.mReflectionDetail : water.mReflectionDetail.get();
             if (config.mDetail > 0)
                 config.mReflection = std::clamp(water.mRttSize.get(), 1, 4096);
         }
@@ -761,7 +768,7 @@ namespace MWRender
                 params->properties.dataVariance = vsg::DYNAMIC_DATA;
                 mParameters.push_back(params);
             }
-            mData = vsg::vec4Array::create(19u);
+            mData = vsg::vec4Array::create(22u);
             mData->properties.dataVariance = vsg::DYNAMIC_DATA;
         }
         const float height = config.mWater ? (*exterior->water())[3].x : 0;
@@ -784,7 +791,8 @@ namespace MWRender
         const auto direction = look.transform() * vsg::dvec4(vsg::dvec3(sun.xyz), 0.);
         view[lighting + 1] = vsg::vec4(vsg::vec3(direction.xyz), sun.w);
         view[lighting + 2] = exterior ? exterior->skyLight() : vsg::vec4{};
-        view[lighting + 3] = vsg::vec4(profile.mBounceLight, profile.mSpecularResponse, profile.mEmissiveBoost, 0);
+        view[lighting + 3]
+            = vsg::vec4(profile.mBounceLight, profile.mSpecularResponse, profile.mEmissiveBoost, profile.mPenumbra);
         view[lighting + 4] = skyVisible && !underwater
             ? vsg::vec4(profile.mAerialPerspective, profile.mHeightFog, static_cast<float>(look.eye.z), 0)
             : vsg::vec4{};
@@ -806,7 +814,9 @@ namespace MWRender
         auto& data = *mData;
         if (mReflection)
         {
-            const auto area = underwater ? VkRect2D{} : waterRegion(inverse, projection, height, config.mReflection);
+            const auto area = underwater
+                ? VkRect2D{}
+                : waterRegion(inverse, projection, height, config.mReflection, profile.mReflectionBlur);
             // VSG pushes the camera's dynamic viewport when entering a View.
             // Set it on the camera so it also applies to bins and recompiled branches.
             mReflection->viewportState->set(area.offset.x, area.offset.y, area.extent.width, area.extent.height);
@@ -854,9 +864,14 @@ namespace MWRender
             float(water.mWobblyShores.get()) };
         data[10] = vsg::vec4{ float(config.mWater),
             float(mReflection && mReflection->viewportState->scissors.front().extent.width),
-            float(water.mShader && water.mRefraction), float(water.mRainRippleDetail.get()) };
+            float(shaderWater || (water.mShader && water.mRefraction)), float(water.mRainRippleDetail.get()) };
         const auto clip = projection * look.transform();
-        const bool reuse = config.mTemporal && !changed && underwater == mPreviousUnderwater
+        const auto forward = look.center - look.eye;
+        const bool cut = config.mAccumulate
+            && (vsg::dot(forward, mPreviousForward) < .85 || std::abs(projection[1][1] - mPreviousScale) > .01);
+        mPreviousScale = projection[1][1];
+        mPreviousForward = forward;
+        const bool reuse = !cut && config.mTemporal && !changed && underwater == mPreviousUnderwater
             && vsg::length(look.eye - mPreviousEye) < 512.;
         mPreviousUnderwater = underwater;
         const auto reprojection = reuse ? mPreviousClip * vsg::inverse(clip) : vsg::dmat4{};
@@ -864,6 +879,11 @@ namespace MWRender
             data[14 + i] = vsg::vec4(reprojection[i]);
         data[18] = vsg::vec4(float(reuse), float(config.mWidth != extent.width), profile.mAmbientOcclusion,
             config.mShadow && outside ? profile.mContactShadows : 0.f);
+        data[19] = vsg::vec4(
+            profile.mOcclusionRadius, float(profile.mOcclusionSlices), profile.mContactLength, profile.mTemporalAA);
+        data[20] = vsg::vec4(profile.mWaterAbsorption, profile.mWaveStrength, profile.mReflectionBlur,
+            underwater ? profile.mUnderwater : 0.f);
+        data[21] = vsg::vec4(profile.mEdgeSmoothing, profile.mSharpness, float(upscale), 0);
         mPreviousClip = clip;
         mPreviousEye = look.eye;
         for (size_t i = 0; i < effects.size(); ++i)
@@ -906,11 +926,14 @@ namespace MWRender
             output.addChild(view);
             return;
         }
-        Target world(window, config.mWidth, config.mHeight, format, config.mTemporal);
+        Target world(window, config.mWidth, config.mHeight, format, config.mTemporal && !config.mAccumulate);
+        std::optional<Target> resolved;
+        if (config.mAccumulate)
+            resolved.emplace(window, config.mWidth, config.mHeight, format, true);
         Image lastColor = world.mColor, lastDepth = world.mDepth;
         if (config.mTemporal)
         {
-            auto history = History::create(window.getDevice().get(), world);
+            auto history = History::create(window.getDevice().get(), resolved ? *resolved : world);
             lastColor = history->mColor.mPrevious;
             lastDepth = history->mDepth.mPrevious;
             graphs.mMain.addChild(history);
@@ -1029,10 +1052,20 @@ namespace MWRender
         };
         auto screen = vsg::Camera::create(camera->projectionMatrix, camera->viewMatrix,
             vsg::ViewportState::create(0, 0, config.mOutputWidth, config.mOutputHeight));
+        // Feed the resolved world back into history. Keep water, shading
+        // overlays, custom passes and UI outside the feedback loop.
+        if (resolved)
+        {
+            auto pass = litView(makePass(world, CompositeStage::Temporal), mViewData, shadows, sky);
+            resolved->mGraph->addChild(sceneView(camera, pass));
+            graphs.mMain.addChild(resolved->mGraph);
+            world = std::move(*resolved);
+        }
         const bool hdrEffects = !config.mPrograms.empty() && config.mPrograms.front()->mHdr;
         const bool displayEffects = !config.mPrograms.empty() && !config.mPrograms.back()->mHdr;
         // Split the combined shader at the tone mapper only when a linear input is needed.
-        if (config.mWater || hdrEffects)
+        const bool split = config.mWater || hdrEffects || config.mDetailFilter;
+        if (split)
         {
             // VSG collects the visible transparent draws and their transforms once. Replay
             // the same bin in the same command graph, after the water surface writes depth.
@@ -1114,7 +1147,7 @@ namespace MWRender
             bloom = filter(bloom, 4, CompositeStage::BloomUp, quarter);
             bloom = filter(bloom, 2, CompositeStage::BloomUp, half);
         }
-        const auto stage = config.mWater || hdrEffects ? CompositeStage::Post : CompositeStage::Combined;
+        const auto stage = split ? CompositeStage::Post : CompositeStage::Combined;
         auto post = sceneView(screen, litView(makePass(world, stage, bloom), mViewData, shadows, sky));
         if (!displayEffects)
             output.addChild(post);
@@ -1133,6 +1166,7 @@ namespace MWRender
                             << " shadow=" << config.mShadow << " post=" << config.mPost
                             << " cascades=" << config.mCascades << " sky=" << config.mSkyWidth << "x"
                             << config.mSkyHeight << " world=" << config.mWidth << "x" << config.mHeight
-                            << " temporal=" << config.mTemporal << " hdr=" << config.mHdr << " bloom=" << config.mBloom;
+                            << " temporal=" << config.mTemporal << " hdr=" << config.mHdr << " bloom=" << config.mBloom
+                            << " accumulate=" << config.mAccumulate << " detailFilter=" << config.mDetailFilter;
     }
 }

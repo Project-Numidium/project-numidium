@@ -16,6 +16,21 @@
 
 namespace Render
 {
+    // Local presentation modifiers stay separate from the saved user profile.
+    struct LightingEnvironment
+    {
+        float mExposure = 1;
+        float mSaturation = 1;
+        float mTemperature = 0;
+        float mSkyLight = 1;
+        float mSunScattering = 1;
+        float mHeightFog = 1;
+        float mAerialPerspective = 1;
+        float mBloom = 1;
+        float mWaveStrength = 1;
+        float mBounceLight = 1;
+    };
+
     // A zero exposure selects the original display-referred pipeline.
     struct LightingProfile
     {
@@ -38,6 +53,41 @@ namespace Render
         float mBloom = 0;
         float mBloomThreshold = 1;
         float mBloomRadius = 0.5f;
+        float mOcclusionRadius = 0;
+        int mOcclusionSlices = 3;
+        float mContactLength = 0;
+        int mReflectionDetail = -1;
+        float mWaterAbsorption = 0;
+        float mWaveStrength = 1;
+        float mReflectionBlur = 0;
+        float mEdgeSmoothing = 0;
+        float mSharpness = 0;
+        float mUnderwater = 0;
+        float mPenumbra = 0;
+        float mTemporalAA = 0;
+        float mEnvironmentBlend = 0;
+        LightingEnvironment mEnvironment;
+
+        LightingProfile resolved() const
+        {
+            LightingProfile result = *this;
+            if (mEnvironmentBlend <= 0 || mExposure <= 0)
+                return result;
+            const auto adjust = [&](float value, float scale, float maximum = 1.f) {
+                return std::min(maximum, value * std::lerp(1.f, scale, mEnvironmentBlend));
+            };
+            result.mExposure = adjust(mExposure, mEnvironment.mExposure, 16.f);
+            result.mSaturation = adjust(mSaturation, mEnvironment.mSaturation, 2.f);
+            result.mTemperature = std::clamp(mTemperature + mEnvironment.mTemperature * mEnvironmentBlend, -1.f, 1.f);
+            result.mSkyLight = adjust(mSkyLight, mEnvironment.mSkyLight);
+            result.mSunScattering = adjust(mSunScattering, mEnvironment.mSunScattering);
+            result.mHeightFog = adjust(mHeightFog, mEnvironment.mHeightFog);
+            result.mAerialPerspective = adjust(mAerialPerspective, mEnvironment.mAerialPerspective);
+            result.mBloom = adjust(mBloom, mEnvironment.mBloom);
+            result.mWaveStrength = adjust(mWaveStrength, mEnvironment.mWaveStrength, 2.f);
+            result.mBounceLight = adjust(mBounceLight, mEnvironment.mBounceLight);
+            return result;
+        }
     };
 
     // A simulation clock drives both placed and carried lights. Pausing freezes the phase.
