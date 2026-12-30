@@ -1,5 +1,6 @@
 #include "interioractors.hpp"
 
+#include "../mwluav2/classes/services/cameraservice.hpp"
 #include <components/debug/debuglog.hpp>
 #include <components/lua/binding.hpp>
 #include <components/luav2/recordcatalog.hpp>
@@ -9,6 +10,7 @@
 #include <components/misc/strings/lower.hpp>
 #include <components/nif/animation.hpp>
 #include <components/nif/egm.hpp>
+#include <components/nif/facegen.hpp>
 #include <components/nif/materialrules.hpp>
 #include <components/nif/node.hpp>
 #include <components/nif/property.hpp>
@@ -36,9 +38,12 @@ namespace MWRender
         struct Outfit
         {
             std::vector<Render::Attachment> mParts;
-            std::map<Path, Path> mTextures;
+            std::map<Path, Path> mTextures, mReplacements;
             std::map<Path, glm::vec3> mTints;
-            std::vector<float> mSymmetric, mAsymmetric;
+            std::vector<float> mSymmetric, mAsymmetric, mTextureWeights;
+            std::string mAgeSuffix, mMorphName;
+            Path mMorphModel;
+            float mAge = 0, mMorphAmount = 0;
             glm::dvec3 mScale{ 1. };
         };
 
@@ -79,6 +84,7 @@ namespace MWRender
             Render::Surface mSurface;
             bool mVariants = false;
             bool mUnlit = false;
+            glm::mat4 mSocketBind{ 1.f };
             glm::mat4 mBind{ 1.f };
         };
 
@@ -114,9 +120,10 @@ namespace MWRender
                         return {};
                     name.insert(dot, suffix);
                     fixed = Path(name);
-                    if (!vfs.exists(fixed))
-                        return {};
                 }
+                // Some NIFs refer to a placeholder and rely on the record's texture override.
+                if (!vfs.exists(fixed))
+                    return {};
                 return resources.getImageManager()->getImage(fixed);
             }
             if (const auto* pixels = std::get_if<Render::ImageView>(&view.mSource); pixels && suffix.empty())
@@ -230,6 +237,16 @@ namespace MWRender
                     }
                     part.mBind = part.mBind * mesh->mSkin->mTransform * glm::inverse(root);
                 }
+                else if (nodes.size() > 1)
+                {
+                    // FaceGen rigid meshes are already in the shared neutral head space.
+                    // Keep child transforms, excluding the standalone NIF root orientation.
+                    part.mSocketBind = glm::mat4(1.f);
+                    for (size_t i = 1; i < nodes.size(); ++i)
+                        part.mSocketBind *= object(nodes[i]).mTransform.matrix();
+                }
+                else
+                    part.mSocketBind = part.mBind;
                 part.mMesh = std::move(mesh);
             });
             return result;
@@ -285,6 +302,7 @@ namespace MWRender
         {
             size_t mRoot = Render::NoParent;
             glm::dvec3 mScale{ 1. };
+            LuaV2::Attributes mAppearance;
             glm::dvec3 mFeet{};
             std::vector<glm::mat4> mLocal, mWorld;
             std::vector<Instance> mParts;
@@ -301,6 +319,8 @@ namespace MWRender
         std::vector<size_t> mFree;
         std::map<std::string, size_t, std::less<>> mBones;
         std::map<Path, std::vector<Part>> mTemplates;
+        std::optional<Nif::FaceControls> mControls;
+        std::map<Path, Nif::TextureBasis> mBases;
         RegistryRef mResolve;
         std::string mHead;
         std::vector<Render::Joint> mJoints;
@@ -314,7 +334,8 @@ namespace MWRender
         {
         }
 
-        Outfit describe(lua_State* lua, const LuaV2::World& world, std::string_view record, std::string_view ref) const
+        Outfit describe(lua_State* lua, const LuaV2::World& world, std::string_view record, std::string_view ref,
+            const LuaV2::Attributes& attributes) const
         {
             StackGuard guard(lua);
             mResolve.push(lua);
@@ -324,28 +345,97 @@ namespace MWRender
                 lua, sizeof(Catalog), [](lua_State*, void* ptr) { std::destroy_at(static_cast<Catalog*>(ptr)); });
             std::construct_at(static_cast<Catalog*>(storage), world.mRecords);
             pushFunction<lookup>(lua, 1);
-            call(lua, 3, 1);
+            lua_newtable(lua);
+            for (const auto& [name, value] : attributes)
+            {
+                if (const auto* str = std::get_if<std::string>(&value))
+                    pushString(lua, *str);
+                else if (const auto* n = std::get_if<double>(&value))
+                    lua_pushnumber(lua, *n);
+                else
+                    lua_pushboolean(lua, std::get<bool>(value));
+                lua_setfield(lua, -2, name.c_str());
+            }
+            lua_setreadonly(lua, -1, true);
+            call(lua, 4, 1);
             Outfit result;
             if (!lua_istable(lua, -1))
                 return result;
             const auto& head = mHead;
             result.mSymmetric = weights(lua, "Symmetric");
             result.mAsymmetric = weights(lua, "Asymmetric");
+            result.mTextureWeights = weights(lua, "TextureWeights");
+            const auto number = [&](const char* key) -> std::optional<float> {
+                lua_rawgetfield(lua, -1, key);
+                std::optional<float> value;
+                if (lua_isnumber(lua, -1))
+                    value = static_cast<float>(checkNumber(lua, -1));
+                lua_pop(lua, 1);
+                return value;
+            };
+            const auto string = [&](const char* key) {
+                lua_rawgetfield(lua, -1, key);
+                std::string value;
+                if (lua_isstring(lua, -1))
+                    value = checkString(lua, -1);
+                lua_pop(lua, 1);
+                return value;
+            };
+            result.mAgeSuffix = string("AgeSuffix");
+            result.mMorphName = string("MorphName");
+            if (!result.mMorphName.empty())
+            {
+                result.mMorphModel = asset(string("MorphModel"));
+                result.mMorphAmount = number("MorphAmount").value_or(0.f);
+            }
+            const auto age = number("Age");
+            result.mAge = age.value_or(0);
+            if (mControls && !result.mTextureWeights.empty() && !result.mSymmetric.empty())
+            {
+                Nif::FaceControls::Sliders sliders;
+                lua_rawgetfield(lua, -1, "Controls");
+                if (lua_istable(lua, -1))
+                {
+                    lua_pushnil(lua);
+                    while (lua_next(lua, -2))
+                    {
+                        sliders.emplace(checkString(lua, -2), static_cast<float>(checkNumber(lua, -1)));
+                        lua_pop(lua, 1);
+                    }
+                }
+                lua_pop(lua, 1);
+                try
+                {
+                    result.mAge
+                        = mControls->apply(result.mSymmetric, result.mTextureWeights, sliders, age, number("Gender"));
+                }
+                catch (const std::exception& error)
+                {
+                    Log(Debug::Warning) << "Ignoring face controls: " << error.what();
+                }
+            }
             const auto scale = weights(lua, "Scale");
             if (scale.size() == 3
                 && std::all_of(scale.begin(), scale.end(), [](float v) { return std::isfinite(v) && v > 0; }))
                 result.mScale = glm::dvec3(scale[0], scale[1], scale[2]);
-            lua_rawgetfield(lua, -1, "Textures");
-            if (lua_istable(lua, -1))
-            {
-                lua_pushnil(lua);
-                while (lua_next(lua, -2))
+            const auto& vfs = *mResources.getVFS();
+            const auto textures = [&](const char* field, auto& table, auto key) {
+                lua_rawgetfield(lua, -1, field);
+                if (lua_istable(lua, -1))
                 {
-                    result.mTextures.emplace(asset(checkString(lua, -2)), Path(checkString(lua, -1)));
-                    lua_pop(lua, 1);
+                    lua_pushnil(lua);
+                    while (lua_next(lua, -2))
+                    {
+                        table.emplace(key(checkString(lua, -2)),
+                            Misc::ResourceHelpers::correctTexturePath(Path(checkString(lua, -1)), vfs));
+                        lua_pop(lua, 1);
+                    }
                 }
-            }
-            lua_pop(lua, 1);
+                lua_pop(lua, 1);
+            };
+            textures("Textures", result.mTextures, [](std::string_view name) { return asset(name); });
+            textures("Replacements", result.mReplacements,
+                [&](std::string_view name) { return Misc::ResourceHelpers::correctTexturePath(Path(name), vfs); });
             lua_rawgetfield(lua, -1, "Tints");
             if (lua_istable(lua, -1))
             {
@@ -414,6 +504,13 @@ namespace MWRender
                     // Only the actor with this face owns the new neutral mesh.
                     auto copy = std::make_shared<Render::Mesh>(*part.mMesh);
                     Render::applyMorph(copy->mPositions, offsets, 1.f);
+                    if (path == outfit.mMorphModel && metadata)
+                    {
+                        metadata->clear();
+                        metadata->seekg(0);
+                        if (Nif::applyTriMorph(*metadata, outfit.mMorphName, outfit.mMorphAmount, copy->mPositions))
+                            Log(Debug::Verbose) << "Actor detail " << outfit.mMorphName << " " << outfit.mMorphAmount;
+                    }
                     part.mMesh = std::move(copy);
                     Log(Debug::Verbose) << "Actor morph " << id << " " << file.value() << " vertices "
                                         << offsets.size();
@@ -424,6 +521,48 @@ namespace MWRender
             catch (const std::exception& error)
             {
                 Log(Debug::Warning) << "Skipping " << file.value() << ": " << error.what();
+            }
+        }
+
+        void complexion(std::vector<Part>& parts, const Path& model, const Path& texturePath, const Outfit& outfit)
+        {
+            if (parts.empty() || outfit.mTextureWeights.empty())
+                return;
+            const auto& vfs = *mResources.getVFS();
+            const auto sidecar = Path(std::string(model.value()).substr(0, model.value().rfind('.')) + ".egt");
+            if (!vfs.exists(sidecar))
+                return;
+            try
+            {
+                auto it = mBases.find(sidecar);
+                if (it == mBases.end())
+                    it = mBases.emplace(sidecar, Nif::TextureBasis::read(*vfs.get(sidecar))).first;
+                auto* images = mResources.getImageManager();
+                Render::TexturePtr detail, normal;
+                if (!outfit.mAgeSuffix.empty() && std::isfinite(outfit.mAge) && outfit.mAge > 0)
+                {
+                    const int decade = static_cast<int>(std::round(std::clamp(outfit.mAge, 10.f, 60.f) / 10)) * 10;
+                    const auto prefix = std::string(texturePath.value()).substr(0, texturePath.value().rfind('.'))
+                        + outfit.mAgeSuffix + std::to_string(decade);
+                    const Path diffuse(prefix + ".dds"), map(prefix + "_n.dds");
+                    if (vfs.exists(diffuse))
+                        detail = images->getImage(diffuse);
+                    if (vfs.exists(map))
+                        normal = images->getImage(map);
+                }
+                auto mixed = it->second.compose(*parts.front().mSurface.mBase, outfit.mTextureWeights, detail.get());
+                for (auto& part : parts)
+                {
+                    part.mSurface.mBase = mixed;
+                    if (normal)
+                        part.mSurface.mNormal = normal;
+                }
+                Log(Debug::Verbose) << "Actor texture " << sidecar.value() << " age=" << outfit.mAge
+                                    << " detail=" << bool(detail);
+            }
+            catch (const std::exception& error)
+            {
+                Log(Debug::Warning) << "Ignoring " << sidecar.value() << ": " << error.what();
             }
         }
 
@@ -469,20 +608,30 @@ namespace MWRender
                 auto parts = it->second;
                 if (!attachment.mJoint.empty())
                     shape(parts, path, outfit, record);
-                if (const auto tex = outfit.mTextures.find(path); tex != outfit.mTextures.end())
+                const auto& vfs = *mResources.getVFS();
+                const auto replace = [&](Part& part, const Path& texturePath) {
+                    const auto map = Nif::variantNormal(texturePath);
+                    part.mSurface.mBase = mResources.getImageManager()->getImage(texturePath);
+                    part.mSurface.mNormal
+                        = map != texturePath && vfs.exists(map) ? mResources.getImageManager()->getImage(map) : nullptr;
+                };
+                if (const auto tex = outfit.mTextures.find(path);
+                    tex != outfit.mTextures.end() && vfs.exists(tex->second))
                 {
-                    const auto& vfs = *mResources.getVFS();
-                    const auto texturePath = Misc::ResourceHelpers::correctTexturePath(tex->second, vfs);
-                    if (vfs.exists(texturePath))
+                    for (auto& part : parts)
+                        replace(part, tex->second);
+                    if (!attachment.mJoint.empty())
+                        complexion(parts, path, tex->second, outfit);
+                }
+                else if (!outfit.mReplacements.empty())
+                {
+                    for (auto& part : parts)
                     {
-                        const auto map = Nif::variantNormal(texturePath);
-                        for (auto& part : parts)
-                        {
-                            part.mSurface.mBase = mResources.getImageManager()->getImage(texturePath);
-                            part.mSurface.mNormal = map != texturePath && vfs.exists(map)
-                                ? mResources.getImageManager()->getImage(map)
-                                : nullptr;
-                        }
+                        if (!part.mSurface.mBase)
+                            continue;
+                        const auto sub = outfit.mReplacements.find(Path(part.mSurface.mBase->mName));
+                        if (sub != outfit.mReplacements.end() && vfs.exists(sub->second))
+                            replace(part, sub->second);
                     }
                 }
                 for (auto& part : parts)
@@ -523,7 +672,7 @@ namespace MWRender
                     else if (bone != mBones.end())
                     {
                         link.mSocket = bone->second;
-                        link.mOffset = attachment.mOffset * part.mBind;
+                        link.mOffset = attachment.mOffset * part.mSocketBind;
                     }
                 }
             }
@@ -562,6 +711,21 @@ namespace MWRender
         StackGuard guard(lua);
         loadText(lua, policy, "actor presentation");
         call(lua, 0, 1);
+        lua_rawgetfield(lua, -1, "FaceControls");
+        if (lua_isstring(lua, -1))
+        {
+            const Path path(checkString(lua, -1));
+            if (resources.getVFS()->exists(path))
+                try
+                {
+                    mImpl->mControls = Nif::FaceControls::read(*resources.getVFS()->get(path));
+                }
+                catch (const std::exception& error)
+                {
+                    Log(Debug::Warning) << "Ignoring " << path.value() << ": " << error.what();
+                }
+        }
+        lua_pop(lua, 1);
         const auto skeleton = asset(field(lua, "Skeleton"));
         lua_rawgetfield(lua, -1, "Textures");
         lua_pushnil(lua);
@@ -587,16 +751,23 @@ namespace MWRender
 
     InteriorActors::~InteriorActors() = default;
 
-    void InteriorActors::update(
-        lua_State* lua, const LuaV2::World& replica, std::string_view cell, std::string_view local, float dt)
+    void InteriorActors::update(lua_State* lua, const LuaV2::World& replica, std::string_view cell,
+        std::string_view local, float dt, const glm::dmat4& camera)
     {
         auto& view = *mImpl;
+        const auto* preview = LuaV2::CameraService::preview(lua);
+        const auto release = [&](const Actor& actor) {
+            for (const auto& part : actor.mParts)
+                view.release(part.mNode);
+            std::erase(view.mParent.mRoots, actor.mRoot);
+            view.release(actor.mRoot);
+        };
         std::set<std::string_view> visible;
         for (const auto& [id, node] : replica.actors())
         {
             const auto& state = node->mState;
             const auto disabled = state.mAttributes.find("Disabled");
-            if (id == local || state.mParent != cell
+            if ((id == local && !preview) || state.mParent != cell
                 || (disabled != state.mAttributes.end() && disabled->second == LuaV2::Value(true)))
                 continue;
             const auto ref = state.mAttributes.find("ReferenceId");
@@ -606,16 +777,34 @@ namespace MWRender
             visible.insert(id);
             auto [it, added] = view.mActors.try_emplace(id);
             auto& actor = it->second;
-            if (added)
+            const auto& attributes = id == local ? preview->mAttributes : state.mAttributes;
+            if (added || (!key && actor.mAppearance != attributes))
             {
+                if (!added)
+                {
+                    release(actor);
+                    actor = {};
+                }
+                if (!key)
+                    actor.mAppearance = attributes;
                 auto record = std::string_view(state.mRecord);
                 if (record.starts_with("record:"))
                     record.remove_prefix(7);
-                const auto outfit = view.describe(lua, replica, record, key ? *key : "Player");
+                const auto outfit = view.describe(lua, replica, record, key ? *key : "Player", actor.mAppearance);
                 view.create(actor, outfit, record);
                 Log(Debug::Verbose) << "Actor outfit " << id << " record=" << record
                                     << " parts=" << outfit.mParts.size() << " scale=" << actor.mScale.x << ","
                                     << actor.mScale.z;
+            }
+            if (id == local)
+            {
+                const auto placement = glm::translate(
+                    camera, glm::dvec3(preview->mRight, preview->mForward, preview->mHeight * actor.mScale.z));
+                view.mParent.mNodes[actor.mRoot].mLocal
+                    = glm::scale(glm::rotate(placement, preview->mYaw, glm::dvec3(0, 0, 1)), actor.mScale);
+                actor.mTime += dt;
+                view.pose(actor, view.mIdle);
+                continue;
             }
             const auto& p = state.mPosition;
             const glm::dvec3 feet(p.mX, p.mY, p.mZ);
@@ -634,10 +823,7 @@ namespace MWRender
         std::erase_if(view.mActors, [&](const auto& entry) {
             if (visible.contains(entry.first))
                 return false;
-            for (const auto& part : entry.second.mParts)
-                view.release(part.mNode);
-            std::erase(view.mParent.mRoots, entry.second.mRoot);
-            view.release(entry.second.mRoot);
+            release(entry.second);
             return true;
         });
     }

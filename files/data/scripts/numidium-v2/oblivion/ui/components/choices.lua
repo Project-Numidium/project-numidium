@@ -65,10 +65,10 @@ end
 function Choices:Resize(width, height)
     local scale = math.min(width / 1280, height / 960)
     local extra = if self.Description.Visible then 165 else 0
-    local w, h = math.round(1030 * scale), math.round((160 + extra + 64 * #self.Rows) * scale)
+    local w, h = math.round((if self.Side then 630 else 1030) * scale), math.round((160 + extra + 64 * #self.Rows) * scale)
 
     self.Root.Size = LayoutVector.new(0, w, 0, h)
-    self.Root.Position = LayoutVector.new(0.5, -math.floor(w / 2), 0.5, -math.floor(h / 2))
+    self.Root.Position = LayoutVector.new(if self.Side then 0.735 else 0.5, -math.floor(w / 2), 0.5, -math.floor(h / 2))
 
     if self.Paper then
         self.Paper:Destroy()
@@ -83,7 +83,7 @@ function Choices:Resize(width, height)
         local pixels = math.max(1, math.round(size * scale))
         local measured = Services.FontService:MeasureText(text, {TextSize = pixels}).X
 
-        return math.max(1, math.floor(pixels * math.min(1, 880 * scale / math.max(measured, 1))))
+        return math.max(1, math.floor(pixels * math.min(1, (if self.Side then 520 else 880) * scale / math.max(measured, 1))))
     end
 
     self.Title.TextSize = Size(self.Title.Text, 34)
@@ -107,7 +107,7 @@ function Choices:Resize(width, height)
     end
 end
 
-function Choices:Show(title, items, cancel, page, description)
+function Choices:Show(title, items, cancel, page, description, backLabel)
     page = page or 1
     self.Owner.Modal = self
     self.Title.Text = title
@@ -120,7 +120,7 @@ function Choices:Show(title, items, cancel, page, description)
     end
 
     local function Page(key, number)
-        table.insert(self.Rows, {Text = Localize(key), Select = function() self:Show(title, items, cancel, number, description) end})
+        table.insert(self.Rows, {Text = Localize(key), Select = function() self:Show(title, items, cancel, number, description, backLabel) end})
     end
 
     if page > 1 then
@@ -129,7 +129,7 @@ function Choices:Show(title, items, cancel, page, description)
     if page * pageSize < #items then
         Page('NextPage', page + 1)
     end
-    table.insert(self.Rows, {Text = Localize('Cancel'), Select = cancel})
+    table.insert(self.Rows, {Text = backLabel or Localize('Cancel'), Select = cancel})
     self:Resize(UI.GetViewportSize())
     self.Root.Visible = true
     self.Root:BringToFront()

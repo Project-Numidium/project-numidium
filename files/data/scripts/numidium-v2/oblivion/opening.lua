@@ -6,10 +6,6 @@ local Pages = Services.PersistenceService
 local Request = Services.ReplicationService:CreateEvent('Oblivion.Opening')
 local prison = 'ImperialDungeon01'
 local cellId = 'cell:' .. prison
-local races = {
-    Argonian = true, Breton = true, ['Dark Elf'] = true, ['High Elf'] = true, Imperial = true,
-    Khajiit = true, Nord = true, Orc = true, Redguard = true, ['Wood Elf'] = true,
-}
 local cast = {
     Renote = 0x32a15,
     Glenroy = 0x32a16,
@@ -37,6 +33,11 @@ local function Apply(actor, profile)
     actor:SetAttribute('CharacterName', profile.Name, true)
     actor:SetAttribute('Race', profile.Race, true)
     actor:SetAttribute('Sex', profile.Sex, true)
+    if profile.Appearance then
+        for key, value in profile.Appearance do
+            actor:SetAttribute(key, value, true)
+        end
+    end
 end
 
 Players.PlayerAdded:Connect(function(player)
@@ -75,7 +76,7 @@ local function Answer(actor, choice)
     end
 end
 
-Request.OnServerEvent:Connect(function(player, action, name, race, sex)
+Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
     local actor = player.Actor
 
     if not Inside(actor) or type(name) ~= 'string' then
@@ -88,7 +89,7 @@ Request.OnServerEvent:Connect(function(player, action, name, race, sex)
         return
     end
 
-    if action ~= 'Create' or not races[race] or (sex ~= 'Male' and sex ~= 'Female') then
+    if action ~= 'Create' or not Appearance.RaceId(race) or (sex ~= 'Male' and sex ~= 'Female') then
         return
     end
     name = string.match(name, '^%s*(.-)%s*$')
@@ -96,7 +97,12 @@ Request.OnServerEvent:Connect(function(player, action, name, race, sex)
         return
     end
 
-    local profile = {Name = name, Race = race, Sex = sex}
+    local appearance = Appearance.Validate(payload, Appearance.Options(race, sex, Services.RecordService))
+    if not appearance then
+        return
+    end
+
+    local profile = {Name = name, Race = race, Sex = sex, Appearance = appearance}
     Pages:Set('Character', actor, 'Profile', 'Identity', profile)
     Apply(actor, profile)
     if Stage() == 5 then

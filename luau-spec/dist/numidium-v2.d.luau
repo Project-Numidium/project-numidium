@@ -1987,6 +1987,17 @@ export type TES4BodyPart = {
     Texture: string,
 }
 
+-- src/classes/TES4ExteriorCellRecord.d.luau
+declare extern type TES4ExteriorCellRecord extends Record with
+    read GridX: number
+    read GridY: number
+    read WorldspaceId: string
+    read RegionIds: {string}
+    read MapRegionId: string?
+    read SoundRegionId: string?
+    read WeatherRegionId: string?
+end
+
 -- src/classes/TES4EyesRecord.d.luau
 declare extern type TES4EyesRecord extends Record with
     read Texture: string
@@ -2031,6 +2042,19 @@ declare extern type TES4RaceRecord extends Record with
     read FemaleAsymmetricShapeWeights: {number}
     read FemaleTextureWeights: {number}
 end
+
+-- src/classes/TES4RegionRecord.d.luau
+declare extern type TES4RegionRecord extends Record with
+    read WorldspaceId: string?
+    read Sounds: {TES4RegionSound}
+end
+
+-- src/classes/TES4RegionSound.d.luau
+export type TES4RegionSound = {
+    SoundId: string,
+    WeatherFlags: number,
+    Chance: number,
+}
 
 -- src/classes/TES4SoundRecord.d.luau
 declare extern type TES4SoundRecord extends Record with
@@ -2231,6 +2255,8 @@ export type AnimationService = {
 export type CameraService = {
     --- Native camera controls are absent when the session supplies its own scene.
     CurrentCamera: Camera?,
+    --- Show a client-only actor using the session appearance policy. Offsets are relative to the camera in world units, yaw is in radians. Pass nil to clear.
+    SetActorPreview: (self: CameraService, attributes: {[string]: string | number | boolean}?, right: number?, forward: number?, height: number?, yaw: number?) -> (),
     --- Receives the combined input for this frame before gameplay simulation.
     LookInput: Signal<LookInput>,
     --- Submit yaw and pitch deltas in radians once during LookInput.

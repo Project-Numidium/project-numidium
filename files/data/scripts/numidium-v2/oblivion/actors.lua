@@ -73,18 +73,20 @@ local function Wear(outfit, npc, getRecord, reference)
     return covered
 end
 
-local function Resolve(id, reference, getRecord)
-    local npc = getRecord(id)
+local function Resolve(id, reference, getRecord, attributes)
+    local player = reference == 'Player'
+    local npc = getRecord(if player then 'oblivion.esm:0x7' else id)
     if not npc or not npc.RaceId then
         return if reference == 'Player' then prisoner else nil
     end
 
-    local race = getRecord(npc.RaceId)
+    local profile = if player and attributes.Race then attributes else nil
+    local race = getRecord((profile and Appearance.RaceId(profile.Race)) or npc.RaceId)
     if not race or not race.HeadParts then
         return nil
     end
 
-    local female = npc.IsFemale
+    local female = if profile then profile.Sex == 'Female' else npc.IsFemale
     local width = if female then race.FemaleWeight else race.MaleWeight
     local height = if female then race.FemaleHeight else race.MaleHeight
     local femaleFace = female and #race.FemaleSymmetricShapeWeights > 0
@@ -93,16 +95,51 @@ local function Resolve(id, reference, getRecord)
     local outfit = {
         Body = {},
         Head = {},
+        Replacements = {},
         Textures = {},
         Tints = {},
         Scale = {width, width, height},
         Symmetric = AddWeights(symmetric, npc.SymmetricShapeWeights),
         Asymmetric = AddWeights(asymmetric, npc.AsymmetricShapeWeights),
+        TextureWeights = AddWeights(if femaleFace then race.FemaleTextureWeights else race.TextureWeights, npc.TextureWeights),
+        AgeSuffix = if female then 'f' else 'm',
+        Controls = {},
     }
 
-    local covered = Wear(outfit, npc, getRecord, reference)
+    if profile then
+        outfit.Age = profile.Age or 30
+        outfit.Gender = if female then 1.5 else -1.5
+        outfit.Controls = {
+            ['Chin - wide / thin'] = (profile.Chin or 0) * 0.45,
+            ['Nose - short / long'] = (profile.Nose or 0) * 0.45,
+            ['Eyes - down / up'] = (profile.EyesHeight or 0) * 0.45,
+            ['Skin Shade Dark / Light'] = (profile.Shade or 0) * 0.3,
+            ['Skin Flushed / Pale'] = (profile.Flush or 0) * 0.4,
+        }
+    end
+
+    if player then
+        local folder = if female then 'f' else 'm'
+        AddPart(outfit, outfit.Body, 'clothes/lowerclass/01/' .. folder .. '/shirt.nif')
+        AddPart(outfit, outfit.Body, 'clothes/lowerclass/01/' .. folder .. '/pants.nif')
+    end
+
+    local covered = if player then 12 else Wear(outfit, npc, getRecord, reference)
     local body = if female then race.FemaleBodyParts else race.MaleBodyParts
     local prefix = if female then 'characters/_male/female' else 'characters/_male/'
+
+    -- Clothing meshes include exposed skin authored with the Imperial body textures.
+    -- Replace only those materials, retaining each garment's own fabric and trim.
+    local template = getRecord(Appearance.RaceId('Imperial'))
+    if template and template.RecordId ~= race.RecordId then
+        local sources = if female then template.FemaleBodyParts else template.MaleBodyParts
+        for index, source in sources do
+            local target = body[index]
+            if target and source.Texture ~= '' and target.Texture ~= '' and source.Texture ~= target.Texture then
+                outfit.Replacements[source.Texture] = target.Texture
+            end
+        end
+    end
 
     for index, slot in bodySlots do
         if bit32.band(covered, slot) == 0 then
@@ -117,7 +154,7 @@ local function Resolve(id, reference, getRecord)
 
     if bit32.band(covered, 1) == 0 then
         local head = if female and #race.FemaleHeadParts > 0 then race.FemaleHeadParts else race.HeadParts
-        local eyes = getRecord(npc.EyesId)
+        local eyes = if profile then getRecord(profile.EyesId or '') or getRecord(race.EyeChoices[1] or '') else getRecord(npc.EyesId)
         local skipEar = if female then 2 else 3
 
         for index, part in head do
@@ -129,13 +166,16 @@ local function Resolve(id, reference, getRecord)
     end
     if bit32.band(covered, 3) == 0 then
         -- TES4 uses the first race hair choice when the NPC omits its own hair.
-        local hair = getRecord(npc.HairId)
+        local hair = if profile then getRecord(profile.HairId or '') else getRecord(npc.HairId)
         if not hair and race.HairChoices[1] then
             hair = getRecord(race.HairChoices[1])
         end
         if hair and hair.Model ~= '' then
             AddPart(outfit, outfit.Head, hair.Model, hair.Texture)
-            outfit.Tints[hair.Model] = npc.HairColor
+            outfit.Tints[hair.Model] = (profile and profile.HairColor) or npc.HairColor
+            outfit.MorphModel = hair.Model
+            outfit.MorphName = 'HairMorph'
+            outfit.MorphAmount = if profile then (profile.Length or 5) / 10 else math.clamp(npc.HairLength, 0, 1)
         end
     end
 
@@ -143,6 +183,7 @@ local function Resolve(id, reference, getRecord)
 end
 
 return {
+    FaceControls = 'facegen/si.ctl',
     Skeleton = 'characters/_male/skeleton.nif',
     HeadBone = 'Bip01 Head',
     Idle = 'characters/_male/idle.kf',

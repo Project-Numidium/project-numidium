@@ -5,10 +5,73 @@
 #include <components/settings/values.hpp>
 
 #include <cmath>
+#include <memory>
 
 namespace LuaV2
 {
     using namespace LuaUtil::Binding;
+
+    namespace
+    {
+        constexpr char previewKey[] = "Numidium.Camera.ActorPreview";
+    }
+
+    void CameraService::clearPreview(lua_State* lua)
+    {
+        lua_pushnil(lua);
+        lua_rawsetfield(lua, LUA_REGISTRYINDEX, previewKey);
+    }
+
+    const ActorPreview* CameraService::preview(lua_State* lua)
+    {
+        lua_rawgetfield(lua, LUA_REGISTRYINDEX, previewKey);
+        const auto* result = static_cast<ActorPreview*>(lua_touserdata(lua, -1));
+        lua_pop(lua, 1);
+        return result;
+    }
+
+    int CameraService::setPreview(lua_State* lua)
+    {
+        if (lua_isnoneornil(lua, 2))
+        {
+            clearPreview(lua);
+            return 0;
+        }
+        if (!lua_istable(lua, 2))
+            throw std::invalid_argument("Expected actor presentation attributes");
+        ActorPreview preview{};
+        preview.mRight = checkNumber(lua, 3);
+        preview.mForward = checkNumber(lua, 4);
+        preview.mHeight = checkNumber(lua, 5);
+        preview.mYaw = checkNumber(lua, 6);
+        for (const auto n : { preview.mRight, preview.mForward, preview.mHeight, preview.mYaw })
+            if (!std::isfinite(n) || std::abs(n) > 10000)
+                throw std::invalid_argument("Invalid preview transform");
+        lua_pushnil(lua);
+        while (lua_next(lua, 2))
+        {
+            if (lua_type(lua, -2) != LUA_TSTRING)
+                throw std::invalid_argument("Expected a string preview attribute name");
+            const std::string key(checkString(lua, -2));
+            if (key.size() > 64 || preview.mAttributes.size() >= 64)
+                throw std::invalid_argument("Invalid preview attribute");
+            auto& value = preview.mAttributes[key];
+            if (lua_isboolean(lua, -1))
+                value = checkBoolean(lua, -1);
+            else if (lua_type(lua, -1) == LUA_TNUMBER && std::isfinite(checkNumber(lua, -1)))
+                value = checkNumber(lua, -1);
+            else if (lua_type(lua, -1) == LUA_TSTRING && checkString(lua, -1).size() <= 512)
+                value = std::string(checkString(lua, -1));
+            else
+                throw std::invalid_argument("Expected a scalar preview attribute");
+            lua_pop(lua, 1);
+        }
+        auto* storage = lua_newuserdatadtor(lua, sizeof(ActorPreview),
+            [](lua_State*, void* value) { std::destroy_at(static_cast<ActorPreview*>(value)); });
+        std::construct_at(static_cast<ActorPreview*>(storage), std::move(preview));
+        lua_rawsetfield(lua, LUA_REGISTRYINDEX, previewKey);
+        return 0;
+    }
 
     void CameraService::registerService(lua_State* lua, bool nativeCamera)
     {
@@ -18,6 +81,7 @@ namespace LuaV2
             pushCurrentCamera(lua);
             lua_setfield(lua, -2, "CurrentCamera");
         }
+        setFunction<setPreview>(lua, "SetActorPreview");
         mLookInput.push(lua);
         lua_setfield(lua, -2, "LookInput");
         lua_pushlightuserdata(lua, this);

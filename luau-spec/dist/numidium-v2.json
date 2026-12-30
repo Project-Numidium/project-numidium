@@ -19252,6 +19252,116 @@
       }
     },
     {
+      "name": "TES4ExteriorCellRecord",
+      "kind": "Class",
+      "extends": "Record",
+      "properties": [
+        {
+          "name": "GridX",
+          "source": {
+            "file": "src/classes/TES4ExteriorCellRecord.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "GridY",
+          "source": {
+            "file": "src/classes/TES4ExteriorCellRecord.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "WorldspaceId",
+          "source": {
+            "file": "src/classes/TES4ExteriorCellRecord.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "RegionIds",
+          "source": {
+            "file": "src/classes/TES4ExteriorCellRecord.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "MapRegionId",
+          "source": {
+            "file": "src/classes/TES4ExteriorCellRecord.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "SoundRegionId",
+          "source": {
+            "file": "src/classes/TES4ExteriorCellRecord.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "WeatherRegionId",
+          "source": {
+            "file": "src/classes/TES4ExteriorCellRecord.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/TES4ExteriorCellRecord.d.luau",
+        "line": 1
+      }
+    },
+    {
       "name": "TES4EyesRecord",
       "kind": "Class",
       "extends": "Record",
@@ -19691,6 +19801,97 @@
       "events": [],
       "source": {
         "file": "src/classes/TES4RaceRecord.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "TES4RegionRecord",
+      "kind": "Class",
+      "extends": "Record",
+      "properties": [
+        {
+          "name": "WorldspaceId",
+          "source": {
+            "file": "src/classes/TES4RegionRecord.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "Sounds",
+          "source": {
+            "file": "src/classes/TES4RegionRecord.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Reference",
+              "name": "TES4RegionSound"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/TES4RegionRecord.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "TES4RegionSound",
+      "kind": "Class",
+      "exported": true,
+      "properties": [
+        {
+          "name": "SoundId",
+          "source": {
+            "file": "src/classes/TES4RegionSound.d.luau",
+            "line": 2
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "WeatherFlags",
+          "source": {
+            "file": "src/classes/TES4RegionSound.d.luau",
+            "line": 3
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Chance",
+          "source": {
+            "file": "src/classes/TES4RegionSound.d.luau",
+            "line": 4
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/TES4RegionSound.d.luau",
         "line": 1
       }
     },
@@ -21698,10 +21899,94 @@
       ],
       "methods": [
         {
+          "name": "SetActorPreview",
+          "source": {
+            "file": "src/classes/services/CameraService.d.luau",
+            "line": 6
+          },
+          "description": "Show a client-only actor using the session appearance policy. Offsets are relative to the camera in world units, yaw is in radians. Pass nil to clear.",
+          "parameters": [
+            {
+              "name": "attributes",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Table",
+                  "fields": [],
+                  "indexer": {
+                    "key": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    },
+                    "value": {
+                      "kind": "Union",
+                      "types": [
+                        {
+                          "kind": "Primitive",
+                          "name": "string"
+                        },
+                        {
+                          "kind": "Primitive",
+                          "name": "number"
+                        },
+                        {
+                          "kind": "Primitive",
+                          "name": "boolean"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "right",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              }
+            },
+            {
+              "name": "forward",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              }
+            },
+            {
+              "name": "height",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              }
+            },
+            {
+              "name": "yaw",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
           "name": "Rotate",
           "source": {
             "file": "src/classes/services/CameraService.d.luau",
-            "line": 8
+            "line": 10
           },
           "description": "Submit yaw and pitch deltas in radians once during LookInput.",
           "parameters": [
@@ -21729,7 +22014,7 @@
           "name": "LookInput",
           "source": {
             "file": "src/classes/services/CameraService.d.luau",
-            "line": 6
+            "line": 8
           },
           "description": "Receives the combined input for this frame before gameplay simulation.",
           "type": {

@@ -113,6 +113,8 @@ namespace LuaV2
                 registerMapService(lua);
                 registerInteractionViewService(lua, runtime);
             }
+            else
+                client.camera().registerService(lua, false);
             runtime.mWorldInput = std::make_unique<RuntimeSignal>();
             PlayerControlService::registerWorldService(lua, *scope.worldBindings(), *runtime.mWorldInput);
         }

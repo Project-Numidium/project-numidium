@@ -91,6 +91,9 @@ file(READ "${opening_file}" oblivion_opening)
 set(actor_file "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/oblivion/actors.lua")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${actor_file}")
 file(READ "${actor_file}" oblivion_actors)
+set(appearance_file "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/oblivion/appearance.lua")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${appearance_file}")
+file(READ "${appearance_file}" oblivion_appearance)
 configure_file(luav2/sessiondata.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/luav2/sessiondata.hpp" @ONLY)
 set(TES3_DEFAULTS "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/content_defaults.lua")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TES3_DEFAULTS}")
@@ -291,7 +294,7 @@ add_component_dir(sceneutil
 
 add_component_dir (nif
     renderdata
-    base collisionloader havokcollision controller data effect extra niffile nifkey animation egm nifstream niftypes node parent particle physics property record recordptr texture
+    base collisionloader havokcollision controller data effect extra niffile nifkey animation egm facegen nifstream niftypes node parent particle physics property record recordptr texture
     )
 
 add_component_dir (toutf8

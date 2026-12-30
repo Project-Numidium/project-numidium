@@ -1,6 +1,7 @@
 #ifndef NUMIDIUM_MWRENDER_INTERIORACTORS_HPP
 #define NUMIDIUM_MWRENDER_INTERIORACTORS_HPP
 
+#include <glm/mat4x4.hpp>
 #include <memory>
 #include <string_view>
 
@@ -26,8 +27,8 @@ namespace MWRender
         InteriorActors(
             lua_State* lua, std::string_view policy, Resource::ResourceSystem& resources, Render::Hierarchy& parent);
         ~InteriorActors();
-        void update(
-            lua_State* lua, const LuaV2::World& replica, std::string_view cell, std::string_view local, float dt);
+        void update(lua_State* lua, const LuaV2::World& replica, std::string_view cell, std::string_view local,
+            float dt, const glm::dmat4& camera);
 
     private:
         struct Impl;

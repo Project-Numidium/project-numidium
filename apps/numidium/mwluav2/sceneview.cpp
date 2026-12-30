@@ -1,7 +1,9 @@
 #include "sceneview.hpp"
+#include "classes/services/cameraservice.hpp"
 #include <components/misc/rotation.hpp>
 #include <components/misc/vector.hpp>
 #include <components/sceneutil/frameloop.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/inputmanager.hpp"
@@ -259,7 +261,13 @@ namespace LuaV2
             syncEmitters();
             const auto dt = std::exchange(mElapsed, 0.f);
             if (mActors)
-                mRuntime.withState([&](lua_State* lua) { mActors->update(lua, *mReplica, mCell, mActor, dt); });
+                mRuntime.withState([&](lua_State* lua) {
+                    const auto eye = glm::dvec3(mFeet.mX, mFeet.mY, mFeet.mZ + mEyes);
+                    const auto camera
+                        = glm::rotate(glm::translate(glm::dmat4(1.), eye), -double(mYaw), glm::dvec3(0, 0, 1));
+                    mActors->update(
+                        lua, *mReplica, mCell, mActor, dt, glm::rotate(camera, -double(mPitch), glm::dvec3(1, 0, 0)));
+                });
             for (auto& [id, entry] : mPlacements)
             {
                 const auto object = mReplica->find(std::to_string(id));
@@ -362,6 +370,7 @@ namespace LuaV2
         const EsmLoader::CellContent& content = loaded ? *loaded : static_cast<const EsmLoader::CellContent&>(*local);
         client.runtime().withState([&](lua_State* lua) {
             view.mRules.loadRules(lua, *view.mReplica);
+            CameraService::clearPreview(lua);
             view.mPresentation = loadPresentation(lua, view.mReplica->mRecords);
         });
         view.resetMovement(actor);

@@ -4,10 +4,11 @@ local LayoutVector = UI.LayoutVector
 local Sound = Services.SoundService
 local Choices = require('scripts.numidium-v2.oblivion.ui.components.choices')
 local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
+local Appearance = require('scripts.numidium-v2.oblivion.appearance')
 local Opening = {}
 Opening.__index = Opening
 
-local races = {'Argonian', 'Breton', 'Dark Elf', 'High Elf', 'Imperial', 'Khajiit', 'Nord', 'Orc', 'Redguard', 'Wood Elf'}
+local races = Appearance.Races
 local voices = {
     [0x3333f] = 'high elf/m/charactergen_chargentaunt2',
     [0x4f235] = 'high elf/m/charactergen_chargentaunt2',
@@ -58,13 +59,73 @@ function Opening.new()
     return self
 end
 
+function Opening:Customize(name, sex, race, values, options, face)
+    local preview = assert(Appearance.Validate(Appearance.Encode(values), options))
+    local width, height = UI.GetViewportSize()
+    local items = {}
+
+    preview.Race = race
+    preview.Sex = sex
+    Services.CameraService:SetActorPreview(preview, -11 * width / height, 36, -119, math.pi + math.atan(11 * width / height / 36))
+    self.Menu.Side = true
+
+    local function Refresh(showFace)
+        self:Customize(name, sex, race, values, options, showFace)
+    end
+
+    local function Clear()
+        self.Menu.Side = false
+        Services.CameraService:SetActorPreview(nil)
+    end
+
+    local function Cycle(key, label, minimum, maximum, step, caption)
+        local value = values[key]
+
+        table.insert(items, {Text = label .. '  ' .. (caption or tostring(value)), Select = function()
+            values[key] = if value + step > maximum then minimum else value + step
+            Refresh(face)
+        end})
+    end
+
+    if face then
+        Cycle('Age', 'Age', 18, 80, 2)
+        Cycle('Shade', 'Complexion', -5, 5, 1)
+        Cycle('Flush', 'Skin tone', -5, 5, 1)
+        Cycle('Chin', 'Chin width', -5, 5, 1)
+        Cycle('Nose', 'Nose length', -5, 5, 1)
+        Cycle('EyesHeight', 'Eye height', -5, 5, 1)
+        self.Menu:Show('Face', items, function() Refresh(false) end, nil, nil, 'Done')
+        return
+    end
+
+    table.insert(items, {Text = 'Finish', Select = function()
+        Clear()
+        self.Menu:Prompt(name .. '  /  ' .. sex .. '  /  ' .. race, 'Begin', function()
+            self.Request:FireServer('Create', name, race, sex, Appearance.Encode(values))
+        end, nil, function() Refresh(false) end)
+    end})
+    table.insert(items, {Text = 'Face and Age', Select = function() Refresh(true) end})
+
+    for _, key in {'Hair', 'Eyes'} do
+        local record = options[key][values[key]]
+        if record then
+            Cycle(key, key, 1, #options[key], 1, if record.Name ~= '' then record.Name else record.EditorId)
+        end
+    end
+    Cycle('Color', 'Hair color', 1, #Appearance.Colors, 1, Appearance.Colors[values.Color][1])
+    Cycle('Length', 'Hair length', 0, 10, 1)
+    self.Menu:Show('Appearance', items, function()
+        Clear()
+        self:ChooseRace(name, sex)
+    end)
+end
+
 function Opening:ChooseRace(name, sex)
     local items = {}
     for _, race in races do
         table.insert(items, {Text = race, Select = function()
-            self.Menu:Prompt(name .. '  /  ' .. sex .. '  /  ' .. race, 'Begin', function()
-                self.Request:FireServer('Create', name, race, sex)
-            end, nil, function() self:ChooseRace(name, sex) end)
+            local options = Appearance.Options(race, sex, Services.RecordService)
+            self:Customize(name, sex, race, table.clone(Appearance.Default), options, false)
         end})
     end
     self.Menu:Show('Race', items, function() self:ChooseSex(name) end)
