@@ -3,6 +3,7 @@
 
 #include "vsgvisibility.hpp"
 #include <components/esmloader/worldcontent.hpp>
+#include <functional>
 
 #include <vsg/core/Array.h>
 #include <vsg/nodes/Group.h>
@@ -33,6 +34,7 @@ namespace MWRender
             std::vector<unsigned> mPath;
             vsg::ref_ptr<vsg::Node> mGeometry;
             IndirectMesh* mMesh;
+            std::function<vsg::dmat4(float)> mMotion;
             uint32_t mTriangles;
         };
         struct Instance
@@ -45,11 +47,13 @@ namespace MWRender
                 uint32_t mIndex = 0;
             };
             std::vector<Draw> mDraws;
+            vsg::dmat4 mPlacement;
             bool mEnabled = true;
             float mScale;
             std::vector<std::uint32_t> mNodes;
             std::vector<std::pair<size_t, size_t>> mBindings;
         };
+        std::vector<std::pair<Instance*, size_t>> mAnimated;
         struct Cache;
         std::unique_ptr<Cache> mCache;
         vsg::ref_ptr<vsg::Camera> mCamera;
@@ -67,6 +71,7 @@ namespace MWRender
             Resource::ImageManager* assets = nullptr);
         ~VsgModels();
         void populate(Resource::NifFileManager& files, std::span<const EsmLoader::Placement> placements);
+        void animate(float time);
         void prepare(const AuxiliaryViews& auxiliary, unsigned slot)
         {
             if (mVisibility)

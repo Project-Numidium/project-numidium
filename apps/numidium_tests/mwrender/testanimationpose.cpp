@@ -1,7 +1,10 @@
 #include <apps/numidium/mwrender/animblendcontroller.hpp>
 #include <apps/numidium/mwrender/rotatecontroller.hpp>
+#include <components/esm4/soundparams.hpp>
 #include <components/misc/vector.hpp>
+#include <components/nif/animation.hpp>
 #include <components/nif/data.hpp>
+#include <components/nif/materialrules.hpp>
 #include <components/resource/scenemodel.hpp>
 #include <components/sceneutil/actorbindings.hpp>
 #include <components/sceneutil/controllersource.hpp>
@@ -24,6 +27,74 @@ namespace
         data.mTranslations->mInterpolationType = Nif::InterpolationType_Linear;
         data.mTranslations->mKeys = { { 0.f, { Misc::Vec3f(), {}, {} } }, { 1.f, { Misc::Vec3f(4, 6, 8), {}, {} } } };
         return data;
+    }
+
+    void checkMaterialsAndSound()
+    {
+        check(Nif::variantNormal(VFS::Path::NormalizedView("textures/rock/stone_green.dds")).value()
+                == "textures/rock/stone_n.dds",
+            "Diffuse variants must share a normal map");
+        glm::vec4 diffuse(.4f), ambient(.3f), specular(.2f);
+        Nif::applyMaterialRules(diffuse, ambient, specular, false, true, false);
+        check(diffuse == glm::vec4(.4f) && specular == glm::vec4(.2f), "Legacy material changed");
+        Nif::applyMaterialRules(diffuse, ambient, specular, true, true, false);
+        check(diffuse == glm::vec4(1, 1, 1, .4f) && specular == glm::vec4(1, 1, 1, .2f), "Lost alpha or gloss");
+        Nif::applyMaterialRules(diffuse, ambient, specular, true, false, false);
+        check(specular == glm::vec4(0), "Unmapped surface retained specular color");
+        Nif::applyMaterialRules(diffuse, ambient, specular, true, true, true);
+        check(diffuse.x == 1, "Mapped surface inherited an emissive-only vertex mode");
+        Nif::applyMaterialRules(diffuse, ambient, specular, true, false, true);
+        check(diffuse == glm::vec4(0, 0, 0, .4f) && ambient == glm::vec4(0), "Emissive surface lit twice");
+
+        ESM4::Sound::SNDX data{};
+        data.staticAttenuation = 2000;
+        data.minAttenuation = 2;
+        data.maxAttenuation = 9;
+        const auto params = ESM4::soundParams(data);
+        check(std::abs(params.mVolume - .1f) < .0001f && params.mNear == 10 && params.mFar == 900,
+            "Bad sound attenuation");
+    }
+
+    void checkCurves()
+    {
+        auto positions = std::make_shared<Nif::Vector3KeyMap>();
+        positions->mInterpolationType = Nif::InterpolationType_Linear;
+        positions->mKeys = { { 0, { Misc::Vec3f(), {}, {} } }, { .5f, { Misc::Vec3f(1, 0, 0), {}, {} } },
+            { 1, { Misc::Vec3f(10, 0, 0), {}, {} } } };
+        auto percent = std::make_shared<Nif::FloatKeyMap>();
+        percent->mInterpolationType = Nif::InterpolationType_Linear;
+        percent->mKeys = { { 0, { 0, 0, 0 } }, { 1, { 1, 0, 0 } } };
+        using Path = Nif::NiPathController;
+        Nif::PathSampler curve(Nif::Vec3Interpolator(positions), Nif::FloatInterpolator(percent),
+            Path::Flag_ConstVelocity | Path::Flag_OpenCurve | Path::Flag_Follow, 1, 0);
+        const auto key = curve.sample(.5f);
+        check(key.mTranslation && std::abs(key.mTranslation->x - 5) < .002f && key.mRotation
+                && (*key.mRotation * glm::dvec3(0, 1, 0)).x > .999,
+            "Uneven path lost speed or follow axis");
+
+        auto rotations = std::make_shared<Nif::QuaternionKeyMap>();
+        rotations->mInterpolationType = Nif::InterpolationType_Quadratic;
+        const glm::dquat start(1, 0, 0, 0);
+        const auto end = glm::angleAxis(1., glm::dvec3(0, 0, 1));
+        rotations->mKeys = { { 0, { start, {}, {} } }, { 1, { -end, {}, {} } } };
+        Nif::rotationControls(
+            rotations->mKeys, [](auto& entry) -> auto& { return entry.second; });
+        const Nif::QuaternionInterpolator sample(rotations);
+        check(glm::dot(sample.interpKey(.5f), glm::angleAxis(.5, glm::dvec3(0, 0, 1))) > .99999
+                && glm::dot(sample.interpKey(1), end) > .99999,
+            "Quaternion interpolation took the long arc");
+        std::vector<Nif::TCBKey<glm::dquat>> tcb(3);
+        tcb[0].mValue = start;
+        tcb[1].mValue = -end;
+        tcb[1].mTime = .25f;
+        tcb[1].mA = tcb[1].mD = 1;
+        tcb[2].mValue = start;
+        tcb[2].mTime = 1;
+        Nif::rotationControls(
+            tcb, [](auto& entry) -> auto& { return entry; });
+        check(std::abs(glm::length(tcb[1].mInTan) - 1) < 1e-6 && std::abs(glm::length(tcb[1].mOutTan) - 1) < 1e-6
+                && glm::dot(tcb[1].mInTan, tcb[1].mOutTan) < .9999,
+            "Uneven TCB controls were collapsed");
     }
 
     void checkNativePose()
@@ -109,6 +180,8 @@ int main()
     try
     {
         checkPose();
+        checkMaterialsAndSound();
+        checkCurves();
         checkNativePose();
         return 0;
     }

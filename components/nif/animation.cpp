@@ -93,7 +93,8 @@ namespace Nif
             if (key->mData.empty() && key->mInterpolator.empty())
                 continue;
 
-            if (!key->mInterpolator.empty() && key->mInterpolator->mRecordType != Nif::RC_NiTransformInterpolator)
+            if (!key->mInterpolator.empty() && key->mInterpolator->mRecordType != Nif::RC_NiTransformInterpolator
+                && key->mInterpolator->mRecordType != RC_NiPathInterpolator)
             {
                 Log(Debug::Error) << "Unsupported interpolator type for NiKeyframeController " << key->mRecordIndex
                                   << " in " << nif.getFilename();
@@ -163,10 +164,151 @@ namespace Nif
         return mStopTime;
     }
 
+    bool autoPlay(const NIFFile& file)
+    {
+        bool animated = false;
+        for (const auto& record : file.mRecords)
+        {
+            if (!record)
+                continue;
+            if (record->mRecordType == RC_BSBehaviorGraphExtraData)
+                return false;
+            if (record->mRecordType == RC_BSXFlags)
+                animated |= (static_cast<const NiIntegerExtraData&>(*record).mData & 1) != 0;
+        }
+        return animated;
+    }
+
+    bool managed(const NiTimeController& controller)
+    {
+        const auto* interp = dynamic_cast<const NiInterpController*>(&controller);
+        return interp && interp->mManagerControlled;
+    }
+
+    PathSampler::PathSampler(const NiPathController& path)
+        : PathSampler(Vec3Interpolator(path.mPathData.empty() ? nullptr : path.mPathData->mKeyList),
+            FloatInterpolator(path.mPercentData.empty() ? nullptr : path.mPercentData->mKeyList), path.mPathFlags,
+            path.mFollowAxis, path.mMaxBankAngle * path.mBankDirection)
+    {
+    }
+
+    PathSampler::PathSampler(const NiPathInterpolator& path)
+        : PathSampler(Vec3Interpolator(path.mPathData.empty() ? nullptr : path.mPathData->mKeyList),
+            FloatInterpolator(path.mPercentData.empty() ? nullptr : path.mPercentData->mKeyList), path.mFlags,
+            path.mFollowAxis, path.mMaxBankAngle * path.mBankDirection)
+    {
+    }
+
+    PathSampler::PathSampler(
+        Vec3Interpolator path, FloatInterpolator percent, unsigned flags, unsigned axis, float bank)
+        : mPath(std::move(path))
+        , mPercent(std::move(percent))
+        , mFlags(flags)
+        , mAxis(axis)
+        , mBank(bank)
+    {
+        if (mPath.empty())
+            return;
+        // Cache a normalized-time arc length table once, never in the frame loop.
+        constexpr int segments = 512;
+        if (mFlags & NiPathController::Flag_ConstVelocity)
+        {
+            mLengths.resize(segments + 1);
+            auto previous = point(0);
+            for (int i = 1; i <= segments; ++i)
+            {
+                const auto current = point(float(i) / segments);
+                mLengths[i] = mLengths[i - 1] + glm::distance(previous, current);
+                previous = current;
+            }
+        }
+        if ((mFlags & NiPathController::Flag_Bank) && bank != 0)
+            for (int i = 0; i <= segments; ++i)
+                mMaxTurn = std::max(mMaxTurn, turn(float(i) / segments));
+    }
+
+    float PathSampler::wrap(float t) const
+    {
+        if (mFlags & NiPathController::Flag_OpenCurve)
+            return std::clamp(t, 0.f, 1.f);
+        return t >= 0 && t <= 1 ? t : t - std::floor(t);
+    }
+
+    glm::vec3 PathSampler::point(float t) const
+    {
+        return Misc::Convert::toGlm(mPath.interpKey(t));
+    }
+
+    glm::vec3 PathSampler::tangent(float t) const
+    {
+        const auto v = point(std::min(1.f, t + .0005f)) - point(std::max(0.f, t - .0005f));
+        return glm::length(v) > 1e-9f ? glm::normalize(v) : glm::vec3(0);
+    }
+
+    float PathSampler::turn(float t) const
+    {
+        return glm::distance(tangent(wrap(t - .05f)), tangent(wrap(t + .05f)));
+    }
+
+    Render::KeyTransform PathSampler::sample(float time) const
+    {
+        Render::KeyTransform result;
+        if (mPath.empty() || mPercent.empty())
+            return result;
+        float u = wrap(mPercent.interpKey(time));
+        if (!mLengths.empty() && mLengths.back() > 0)
+        {
+            const float s = u * mLengths.back();
+            auto hi = std::lower_bound(mLengths.begin() + 1, mLengths.end(), s);
+            if (hi != mLengths.end())
+            {
+                const float length = *hi - *(hi - 1);
+                const float fraction = length > 0 ? (s - *(hi - 1)) / length : 0.f;
+                u = (float(hi - mLengths.begin() - 1) + fraction) / float(mLengths.size() - 1);
+            }
+        }
+        result.mTranslation = point(u);
+        if (!(mFlags & NiPathController::Flag_Follow))
+            return result;
+        auto forward = tangent(u);
+        if (glm::length(forward) < .5f)
+            return result;
+        glm::vec3 side(0);
+        if (mFlags & NiPathController::Flag_AllowFlip)
+        {
+            const float mid = std::clamp(u, .01f, .99f);
+            const auto a = point(mid) - point(mid - .01f);
+            const auto b = point(mid + .01f) - point(mid);
+            side = a - b - forward * glm::dot(a - b, forward);
+            if (glm::length(side) <= .0001f * (glm::length(a) + glm::length(b)))
+                side = glm::vec3(0);
+        }
+        if (glm::length(side) < 1e-8f)
+            side = glm::cross(glm::vec3(0, 0, 1), forward);
+        if (glm::length(side) < 1e-8f)
+            side = glm::vec3(0, 1, 0);
+        side = glm::normalize(side);
+        if (mMaxTurn > .001f)
+            side = glm::angleAxis(-mBank * std::min(1.f, turn(u) / mMaxTurn), forward) * side;
+        if (mFlags & NiPathController::Flag_FlipFollowAxis)
+        {
+            forward = -forward;
+            side = -side;
+        }
+        const auto up = glm::cross(forward, side);
+        const auto basis = mAxis == 1 ? glm::mat3(-side, forward, up)
+            : mAxis == 2              ? glm::mat3(-up, side, forward)
+                                      : glm::mat3(forward, side, up);
+        result.mRotation = glm::quat_cast(glm::dmat3(basis));
+        return result;
+    }
+
     TransformTrack::TransformTrack(const Nif::NiKeyframeController* keyctrl)
     {
         if (!keyctrl->mInterpolator.empty())
         {
+            if (keyctrl->mInterpolator->mRecordType == RC_NiPathInterpolator)
+                mPath.emplace(static_cast<const NiPathInterpolator&>(keyctrl->mInterpolator.get()));
             if (keyctrl->mInterpolator->mRecordType == Nif::RC_NiTransformInterpolator)
             {
                 const Nif::NiTransformInterpolator* interp
@@ -250,6 +392,11 @@ namespace Nif
 
     Misc::Vec3f TransformTrack::getTranslation(float time) const
     {
+        if (mPath)
+        {
+            const auto value = mPath->sample(time).mTranslation.value_or(glm::vec3(0));
+            return Misc::Vec3f(value.x, value.y, value.z);
+        }
         if (!mTranslations.empty())
             return mTranslations.interpKey(time);
         return Misc::Vec3f();
@@ -257,6 +404,8 @@ namespace Nif
 
     Render::KeyTransform TransformTrack::sample(float time) const
     {
+        if (mPath)
+            return mPath->sample(time);
         Render::KeyTransform out;
         if (!mRotations.empty())
             out.mRotation = mRotations.interpKey(time);

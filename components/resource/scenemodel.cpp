@@ -8,6 +8,7 @@
 #include <components/misc/strings/algorithm.hpp>
 #include <components/nif/effect.hpp>
 #include <components/nif/extra.hpp>
+#include <components/nif/materialrules.hpp>
 #include <components/nif/node.hpp>
 #include <components/nif/property.hpp>
 #include <components/nif/renderdata.hpp>
@@ -324,11 +325,13 @@ namespace Resource
             if (!expandInstances(model.mScene))
                 return false;
             auto& nodes = model.mScene.mNodes;
-            std::vector<bool> autoplay(nodes.size());
+            std::vector<bool> autoplay(nodes.size(), Nif::autoPlay(file));
             std::vector<unsigned> uv(nodes.size());
             std::vector<const Nif::NiMaterialProperty*> colorSources(nodes.size());
             std::vector<Render::Surface::Colors> materials(nodes.size());
             std::vector<bool> specular(nodes.size(), true), emissiveOnly(nodes.size());
+            const bool variants = Nif::usesVariantNormals(file.mVersion);
+            std::vector<bool> mapped(nodes.size());
             const bool legacy = file.mVersion <= Nif::NIFFile::VER_MW;
             for (auto& colors : materials)
                 colors.mVertexMode = 2;
@@ -360,7 +363,7 @@ namespace Resource
                                    || Misc::StringUtils::ciStartsWith(object.mName, "VisibilityEditorMarker"))))
                     node.mMask = 0;
                 if (object.mRecordType == Nif::RC_NiBSAnimationNode || object.mRecordType == Nif::RC_NiBSParticleNode)
-                    autoplay[i] = (object.mFlags & Nif::NiNode::AnimFlag_AutoPlay) != 0;
+                    autoplay[i] = autoplay[i] || (object.mFlags & Nif::NiNode::AnimFlag_AutoPlay) != 0;
                 auto& colors = materials[i];
                 if (!object.mProperties.empty())
                 {
@@ -385,8 +388,7 @@ namespace Resource
                         {
                             colors.mVertexMode = static_cast<unsigned>(vertex->mVertexMode);
                             emissiveOnly[i]
-                                = vertex->mVertexMode == Nif::NiVertexColorProperty::VertexMode::VertMode_SrcAmbDif
-                                && vertex->mLightingMode == Nif::NiVertexColorProperty::LightMode::LightMode_Emissive;
+                                = vertex->mLightingMode == Nif::NiVertexColorProperty::LightMode::LightMode_Emissive;
                         }
                         else if (const auto* spec = dynamic_cast<const Nif::NiSpecularProperty*>(property.getPtr()))
                         {
@@ -418,8 +420,18 @@ namespace Resource
                                 if (stage == Nif::NiTexturingProperty::BaseTexture)
                                     uv[i] = texture->mUVSet;
                                 if (const auto* name = std::get_if<std::string_view>(&texture->mSource))
-                                    out = images.getImage(Misc::ResourceHelpers::correctTexturePath(
-                                        VFS::Path::Normalized(*name), *images.getVFS()));
+                                {
+                                    const auto fixed = Misc::ResourceHelpers::correctTexturePath(
+                                        VFS::Path::Normalized(*name), *images.getVFS());
+                                    out = images.getImage(fixed);
+                                    if (variants && stage == Nif::NiTexturingProperty::BaseTexture)
+                                    {
+                                        const auto map = Nif::variantNormal(fixed);
+                                        mapped[i] = map != fixed && images.getVFS()->exists(map);
+                                        if (mapped[i])
+                                            surface.mNormal = images.getImage(map);
+                                    }
+                                }
                                 else if (const auto* image = std::get_if<Render::ImageView>(&texture->mSource))
                                     out = Render::embeddedTexture(*image);
                             };
@@ -459,6 +471,7 @@ namespace Resource
                     uv[edge.mIndex] = uv[i];
                     colorSources[edge.mIndex] = colorSources[i];
                     materials[edge.mIndex] = colors;
+                    mapped[edge.mIndex] = mapped[i];
                     specular[edge.mIndex] = specular[i];
                     emissiveOnly[edge.mIndex] = emissiveOnly[i];
                 }
@@ -466,16 +479,17 @@ namespace Resource
                 {
                     if (!node.mSurface)
                         node.mSurface = std::make_unique<Render::Surface>();
-                    if (emissiveOnly[i])
-                    {
-                        colors.mDiffuse = { 0, 0, 0, colors.mDiffuse.a };
-                        colors.mAmbient = {};
+                    if (mapped[i])
+                        colors.mVertexMode = 2;
+                    else if (emissiveOnly[i] && colors.mVertexMode == 2)
                         colors.mVertexMode = 0;
-                    }
+                    Nif::applyMaterialRules(
+                        colors.mDiffuse, colors.mAmbient, colors.mSpecular, variants, mapped[i], emissiveOnly[i]);
                     if (legacy || !specular[i])
                         colors.mSpecular = {};
                     node.mSurface->mColors = colors;
-                    if (colorSources[i] && !addControllers(model, i, *colorSources[i], autoplay[i], images))
+                    if (colorSources[i]
+                        && !addControllers(model, i, *colorSources[i], autoplay[i], images, emissiveOnly[i], mapped[i]))
                         return false;
                     if (dynamic_cast<const Nif::NiParticles*>(geometry))
                         continue;

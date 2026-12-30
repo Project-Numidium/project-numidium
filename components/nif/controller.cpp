@@ -145,6 +145,8 @@ namespace Nif
     {
         NiTimeController::read(nif);
 
+        if (nif->getVersion() >= NIFStream::generateVersion(10, 1, 0, 0))
+            mManagerControlled = (mFlags & 0x20) != 0;
         if (nif->getVersion() >= NIFStream::generateVersion(10, 1, 0, 104)
             && nif->getVersion() <= NIFStream::generateVersion(10, 1, 0, 108))
             nif->read(mManagerControlled);

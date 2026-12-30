@@ -660,6 +660,7 @@ namespace MWRender
     {
         if (time.mAdvance)
             mImpl->mSimulationTime = time.mSimulation;
+        mImpl->mModels->animate(static_cast<float>(mImpl->mSimulationTime));
         mImpl->mEffectLights.clear();
         const auto collectLights = [&](const Render::Hierarchy& scene) {
             scene.traverse([&](size_t, Render::ScenePath path, const glm::dmat4& world) {

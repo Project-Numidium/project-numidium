@@ -261,8 +261,8 @@ namespace Resource
         };
     }
 
-    bool addControllers(
-        SceneModel& model, size_t index, const Nif::NiObjectNET& object, bool autoplay, ImageManager& images)
+    bool addControllers(SceneModel& model, size_t index, const Nif::NiObjectNET& object, bool autoplay,
+        ImageManager& images, bool unlit, bool mapped)
     {
         using namespace Nif;
         auto& node = model.mScene.mNodes[index];
@@ -271,7 +271,7 @@ namespace Resource
         {
             if (!seen.insert(link.getPtr()).second)
                 return false;
-            if (!link->isActive())
+            if (!link->isActive() || (autoplay && managed(link.get())))
                 continue;
             model.mDuration = std::max(model.mDuration, ControllerTime(link.getPtr()).getMaximum());
             const auto add = [&](auto sample, size_t target = Render::NoParent) {
@@ -314,7 +314,8 @@ namespace Resource
                 case RC_NiKeyframeController:
                 {
                     const auto* key = static_cast<const NiKeyframeController*>(link.getPtr());
-                    if (key->mInterpolator.empty() || key->mInterpolator->mRecordType == RC_NiTransformInterpolator)
+                    if (key->mInterpolator.empty() || key->mInterpolator->mRecordType == RC_NiTransformInterpolator
+                        || key->mInterpolator->mRecordType == RC_NiPathInterpolator)
                         model.mTracks.push_back({ index, AnimationTrack(key), autoplay });
                     break;
                 }
@@ -386,6 +387,10 @@ namespace Resource
                     else
                         break;
                     node.mSurface->mColors->mDynamic = true;
+                    using Target = NiMaterialColorController::TargetColor;
+                    if ((mapped && c.mTargetColor != Target::Emissive)
+                        || (unlit && (c.mTargetColor == Target::Ambient || c.mTargetColor == Target::Diffuse)))
+                        break;
                     add([keys, target = c.mTargetColor](Node& n, float t, double, const auto&) {
                         using Color = NiMaterialColorController::TargetColor;
                         auto& m = *n.mSurface->mColors;
@@ -452,13 +457,19 @@ namespace Resource
                     const auto& c = static_cast<const NiPathController&>(link.get());
                     if (c.mPathData.empty() || c.mPercentData.empty())
                         break;
-                    add([path = Vec3Interpolator(c.mPathData->mKeyList),
-                            percent = FloatInterpolator(c.mPercentData->mKeyList, 1.f)](
-                            Node& n, float t, double, const auto&) {
-                        float u = percent.interpKey(t);
-                        if (u < 0 || u > 1)
-                            u = std::fmod(u, 1.f) + (u < 0 ? 1.f : 0.f);
-                        (*n.mLocal)[3] = glm::dvec4(Misc::Convert::toGlm(path.interpKey(u)), 1.);
+                    add([path = PathSampler(c)](Node& n, float t, double, const auto&) {
+                        if (!n.mLocal)
+                            n.mLocal = glm::dmat4(1.);
+                        const auto value = path.sample(t);
+                        auto& local = *n.mLocal;
+                        if (value.mRotation)
+                        {
+                            const auto rotation = glm::mat3_cast(*value.mRotation);
+                            for (int axis = 0; axis < 3; ++axis)
+                                local[axis] = glm::dvec4(rotation[axis] * glm::length(glm::dvec3(local[axis])), 0);
+                        }
+                        if (value.mTranslation)
+                            local[3] = glm::dvec4(*value.mTranslation, 1.);
                     });
                     break;
                 }

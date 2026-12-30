@@ -7,7 +7,9 @@
 #include <components/misc/convert.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/algorithm.hpp>
+#include <components/nif/animation.hpp>
 #include <components/nif/extra.hpp>
+#include <components/nif/materialrules.hpp>
 #include <components/nif/node.hpp>
 #include <components/nif/property.hpp>
 #include <components/nif/renderdata.hpp>
@@ -43,15 +45,89 @@ namespace MWRender
             return result;
         }
 
+        // Static interiors normally flatten the entire transform path. Preserve just
+        // the paths carrying an autonomous controller, without retaining the NIF.
+        std::function<vsg::dmat4(float)> motion(const Nif::NIFFile& file, Render::ScenePath path)
+        {
+            struct Step
+            {
+                glm::dmat4 mBind;
+                std::optional<Nif::ControllerTime> mClock;
+                std::optional<Nif::TransformTrack> mTrack;
+                std::optional<Nif::PathSampler> mPath;
+            };
+            std::vector<Step> steps;
+            bool animated = false;
+            for (const auto* node : path)
+            {
+                auto& step = steps.emplace_back();
+                step.mBind = node->mLocal.value_or(glm::dmat4(1));
+                const auto& object = static_cast<const Nif::NiAVObject&>(*file.mRecords[node->mId - 1]);
+                size_t remaining = file.mRecords.size();
+                for (auto link = object.mController; remaining && !link.empty(); link = link->mNext, --remaining)
+                {
+                    if (!link->isActive() || Nif::managed(link.get()))
+                        continue;
+                    if (const auto* key = dynamic_cast<const Nif::NiKeyframeController*>(link.getPtr()))
+                    {
+                        if (!key->mInterpolator.empty()
+                            && key->mInterpolator->mRecordType != Nif::RC_NiTransformInterpolator
+                            && key->mInterpolator->mRecordType != Nif::RC_NiPathInterpolator)
+                            continue;
+                        step.mTrack.emplace(key);
+                    }
+                    else if (const auto* curve = dynamic_cast<const Nif::NiPathController*>(link.getPtr()))
+                        step.mPath.emplace(*curve);
+                    else
+                        continue;
+                    step.mClock.emplace(link.getPtr());
+                    animated = true;
+                    break;
+                }
+            }
+            if (!animated)
+                return {};
+            return [steps = std::move(steps)](float time) {
+                glm::dmat4 world(1.);
+                for (const auto& step : steps)
+                {
+                    auto local = step.mBind;
+                    if (step.mClock)
+                    {
+                        const auto t = step.mClock->calculate(time);
+                        const auto sample = step.mPath ? step.mPath->sample(t) : step.mTrack->sample(t);
+                        if (sample.mTranslation)
+                            local[3] = glm::dvec4(*sample.mTranslation, 1.);
+                        if (sample.mRotation || sample.mScale)
+                        {
+                            const auto rotation = glm::mat3_cast(sample.mRotation.value_or(glm::dquat(1, 0, 0, 0)));
+                            for (int axis = 0; axis < 3; ++axis)
+                            {
+                                const auto v = glm::dvec3(local[axis]);
+                                const double length = glm::length(v);
+                                const auto direction = sample.mRotation || length < 1e-9 ? rotation[axis] : v / length;
+                                local[axis]
+                                    = glm::dvec4(direction * (sample.mScale ? double(*sample.mScale) : length), 0.);
+                            }
+                        }
+                    }
+                    world *= local;
+                }
+                return transform(world);
+            };
+        }
+
         struct Properties
         {
+            bool mVariantNormals;
             bool mLegacy = false;
             bool mMarkers = false;
             bool mSpecular = true;
             const Nif::NiVertexColorProperty* mVertexColor = nullptr;
 
             explicit Properties(const Nif::NIFFile& file, const Nif::NiAVObject& root)
-                : mLegacy(file.mVersion <= Nif::NIFFile::NIFVersion::VER_MW)
+                : mVariantNormals(Nif::usesVariantNormals(file.mVersion))
+                , mLegacy(file.mVersion <= Nif::NIFFile::NIFVersion::VER_MW)
             {
                 for (const auto& extra : root.getExtraList())
                 {
@@ -246,7 +322,8 @@ namespace MWRender
                 const auto trianglesCount = draw->indexCount / 3;
 
                 auto diffuse = mTextures.texture(base ? &*base : nullptr, false);
-                auto normal = mTextures.normal(base ? &*base : nullptr, mNormalSuffix);
+                auto normal = mTextures.normal(base ? &*base : nullptr,
+                    props.mLegacy ? std::string_view(mNormalSuffix) : std::string_view{}, props.mVariantNormals);
                 auto emission = mTextures.texture(glow ? &*glow : nullptr, true);
                 auto values = vsg::vec4Array::create(5U);
                 auto& data = *values;
@@ -270,13 +347,13 @@ namespace MWRender
                 data[4].z = normal ? 1.f : 0.f;
                 using Mode = Nif::NiVertexColorProperty::VertexMode;
                 auto mode = props.mVertexColor ? props.mVertexColor->mVertexMode : Mode::VertMode_SrcAmbDif;
-                if (props.mVertexColor && mode == Mode::VertMode_SrcAmbDif
-                    && props.mVertexColor->mLightingMode == Nif::NiVertexColorProperty::LightMode::LightMode_Emissive)
-                {
+                const bool unlit = props.mVertexColor
+                    && props.mVertexColor->mLightingMode == Nif::NiVertexColorProperty::LightMode::LightMode_Emissive;
+                if (props.mVariantNormals && normal)
+                    mode = Mode::VertMode_SrcAmbDif;
+                else if (unlit && mode == Mode::VertMode_SrcAmbDif)
                     mode = Mode::VertMode_SrcIgnore;
-                    data[0] = vsg::vec4(0, 0, 0, data[0].w);
-                    data[1] = vsg::vec4();
-                }
+                Nif::applyMaterialRules(data[0], data[1], data[3], props.mVariantNormals, bool(normal), unlit);
                 data[4].w = mesh.mColors.size() == count ? static_cast<float>(mode) : 0.f;
                 if (props.blended())
                     data[4].w += blendFactor(props.mAlpha->destinationBlendMode()) == VK_BLEND_FACTOR_ONE ? 8.f : 4.f;
@@ -383,6 +460,7 @@ namespace MWRender
             template <class Emit>
             void append(const Nif::NIFFile& file, const Emit& emit)
             {
+                const bool autoplay = Nif::autoPlay(file);
                 const auto scene = Nif::describeHierarchy(file);
                 std::vector<Properties> stack;
                 std::vector<unsigned> records;
@@ -400,7 +478,8 @@ namespace MWRender
                         shape && !props.skipGeometry(shape->mName))
                     {
                         if (auto draw = geometry(Nif::describeMesh(*shape), props); draw.mNode)
-                            emit(transform(world), records, draw);
+                            emit(transform(world), records, draw,
+                                autoplay ? motion(file, path) : std::function<vsg::dmat4(float)>{});
                     }
                 });
             }
@@ -434,6 +513,7 @@ namespace MWRender
     void VsgModels::populate(Resource::NifFileManager& files, std::span<const EsmLoader::Placement> placements)
     {
         auto& builder = *mCache;
+        mAnimated.clear();
         mInstances.clear();
         mRoot->children.clear();
         mCompute->children.clear();
@@ -472,8 +552,9 @@ namespace MWRender
             {
                 const auto& [path, shapes] = jobs[i];
                 auto file = files.get(path);
-                builder.append(*file, [&](const auto& bind, const auto& records, const auto& geometry) {
-                    shapes->push_back({ bind, records, geometry.mNode, geometry.mMesh, geometry.mTriangles });
+                builder.append(*file, [&](const auto& bind, const auto& records, const auto& geometry, auto animation) {
+                    shapes->push_back(
+                        { bind, records, geometry.mNode, geometry.mMesh, std::move(animation), geometry.mTriangles });
                 });
             }
         };
@@ -502,8 +583,11 @@ namespace MWRender
             const auto q = Misc::Convert::placementRotation(pos.rot);
             const auto matrix = vsg::translate(double(pos.pos[0]), double(pos.pos[1]), double(pos.pos[2]))
                 * vsg::rotate(vsg::dquat(q.x, q.y, q.z, q.w)) * vsg::scale(double(scale));
+            instance.mPlacement = matrix;
             for (const auto& shape : instance.mShapes)
             {
+                if (shape.mMotion)
+                    mAnimated.emplace_back(&instance, instance.mDraws.size());
                 auto& draw = instance.mDraws.emplace_back();
                 if (shape.mMesh)
                 {
@@ -556,6 +640,17 @@ namespace MWRender
             mVisibility->update(draw.mIndex, instance.mShapes[i].mMesh->mSphere, matrix, instance.mEnabled);
     }
 
+    void VsgModels::animate(float time)
+    {
+        for (const auto& [instance, index] : mAnimated)
+        {
+            if (!instance->mEnabled || !instance->mBindings.empty())
+                continue;
+            const auto& shape = instance->mShapes[index];
+            transformDraw(*instance, index, instance->mPlacement * shape.mMotion(time));
+        }
+    }
+
     void VsgModels::update(std::uint32_t id, bool enabled, const Physics::Transform& pose, float scale)
     {
         const auto it = mInstances.find(id);
@@ -567,7 +662,7 @@ namespace MWRender
             instance.mVisible->setAllChildren(enabled);
         if (scale > 0)
             instance.mScale = scale;
-        const auto matrix = placementMatrix(pose, instance.mScale);
+        const auto matrix = instance.mPlacement = placementMatrix(pose, instance.mScale);
         for (size_t i = 0; i < instance.mShapes.size(); ++i)
             transformDraw(instance, i, matrix * instance.mShapes[i].mBind);
     }

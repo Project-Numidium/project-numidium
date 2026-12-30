@@ -30,7 +30,7 @@ namespace MWRender
         explicit VsgTextures(const VFS::Manager& vfs);
         Image texture(const Render::TextureView* view, bool glow);
         Image materialMap(std::string_view base, bool wrapS, bool wrapT);
-        Image normal(const Render::TextureView* base, std::string_view suffix);
+        Image normal(const Render::TextureView* base, std::string_view suffix, bool variants);
         bool contains(const std::string& path) const
         {
             std::lock_guard lock(mMutex);

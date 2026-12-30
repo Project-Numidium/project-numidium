@@ -106,6 +106,8 @@ namespace Nif
             if (time <= keys.front().first)
                 return keys.front().second.mValue;
 
+            if (time >= keys.back().first)
+                return keys.back().second.mValue;
             typename MapT::MapType::const_iterator it = retrieveKey(time);
 
             // now do the actual interpolation
@@ -168,7 +170,20 @@ namespace Nif
             {
                 case Nif::InterpolationType_Constant:
                     return fraction > 0.5f ? b.mValue : a.mValue;
-                // TODO: Implement Quadratic and TBC interpolation
+                case InterpolationType_Quadratic:
+                case InterpolationType_TCB:
+                {
+                    // Hemisphere alignment happens once on import. Do not flip a control independently.
+                    const auto arc = [](const glm::dquat& x, const glm::dquat& y, double t) {
+                        const double angle = std::acos(std::clamp(glm::dot(x, y), -1., 1.));
+                        const double sine = std::sin(angle);
+                        if (sine < 0.001)
+                            return x;
+                        return x * (std::sin((1 - t) * angle) / sine) + y * (std::sin(t * angle) / sine);
+                    };
+                    return arc(arc(a.mValue, b.mValue, fraction), arc(a.mOutTan, b.mInTan, fraction),
+                        2. * fraction * (1. - fraction));
+                }
                 default:
                 {
                     return glm::slerp(a.mValue, b.mValue, static_cast<double>(fraction));
@@ -190,6 +205,28 @@ namespace Nif
     using Vec4Interpolator = ValueInterpolator<Nif::Vector4KeyMap>;
     using BoolInterpolator = ValueInterpolator<Nif::BoolKeyMap>;
 
+    bool autoPlay(const NIFFile& file);
+    bool managed(const NiTimeController& controller);
+
+    class PathSampler
+    {
+        Vec3Interpolator mPath;
+        FloatInterpolator mPercent;
+        unsigned mFlags, mAxis;
+        float mBank, mMaxTurn = 0;
+        std::vector<float> mLengths;
+        float wrap(float t) const;
+        glm::vec3 point(float t) const;
+        glm::vec3 tangent(float t) const;
+        float turn(float t) const;
+
+    public:
+        PathSampler(Vec3Interpolator path, FloatInterpolator percent, unsigned flags, unsigned axis, float bank);
+        explicit PathSampler(const NiPathController& path);
+        explicit PathSampler(const NiPathInterpolator& path);
+        Render::KeyTransform sample(float time) const;
+    };
+
     class TransformTrack
     {
     public:
@@ -200,6 +237,7 @@ namespace Nif
         Render::KeyTransform sample(float time) const;
 
     private:
+        std::optional<PathSampler> mPath;
         QuaternionInterpolator mRotations;
 
         FloatInterpolator mXRotations;

@@ -3,7 +3,9 @@
 #ifndef NUMIDIUM_COMPONENTS_NIF_NIFKEY_HPP
 #define NUMIDIUM_COMPONENTS_NIF_NIFKEY_HPP
 
+#include <cmath>
 #include <components/misc/vector.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <utility>
 #include <vector>
 
@@ -28,8 +30,8 @@ namespace Nif
     struct KeyT
     {
         T mValue;
-        T mInTan; // Only for Quadratic interpolation, and never for QuaternionKeyList
-        T mOutTan; // Only for Quadratic interpolation, and never for QuaternionKeyList
+        T mInTan; // Hermite tangents or spherical control points
+        T mOutTan; // Hermite tangents or spherical control points
     };
 
     template <typename T>
@@ -44,6 +46,47 @@ namespace Nif
         float mC;
         float mD;
     };
+
+    // Build spherical control points in the tangent space of each rotation.
+    // NIF quadratic quaternion keys omit both controls on disk.
+    template <class Keys, class Access>
+    void rotationControls(Keys& keys, Access access)
+    {
+        for (size_t i = 0; i < keys.size(); ++i)
+        {
+            auto& q = access(keys[i]).mValue;
+            q = glm::dot(q, q) > 1e-20 ? glm::normalize(q) : glm::dquat(1, 0, 0, 0);
+            if (i && glm::dot(q, access(keys[i - 1]).mValue) < 0)
+                q = -q;
+        }
+        const auto logarithm = [](glm::dquat q) {
+            const glm::dvec3 v(q.x, q.y, q.z);
+            const double length = glm::length(v);
+            return length < 1e-12 ? v : v * (std::atan2(length, q.w) / length);
+        };
+        const auto exponential = [](glm::dvec3 v) {
+            const double a = glm::length(v);
+            return glm::dquat(std::cos(a), a < 1e-12 ? v : v * (std::sin(a) / a));
+        };
+        for (size_t i = 0; i < keys.size(); ++i)
+        {
+            auto& k = access(keys[i]);
+            const auto& prev = access(keys[i ? i - 1 : i]);
+            const auto& next = access(keys[std::min(i + 1, keys.size() - 1)]);
+            const auto in = logarithm(glm::conjugate(prev.mValue) * k.mValue);
+            const auto out = logarithm(glm::conjugate(k.mValue) * next.mValue);
+            if constexpr (requires { k.mTime; })
+            {
+                const double span = next.mTime - prev.mTime;
+                const double lead = span > 0 ? (k.mTime - prev.mTime) / span : 0;
+                const double trail = span > 0 ? (next.mTime - k.mTime) / span : 0;
+                k.mInTan = k.mValue * exponential((in - (double(k.mA) * in + double(k.mB) * out) * trail) * 0.5);
+                k.mOutTan = k.mValue * exponential(((double(k.mC) * in + double(k.mD) * out) * lead - out) * 0.5);
+            }
+            else
+                k.mInTan = k.mOutTan = k.mValue * exponential((in - out) * 0.25);
+        }
+    }
 
     template <typename T, T (NIFStream::*getValue)()>
     struct KeyMapT
@@ -94,6 +137,9 @@ namespace Nif
             else if (mInterpolationType == InterpolationType_Quadratic)
             {
                 nif->readVectorOfRecords(count, readQuadraticPair, mKeys);
+                if constexpr (std::is_same_v<T, glm::dquat>)
+                    rotationControls(
+                        mKeys, [](auto& entry) -> auto& { return entry.second; });
             }
             else if (mInterpolationType == InterpolationType_TCB)
             {
@@ -211,7 +257,8 @@ namespace Nif
 
         static void generateTCBTangents(std::vector<TCBKey<glm::dquat>>& keys)
         {
-            // TODO: implement TCB interpolation for quaternions
+            rotationControls(
+                keys, [](auto& entry) -> auto& { return entry; });
         }
     };
 

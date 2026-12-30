@@ -1,6 +1,7 @@
 #include "vsgtextures.hpp"
 
 #include <components/misc/resourcehelpers.hpp>
+#include <components/nif/materialrules.hpp>
 #include <components/vfs/manager.hpp>
 
 #include <vsg/core/Array.h>
@@ -125,13 +126,20 @@ namespace MWRender
         return {};
     }
 
-    VsgTextures::Image VsgTextures::normal(const Render::TextureView* base, std::string_view suffix)
+    VsgTextures::Image VsgTextures::normal(const Render::TextureView* base, std::string_view suffix, bool variants)
     {
-        if (base && !suffix.empty())
+        if (base && (variants || !suffix.empty()))
         {
             if (const auto* path = std::get_if<std::string_view>(&base->mSource); path && !path->empty())
             {
                 const auto fixed = Misc::ResourceHelpers::correctTexturePath(VFS::Path::Normalized(*path), mVfs);
+                if (variants)
+                {
+                    const auto map = Nif::variantNormal(fixed);
+                    if (map != fixed && mVfs.exists(map))
+                        return load(map.value(), base->mWrapS, base->mWrapT);
+                    return {};
+                }
                 std::string name(fixed.value());
                 if (auto dot = name.rfind('.'); dot != std::string::npos)
                 {

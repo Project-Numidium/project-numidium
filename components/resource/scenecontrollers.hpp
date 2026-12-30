@@ -10,7 +10,7 @@ namespace Nif
 namespace Resource
 {
     // The source records are borrowed during import only.
-    bool addControllers(
-        SceneModel& model, size_t index, const Nif::NiObjectNET& object, bool autoplay, ImageManager& images);
+    bool addControllers(SceneModel& model, size_t index, const Nif::NiObjectNET& object, bool autoplay,
+        ImageManager& images, bool unlit = false, bool mapped = false);
 }
 #endif
