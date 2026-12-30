@@ -8,7 +8,7 @@ layout(location=0) out vec4 outColor;
 layout(set=1,binding=0) uniform Frame
 {
     mat4 inverseView, view;
-    vec4 projection, offset, enabled, adjust, bloom, filterParams;
+    vec4 projection, offset, enabled, adjust, bloom, grade;
     mat4 previousFromCurrent;
     vec4 reconstruction;
 } fx;
@@ -24,6 +24,7 @@ layout(set=1,binding=5) uniform sampler2D mirrorColor;
 layout(set=1,binding=8) uniform sampler2D surfaceMap;
 layout(set=1,binding=9) uniform sampler2D lastColor;
 layout(set=1,binding=10) uniform sampler2D lastDepth;
+layout(set=1,binding=11) uniform sampler2D bloomTexture;
 
 #include "environment.glsl"
 #include "../../../../files/shaders/lib/water/fresnel.glsl"
@@ -155,19 +156,37 @@ vec3 water(vec3 camera, vec3 ray, float t, float depth, vec3 below)
     return encode(rgb);
 }
 
+const vec3 luma = vec3(.2126,.7152,.0722);
+
+// AgX-style log shaper and polynomial sigmoid. Inset toward neutral before
+// compressing highlights, then restore chroma in display space.
+vec3 filmic(vec3 c)
+{
+    vec3 inset = mix(c,vec3(dot(c,luma)),.15);
+    vec3 x = clamp((log2(max(inset,vec3(.00018)))+12.47393)/16.5,0,1);
+    vec3 y = (((((15.5*x-40.14)*x+31.96)*x-6.868)*x+.4298)*x+.1191)*x-.00232;
+    vec3 display = mix(vec3(dot(y,luma)),y,1/.85);
+    return pow(max(display,vec3(0)),vec3(2.2));
+}
+
 // Preserve hue through the shoulder. Only the final pass converts to the
 // swapchain encoding, before drawing the ungraded UI and first-person layer.
 vec3 toneMap(vec3 rgb)
 {
     if (!hdr()) return rgb;
     rgb = max(rgb,vec3(0))*atmosphere.lighting.z;
+    rgb *= vec3(1+.28*fx.grade.w,1,1-.28*fx.grade.w);
     // Lift shadow detail without adding a pedestal to true black.
-    rgb += .006*rgb/(.0025+rgb);
+    rgb += (.006+.014*fx.bloom.w)*rgb/(.0025+rgb);
+    vec3 exposed = rgb;
     float peak = max(rgb.r,max(rgb.g,rgb.b));
     const float knee = .65;
     float excess = max(0,peak-knee);
     float mapped = knee + excess*(1-knee)/(1-knee+excess);
     rgb *= mapped/max(knee,peak);
+    if (fx.grade.x > 0) rgb = mix(rgb,filmic(exposed),fx.grade.x);
+    if (fx.grade.y != 1) rgb = .18*pow(rgb/.18,vec3(fx.grade.y));
+    if (fx.grade.z != 1) rgb = clamp(mix(vec3(dot(rgb,luma)),rgb,fx.grade.z),0,1);
     return scene.range.z > .5 ? rgb : linearToDisplay(rgb);
 }
 
@@ -179,26 +198,9 @@ vec3 adjustments(vec3 rgb)
 vec3 post(vec3 rgb, float depth)
 {
     if (fx.adjust.z>0) return vec3(clamp(distanceAt(depth)*fx.adjust.z/max(1,scene.range.y),0,1));
+    if (fx.bloom.x > 0) rgb += texture(bloomTexture,uv).rgb*fx.bloom.x;
     rgb = toneMap(rgb);
-    if (fx.adjust.w>0) rgb = adjustments(rgb);
-    if (fx.bloom.x>0)
-    {
-        vec2 stepUV = (1+8*fx.bloom.z)/textureSize(worldColor,0);
-        float gamma = max(.01,fx.bloom.w);
-        vec3 glow = vec3(0);
-        for (int i=-2; i<=2; ++i)
-            for (int j=-2; j<=2; ++j)
-            {
-                vec2 p = uv+stepUV*vec2(i,j);
-                vec3 sampleColor = toneMap(texture(worldColor,p).rgb);
-                if (fx.adjust.w>0) sampleColor = adjustments(sampleColor);
-                float sky = texture(worldDepth,p).r==0 ? fx.filterParams.y : 1;
-                glow += sky*float((3-abs(i))*(3-abs(j)))*max(vec3(0),
-                    pow(min(sampleColor,vec3(fx.filterParams.x)),vec3(gamma))-fx.bloom.y);
-            }
-        rgb = pow(pow(rgb,vec3(gamma))+glow*fx.bloom.x/81,vec3(1/gamma));
-    }
-    if (fx.adjust.w==0 && any(notEqual(fx.adjust.xy,vec2(1)))) rgb = adjustments(rgb);
+    if (any(notEqual(fx.adjust.xy,vec2(1)))) rgb = adjustments(rgb);
     return rgb;
 }
 
@@ -305,8 +307,38 @@ float nearbyShading(float depth)
     return 1-fade*min(.6,ao*(strength.x/8)+contact*direct);
 }
 
+// Bilinear taps make a compact tent at each scale. Threshold each footprint
+// before averaging so small emissive details survive the first reduction.
+vec3 bloomTap(vec2 p)
+{
+    vec3 c = textureLod(worldColor,p,0).rgb;
+    if (stage != 4) return c;
+    c = clamp(c,vec3(0),vec3(16));
+    float brightness = max(c.r,max(c.g,c.b));
+    float knee = max(.001,.5*fx.bloom.y);
+    float soft = clamp(brightness-fx.bloom.y+knee,0,2*knee);
+    float weight = max(brightness-fx.bloom.y,soft*soft/(4*knee))/max(.0001,brightness);
+    return c*weight;
+}
+
+vec3 bloomFilter()
+{
+    vec2 d = (stage == 4 ? .5 : .75)/textureSize(worldColor,0);
+    vec3 filtered = .25*(bloomTap(uv+d)+bloomTap(uv-d)
+        +bloomTap(uv+vec2(d.x,-d.y))+bloomTap(uv-vec2(d.x,-d.y)));
+    if (stage == 4 && textureLod(worldDepth,uv,0).r == 0) filtered *= .35;
+    if (stage == 6) filtered = mix(texture(bloomTexture,uv).rgb,filtered,fx.bloom.z);
+    return filtered;
+}
+
 void main()
 {
+    if (stage >= 4)
+    {
+        outColor = vec4(bloomFilter(),1);
+        gl_FragDepth = 0;
+        return;
+    }
     vec3 camera = fx.inverseView[3].xyz;
     vec3 ray = mat3(fx.inverseView)*vec3((2*uv-1+fx.offset.xy)/fx.projection.xy,-1);
     float depth = texture(worldDepth,uv).r;

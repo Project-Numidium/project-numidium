@@ -25,6 +25,19 @@ namespace Render
         float mShadowSoftness = 0;
         float mSunScattering = 0;
         float mSkyLight = 0;
+        float mFilmic = 0;
+        float mContrast = 1;
+        float mSaturation = 1;
+        float mTemperature = 0;
+        float mShadowLift = 0;
+        float mBounceLight = 0;
+        float mSpecularResponse = 0;
+        float mAerialPerspective = 0;
+        float mHeightFog = 0;
+        float mEmissiveBoost = 0;
+        float mBloom = 0;
+        float mBloomThreshold = 1;
+        float mBloomRadius = 0.5f;
     };
 
     // A simulation clock drives both placed and carried lights. Pausing freezes the phase.

@@ -13,6 +13,8 @@ layout(set=0,binding=0) uniform ViewEnvironment
     vec4 lighting; // clamp, transparent water pass (-1 behind, +1 in front), exposure (0 for classic), shadow softness
     vec4 visibleSun; // main eye direction and scattering strength
     vec4 skyLight; // sky tint and hemispheric fill strength
+    vec4 materialLight; // diffuse bounce, specular response, emissive boost
+    vec4 air; // aerial perspective, low mist, camera elevation
 } atmosphere;
 layout(set=0,binding=1) uniform sampler2DArray shadowDepth;
 layout(set=0,binding=2) uniform sampler2D skyColor;
@@ -38,7 +40,18 @@ vec3 ambientLight(vec3 color, vec3 normal)
     vec3 ambient = sceneColor(color);
     // Both reflected and primary normals are expressed in the main eye basis.
     float hemisphere = .5+.5*dot(normal,atmosphere.waterPlane.xyz);
-    return ambient*(1+sceneColor(atmosphere.skyLight.rgb)*(hemisphere*atmosphere.skyLight.w));
+    vec3 sky = sceneColor(atmosphere.skyLight.rgb);
+    vec3 result = ambient*(1+sky*(hemisphere*atmosphere.skyLight.w));
+    if (atmosphere.materialLight.x > 0)
+    {
+        // Approximate diffuse interreflection with two hemispheres. Scale
+        // by authored ambient energy so a dark interior remains dark.
+        float energy = dot(ambient,vec3(.2126,.7152,.0722));
+        vec3 ground = ambient*vec3(.58,.45,.34);
+        vec3 diffuseSky = energy*(vec3(.46,.68,1.05)+.32*sky);
+        result += atmosphere.materialLight.x*mix(ground,diffuseSky,hemisphere);
+    }
+    return result;
 }
 
 vec3 lightPower(vec3 c)
@@ -99,8 +112,26 @@ Fog computeFog(vec3 eye, bool surface, vec2 screen)
     // Authored visibility ramps were tuned for display-space blending.
     // Keep a small linear component for early haze over darker terrain.
     if (hdr()) amount *= .2+.8*amount;
+    vec3 haze = sceneColor(scene.fog.rgb);
+    if (atmosphere.air.x > 0 || atmosphere.air.y > 0)
+    {
+        vec3 path = mat3(atmosphere.toMain)*eye;
+        float dz = dot(path,atmosphere.waterPlane.xyz);
+        float span = max(1,abs(end));
+        // Integrate exponential density along the ray, using its horizontal
+        // limit near zero slope. The authored far visibility remains opaque.
+        float h0 = clamp(8*atmosphere.air.z/span,-1,12);
+        float h1 = clamp(8*(atmosphere.air.z+dz)/span,-1,12);
+        float delta = h1-h0;
+        float density = abs(delta)<.001 ? exp(-h0) : (exp(-h0)-exp(-h1))/delta;
+        float opticalDepth = atmosphere.air.y*density*distanceToEye/span;
+        amount += (1-amount)*(1-exp(-opticalDepth))*.38;
+        vec3 ray = path*inversesqrt(max(dot(path,path),1e-8));
+        haze = airLight(haze,sceneColor(scene.sun.rgb),dot(ray,atmosphere.visibleSun.xyz),
+            dot(ray,atmosphere.waterPlane.xyz),atmosphere.visibleSun.w,atmosphere.air.x);
+    }
     Fog fog = Fog((1-amount)*(1-submerged),
-        sceneColor(scene.fog.rgb)*amount + sceneColor(waterColor*length(scene.ambient.rgb))*submerged*(1-amount));
+        haze*amount + sceneColor(waterColor*length(scene.ambient.rgb))*submerged*(1-amount));
     if (atmosphere.visibleSun.w > 0 && amount > 0)
     {
         vec3 ray = mat3(atmosphere.toMain)*normalize(eye);

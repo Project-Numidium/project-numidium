@@ -212,7 +212,7 @@ namespace MWRender
         std::array<std::string_view, 2> mPhases{};
         vsg::vec4 mSunScattering{}, mSkyLight{};
         bool mDrawWater = false, mDrawSky = false, mUnderwater = false;
-        vsg::ref_ptr<vsg::vec4Array> mSkyData = vsg::vec4Array::create(13u);
+        vsg::ref_ptr<vsg::vec4Array> mSkyData = vsg::vec4Array::create(14u);
         vsg::ref_ptr<vsg::vec4Array> mWaterData = vsg::vec4Array::create(39u);
 
         Impl(const VFS::Manager& vfs, vsg::ref_ptr<vsg::vec4Array> lights)
@@ -606,6 +606,7 @@ namespace MWRender
             mImpl->mSkyLight = vsg::vec4(vsg::vec3(sky[0].xyz), profile.mSkyLight);
         }
         sky[1].w = mImpl->mSunScattering.w;
+        sky[13] = vsg::vec4(mImpl->mUnderwater ? 0.f : profile.mAerialPerspective, 0, 0, 0);
         sky.dirty();
     }
 

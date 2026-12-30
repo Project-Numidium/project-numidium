@@ -334,6 +334,13 @@ local size: PixelVector = Numidium.Services.FontService:MeasureText("test")
 print(size.X)
 
 local shaders = Numidium.Services.ShaderService
+local lighting = assert(Numidium.Services.LightingService)
+local profile = lighting:GetProfile()
+if profile then
+    profile.Filmic = 1
+    profile.Bloom = 0.2
+    lighting:SetProfile(profile)
+end
 if shaders then
     local effects: { ShaderEffect } = shaders:GetEffects(false)
     local passes: { ShaderPass } = {}

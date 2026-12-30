@@ -30,6 +30,7 @@ namespace MWRender
             int mDetail = 0;
             bool mWater = false, mObjects = false, mActors = false, mPlayer = false, mTerrain = false;
             bool mHdr = false;
+            bool mBloom = false;
             bool mSeparateDepth = false;
             std::vector<std::shared_ptr<const EffectProgram>> mPrograms;
             bool mPost = false;

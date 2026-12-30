@@ -39,6 +39,19 @@ namespace LuaV2
             field("ShadowSoftness", p.mShadowSoftness);
             field("SunScattering", p.mSunScattering);
             field("SkyLight", p.mSkyLight);
+            field("Filmic", p.mFilmic);
+            field("Contrast", p.mContrast);
+            field("Saturation", p.mSaturation);
+            field("Temperature", p.mTemperature);
+            field("ShadowLift", p.mShadowLift);
+            field("BounceLight", p.mBounceLight);
+            field("SpecularResponse", p.mSpecularResponse);
+            field("AerialPerspective", p.mAerialPerspective);
+            field("HeightFog", p.mHeightFog);
+            field("EmissiveBoost", p.mEmissiveBoost);
+            field("Bloom", p.mBloom);
+            field("BloomThreshold", p.mBloomThreshold);
+            field("BloomRadius", p.mBloomRadius);
             return 1;
         }
         int setLightingProfile(lua_State* lua);
@@ -81,9 +94,10 @@ namespace LuaV2
             if (!lua_isnoneornil(lua, 2))
             {
                 luaL_checktype(lua, 2, LUA_TTABLE);
-                const auto read = [&](const char* name, bool optional = false, double minimum = 0, double maximum = 1) {
+                const auto read = [&](const char* name, bool optional = false, double minimum = 0, double maximum = 1,
+                                      double fallback = 0) {
                     lua_getfield(lua, 2, name);
-                    const double value = optional && lua_isnil(lua, -1) ? 0.0 : Math::number(lua, -1);
+                    const double value = optional && lua_isnil(lua, -1) ? fallback : Math::number(lua, -1);
                     lua_pop(lua, 1);
                     if (!(value >= minimum && value <= maximum))
                         throw std::invalid_argument(std::string("Invalid lighting profile field: ") + name);
@@ -95,6 +109,19 @@ namespace LuaV2
                 profile.mShadowSoftness = read("ShadowSoftness");
                 profile.mSunScattering = read("SunScattering", true);
                 profile.mSkyLight = read("SkyLight", true);
+                profile.mFilmic = read("Filmic", true);
+                profile.mContrast = read("Contrast", true, 0.5, 1.5, 1);
+                profile.mSaturation = read("Saturation", true, 0, 2, 1);
+                profile.mTemperature = read("Temperature", true, -1, 1, 0);
+                profile.mShadowLift = read("ShadowLift", true);
+                profile.mBounceLight = read("BounceLight", true);
+                profile.mSpecularResponse = read("SpecularResponse", true);
+                profile.mAerialPerspective = read("AerialPerspective", true);
+                profile.mHeightFog = read("HeightFog", true);
+                profile.mEmissiveBoost = read("EmissiveBoost", true, 0, 4, 0);
+                profile.mBloom = read("Bloom", true);
+                profile.mBloomThreshold = read("BloomThreshold", true, 0, 4, 1);
+                profile.mBloomRadius = read("BloomRadius", true, 0, 1, 0.5);
             }
             *static_cast<Render::LightingProfile*>(lua_touserdata(lua, lua_upvalueindex(1))) = profile;
             return 0;

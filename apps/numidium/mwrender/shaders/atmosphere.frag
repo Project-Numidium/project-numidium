@@ -6,7 +6,7 @@ layout(location=1) in vec3 uvAlpha;
 layout(location=2) flat in int layer;
 layout(location=0) out vec4 outColor;
 layout(set=1,binding=0) uniform Lighting { vec4 ambient, sun, directionCount, fog, range; } scene;
-layout(set=1,binding=1) uniform Environment { vec4 sky, cloud, weather, water, rotation, sun, disc, moons[6]; } env;
+layout(set=1,binding=1) uniform Environment { vec4 sky, cloud, weather, water, rotation, sun, disc, moons[6], scattering; } env;
 layout(set=1,binding=2) uniform sampler2D surfaceMap;
 layout(set=1,binding=3) uniform sampler2D nextClouds;
 
@@ -50,7 +50,9 @@ void main()
         float opacity = layer == 2 ? 1-env.weather.y : env.weather.y;
         vec3 color = mix(scene.fog.rgb,clamp(cloud.rgb*env.cloud.rgb,0,1),uvAlpha.z);
         // Thin cloud edges transmit more sunlight than dense centers.
-        outColor = vec4(encode(color)+scattered*(1-cloud.a),cloud.a*opacity*uvAlpha.z);
+        vec3 lit = airLight(encode(color),encode(scene.sun.rgb),alignment,dir.z,env.cloud.w,env.scattering.x);
+        float rim = env.scattering.x*cloud.a*(1-cloud.a)*3;
+        outColor = vec4(lit+scattered*(1-cloud.a+rim),cloud.a*opacity*uvAlpha.z);
         return;
     }
     // The atmosphere mesh interpolates the transition from fog at the
@@ -61,5 +63,6 @@ void main()
     sky = mix(sky,env.disc.rgb,env.disc.a*smoothstep(.9994,.9997,alignment));
     sky = drawMoon(sky,dir,0,masser,masserMask);
     sky = drawMoon(sky,dir,3,secunda,secundaMask);
-    outColor = vec4(encode(sky)+scattered,1);
+    vec3 lit = airLight(encode(sky),encode(scene.sun.rgb),alignment,dir.z,env.cloud.w,env.scattering.x);
+    outColor = vec4(lit+scattered,1);
 }

@@ -24622,6 +24622,201 @@
               "name": "number"
             }
           }
+        },
+        {
+          "name": "Filmic",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 13
+          },
+          "description": "Filmic curve, 0 to 1. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Contrast",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 15
+          },
+          "description": "Contrast, 0.5 to 1.5. Defaults to 1.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Saturation",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 17
+          },
+          "description": "Saturation, 0 to 2. Defaults to 1.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Temperature",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 19
+          },
+          "description": "Warmth, -1 to 1. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "ShadowLift",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 21
+          },
+          "description": "Shadow detail, 0 to 1. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "BounceLight",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 23
+          },
+          "description": "Indirect light, 0 to 1. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "SpecularResponse",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 25
+          },
+          "description": "Specular response, 0 to 1. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "AerialPerspective",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 27
+          },
+          "description": "Aerial perspective, 0 to 1. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "HeightFog",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 29
+          },
+          "description": "Low mist, 0 to 1. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "EmissiveBoost",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 31
+          },
+          "description": "Emission boost, 0 to 4. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Bloom",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 33
+          },
+          "description": "Bloom intensity, 0 to 1. Defaults to 0.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "BloomThreshold",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 35
+          },
+          "description": "Threshold, 0 to 4. Defaults to 1.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "BloomRadius",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 37
+          },
+          "description": "Radius, 0 to 1. Defaults to 0.5.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
         }
       ],
       "methods": [],
@@ -24642,7 +24837,7 @@
           "name": "GetProfile",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 16
+            "line": 42
           },
           "description": "Current world lighting, or nil in classic mode. Returns a detached copy.",
           "parameters": [],
@@ -24660,7 +24855,7 @@
           "name": "SetProfile",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 18
+            "line": 44
           },
           "description": "CLIENT. Configure world lighting. Pass nil for classic rendering. UI and previews are unaffected.",
           "parameters": [
@@ -24682,7 +24877,7 @@
       "events": [],
       "source": {
         "file": "src/classes/services/LightingService.d.luau",
-        "line": 14
+        "line": 40
       }
     },
     {

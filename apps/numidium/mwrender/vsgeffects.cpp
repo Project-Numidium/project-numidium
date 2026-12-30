@@ -99,7 +99,7 @@ namespace MWRender
         // Keep the view block in lockstep with environment.glsl.
         vsg::ref_ptr<vsg::vec4Array> viewData()
         {
-            auto data = vsg::vec4Array::create(11u + 4u * maxCascades, vsg::vec4{});
+            auto data = vsg::vec4Array::create(13u + 4u * maxCascades, vsg::vec4{});
             (*data)[0].w = -1;
             for (unsigned i = 0; i < 4; ++i)
                 (*data)[4 + i][i] = 1;
@@ -175,7 +175,8 @@ namespace MWRender
         {
             Clear,
             Cache,
-            Overlay
+            Overlay,
+            None
         };
 
         struct Target
@@ -221,7 +222,8 @@ namespace MWRender
                 else
                 {
                     mColor = create(false);
-                    mDepth = create(true);
+                    if (mode != DepthPass::None)
+                        mDepth = create(true);
                 }
                 auto color = vsg::defaultColorAttachment(format);
                 auto depth = vsg::defaultDepthAttachment(VK_FORMAT_D32_SFLOAT);
@@ -243,10 +245,13 @@ namespace MWRender
                     images.push_back(mColor->imageView);
                     pass.colorAttachments.push_back({ 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL });
                 }
-                attachments.push_back(depth);
-                images.push_back(mDepth->imageView);
-                pass.depthStencilAttachments.push_back(
-                    { depthOnly ? 0u : 1u, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL });
+                if (mDepth)
+                {
+                    attachments.push_back(depth);
+                    images.push_back(mDepth->imageView);
+                    pass.depthStencilAttachments.push_back(
+                        { depthOnly ? 0u : 1u, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL });
+                }
                 vsg::SubpassDependency reuse{}, ready{};
                 reuse.srcSubpass = ready.dstSubpass = VK_SUBPASS_EXTERNAL;
                 reuse.dstSubpass = ready.srcSubpass = 0;
@@ -273,7 +278,8 @@ namespace MWRender
                 mGraph->renderArea = { { 0, 0 }, { w, h } };
                 mGraph->windowResizeHandler = {};
                 mGraph->clearValues.resize(images.size());
-                mGraph->clearValues.back().depthStencil = { 0, 0 };
+                if (mDepth)
+                    mGraph->clearValues.back().depthStencil = { 0, 0 };
             }
         };
 
@@ -402,7 +408,10 @@ namespace MWRender
             Combined,
             Water,
             Post,
-            Copy
+            Copy,
+            BloomExtract,
+            BloomDown,
+            BloomUp
         };
 
         vsg::ref_ptr<vsg::StateGroup> composite(const vsg::Descriptors& descriptors, CompositeStage stage, const EffectProgram* program = nullptr)
@@ -424,6 +433,7 @@ namespace MWRender
             raster->cullMode = VK_CULL_MODE_NONE;
             auto depth = vsg::DepthStencilState::create();
             depth->depthCompareOp = VK_COMPARE_OP_ALWAYS;
+            depth->depthTestEnable = stage == CompositeStage::Water;
             depth->depthWriteEnable = stage == CompositeStage::Water;
             auto states
                 = vsg::GraphicsPipelineStates{ vsg::VertexInputState::create(), vsg::InputAssemblyState::create(),
@@ -631,8 +641,6 @@ namespace MWRender
         void postSettings(vsg::vec4Array& data)
         {
             data[11] = vsg::vec4{ 1, 1, 0, 0 };
-            data[12] = vsg::vec4{ 0, 0, 0, 0 };
-            data[13] = vsg::vec4{ 0, 0, 0, 0 };
             if (!Settings::postProcessing().mEnabled)
                 return;
             for (const auto& name : Settings::postProcessing().mChain.get())
@@ -647,14 +655,6 @@ namespace MWRender
                 {
                     data[11].x = std::max(.01f, value("uGamma", 1));
                     data[11].y = value("uContrast", 1);
-                    data[11].w = data[12].x == 0 ? 1.f : 0.f;
-                }
-                else if (name == "bloomlinear")
-                {
-                    data[12] = vsg::vec4{ value("uStrength", .25f), value("uThreshold", .35f), value("uRadius", .5f),
-                        value("uGamma", 2.2f) };
-                    data[13].x = value("uClamp", 1);
-                    data[13].y = value("uSkyFactor", .5f);
                 }
                 else if (name == "debug")
                     data[11].z
@@ -684,6 +684,7 @@ namespace MWRender
         // reserved for the view model, even with post-processing disabled.
         config.mSeparateDepth = separateDepth;
         config.mHdr = profile.mExposure > 0;
+        config.mBloom = config.mHdr && profile.mBloom > 0;
         config.mOutputWidth = extent.width;
         config.mOutputHeight = extent.height;
         const double scale = Settings::video().mRenderScale;
@@ -725,7 +726,8 @@ namespace MWRender
             }
         }
         const auto& fog = Settings::fog();
-        if (fog.mSkyBlending && exterior && !exterior->sky()->children.empty())
+        const bool skyVisible = exterior && !exterior->sky()->children.empty();
+        if (fog.mSkyBlending && skyVisible)
         {
             const auto size = fog.mSkyRttResolution.get();
             config.mSkyWidth = static_cast<unsigned>(std::clamp(size.x, 1.f, 4096.f));
@@ -782,6 +784,10 @@ namespace MWRender
         const auto direction = look.transform() * vsg::dvec4(vsg::dvec3(sun.xyz), 0.);
         view[lighting + 1] = vsg::vec4(vsg::vec3(direction.xyz), sun.w);
         view[lighting + 2] = exterior ? exterior->skyLight() : vsg::vec4{};
+        view[lighting + 3] = vsg::vec4(profile.mBounceLight, profile.mSpecularResponse, profile.mEmissiveBoost, 0);
+        view[lighting + 4] = skyVisible && !underwater
+            ? vsg::vec4(profile.mAerialPerspective, profile.mHeightFog, static_cast<float>(look.eye.z), 0)
+            : vsg::vec4{};
         if (config.mShadow)
         {
             fitCascades(mCascades, view, inverse, projection, (inverse * vsg::dvec4(vsg::dvec3(lights[2].xyz), 0.)).xyz,
@@ -869,6 +875,9 @@ namespace MWRender
             params.dirty();
         }
         postSettings(data);
+        data[12] = vsg::vec4(
+            config.mBloom ? profile.mBloom : 0.f, profile.mBloomThreshold, profile.mBloomRadius, profile.mShadowLift);
+        data[13] = vsg::vec4(profile.mFilmic, profile.mContrast, profile.mSaturation, profile.mTemperature);
         mData->dirty();
         return changed;
     }
@@ -1008,13 +1017,14 @@ namespace MWRender
         graphs.mMain.addChild(world.mGraph);
         auto environment = config.mWater ? exterior->water() : vsg::vec4Array::create(39u, vsg::vec4{});
         auto surface = config.mWater ? exterior->surfaceMap() : world.mColor;
-        const auto makePass = [&](const Target& source, CompositeStage stage) {
+        const auto makePass = [&](const Target& source, CompositeStage stage, Image bloom = {}) {
             return composite(
                 { vsg::DescriptorBuffer::create(mData, 0), vsg::DescriptorBuffer::create(lights, 1),
                     vsg::DescriptorBuffer::create(environment, 2), vsg::DescriptorImage::create(source.mColor, 3),
                     vsg::DescriptorImage::create(source.mDepth, 4), vsg::DescriptorImage::create(mirrorColor, 5),
                     vsg::DescriptorImage::create(surface, 8), vsg::DescriptorImage::create(lastColor, 9),
-                    vsg::DescriptorImage::create(lastDepth, 10) },
+                    vsg::DescriptorImage::create(lastDepth, 10),
+                    vsg::DescriptorImage::create(bloom ? bloom : source.mColor, 11) },
                 stage);
         };
         auto screen = vsg::Camera::create(camera->projectionMatrix, camera->viewMatrix,
@@ -1078,8 +1088,34 @@ namespace MWRender
             return false;
         };
         execute(true);
+        // Filter the linear scene before the display transform. Keep the original full-size
+        // depth and colour intact. A bloom-only interior needs no extra full-size target.
+        Image bloom;
+        if (config.mBloom)
+        {
+            const auto filter = [&](Image input, unsigned divisor, CompositeStage stage, Image detail = {}) {
+                const auto w = std::max(1u, config.mWidth / divisor);
+                const auto h = std::max(1u, config.mHeight / divisor);
+                auto viewport = vsg::Camera::create(
+                    camera->projectionMatrix, camera->viewMatrix, vsg::ViewportState::create(0, 0, w, h));
+                Target next(window, w, h, format, false, {}, 0, DepthPass::None);
+                auto source = world;
+                source.mColor = input;
+                auto draw = litView(makePass(source, stage, detail), mViewData, shadows, sky);
+                next.mGraph->addChild(sceneView(viewport, draw));
+                graphs.mMain.addChild(next.mGraph);
+                return next.mColor;
+            };
+            const auto half = filter(world.mColor, 2, CompositeStage::BloomExtract);
+            const auto quarter = filter(half, 4, CompositeStage::BloomDown);
+            const auto eighth = filter(quarter, 8, CompositeStage::BloomDown);
+            bloom = filter(eighth, 16, CompositeStage::BloomDown);
+            bloom = filter(bloom, 8, CompositeStage::BloomUp, eighth);
+            bloom = filter(bloom, 4, CompositeStage::BloomUp, quarter);
+            bloom = filter(bloom, 2, CompositeStage::BloomUp, half);
+        }
         const auto stage = config.mWater || hdrEffects ? CompositeStage::Post : CompositeStage::Combined;
-        auto post = sceneView(screen, litView(makePass(world, stage), mViewData, shadows, sky));
+        auto post = sceneView(screen, litView(makePass(world, stage, bloom), mViewData, shadows, sky));
         if (!displayEffects)
             output.addChild(post);
         else
@@ -1097,6 +1133,6 @@ namespace MWRender
                             << " shadow=" << config.mShadow << " post=" << config.mPost
                             << " cascades=" << config.mCascades << " sky=" << config.mSkyWidth << "x"
                             << config.mSkyHeight << " world=" << config.mWidth << "x" << config.mHeight
-                            << " temporal=" << config.mTemporal << " hdr=" << config.mHdr;
+                            << " temporal=" << config.mTemporal << " hdr=" << config.mHdr << " bloom=" << config.mBloom;
     }
 }

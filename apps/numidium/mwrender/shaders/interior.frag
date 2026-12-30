@@ -50,7 +50,19 @@ float highlight(vec3 n, vec3 l, vec3 view, float exponent)
     float lobe = pow(clamp(dot(n,h),0,1),exponent);
     if (!hdr()) return lobe;
     float fresnel = pow(1-clamp(dot(view,h),0,1),5);
-    return lobe * max(dot(n,l),0) * (1+2*fresnel) * min(4,(exponent+8)/24);
+    float nl = max(dot(n,l),0);
+    float original = lobe * nl * (1+2*fresnel) * min(4,(exponent+8)/24);
+    if (atmosphere.materialLight.y == 0) return original;
+    // Map the filtered gloss exponent to GGX width. Bound the grazing
+    // response for older materials with very large specular coefficients.
+    float a2 = clamp(2/(exponent+2),.025,1);
+    float nh = clamp(dot(n,h),0,1);
+    float d = 1+(a2-1)*nh*nh;
+    float nv = clamp(dot(n,view),0,1);
+    float k = .5*sqrt(a2);
+    float visibility = .25/(mix(nv,1,k)*mix(nl,1,k));
+    float glossy = min(6,nl*visibility*(a2/(d*d))*(1+4*fresnel));
+    return mix(original,glossy,atmosphere.materialLight.y);
 }
 #endif
 
@@ -184,7 +196,12 @@ void main()
     if (vertexMode == 2) surface *= sceneColor(tint.rgb);
     vec3 glow = texture(glowMap,glowCoord).rgb;
     if (material.specular.a < 0.0) glow *= material.specular.rgb;
-    vec3 rgb = sceneColor(base.rgb) * clampLighting(surface + sceneColor(emission)) + sceneColor(glow);
+    // Vertex colour and environment maps share these inputs with lamps.
+    // Only boost authored emission and glow maps, never their opacity.
+    float boost = atmosphere.materialLight.z;
+    vec3 emitted = sceneColor(emission)*(vertexMode == 1 ? 1 : 1+boost);
+    vec3 radiance = sceneColor(glow)*(material.specular.a < 0 ? 1 : 1+boost);
+    vec3 rgb = sceneColor(base.rgb) * clampLighting(surface + emitted) + radiance;
     rgb += spec * sceneColor(material.specular.rgb) * bump.a;
     rgb = fogged(rgb,eyePosition,(flags & 8) != 0);
     outColor = vec4(rgb,alpha);
