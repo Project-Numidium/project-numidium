@@ -1,9 +1,7 @@
-local TimeService, clock, isServer, ApproveTime, NotifyTime = ...
+local TimeService, clock, isServer, ApproveTime, NotifyTime, RenderSeconds = ...
 local monthLengths = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 
-local function GetTime()
-    local elapsed = clock:GetAttribute('Elapsed') or 0
-    local hours = 9 + elapsed / 3600
+local function Calendar(hours, seconds)
     local days = math.floor(hours / 24)
     local date = 227 + days
     local month = 1
@@ -21,13 +19,29 @@ local function GetTime()
         Hour = hours % 24,
         DaysPassed = days + 1,
         TimeScale = clock:GetAttribute('TimeScale') or 30,
-        SimulationSeconds = clock:GetAttribute('Seconds') or 0,
+        SimulationSeconds = seconds,
     }
+end
+
+local function GetTime()
+    local elapsed = clock:GetAttribute('Elapsed') or 0
+    return Calendar(9 + elapsed / 3600, clock:GetAttribute('Seconds') or 0)
 end
 
 TimeService.GetTime = GetTime
 
 if not isServer then
+    function TimeService:GetRenderTime()
+        local gameSeconds, simulationSeconds = RenderSeconds()
+
+        if not gameSeconds then
+            return GetTime()
+        end
+
+        -- The renderer counts whole days using the one-based DaysPassed field.
+        return Calendar(gameSeconds / 3600 - 24, simulationSeconds)
+    end
+
     return
 end
 

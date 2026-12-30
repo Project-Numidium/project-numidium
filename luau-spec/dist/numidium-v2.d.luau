@@ -3233,7 +3233,11 @@ export type TimeService = {
     OnRestRequested: TimeRequest?,
     --- CLIENT only. Keep the handle until Release. Hosted and joined worlds return nil.
     Pause: ((self: TimeService) -> SimulationPause?)?,
+    --- Latest authoritative calendar and simulation sample.
     GetTime: ((self: TimeService) -> GameTime)?,
+    --- World CLIENT. Interpolated calendar and simulation time for presentation, falling back
+    --- to GetTime before the first render sample. Use GetTime for gameplay decisions.
+    GetRenderTime: ((self: TimeService) -> GameTime)?,
     SetTimeScale: ((self: TimeService, scale: number) -> ())?,
     SetPauseWhenEmpty: ((self: TimeService, pause: boolean) -> ())?,
     --- Runs once after the given number of simulation seconds. Returns a cancellation function.

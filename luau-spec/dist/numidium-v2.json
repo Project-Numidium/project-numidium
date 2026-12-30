@@ -34180,8 +34180,38 @@
           "name": "GetTime",
           "source": {
             "file": "src/classes/services/TimeService.d.luau",
-            "line": 14
+            "line": 15
           },
+          "description": "Latest authoritative calendar and simulation sample.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Function",
+              "parameters": [
+                {
+                  "name": "self",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "TimeService"
+                  }
+                }
+              ],
+              "returns": [
+                {
+                  "kind": "Reference",
+                  "name": "GameTime"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GetRenderTime",
+          "source": {
+            "file": "src/classes/services/TimeService.d.luau",
+            "line": 18
+          },
+          "description": "World CLIENT. Interpolated calendar and simulation time for presentation, falling back\nto GetTime before the first render sample. Use GetTime for gameplay decisions.",
           "type": {
             "kind": "Optional",
             "value": {
@@ -34208,7 +34238,7 @@
           "name": "SetTimeScale",
           "source": {
             "file": "src/classes/services/TimeService.d.luau",
-            "line": 15
+            "line": 19
           },
           "type": {
             "kind": "Optional",
@@ -34238,7 +34268,7 @@
           "name": "SetPauseWhenEmpty",
           "source": {
             "file": "src/classes/services/TimeService.d.luau",
-            "line": 16
+            "line": 20
           },
           "type": {
             "kind": "Optional",
@@ -34268,7 +34298,7 @@
           "name": "Delay",
           "source": {
             "file": "src/classes/services/TimeService.d.luau",
-            "line": 18
+            "line": 22
           },
           "description": "Runs once after the given number of simulation seconds. Returns a cancellation function.",
           "type": {

@@ -21,7 +21,11 @@ namespace Network
         };
 
         double simulationSeconds() const { return mSample.mSimulationSeconds; }
-        double renderedSeconds() const { return mRendered; }
+        double renderedSimulationSeconds() const { return mRenderedSimulation; }
+        double renderedSeconds() const
+        {
+            return mSample.mGameSeconds + (mRenderedSimulation - mSample.mSimulationSeconds) * mSample.mTimeScale;
+        }
 
         // Returns true when a new authoritative sample has arrived.
         bool advance(const Sample& sample, double frameSeconds)
@@ -40,25 +44,26 @@ namespace Network
                 mAge = 0;
                 if (reset)
                 {
-                    mRendered = sample.mGameSeconds;
+                    mRenderedSimulation = sample.mSimulationSeconds;
                     return true;
                 }
             }
             else
                 mAge += frameSeconds;
 
-            const double step = frameSeconds * sample.mTimeScale;
-            const double target = sample.mGameSeconds + mAge * sample.mTimeScale;
-            const double error = target - (mRendered + step);
+            // Smooth in simulation seconds so weather transitions share the same timeline
+            // as the sky even when the calendar rate is zero.
+            const double target = sample.mSimulationSeconds + mAge;
+            const double error = target - (mRenderedSimulation + frameSeconds);
             const double correction = error * (1.0 - std::exp(-frameSeconds / 0.5));
-            mRendered += step + std::clamp(correction, -0.2 * step, 0.2 * step);
-            mRendered = std::min(mRendered, sample.mGameSeconds + maxLead * sample.mTimeScale);
+            mRenderedSimulation += frameSeconds + std::clamp(correction, -0.2 * frameSeconds, 0.2 * frameSeconds);
+            mRenderedSimulation = std::min(mRenderedSimulation, sample.mSimulationSeconds + maxLead);
             return received;
         }
 
     private:
         Sample mSample{ -1, 0, 0 };
-        double mRendered = 0;
+        double mRenderedSimulation = 0;
         double mAge = 0;
     };
 }

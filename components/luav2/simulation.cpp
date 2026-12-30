@@ -30,6 +30,7 @@ namespace LuaV2
         constexpr char pauseType[] = "LuaV2.SimulationPause";
         using PauseHandle = std::shared_ptr<World::SimulationPause>;
         int requestPause(lua_State* lua);
+        int renderTime(lua_State* lua);
         int releasePause(lua_State* lua);
         void placePendingActors(WorldBindings& view);
         void stepIdleActors(WorldBindings& view, float dt);
@@ -138,7 +139,14 @@ namespace LuaV2
             }
             else
                 lua_pushnil(lua);
-            call(lua, 5, 2);
+            if (role == Role::Client)
+            {
+                lua_pushlightuserdata(lua, &view);
+                pushFunction<renderTime>(lua, 1);
+            }
+            else
+                lua_pushnil(lua);
+            call(lua, 6, 2);
             if (role == Role::Server)
             {
                 advance = RegistryRef(lua, -2);
@@ -965,6 +973,16 @@ namespace LuaV2
             const Point feet{ motion.mPosition.x(), motion.mPosition.y(), motion.mPosition.z() };
             const Point inertia{ motion.mInertia.x(), motion.mInertia.y(), motion.mInertia.z() };
             world.updateActorMotion(object, feet, yaw, inertia, recovery, grounded);
+        }
+
+        int renderTime(lua_State* lua)
+        {
+            const auto& time = bindings(lua).world().mRenderTime;
+            if (!time)
+                return 0;
+            lua_pushnumber(lua, time->mGameSeconds);
+            lua_pushnumber(lua, time->mSimulationSeconds);
+            return 2;
         }
 
         int requestPause(lua_State* lua)

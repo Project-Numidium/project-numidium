@@ -1330,6 +1330,8 @@ namespace
                 const double step = clock.renderedSeconds() - previous;
                 require(step >= 23 * dt && step <= 37 * dt, "Stepped or reversed lighting at a clock update");
                 require(clock.simulationSeconds() == time, "Rendering advanced the authoritative clock");
+                require(std::abs(clock.renderedSeconds() - start - 30 * clock.renderedSimulationSeconds()) < 1e-8,
+                    "Weather and sky clocks diverged");
                 previous = clock.renderedSeconds();
             }
             require(std::abs(previous - (start + 60)) < 30 * dt, "Clock drifted across midnight");
@@ -1349,6 +1351,9 @@ namespace
         clock.advance({ 0.5, 115, 0 }, 0.02);
         clock.advance({ 1, 115, 0 }, 0.02);
         require(clock.renderedSeconds() == 115, "Zero time scale did not freeze the sky");
+        clock.advance({ 1, 115, 0 }, 0.05);
+        require(clock.renderedSimulationSeconds() > 0.5 && clock.renderedSeconds() == 115,
+            "A frozen calendar must still animate weather while the simulation runs");
         clock.advance({ 1, 3715, 60 }, 0.02);
         clock.advance({ 1, 3715, 60 }, 0.1);
         require(clock.renderedSeconds() == 3721, "Clock failed to resume at the new rate");
@@ -1378,6 +1383,7 @@ namespace
         auto scripts = std::make_shared<LuaV2::Bundle>();
         scripts->mSources.push_back({ LuaV2::ScriptKind::Server, "clock.v2.lua", R"(
             local clock = Numidium.Services.TimeService
+            assert(clock.GetRenderTime == nil)
             local observed = false
             clock.TimePassed:Connect(function(source, hours)
                 assert(source == 'Rest' and hours == 0.5 and not clock:PassTime('Wait', 1))

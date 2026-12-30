@@ -138,14 +138,13 @@ function WeatherLighting.Moisture(state, progress, previous, elapsed)
     return amount + (previous - amount) * math.exp(-elapsed / seconds)
 end
 
-function WeatherLighting.Apply(state, progress)
+function WeatherLighting.Apply(state, progress, time)
     if Lighting then
         if not state then
             Lighting:SetEnvironment(indoor)
             return
         end
 
-        local time = Services.TimeService:GetTime()
         local now = time.SimulationSeconds
         local values = WeatherLighting.Sample(state, progress, time.Hour, modifiers)
 

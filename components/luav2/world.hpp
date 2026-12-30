@@ -208,6 +208,13 @@ namespace LuaV2
         // CLIENT pause handles share a lifetime within this replica and never replicate.
         struct SimulationPause {};
         std::weak_ptr<SimulationPause> mPause;
+        // Local presentation only. Never publish these values as simulation attributes.
+        struct RenderTime
+        {
+            double mGameSeconds;
+            double mSimulationSeconds;
+        };
+        std::optional<RenderTime> mRenderTime;
         Replication mReplication{ *this };
         // CLIENT must also hide placements already supplied by local content.
         std::set<std::uint32_t> mSuppressedPlacements;

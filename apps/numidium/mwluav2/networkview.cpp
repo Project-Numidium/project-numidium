@@ -192,6 +192,7 @@ namespace LuaV2
     NetworkView::~NetworkView()
     {
         mWorld->mDisabledChanged = {};
+        mWorld->mRenderTime.reset();
     }
 
     void NetworkView::presentDestination(const Network::ActorState& accepted)
@@ -622,7 +623,8 @@ namespace LuaV2
                 world.setGlobalInt(Globals::sDaysPassed, static_cast<int>(number("DaysPassed")));
                 world.setGlobalFloat(Globals::sGameHour, static_cast<float>(number("Hour")));
             }
-            world.getTimeManager()->setRenderingGameTime(mClock.renderedSeconds());
+            mWorld->mRenderTime = World::RenderTime{ mClock.renderedSeconds(), mClock.renderedSimulationSeconds() };
+            world.getTimeManager()->setRenderingGameTime(mWorld->mRenderTime->mGameSeconds);
         }
     }
 

@@ -57,7 +57,7 @@ function WeatherController:Thunder(profile, weight, delta)
     return flash
 end
 
-function WeatherController:Present(progress, delta)
+function WeatherController:Present(progress, delta, time)
     local state = self.State
     local current = state.Current
     local target = state.Next
@@ -75,7 +75,7 @@ function WeatherController:Present(progress, delta)
     local intensity = if useNext then (progress - threshold) / (1 - threshold) else 1 - progress / threshold
     local clouds = if target then math.min(1, progress / target.CloudBlendLimit) else 0
 
-    WeatherLighting.Apply(state, progress)
+    WeatherLighting.Apply(state, progress, time or Services.TimeService:GetRenderTime())
     RenderService:PresentWeather({
         Current = current.RecordId,
         Next = if target then target.RecordId else nil,
@@ -109,8 +109,6 @@ function WeatherController:OnWeatherChanged(state)
         return
     end
 
-    self.LightingElapsed = 0
-    self.Seconds = Services.TimeService:GetTime().SimulationSeconds
     self:Present(state.TransitionProgress, 0)
 end
 
@@ -125,27 +123,16 @@ function WeatherController:Update(delta)
         delta = 0
     end
 
-    if not state.Next then
-        if state.Current.FromRedMountain or state.Current.ThunderFrequency > 0 then
-            self:Present(0, delta)
-        else
-            self.LightingElapsed += delta
+    local time = Services.TimeService:GetRenderTime()
 
-            if self.LightingElapsed >= 0.25 then
-                self.LightingElapsed = 0
-                WeatherLighting.Apply(state, 0)
-            end
-        end
-
-        return
+    if state.Next then
+        local progress = (time.SimulationSeconds - state.TransitionStart) / state.TransitionDuration
+        self:Present(math.clamp(progress, 0, 1), delta, time)
+    elseif state.Current.FromRedMountain or state.Current.ThunderFrequency > 0 then
+        self:Present(0, delta, time)
+    else
+        WeatherLighting.Apply(state, 0, time)
     end
-
-    -- Interpolate within a single clock publication. A paused or disconnected
-    -- world cannot continue forecasting on the client's wall clock.
-    local sample = Services.TimeService:GetTime().SimulationSeconds
-
-    self.Seconds = math.clamp(self.Seconds + delta, sample, sample + 0.25)
-    self:Present(math.clamp((self.Seconds - state.TransitionStart) / state.TransitionDuration, 0, 1), delta)
 end
 
 function WeatherController:Mount()

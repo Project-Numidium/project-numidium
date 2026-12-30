@@ -4,6 +4,7 @@
 #include <components/luav2/runtime.hpp>
 #include <components/luav2/physicsservice.hpp>
 #include <components/luav2/signal.hpp>
+#include <components/luav2/simulation.hpp>
 #include <components/luav2/worldbindings.hpp>
 #include <components/sceneutil/viewportprojection.hpp>
 #include <components/vfs/filesystemarchive.hpp>
@@ -343,6 +344,36 @@ namespace
         runtime.start();
     }
 
+    void verifyRenderTime()
+    {
+        auto scripts = std::make_shared<Bundle>();
+        scripts->mSources.push_back({ ScriptKind::Client, "renderclock.v2.lua", R"(
+            local clock = Numidium.Services.TimeService
+            local sample = clock:GetTime()
+            local time = clock:GetRenderTime()
+            assert(sample.Day == 16 and sample.Hour == 23.5)
+            if sample.SimulationSeconds == 0 then
+                assert(time.SimulationSeconds == 0 and time.Hour == 23.5 and time.DaysPassed == 1)
+            else
+                assert(time.SimulationSeconds == 4.25 and time.Hour == 0.5)
+                assert(time.Day == 17 and time.Month == 8 and time.DaysPassed == 2)
+            end
+            assert(clock:GetTime().Hour == 23.5)
+        )", "test" });
+        for (bool attached : { false, true })
+        {
+            auto world = std::make_shared<World>(false);
+            world->put({ .mId = "simulation", .mKind = Kind::Object,
+                .mAttributes = { { "Elapsed", 14.5 * 3600 }, { "Seconds", attached ? 4. : 0. } } });
+            if (attached)
+                world->mRenderTime = World::RenderTime{ 48.5 * 3600, 4.25 };
+            Runtime runtime(Role::Client, scripts);
+            auto& view = runtime.bindWorld(world, {});
+            registerSimulation(runtime, view, Role::Client, false);
+            runtime.start();
+        }
+    }
+
     void verifyClientRays()
     {
         auto world = std::make_shared<World>(false);
@@ -669,6 +700,7 @@ int main(int argc, char** argv)
         verifyRoles();
         verifyApplicationScopes();
         verifyActorQueries();
+        verifyRenderTime();
         verifyClientRays();
         verifyObjectLifetimes();
         verifyContent();
