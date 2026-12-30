@@ -255,6 +255,9 @@ export type LightingEnvironment = {
 }
 
 export type LightingService = {
+    --- CLIENT. Tint world luminance before UI composition. Display RGB multipliers are 0 to 4.
+    --- Independent of profile changes. Pass nil to restore full color.
+    SetMonochromeTint: (self: LightingService, tint: Vector3?) -> (),
     --- CLIENT. Atomically replace up to 256 placed light rules. Rules persist across profile changes and world reloads until replaced or cleared with nil.
     SetLightOverrides: (self: LightingService, rules: {LightOverride}?) -> (),
     --- CLIENT. Replace up to eight local volumes, or clear with nil. Independent of profile edits.

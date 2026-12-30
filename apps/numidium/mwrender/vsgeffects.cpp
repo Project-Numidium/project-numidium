@@ -822,7 +822,7 @@ namespace MWRender
         const auto& shadows = Settings::shadows();
         for (const auto& pass : effects)
             config.mPrograms.push_back(pass.mProgram);
-        config.mPost = !effects.empty()
+        config.mPost = (!config.mHdr && !config.mSeparateDepth && profile.mMonochromeTint) || !effects.empty()
             || (Settings::postProcessing().mEnabled && !Settings::postProcessing().mChain.get().empty());
         // Keep attachments across surface crossings. An empty mirror region skips
         // recording underwater, and the fog uniform disables sky sampling.
@@ -934,7 +934,7 @@ namespace MWRender
                 mParameters.push_back(params);
             }
             mData = vsg::vec4Array::create(
-                36u + 3 * Render::LightingProfile::maxVolumes + std::tuple_size_v<VsgExterior::MistGrid>);
+                37u + 3 * Render::LightingProfile::maxVolumes + std::tuple_size_v<VsgExterior::MistGrid>);
             mData->properties.dataVariance = vsg::DYNAMIC_DATA;
         }
         const float height = config.mWater ? (*exterior->water())[3].x : 0;
@@ -1016,6 +1016,8 @@ namespace MWRender
         if (!config.offscreen())
             return changed;
         auto& data = *mData;
+        const auto& tint = profile.mMonochromeTint;
+        data[data.size() - 1] = tint ? vsg::vec4(tint->r, tint->g, tint->b, 1.f) : vsg::vec4{};
         const auto rasterOffset = config.mAccumulate ? vsg::dvec2(jitter.x * .5, jitter.y * .5) : vsg::dvec2{};
         double mirrorScale = 0;
         if (mReflection)

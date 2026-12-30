@@ -258,6 +258,13 @@ vec3 post(vec3 rgb, float depth)
         rgb = cameraResponse(rgb);
     rgb = toneMap(rgb);
     if (any(notEqual(fx.adjust.xy,vec2(1)))) rgb = adjustments(rgb);
+    if (fx.monochromeTint.w > 0)
+    {
+        vec3 display = scene.range.z > .5 ? linearToDisplay(rgb) : rgb;
+        display = clamp(dot(display,luma)*fx.monochromeTint.rgb, 0., 1.);
+        rgb = scene.range.z > .5 ? mix(display/12.92,pow((display+.055)/1.055,vec3(2.4)),
+            greaterThan(display,vec3(.04045))) : display;
+    }
     return rgb;
 }
 

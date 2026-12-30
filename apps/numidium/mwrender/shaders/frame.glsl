@@ -24,6 +24,7 @@ layout(set=1,binding=0) uniform Frame
     vec4 sources[24]; // eye-space origin/radius, axis/length, linear color/density
     vec4 groundGrid; // world XY origin, inverse spacing, width
     vec4 heights[144]; // 24 x 24 terrain samples, packed four per vector
+    vec4 monochromeTint; // display RGB multipliers and enable flag
 } fx;
 #define LIGHT_BINDING 1
 #include "lighting.glsl"

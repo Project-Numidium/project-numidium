@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -203,6 +204,7 @@ namespace Render
         float mSplitTone = 0;
         float mAdaptationLimit = 1.9f;
         LightingEnvironment mEnvironment;
+        std::optional<glm::vec3> mMonochromeTint;
 
         LightingProfile resolved() const
         {

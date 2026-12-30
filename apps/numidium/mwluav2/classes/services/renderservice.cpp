@@ -243,6 +243,22 @@ namespace LuaV2
             return 0;
         }
 
+        int setMonochromeTint(lua_State* lua)
+        {
+            auto& profile = *static_cast<Render::LightingProfile*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            if (lua_isnoneornil(lua, 2))
+                profile.mMonochromeTint.reset();
+            else
+            {
+                const glm::vec3 tint(Math::read<Math::Vector3>(lua, 2));
+                for (float channel : { tint.r, tint.g, tint.b })
+                    if (!(channel >= 0 && channel <= 4))
+                        throw std::invalid_argument("Expected monochrome tint channels between zero and four");
+                profile.mMonochromeTint = tint;
+            }
+            return 0;
+        }
+
         int setLightVolumes(lua_State* lua)
         {
             std::array<Render::LightVolume, Render::LightingProfile::maxVolumes> volumes{};
@@ -357,6 +373,8 @@ namespace LuaV2
         setFunction<getLightingProfile<true>>(lua, "GetResolvedProfile", 1);
         lua_pushlightuserdata(lua, &profile);
         setFunction<setLightOverrides>(lua, "SetLightOverrides", 1);
+        lua_pushlightuserdata(lua, &profile);
+        setFunction<setMonochromeTint>(lua, "SetMonochromeTint", 1);
         lua_pushlightuserdata(lua, &profile);
         setFunction<setLightVolumes>(lua, "SetLightVolumes", 1);
         lua_pushlightuserdata(lua, &profile);
@@ -494,6 +512,7 @@ namespace LuaV2
             auto& target = *static_cast<Render::LightingProfile*>(lua_touserdata(lua, lua_upvalueindex(1)));
             profile.mLightOverrides = target.mLightOverrides;
             profile.mEnvironment = target.mEnvironment;
+            profile.mMonochromeTint = target.mMonochromeTint;
             profile.mVolumes = target.mVolumes;
             profile.mVolumeCount = target.mVolumeCount;
             target = profile;

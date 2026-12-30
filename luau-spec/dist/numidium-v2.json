@@ -27827,10 +27827,31 @@
       "properties": [],
       "methods": [
         {
+          "name": "SetMonochromeTint",
+          "source": {
+            "file": "src/classes/services/LightingService.d.luau",
+            "line": 260
+          },
+          "description": "CLIENT. Tint world luminance before UI composition. Display RGB multipliers are 0 to 4.\nIndependent of profile changes. Pass nil to restore full color.",
+          "parameters": [
+            {
+              "name": "tint",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Reference",
+                  "name": "Vector3"
+                }
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
           "name": "SetLightOverrides",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 259
+            "line": 262
           },
           "description": "CLIENT. Atomically replace up to 256 placed light rules. Rules persist across profile changes and world reloads until replaced or cleared with nil.",
           "parameters": [
@@ -27854,7 +27875,7 @@
           "name": "SetLightVolumes",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 261
+            "line": 264
           },
           "description": "CLIENT. Replace up to eight local volumes, or clear with nil. Independent of profile edits.",
           "parameters": [
@@ -27878,7 +27899,7 @@
           "name": "SetFoliagePatterns",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 263
+            "line": 266
           },
           "description": "CLIENT. Set lowercase literal substrings of normalized foliage texture paths before loading a world.",
           "parameters": [
@@ -27899,7 +27920,7 @@
           "name": "SetEnvironment",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 265
+            "line": 268
           },
           "description": "CLIENT. Replace local environmental modifiers. Pass nil to clear them.",
           "parameters": [
@@ -27920,7 +27941,7 @@
           "name": "GetResolvedProfile",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 267
+            "line": 270
           },
           "description": "Detached profile after environment blending, or nil in classic mode.",
           "parameters": [],
@@ -27938,7 +27959,7 @@
           "name": "GetProfile",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 269
+            "line": 272
           },
           "description": "Current world lighting, or nil in classic mode. Returns a detached copy.",
           "parameters": [],
@@ -27956,7 +27977,7 @@
           "name": "SetProfile",
           "source": {
             "file": "src/classes/services/LightingService.d.luau",
-            "line": 271
+            "line": 274
           },
           "description": "CLIENT. Configure world lighting. Pass nil for classic rendering. UI and previews are unaffected.",
           "parameters": [

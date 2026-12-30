@@ -644,7 +644,8 @@ namespace MWRender
     {
         auto& impl = *mImpl;
         impl.mProjection->aspectRatio = double(extent.width) / extent.height;
-        const auto lighting = impl.mSupportsHdr ? profile.resolved() : Render::LightingProfile{};
+        auto lighting = impl.mSupportsHdr ? profile.resolved() : Render::LightingProfile{};
+        lighting.mMonochromeTint = profile.mMonochromeTint;
         const double scale = Settings::video().mRenderScale;
         if (lighting.mTemporalAA > 0)
         {
