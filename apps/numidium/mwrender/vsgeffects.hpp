@@ -34,6 +34,7 @@ namespace MWRender
             bool mBloom = false;
             bool mMeter = false;
             bool mProbe = false;
+            bool mDiffuseBounce = false;
             unsigned mTraceQuality = 0;
             unsigned mCloudSize = 0;
             unsigned mVolumeQuality = 0;

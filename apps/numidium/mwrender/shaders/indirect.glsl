@@ -106,25 +106,63 @@ vec4 reflectionHit(vec3 start, vec3 ray, int quality)
     return vec4(0);
 }
 
+// Integrate scene radiance over fixed screen regions. Sampling a handful of
+// full-resolution pixels at fixed offsets from each receiver stamps displaced
+// copies of emissive textures onto nearby geometry.
+vec4 areaEmitter()
+{
+    vec2 cell = vec2(dFdx(uv.x),dFdy(uv.y));
+    vec3 flux = vec3(0);
+    float energy = 0;
+    float weightedDepth = 0;
+    const int side = 8;
+    for (int i=0; i<side*side; ++i)
+    {
+        vec2 offset = (vec2(i%side,i/side)+.5)/side-.5;
+        vec2 p = uv+cell*offset;
+        float depth = textureLod(worldDepth,p,0).r;
+        if (depth <= 0) continue;
+        float z = distanceAt(depth);
+        if (z > 3160) continue;
+        vec3 c = max(textureLod(worldColor,p,0).rgb,vec3(0));
+        // Bound hot texels without clipping their hue. Empty and sky samples
+        // retain their share of the footprint but contribute no light.
+        c *= screenWeight(p)/(1+max(c.r,max(c.g,c.b))*.8);
+        float weight = dot(c,vec3(.2126,.7152,.0722));
+        flux += c;
+        energy += weight;
+        weightedDepth += z*weight;
+    }
+    return vec4(flux/(side*side),weightedDepth/max(energy,1e-6));
+}
+
 vec3 diffuseBounce(vec3 eye, vec3 normal, vec2 center, int quality)
 {
-    int taps = 2+4*quality;
-    vec2 scale = .5*abs(fx.projection.xy)*min(.28,128/-eye.z);
+    ivec2 size = textureSize(indirectLight,0);
+    vec2 pos = center*size-.5;
+    int radius = 1+quality;
+    ivec2 base = ivec2(floor(pos));
+    ivec2 lo = max(base+1-radius,ivec2(0));
+    ivec2 hi = min(base+radius,size-1);
     vec3 light = vec3(0);
-    vec2 axis = vec2(1,0);
-    for (int i=0; i<taps; ++i)
+    for (int y=lo.y; y<=hi.y; ++y)
+    for (int x=lo.x; x<=hi.x; ++x)
     {
-        vec2 p = center+scale*axis*((i+.65)/taps);
-        axis = mat2(-.73737,.67549,-.67549,-.73737)*axis;
-        float depth = textureLod(worldDepth,p,0).r;
-        if (depth <= 0 || screenWeight(p) <= 0) continue;
-        vec3 delta = eyeAt(p,depth)-eye;
+        ivec2 index = ivec2(x,y);
+        vec2 offset = (vec2(index)-pos)/radius;
+        float kernel = max(0,1-dot(offset,offset));
+        if (kernel <= 0) continue;
+        vec4 source = texelFetch(indirectLight,index,0);
+        if (source.a <= 0) continue;
+        vec2 coord = (vec2(index)+.5)/size;
+        vec3 point = vec3((2*coord-1+fx.offset.xy)/fx.projection.xy,-1)*source.a;
+        vec3 delta = point-eye;
         float d2 = dot(delta,delta);
-        float cosine = max(dot(normal,delta)*inversesqrt(max(.01,d2))-.05,0);
-        float weight = cosine*(1-smoothstep(900,25600,d2))*screenWeight(p);
-        light += min(textureLod(worldColor,p,0).rgb,vec3(1.6))*weight;
+        float cosine = max((dot(normal,delta)-.15)*inversesqrt(max(.01,d2))-.05,0);
+        light += source.rgb*(kernel*kernel*cosine*(1-smoothstep(900,25600,d2)));
     }
-    return light*(2.8/taps);
+    // The squared radial kernel integrates to pi * radius^2 / 3.
+    return light*(2.8*.95493/(radius*radius));
 }
 
 vec4 traceLighting()

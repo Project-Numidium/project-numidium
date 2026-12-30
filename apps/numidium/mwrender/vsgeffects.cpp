@@ -424,6 +424,7 @@ namespace MWRender
             Meter,
             Probe,
             Trace,
+            Emitters,
             Clouds
         };
 
@@ -707,6 +708,7 @@ namespace MWRender
                 || profile.mIrradiance > 0))
         {
             config.mTraceQuality = profile.mTraceQuality;
+            config.mDiffuseBounce = config.mTraceQuality && profile.mIndirectLight > 0;
             config.mProbe = config.mTraceQuality && (profile.mReflectionProbe > 0 || profile.mIrradiance > 0);
         }
         config.mBloom = config.mHdr && profile.mBloom > 0;
@@ -1226,6 +1228,16 @@ namespace MWRender
         }
         if (const auto quality = config.mTraceQuality)
         {
+            if (config.mDiffuseBounce)
+            {
+                // All receivers gather from the same small set of area emitters. The
+                // trace pass reads them at binding 15. Later passes read the trace result there.
+                const unsigned rows = std::min(config.mHeight, 14 + 6 * quality);
+                const unsigned columns = std::max(1u, (config.mWidth * rows + config.mHeight / 2) / config.mHeight);
+                Target emitters(window, columns, rows, format, false, {}, 0, DepthPass::None);
+                atmosphericPass(emitters, columns, rows, CompositeStage::Emitters);
+                indirect = emitters.mColor;
+            }
             const unsigned divisor = 5 - quality;
             const unsigned width = (config.mWidth + divisor - 1) / divisor;
             const unsigned height = (config.mHeight + divisor - 1) / divisor;

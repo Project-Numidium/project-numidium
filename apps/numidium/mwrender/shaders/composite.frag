@@ -460,12 +460,32 @@ float nearbyShading(float depth)
     float contact = 0;
     if (direct > 0)
     {
-        // March only a short segment towards the light. Reject distant
-        // foreground occluders and fade hits as the ray leaves the screen.
-        int steps = fx.shading.z > 0 ? 8 : 5;
+        // Visit every crossed texel on the major axis. Fixed world-space
+        // steps can stride right over a slim occluder, leaving parallel bands.
+        // Bound the screen footprint and fade before the last sample.
+        float reach = fx.shading.z;
+        int steps = 5;
+        float pixels = 0;
+        float endZ = eye.z;
+        if (reach > 0)
+        {
+            if (sun.z > 0) reach = min(reach,-.95*eye.z/sun.z);
+            vec3 endPoint = eye+sun*reach;
+            endZ = endPoint.z;
+            vec2 span = projectEye(endPoint)-center;
+            pixels = max(abs(span.x)*size.x,abs(span.y)*size.y);
+            steps = int(min(32,floor(pixels+.5)));
+        }
         for (int i=1; i<=steps; ++i)
         {
-            float t = float(i*i)*(fx.shading.z > 0 ? fx.shading.z/64 : .48);
+            // Preserve the original five samples for profiles without a contact reach.
+            float t = float(i*i)*.48;
+            if (reach > 0)
+            {
+                // Perspective-correct distance at the next pixel along the ray.
+                float f = min(1,float(i)/pixels);
+                t = reach*f*eye.z/mix(endZ,eye.z,f);
+            }
             vec3 point = eye+sun*t;
             if (point.z >= 0) break;
             vec2 coord = .5*(point.xy*fx.projection.xy/-point.z-fx.offset.xy+1);
@@ -484,9 +504,10 @@ float nearbyShading(float depth)
                 float bias = clamp(-point.z/(size.y*abs(fx.projection.y)),.12,.9);
                 hit = smoothstep(bias,2*bias,gap)*(1-smoothstep(2+.12*t,5+.2*t,gap));
                 hit *= smoothstep(.08,.32,dot(normal,sampleEye-eye));
-                falloff = 1-smoothstep(.45,1,t/fx.shading.z);
+                falloff = (1-smoothstep(.45,1,t/fx.shading.z))*(1-smoothstep(20,32,float(i)));
             }
             contact = max(contact,hit*falloff*smoothstep(0,.02,edge));
+            if (contact >= 1) break;
         }
     }
     return 1-fade*min(.6,ao*(strength.x/8)+contact*direct);
@@ -525,7 +546,8 @@ void main()
         else if (stage == 9) outColor = integrateVolume();
         else if (stage == 10) outColor = measureLight();
         else if (stage == 11) outColor = updateProbe();
-        else outColor = traceLighting();
+        else if (stage == 12) outColor = traceLighting();
+        else outColor = areaEmitter();
         return;
     }
     if (stage == 7)
