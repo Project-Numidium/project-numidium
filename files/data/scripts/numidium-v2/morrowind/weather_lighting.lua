@@ -46,7 +46,17 @@ local profiles = {
     },
 }
 local indoor = {BounceLight = 1.12, Temperature = 0.04, Exposure = 1.05, Bloom = 0.85}
-local night = {Exposure = 1.08, Temperature = -0.08, SkyLight = 0.86, Bloom = 1.15}
+local night = {Exposure = 0.88, Temperature = -0.06, SkyLight = 0.68, Bloom = 1.38}
+local transmission = {
+    Clear = 1, Cloudy = 0.88, Foggy = 0.38, Overcast = 0.32, Rain = 0.23, Thunderstorm = 0.12,
+    Ashstorm = 0.15, Blight = 0.12, Snow = 0.41, Blizzard = 0.1,
+}
+
+local function Smooth(value)
+    local t = math.clamp(value, 0, 1)
+    return t * t * (3 - 2 * t)
+end
+
 local keys = {'Exposure', 'Saturation', 'Temperature', 'SkyLight', 'SunScattering', 'AerialPerspective', 'HeightFog',
     'WaveStrength', 'Bloom', 'CloudCoverage', 'CloudDensity', 'VolumetricFog', 'SunShafts', 'SunGlare'}
 
@@ -57,10 +67,32 @@ function WeatherLighting.Sample(state, progress, hour, result)
 
     local current = profiles[state.Current.RecordId] or profiles.Clear
     local target = if state.Next then profiles[state.Next.RecordId] or profiles.Clear else current
-    local darkness = math.clamp((math.abs(hour - 12) - 5) / 2.5, 0, 1)
-    darkness = darkness * darkness * (3 - 2 * darkness)
 
-    local dawn = math.clamp(1 - math.abs(hour - 6) / 2, 0, 1)
+    -- Centre the low sun bands on the authored transitions, including cycles
+    -- that cross midnight. Keep a short blue hour beyond the visible disc.
+    local sunrise = state.Current.SunriseHour or 6
+    local sunset = state.Current.SunsetHour or 18
+    local morning = math.max(0.1, state.Current.SunriseDuration or 2)
+    local evening = math.max(0.1, state.Current.SunsetDuration or 2)
+    local dayLength = (sunset + evening - sunrise) % 24
+    local t = (hour - sunrise + 12 - dayLength / 2) % 24 - 12 + dayLength / 2
+    local untilNight = dayLength - t
+    local dawn = Smooth((t + 1.2) / (1.2 + 0.3 * morning)) * Smooth((morning + 1 - t) / (1 + 0.7 * morning))
+    local dusk = Smooth((untilNight + 1) / (1 + 0.45 * evening))
+        * Smooth((evening + 1.55 - untilNight) / (1.55 + 0.55 * evening))
+    local darkness = 1 - Smooth((t + 1) / (1 + 0.65 * morning)) * Smooth((untilNight + 1) / (1 + 0.6 * evening))
+    local clear = transmission[state.Current.RecordId] or 1
+    local nextClear = if state.Next then transmission[state.Next.RecordId] or 1 else clear
+    local sky = clear + (nextClear - clear) * progress
+    local twilight = math.max(dawn, dusk) * sky
+
+    result.Twilight = twilight
+    result.TwilightWarmth = 0.58 + 0.42 * dusk
+    result.NightDarkness = darkness
+    result.Moonlight = darkness * sky
+    result.LocalLightBoost = 0.28 + 0.72 * darkness
+    result.EmissiveBoost = 1 + 0.68 * darkness
+    result.BloomThreshold = 1 - 0.28 * darkness
 
     for _, key in keys do
         local neutral = if key == 'Temperature' then 0 else 1
@@ -73,13 +105,16 @@ function WeatherLighting.Sample(state, progress, hour, result)
             value = if key == 'Temperature' then value + offset else value * (1 + offset)
         end
 
-        if key == 'VolumetricFog' then
-            value *= 1 + 0.45 * dawn
-        end
-
         result[key] = value
     end
 
+    result.VolumetricFog *= 1 + 0.45 * dawn + 0.14 * dusk
+    result.SunShafts *= 1 + 0.94 * twilight
+    result.SunGlare *= 1 + 0.65 * twilight
+    result.SunScattering *= 1 + 0.43 * twilight
+    result.CloudDensity *= 1 + 0.12 * twilight
+    result.SkyLight *= 1 - 0.24 * twilight
+    result.Temperature += 0.09 * twilight
     return result
 end
 

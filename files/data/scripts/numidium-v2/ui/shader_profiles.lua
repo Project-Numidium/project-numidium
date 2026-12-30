@@ -6,13 +6,22 @@ local Profiles = {}
 Profiles.__index = Profiles
 
 local fields = {
+    {Id = 'Twilight', Label = 'Twilight intensity', Section = 'Day & night', Environmental = true},
+    {Id = 'TwilightWarmth', Label = 'Twilight warmth', Section = 'Day & night', Environmental = true},
+    {Id = 'NightDarkness', Label = 'Night darkness', Section = 'Day & night', Environmental = true},
+    {Id = 'Moonlight', Label = 'Moonlight', Section = 'Day & night', Environmental = true},
+    {Id = 'LocalLightBoost', Label = 'Local light boost', Section = 'Day & night', Environmental = true},
+    {Id = 'ShaftContrast', Label = 'Shaft contrast', Section = 'Volumes'},
+    {Id = 'CloudRim', Label = 'Cloud rim light', Section = 'Clouds'},
+    {Id = 'SplitTone', Label = 'Color separation', Section = 'Glow'},
+    {Id = 'AdaptationLimit', Label = 'Adaptation limit', Section = 'Atmosphere', Minimum = 1, Maximum = 1.9, Default = 1.9},
     {Id = 'SunGlare', Label = 'Sun glare', Section = 'Atmosphere'},
     {Id = 'LensFlare', Label = 'Lens flare', Section = 'Atmosphere'},
     {Id = 'EyeAdaptation', Label = 'Eye adaptation', Section = 'Atmosphere'},
     {Id = 'AirScattering', Label = 'Air scattering', Section = 'Atmosphere'},
     {Id = 'VolumetricFog', Label = 'Volumetric fog', Section = 'Volumes'},
     {Id = 'SunShafts', Label = 'Sun shafts', Section = 'Volumes'},
-    {Id = 'CloudShadows', Label = 'Cloud shadows', Section = 'Clouds'},
+    {Id = 'CloudShadows', Label = 'Cloud shadows', Section = 'Volumes'},
     {Id = 'CloudLighting', Label = 'Cloud lighting', Section = 'Clouds'},
     {Id = 'CloudCoverage', Label = 'Cloud coverage', Section = 'Clouds'},
     {Id = 'CloudDensity', Label = 'Cloud density', Section = 'Clouds'},
@@ -60,7 +69,7 @@ local fields = {
     {Id = 'Underwater', Label = 'Underwater haze', Section = 'Water'},
     {Id = 'Penumbra', Label = 'Penumbra', Section = 'Shadows'},
     {Id = 'TemporalAA', Label = 'Temporal AA', Section = 'Detail'},
-    {Id = 'EnvironmentBlend', Label = 'Environment', Section = 'Detail'},
+    {Id = 'EnvironmentBlend', Label = 'Environment', Section = 'Detail', Environmental = true},
     {Id = 'EdgeSmoothing', Label = 'Edge smoothing', Section = 'Detail'},
     {Id = 'Sharpness', Label = 'Sharpness', Section = 'Detail'},
 }
@@ -104,7 +113,7 @@ function Profiles.new(game)
         field.Step = field.Step or 0.01
         field.Integral = field.Step == 1
         field.Default = defaults[field.Id] or field.Default or 0
-        if field.Id ~= 'EnvironmentBlend' or (game.EnhancedLighting and game.EnhancedLighting.EnvironmentBlend) then
+        if not field.Environmental or (game.EnhancedLighting and game.EnhancedLighting.EnvironmentBlend) then
             table.insert(self.Fields, field)
         end
     end

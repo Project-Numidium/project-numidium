@@ -298,7 +298,7 @@ local function CreateWeather(settings, values)
 end
 
 -- Publish immutable metadata separately from the renderer drafts.
-local function WeatherProfiles(drafts)
+local function WeatherProfiles(drafts, settings)
     local byId = {}
     local ordered = {}
 
@@ -306,6 +306,10 @@ local function WeatherProfiles(drafts)
         local rate = draft.transitionDelta
         local profile = table.freeze({
             RecordId = id,
+            SunriseHour = settings.weather_sunrise_time,
+            SunsetHour = settings.weather_sunset_time,
+            SunriseDuration = settings.weather_sunrise_duration,
+            SunsetDuration = settings.weather_sunset_duration,
             ScriptId = draft.scriptId,
             TransitionSeconds = if rate > 0 then 1 / rate else 1 / (if draft.isStorm or id == 'Thunderstorm' then 0.03 else 0.015),
             WindSpeed = draft.windSpeed,
@@ -373,7 +377,7 @@ return function(settings, fallbacks, effectKeys, values)
         gameSettings = defaults,
         magicEffects = CreateEffectNames(merged, effectKeys),
         weathers = weathers,
-        WeatherProfiles = WeatherProfiles(weathers),
+        WeatherProfiles = WeatherProfiles(weathers, merged),
         WeatherHours = AsNumber(merged.weather_hours_between_weather_changes),
         doors = {
             prisonmarker = { model = 'meshes/marker_prison.nif' },

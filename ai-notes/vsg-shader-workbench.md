@@ -133,7 +133,7 @@ In shaders-_x0d5rqm the same Autosave ran four five-second blocks without screen
 15. **Sunlight and exposure.** A one-pixel GPU pass measures log luminance at 96 positions and visibility at 24 points across the projected solar disc, using reversed depth and HDR brightness. Separate response times control light and dark adaptation. The meter samples the resolved world before NFX and bloom. Lens effects and exposure apply just before tone mapping, leaving overlays unchanged.
 16. **Air scattering.** Sky and distant surfaces use a common wavelength-dependent extinction approximation and directional scattering. Existing game fog still controls the visibility limit. The original colour path remains available with all new fields zero.
 17. **Cloud light and shadows.** The sky, reflection camera and directional lighting share an angular map of premultiplied cloud radiance and opacity. Receivers project along the sun direction to an approximate middle height in the cloud layer. This is a soft shadow approximation. With 3D clouds off and shadows enabled, a 192-pixel procedural map supplies broad shadows independently of the authored textures.
-18. **Volumetric fog and shafts.** A tiled view-space grid stores height-dependent density and sunlight through directional shadow cascades and cloud cover. The integration stops at scene depth or the water plane. Depth-weighted reconstruction runs before temporal AA. Low, Medium and High use 12, 20 and 28 quadratic depth slices with quarter, quarter and half linear integration resolution respectively. Geometry shafts depend on the enabled shadow maps and their range. Indoor point-light volumes belong to phase 25.
+18. **Volumetric fog and shafts.** A tiled view-space grid stores height-dependent density and sunlight through directional shadow cascades and cloud cover. The integration stops at scene depth or the water plane. Depth-weighted reconstruction runs before temporal AA. Low, Medium and High use 12, 20 and 28 quadratic depth slices with quarter, quarter and half linear integration resolution respectively. Geometry shafts depend on the enabled shadow maps and their range. Indoor point-light volumes remain future work.
 19. **Volumetric clouds.** A repeating 3D lattice drives a world-space cloud bank with self-shadowing, wind, erosion and temporal filtering. Low, Medium and High render the hemisphere at 416, 640 and 864 pixels per side using 12, 18 and 24 steps. Medium and High also have a thinner high-altitude layer. The system assumes a camera below the cloud bank. Morrowind Luau supplies weather transitions, dawn mist and storm tuning. Oblivion has an independent EnhancedLighting profile. Interiors skip the exterior passes.
 
 ### Verification
@@ -161,7 +161,7 @@ F2 exposes Materials, Foliage and Indirect. Each game supplies its Enhanced sett
 
 23. **Reflections.** The opaque HDR pass supplies a reflectivity mask in alpha. A reduced-resolution ray march refines depth crossings and fades incomplete hits to a camera-local 64×64 octahedral probe. The probe accumulates visible radiance in world directions and fades unseen regions toward authored ambient with travel and time. A graph rebuild, water transition or large relocation invalidates history. It cannot see geometry that has never been on screen. Water retains its separate planar path.
 
-24. **Indirect lighting.** Nearby depth and HDR colour supply one diffuse bounce. Hemisphere samples of the same probe supply broader irradiance. Four depth-weighted taps reconstruct the result before temporal filtering and tone mapping. TraceQuality 0 removes the probe and trace passes. Low, Medium and High use one quarter, one third and one half of the world buffer dimensions on each axis, with 12, 18 and 24 reflection steps and 6, 10 and 14 diffuse samples. Both games start Enhanced at Low. Reflections and bounce estimates depend on visible depth, so thin surfaces, disocclusions and screen edges can still lose detail.
+24. **Indirect lighting.** Nearby depth and HDR colour supply one diffuse bounce. Hemisphere samples of the same probe supply broader irradiance. Four depth-weighted taps reconstruct the result before temporal filtering and tone mapping. TraceQuality 0 removes the probe and trace passes. Low, Medium and High use one quarter, one third and one half of the world buffer dimensions on each axis, with 12, 18 and 24 reflection steps. The diffuse pass now prefilters radiance into 20, 26 or 32 rows of area emitters and gathers within a radius of 2, 3 or 4 cells. Both games start Enhanced at Low. Reflections and bounce estimates depend on visible depth, so thin surfaces, disocclusions and screen edges can still lose detail.
 
 ### Materials verification
 
@@ -186,10 +186,44 @@ A graphics graph rebuild could omit idle minimap views from VSG compile-context 
 
 Use `scripts/test_vsg_streaming.py --check-map-recompile` with a Balmora exterior snapshot. The test waits to move until the graph has been rebuilt, then requests adjacent map tiles while streaming. The pre-fix client crashed with 0xc0000005 at the first tile after incremental scenery compilation (streaming-n_b6ar6k). The fixed client completed 21 subsequent requests in streaming-boqs08oc.
 
-### Remaining proposed phases
+## Outdoor lighting in Enhanced, phases 25–32
 
-25. Dynamic local shadows and volumetric local lighting
-26. Advanced weather, ashstorms, lightning and precipitation
-27. Terrain detail and environmental material blending
-28. Upscaling, adaptive quality and GPU optimization
-29. Morrowind and Oblivion artistic tuning and verification
+F2 retains Default, Enhanced and the three user slots. Select Enhanced and Apply to use the new outdoor lighting. An existing custom slot retains its stored values. For a new variation, select Enhanced and edit a setting to start a copy. Compare previews Default.
+
+25. Morrowind's Luau weather controller uses the replicated clock and weather transition. The sunrise and sunset windows come from the prepared weather record. Smooth overlapping ramps extend past the visible disc, with weaker coloration in storms. A client entering an interior replaces the outdoor weights. The server clock and weather policy are unchanged.
+26. Low sunlight warms the direct light. The sky, distant haze and clouds share a linear-light gradient. The angular response concentrates warm color near the horizon toward the disc while retaining a cooler upper sky.
+27. Night darkness primarily reduces ambient and directional lighting. Adaptation limit caps the meter before temporal smoothing. The renderer combines visible moon directions with their phase, elevation and fade to produce diffuse fill. Moonlight has no dedicated shadow maps.
+28. Outdoor local lights retain their authored radii. A bounded central contribution strengthens the light on nearby surfaces, including wet terrain and water highlights. Emissive gain increases and bloom threshold falls at night. These controls do not spawn new light sources.
+29. The existing shadow and cloud volume resolves distant silhouettes toward the projected sun in the reduced-resolution pass. Integration uses 11, 17 or 23 depth gathers per eligible ray on Low, Medium or High. The same depth-aware upsampling carries the result. Offscreen blockers beyond the shadow maps cannot contribute to this screen-space estimate.
+30. Low sunlight illuminates thin cloud edges, darkens dense banks and extends clouds toward the horizon. High cloud quality adds a longer shadow sample through adjacent cloud banks.
+31. The filmic path separates warm highlights from cool shadows and restores hue through the highlight shoulder around twilight. The UI is drawn after grading.
+32. Enhanced keeps medium volume and low cloud quality for play. For photos, raise Fog quality under Volumes and 3D cloud quality under Clouds to High. The Day & night tab controls twilight strength, warmth, darkness, moonlight and local lights. Shaft contrast is under Volumes, cloud rim light under Clouds, adaptation limit under Atmosphere and color separation under Glow. Morrowind supplies the clock-driven environment. Oblivion retains independent interior defaults.
+
+### Verification of phases 25–32
+
+Use isolated Morrowind worlds with the shader test script. The standard run exercises environment weights, alternate sunrise times, weather blending, indoor reset, slider bounds, F2 layout and profile round trips. The same test can run with an Oblivion Data directory. The two games independently saved Enhanced and restored Default in shaders-ytqd90ni. The generated Luau declarations passed the usage check and 13 export tests. All 31 CTest cases passed.
+
+The paused ten-frame stability check in shaders-5opwy_yx measured a 99th percentile channel range of 4 in both Morrowind Autosave and the Oblivion prison. The check fails above 8. An isolated clear-sky sweep facing west in FPSTest (shaders-idd13709) tracked the disc past the ridge. The additional silhouette effect uses visible depth, so thin foreground branches can also cast rays.
+
+The Balmora FPSTest time sweep used Travel in a disposable world with the original view. These are sampled display luma values on a 0–255 scale, not physical luminance. The old run captured its frames before a test script timeout. The corrected harness completed the new run. Weather, animation and NPCs can vary slightly.
+
+| Hour | Previous Enhanced | Updated Enhanced |
+| --- | ---: | ---: |
+| 06:42 | 91.3 | 71.6 |
+| 12:00 | 124.7 | 124.8 |
+| 18:54 | 92.0 | 69.4 |
+| Midnight | 30.5 | 10.2 |
+| Midnight lantern region | 129.9 | 128.9 |
+
+The FPSTest RTX 3080 run used 1920×1009 and the same four five-second Default / Enhanced / Enhanced / Default blocks before and after the update. The first two seconds of each block were excluded. No screenshot capture or custom NFX was active during the benchmark.
+
+| Build | Default GPU median | Enhanced GPU median | Enhanced GPU p95 |
+| --- | ---: | ---: | ---: |
+| Before, shaders-w78rb2pn | 2.047 ms | 2.651 ms | 3.192 ms |
+| After, shaders-7n5sciv4 | 1.933 ms | 2.746 ms | 3.158 ms |
+
+Treat the 0.095 ms median difference as a single comparison. Default also shifted by 0.114 ms. CPU frame times varied between runs. These numbers describe the saved view, not a GPU cost guarantee for arbitrary weather or high quality.
+
+### Unscheduled ideas
+
+Dynamic local shadows and volumetric local lights, storms and precipitation, terrain material blending and adaptive quality remain separate proposals.

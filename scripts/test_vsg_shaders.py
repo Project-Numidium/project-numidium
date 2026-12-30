@@ -67,6 +67,8 @@ Services.RunService.PreRender:Connect(function(dt)
             assert(p.Edit.Lighting.ReflectionDetail == 2 and p.Edit.Lighting.TemporalAA > 0)
             assert(p.Edit.Lighting.TraceQuality == 3 and p.Edit.Lighting.Parallax == 0.75)
             assert(p.Edit.Lighting.CloudQuality == 3 and p.Edit.Lighting.VolumeQuality == 1)
+            assert(math.abs(p.Edit.Lighting.AdaptationLimit - 1.22) < 0.001)
+            assert(p.Edit.Lighting.ShaftContrast == 0.5)
             assert(p.Edit.Lighting.CloudAltitude == 18500 and p.Edit.Lighting.SunShafts == 0.75)
             assert(math.abs(p.Edit.Lighting.Bloom - Game.EnhancedLighting.Bloom) < 0.001)
             panel.Slots[5]:FireActivated()
@@ -84,6 +86,8 @@ Services.RunService.PreRender:Connect(function(dt)
             CloudQuality = 1.5, VolumeQuality = 4, CloudAltitude = 0, SunGlare = -1, EyeAdaptation = 1.5,
             CloudCoverage = 1.1, SunShafts = 2, VolumetricFog = 0/0, LensFlare = -1,
             TraceQuality = 2.5, Reflections = -1, IndirectLight = 2, Irradiance = 0/0, ReflectionProbe = 2,
+            Twilight = -1, TwilightWarmth = 1.2, NightDarkness = 0/0, Moonlight = 2, LocalLightBoost = -1,
+            ShaftContrast = 1.1, CloudRim = -1, SplitTone = 2, AdaptationLimit = 0.8,
             Wetness = -1, Puddles = 2, MaterialResponse = 2, Parallax = -1,
             FoliageLight = -1, WindResponse = 2, LeafTransmission = -1} do
             local invalid = table.clone(Game.EnhancedLighting)
@@ -96,6 +100,14 @@ Services.RunService.PreRender:Connect(function(dt)
             assert(math.abs(lighting:GetProfile()[field] - value) < 0.001, field)
         end
         local base = lighting:GetProfile()
+        local rows = {}
+        for _, field in p.Fields do
+            local section = field.Section or 'Lighting'
+            rows[section] = (rows[section] or 0) + 1
+            assert(rows[section] <= 6 and panel.Tabs[section], section)
+        end
+        assert(not pcall(function() lighting:SetEnvironment({Twilight = 2}) end))
+        assert(not pcall(function() lighting:SetEnvironment({Moonlight = -1}) end))
         assert(not pcall(function() lighting:SetEnvironment({Exposure = -1}) end))
         assert(not pcall(function() lighting:SetFoliagePatterns({''}) end))
         assert(not pcall(function() lighting:SetEnvironment({SurfaceMoisture = 1.1}) end))
@@ -115,6 +127,23 @@ Services.RunService.PreRender:Connect(function(dt)
             assert(weather.Moisture(state, 1, wet, -1) == 0)
             assert(weather.Moisture(state, 1, wet, 8) > 0.55)
             assert(weather.Moisture(state, 1, wet, 72) < 0.24)
+            local day = weather.Sample(state, 0, 12, {})
+            local midnight = weather.Sample(state, 0, 0, {})
+            local dawn = weather.Sample(state, 0, 6.6, {})
+            local dusk = weather.Sample(state, 0, 19.1, {})
+            assert(day.Twilight == 0 and day.NightDarkness == 0)
+            assert(midnight.NightDarkness == 1 and midnight.Exposure < day.Exposure)
+            assert(midnight.Moonlight > 0 and midnight.LocalLightBoost > day.LocalLightBoost)
+            assert(dawn.Twilight > 0.95 and dusk.Twilight > 0.95 and dawn.TwilightWarmth < dusk.TwilightWarmth)
+            assert(weather.Sample(state, 1, 19.1, {}).Twilight < dusk.Twilight)
+            local shifted = {Current = {RecordId = 'Clear', SunriseHour = 9, SunsetHour = 21}}
+            assert(weather.Sample(shifted, 0, 9.6, {}).Twilight > 0.95)
+            lighting:SetEnvironment(midnight)
+            assert(lighting:GetResolvedProfile().NightDarkness == base.NightDarkness)
+            assert(lighting:GetResolvedProfile().EmissiveBoost > base.EmissiveBoost)
+            lighting:SetEnvironment(weather.Sample(nil, 0, 0, {}))
+            assert(lighting:GetResolvedProfile().NightDarkness == 0)
+            assert(lighting:GetResolvedProfile().LocalLightBoost == 0)
             local fog = weather.Sample(state, 0.5, 12, {})
             assert(math.abs(fog.HeightFog - 1.375) < 0.001)
             assert(math.abs(fog.CloudCoverage - 1.175) < 0.001)
@@ -139,6 +168,8 @@ Services.RunService.PreRender:Connect(function(dt)
             assert(lighting:GetResolvedProfile().EnvironmentBlend == 0)
         end
         panel.Tabs.Color:FireActivated()
+    elseif frame == 42 and panel.Tabs['Day & night'] then
+        panel.Tabs['Day & night']:FireActivated()
     elseif frame == 44 then
         panel.Tabs.Atmosphere:FireActivated()
     elseif frame == 47 then
@@ -177,6 +208,8 @@ Services.RunService.PreRender:Connect(function(dt)
         p.Edit.Lighting.CloudQuality = 3
         p.Edit.Lighting.CloudAltitude = 18500
         p.Edit.Lighting.SunShafts = 0.75
+        p.Edit.Lighting.ShaftContrast = 0.5
+        p.Edit.Lighting.AdaptationLimit = 1.22
         p:Change()
         assert(p:Apply())
         panel.Tabs.Effects:FireActivated()

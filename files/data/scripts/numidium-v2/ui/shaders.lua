@@ -341,12 +341,19 @@ function Shaders:Mount()
     self.Tabs = {}
     local x = 18
 
+    local cycle = self.Game.EnhancedLighting and self.Game.EnhancedLighting.EnvironmentBlend
     local tabs = {
         {'Lighting', 72}, {'Shadows', 74}, {'Color', 50}, {'Glow', 48},
         {'Water', 55}, {'Detail', 58}, {'Effects', 67},
         {'Atmosphere', 155}, {'Clouds', 139}, {'Volumes', 146},
-        {'Materials', 155}, {'Foliage', 139}, {'Indirect', 146},
+        {'Materials', if cycle then 107 else 155},
+        {'Foliage', if cycle then 95 else 139},
+        {'Indirect', if cycle then 95 else 146},
     }
+
+    if cycle then
+        table.insert(tabs, {'Day & night', 139})
+    end
 
     local y = 108
 

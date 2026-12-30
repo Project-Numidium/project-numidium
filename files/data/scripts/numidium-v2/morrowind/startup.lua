@@ -77,6 +77,15 @@ Startup.LightingProfile = table.freeze({
 local enhanced = table.clone(Startup.LightingProfile)
 
 for key, value in {
+    Twilight = 0.94,
+    TwilightWarmth = 0.91,
+    NightDarkness = 0.68,
+    Moonlight = 0.68,
+    LocalLightBoost = 0.72,
+    ShaftContrast = 0.82,
+    CloudRim = 0.86,
+    SplitTone = 0.64,
+    AdaptationLimit = 1.36,
     SunGlare = 0.48,
     LensFlare = 0.12,
     EyeAdaptation = 0.32,
