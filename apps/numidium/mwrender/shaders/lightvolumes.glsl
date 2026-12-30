@@ -142,6 +142,21 @@ vec3 scatteredLights(vec3 point, vec3 ray, float segment)
         float core = .0049+dot(perpendicular,perpendicular)/(light.w*light.w);
         vec2 bounds = (vec2(-.5,.5)*segment-center)/light.w;
         vec2 integral = bounds*inversesqrt(core+bounds*bounds);
+        if (scene.lights[2*i+1].w > 0)
+        {
+            // Sample at equal fractions of the integrated energy. Even a long
+            // depth slice then resolves the cone close to a small emitter.
+            float cone = 0;
+            for (int j=0; j<4; ++j)
+            {
+                float u = mix(integral.x,integral.y,(j+.5)*.25);
+                float t = center + light.w*u*sqrt(core/max(1e-6,1.-u*u));
+                vec3 toLight = delta-ray*t;
+                cone += spotFactor(i,point+ray*t,toLight/max(.0001,length(toLight)));
+            }
+            if (cone <= 0) continue;
+            power *= .25*cone;
+        }
         float falloff = (integral.y-integral.x)*(1-d2)*(1-d2)/(core*max(segment,.001));
         float shadow = volumeVisibility(point+ray*along,offset,fx.scatter.w > 0 && center > 0);
         result += power*(phase*shadow*falloff);

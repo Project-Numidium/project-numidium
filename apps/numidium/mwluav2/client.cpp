@@ -271,7 +271,13 @@ namespace LuaV2
         const bool entered = mUi.mWorldScope != nullptr;
         mUi.endWorld();
         if (mLightingProfile)
-            *mLightingProfile = {};
+        {
+            // Application scripts register fixture rules at EngineReady, once per client.
+            // Reset the world environment and volumes without dropping those rules on reload.
+            Render::LightingProfile next;
+            next.mLightOverrides = std::move(mLightingProfile->mLightOverrides);
+            *mLightingProfile = std::move(next);
+        }
         if (mShaders)
             mShaders->clear();
         if (entered)

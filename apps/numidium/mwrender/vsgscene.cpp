@@ -12,6 +12,7 @@
 #include <components/esmloader/staticinterior.hpp>
 #include <components/luav2/bundle.hpp>
 #include <components/luav2/runtime.hpp>
+#include <components/misc/convert.hpp>
 #include <components/misc/pathhelpers.hpp>
 #include <components/misc/strings/algorithm.hpp>
 #include <components/physics/worldqueries.hpp>
@@ -164,11 +165,16 @@ namespace MWRender
         struct PlacedLight
         {
             Render::LightAnimation mAnimation;
+            glm::dquat mRotation;
+            const Render::LightOverride* mSpot = nullptr;
             bool mEnabled = true;
         };
         std::unordered_map<std::uint32_t, size_t> mLightIndices;
         std::vector<PlacedLight> mPlacedLights;
         Render::VisibleLights mVisibleLights;
+        std::shared_ptr<const Render::LightOverrides> mOverrides;
+        bool mSpotShadows = false;
+        std::span<const Render::ViewLight> mSelectedLights;
         bool mReportedClusters = false;
         double mSimulationTime = 0.;
         vsg::ref_ptr<vsg::MatrixTransform> mSkyTransform;
@@ -232,12 +238,15 @@ namespace MWRender
             std::erase_if(mRoom.mLights,
                 [](const auto& source) { return source.mLight.mOffDefault || source.mLight.mRadius <= 0; });
             mLightIndices.clear();
+            mOverrides.reset();
+            mSpotShadows = false;
             mPlacedLights.clear();
             mPlacedLights.reserve(mRoom.mLights.size());
             for (const auto& source : mRoom.mLights)
             {
                 mLightIndices.emplace(source.mId, mPlacedLights.size());
-                mPlacedLights.push_back({ Render::LightAnimation(source.mLight, source.mId) });
+                mPlacedLights.push_back({ Render::LightAnimation(source.mLight, source.mId),
+                    Misc::Convert::placementRotation(source.mPosition.rot) });
             }
         }
 
@@ -277,8 +286,34 @@ namespace MWRender
                 updateLights();
         }
 
-        vsg::dvec3 updateLights()
+        // Resolve game-authored rules once per room or replacement. Holding the
+        // immutable table keeps the cached entries valid until the next refresh.
+        void resolveLights(std::shared_ptr<const Render::LightOverrides> rules)
         {
+            mOverrides = std::move(rules);
+            mSpotShadows = false;
+            unsigned matches = 0;
+            for (size_t i = 0; i < mRoom.mLights.size(); ++i)
+            {
+                const auto& source = mRoom.mLights[i];
+                const auto* rule = mOverrides && !source.mLight.mNegative
+                    ? mOverrides->find(source.mModel, source.mRecordId)
+                    : nullptr;
+                mPlacedLights[i].mSpot = rule && rule->spot() ? rule : nullptr;
+                if (mPlacedLights[i].mSpot)
+                {
+                    ++matches;
+                    mSpotShadows |= rule->mCastShadows;
+                }
+            }
+            Log(Debug::Verbose) << "VSG spotlight fixtures: " << matches;
+        }
+
+        vsg::dvec3 updateLights(const Render::LightingProfile* profile = nullptr)
+        {
+            const float strength = profile ? profile->mSpotlights : 0.f;
+            if (strength > 0 && mOverrides != profile->mLightOverrides)
+                resolveLights(profile->mLightOverrides);
             const auto matrix = mLook->transform();
             const double a = vsg::radians(mRoom.mAzimuth), e = vsg::radians(mRoom.mElevation);
             const vsg::dvec3 sun(std::sin(a) * std::cos(e), std::cos(a) * std::cos(e), std::sin(e));
@@ -291,9 +326,10 @@ namespace MWRender
                 = !clustered && settings.mClassicFalloff ? 1.f : settings.mLightRadiusMultiplier.get();
             mVisibleLights.begin({ multiplier, settings.mMaximumLightDistance, settings.mLightFadeStart },
                 projection[0][0], projection[1][1], projection[2][0], projection[2][1], mProjection->farDistance);
-            const auto submit = [&](const vsg::dvec3& position, float radius, const vsg::vec4& power) {
+            const auto submit = [&](const vsg::dvec3& position, float radius, const vsg::vec4& power,
+                                    const Render::LightOverride* spot = nullptr, glm::vec3 axis = {}) {
                 const auto eye = matrix * vsg::dvec4(position, 1.);
-                mVisibleLights.add({ eye.x, eye.y, eye.z }, radius, { power.r, power.g, power.b });
+                mVisibleLights.add({ eye.x, eye.y, eye.z }, radius, { power.r, power.g, power.b }, spot, axis);
             };
             for (size_t i = 0; i < mRoom.mLights.size(); ++i)
             {
@@ -304,7 +340,18 @@ namespace MWRender
                 const auto& pos = source.mPosition.pos;
                 const auto& light = source.mLight;
                 const float intensity = state.mAnimation.sample(mSimulationTime) * (light.mNegative ? -1.f : 1.f);
-                submit({ pos[0], pos[1], pos[2] }, std::max(16.f, light.mRadius), color(light.mColor) * intensity);
+                vsg::dvec3 origin(pos[0], pos[1], pos[2]);
+                const auto* spot = strength > 0 ? state.mSpot : nullptr;
+                glm::vec3 axis{};
+                if (spot)
+                {
+                    const auto offset = state.mRotation * glm::dvec3(spot->mOffset) * double(source.mScale * strength);
+                    origin += vsg::dvec3(offset.x, offset.y, offset.z);
+                    const auto direction = state.mRotation * glm::dvec3(spot->mDirection);
+                    const auto eye = matrix * vsg::dvec4(direction.x, direction.y, direction.z, 0.);
+                    axis = glm::vec3(eye.x, eye.y, eye.z);
+                }
+                submit(origin, std::max(16.f, light.mRadius), color(light.mColor) * intensity, spot, axis);
             }
             for (const auto& [pos, power] : mEffectLights)
                 submit(pos.xyz, static_cast<float>(pos.w), power);
@@ -314,6 +361,7 @@ namespace MWRender
             using Grid = Render::LightGrid;
             const auto budget = clustered ? Grid::capacity : settings.mMaxLights.get();
             const auto lights = mVisibleLights.select(Grid::capacity, budget);
+            mSelectedLights = lights;
             data[1].w = static_cast<float>(budget);
             data[2].w = static_cast<float>(lights.size());
             size_t offset = 5;
@@ -322,7 +370,7 @@ namespace MWRender
                 const auto& p = light.mPosition;
                 const auto& c = light.mColor;
                 data[offset++] = vsg::vec4(p.x, p.y, p.z, light.mRadius);
-                data[offset++] = vsg::vec4(c.r, c.g, c.b, 1.f);
+                data[offset++] = vsg::vec4(c.r, c.g, c.b, light.mSpot ? 1.f : 0.f);
             }
             data[lightGridOffset] = vsg::vec4{};
             if (clustered && !lights.empty())
@@ -395,7 +443,11 @@ namespace MWRender
         mImpl->mModels->update(id, enabled, pose, scale);
         if (const auto it = mImpl->mLightIndices.find(id); it != mImpl->mLightIndices.end())
         {
-            mImpl->mPlacedLights[it->second].mEnabled = enabled;
+            auto& state = mImpl->mPlacedLights[it->second];
+            state.mEnabled = enabled;
+            const auto& q = pose.mRotation;
+            state.mRotation = glm::dquat(q[3], q[0], q[1], q[2]);
+            mImpl->mRoom.mLights[it->second].mScale = scale;
             auto& p = mImpl->mRoom.mLights[it->second].mPosition.pos;
             p[0] = pose.mPosition.mX;
             p[1] = pose.mPosition.mY;
@@ -559,11 +611,11 @@ namespace MWRender
             = impl.mExterior && impl.mExterior->hasTerrain() ? lighting.mWindResponse : 0.f;
         // Preserve the world direction. Round-tripping the float view-space light through
         // the camera would invalidate stationary shadows on small camera rotations.
-        const auto sun = impl.updateLights();
+        const auto sun = impl.updateLights(&lighting);
         if (impl.mExterior)
             impl.mExterior->setLighting(lighting);
         const bool changed = impl.mEffects.prepare(extent, *impl.mCamera, sun, impl.mExterior.get(), lighting,
-            impl.mActors != nullptr, effects, time, impl.mProjection->mJitter);
+            impl.mActors != nullptr, effects, time, impl.mProjection->mJitter, impl.mSelectedLights, impl.mSpotShadows);
         auto auxiliary = impl.mEffects.auxiliary();
         auxiliary.mMap = drawMap;
         auxiliary.mStats = stats;

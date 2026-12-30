@@ -51,7 +51,8 @@ namespace EsmLoader
                 light.mData.mRadius = static_cast<int>(std::get<double>(fields.at("Radius")));
                 light.mData.mColor = static_cast<std::uint32_t>(std::get<double>(fields.at("Color")));
                 light.mData.mFlags = static_cast<int>(std::get<double>(fields.at("Flags")));
-                result.mLighting.mLights.push_back({ id.toUint32(), ref.mPos, SceneUtil::LightCommon(light) });
+                result.mLighting.mLights.push_back({ id.toUint32(), ref.mPos, SceneUtil::LightCommon(light),
+                    base->mModel, ref.mRefID.serializeText(), ref.mScale });
             }
             if (!base->mModel.empty() && base->mType != &NPC && base->mType != &Creature)
                 result.mModels.push_back({ id.toUint32(), VFS::Path::Normalized(base->mModel), ref.mPos, ref.mScale });

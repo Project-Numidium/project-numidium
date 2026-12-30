@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <optional>
 #include <set>
 #include <utility>
@@ -101,9 +102,13 @@ namespace MWRender
         };
 
         // Keep the view block in lockstep with environment.glsl.
+        constexpr unsigned coneOffset = 23 + 4 * maxCascades;
+        constexpr unsigned viewVectors = coneOffset + 2 * Render::LightGrid::capacity;
+        static_assert(viewVectors * sizeof(vsg::vec4) <= 16384);
+
         vsg::ref_ptr<vsg::vec4Array> viewData()
         {
-            auto data = vsg::vec4Array::create(23u + 4u * maxCascades, vsg::vec4{});
+            auto data = vsg::vec4Array::create(viewVectors, vsg::vec4{});
             (*data)[0].w = -1;
             for (unsigned i = 0; i < 4; ++i)
                 (*data)[4 + i][i] = 1;
@@ -525,8 +530,8 @@ namespace MWRender
 
         // Retain the full attachment and its texel grid. Resize only the
         // rendering region. Compilation and resource visitors always see the
-        // complete view, even when the player is looking away from the water.
-        struct MirrorPass final : vsg::Inherit<vsg::Group, MirrorPass>
+        // complete view, even when the player is looking away from the source.
+        struct RegionPass final : vsg::Inherit<vsg::Group, RegionPass>
         {
             vsg::ref_ptr<vsg::ViewportState> mRegion;
             mutable bool mNeedsClear = false;
@@ -534,7 +539,7 @@ namespace MWRender
             void traverse(vsg::RecordTraversal& visitor) const override
             {
                 // A first clear establishes the sampled image layout even when
-                // the first frame contains no visible water.
+                // the first frame has an empty region.
                 if (std::exchange(mNeedsClear, false) || mRegion->scissors.front().extent.width)
                     vsg::Group::traverse(visitor);
             }
@@ -714,9 +719,74 @@ namespace MWRender
         return litView(scene, viewData());
     }
 
+    void VsgEffects::prepareSpotlights(
+        std::span<const Render::ViewLight> lights, float strength, const vsg::dmat4& inverse)
+    {
+        if (strength <= 0)
+            return;
+        auto& view = *mViewData;
+        for (size_t i = 0; i < lights.size(); ++i)
+        {
+            const auto& light = lights[i];
+            const auto* rule = light.mSpot;
+            if (!rule)
+                continue;
+            const auto& axis = light.mDirection;
+            const float base = 1.f - strength;
+            const float power = rule->mIntensity * strength;
+            view[coneOffset + 2 * i] = vsg::vec4(axis.x, axis.y, axis.z, rule->mOuterCos);
+            view[coneOffset + 2 * i + 1] = vsg::vec4(rule->mInnerCos, base + power * rule->mSpill, base + power, 0);
+        }
+        // Prefer the nearest eligible lights. A zero layer token leaves the
+        // cone intact when the shadow budget is exhausted.
+        for (unsigned slot = 0; slot < mConfig.mSpotShadows; ++slot)
+        {
+            size_t best = lights.size();
+            float distance = std::numeric_limits<float>::max();
+            for (size_t i = 0; i < lights.size(); ++i)
+            {
+                const auto& light = lights[i];
+                if (!light.mSpot || !light.mSpot->mCastShadows || view[coneOffset + 2 * i + 1].w != 0)
+                    continue;
+                const float d = glm::dot(light.mPosition, light.mPosition);
+                if (d < distance)
+                {
+                    distance = d;
+                    best = i;
+                }
+            }
+            auto& spot = *mSpotCameras[slot];
+            const bool active = best != lights.size();
+            spot.viewportState->scissors.front().extent.width = active ? mConfig.mShadow : 0;
+            if (!active)
+                continue;
+            const auto& light = lights[best];
+            const auto& p = light.mPosition;
+            const auto& axis = light.mDirection;
+            auto& pose = static_cast<vsg::LookAt&>(*spot.viewMatrix);
+            pose.eye = (inverse * vsg::dvec4(p.x, p.y, p.z, 1.)).xyz;
+            const vsg::dvec3 forward = (inverse * vsg::dvec4(axis.x, axis.y, axis.z, 0.)).xyz;
+            pose.center = pose.eye + forward;
+            pose.up = std::abs(forward.z) > .96 ? vsg::dvec3(0, 1, 0) : vsg::dvec3(0, 0, 1);
+            // Skip the emitter housing around the source.
+            const double radius = light.mRadius;
+            const auto lens = vsg::perspective(
+                2. * std::acos(double(light.mSpot->mOuterCos)), 1., std::min(24., radius * .12), radius);
+            static_cast<Projection&>(*spot.projectionMatrix).mMatrix = lens;
+            const auto clip = lens * pose.transform();
+            const unsigned layer = mConfig.mCascades + unsigned(mConfig.mRain) + slot;
+            mAuxiliary.mCascades[layer] = vsg::mat4(clip);
+            const auto eyeClip = clip * inverse;
+            for (unsigned i = 0; i < 4; ++i)
+                view[8 + 4 * layer + i] = vsg::vec4(eyeClip[i]);
+            view[coneOffset + 2 * best + 1].w = float(layer + 1);
+        }
+    }
+
     bool VsgEffects::prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::dvec3& lightDirection,
         const VsgExterior* exterior, const Render::LightingProfile& profile, bool separateDepth,
-        const EffectChain& effects, double time, const vsg::dvec3& jitter)
+        const EffectChain& effects, double time, const vsg::dvec3& jitter, std::span<const Render::ViewLight> lights,
+        bool shadowSpots)
     {
         Configuration config;
         // Keep world depth in the scene target. The window depth attachment is
@@ -792,6 +862,16 @@ namespace MWRender
                 config.mShadow = 768;
             config.mCascades = std::min<unsigned>(config.mCascades, maxCascades - 1);
         }
+        // Reserve spare layers only. Camera visibility changes must never resize
+        // the array, invalidate the directional cache or evict a rain map.
+        if (shadowSpots && profile.mSpotlights > 0 && shadows.mEnableShadows
+            && (outside || shadows.mEnableIndoorShadows) && shadows.mObjectShadows)
+        {
+            config.mSpotShadows
+                = std::min<unsigned>(profile.mSpotShadowCount, maxCascades - config.mCascades - unsigned(config.mRain));
+            if (config.mSpotShadows && !config.mShadow)
+                config.mShadow = 768;
+        }
         config.mMeter = config.mHdr
             && (profile.mEyeAdaptation > 0 || (outdoors && (profile.mSunGlare > 0 || profile.mLensFlare > 0)));
         // Keep the graph stable while weather, moon visibility and water crossings change.
@@ -824,11 +904,14 @@ namespace MWRender
         {
             mReflection = config.mReflection ? secondary(config.mReflectionExtent) : nullptr;
             // Bound additional D32 memory to 64 MiB, including all layers.
-            const bool cache = config.mShadow && (config.mObjects || config.mTerrain)
+            const bool cache = config.mCascades && (config.mObjects || config.mTerrain)
                 && uint64_t(config.mShadow) * config.mShadow * config.mCascades * 4 <= 64ull * 1024 * 1024
                 && !std::getenv("NUMIDIUM_VSG_UNCACHED_SHADOWS");
             mCache = cache ? std::make_shared<ShadowCache>() : nullptr;
             mRainCamera = config.mRain ? secondary(config.mShadow) : nullptr;
+            mSpotCameras.clear();
+            for (unsigned i = 0; i < config.mSpotShadows; ++i)
+                mSpotCameras.push_back(secondary(config.mShadow));
             mCascades.clear();
             for (unsigned i = 0; i < config.mCascades; ++i)
                 mCascades.push_back(secondary(config.mShadow));
@@ -902,6 +985,7 @@ namespace MWRender
             const auto axis = viewMatrix * vsg::dvec4(vsg::dvec3(moon.xyz), 0.);
             view[lighting + 14] = vsg::vec4(vsg::vec3(axis.xyz), moon.w * profile.mMoonlight);
         }
+        prepareSpotlights(lights, profile.mSpotlights, inverse);
         if (mRainCamera)
         {
             const auto clip = shadowCamera(*mRainCamera, look.eye, { 0., 0., 1. }, 3000., 12000., config.mShadow);
@@ -1165,7 +1249,8 @@ namespace MWRender
         Image mirrorColor = world.mColor;
         if (config.mShadow)
         {
-            shadows = shadowArray(window.getDevice().get(), config.mShadow, config.mCascades + unsigned(config.mRain));
+            shadows = shadowArray(window.getDevice().get(), config.mShadow,
+                config.mCascades + unsigned(config.mRain) + config.mSpotShadows);
             invalidateShadows();
             auto group = vsg::Group::create();
             auto fixed = mCache ? vsg::Group::create() : group;
@@ -1213,6 +1298,34 @@ namespace MWRender
                 view->overridePipelineStates = { blend, coverage, depth };
                 rain.mGraph->addChild(view);
                 graphs.mShadows[config.mCascades % graphs.mShadows.size()]->addChild(rain.mGraph);
+            }
+            for (unsigned i = 0; i < config.mSpotShadows; ++i)
+            {
+                const unsigned layer = config.mCascades + unsigned(config.mRain) + i;
+                auto casters = vsg::Group::create();
+                casters->addChild(group);
+                if (mCache)
+                    casters->addChild(fixed);
+                // Unlike the sun, an indoor emitter is inside the shell.
+                if (!config.mObjects)
+                {
+                    casters->addChild(models);
+                    if (actors)
+                        casters->addChild(actors->objects());
+                }
+                Target target(window, config.mShadow, config.mShadow, format, false, shadows, layer, DepthPass::Clear);
+                auto view = sceneView(mSpotCameras[i], casters, ScenePass::Shadow);
+                view->mask <<= layer;
+                view->overridePipelineStates = { blend, raster, depth };
+                auto region = RegionPass::create();
+                region->mRegion = mSpotCameras[i]->viewportState;
+                region->addChild(view);
+                target.mGraph->addChild(region);
+                auto pass = RegionPass::create();
+                pass->mRegion = region->mRegion;
+                pass->mNeedsClear = true;
+                pass->addChild(target.mGraph);
+                graphs.mShadows[layer % graphs.mShadows.size()]->addChild(pass);
             }
             for (unsigned layer = 0; layer < config.mCascades; ++layer)
             {
@@ -1263,11 +1376,11 @@ namespace MWRender
             auto mirror
                 = sceneView(mReflection, litView(group, mMirrorData, shadows, {}, {}, clouds), ScenePass::Reflection);
             mirror->bins.push_back(makeBlendBin());
-            auto region = MirrorPass::create();
+            auto region = RegionPass::create();
             region->mRegion = mReflection->viewportState;
             region->addChild(mirror);
             reflection.mGraph->addChild(region);
-            auto pass = MirrorPass::create();
+            auto pass = RegionPass::create();
             pass->mRegion = mReflection->viewportState;
             pass->mNeedsClear = true;
             pass->addChild(reflection.mGraph);
@@ -1494,6 +1607,7 @@ namespace MWRender
                             << " scatter=" << config.mScatter << " sunVolume=" << config.mSunVolume
                             << " cloudSize=" << config.mCloudSize << " volumeQuality=" << config.mVolumeQuality
                             << " meter=" << config.mMeter << " traceQuality=" << config.mTraceQuality
-                            << " probe=" << config.mProbe << " rain=" << config.mRain;
+                            << " probe=" << config.mProbe << " rain=" << config.mRain
+                            << " spotShadows=" << config.mSpotShadows;
     }
 }

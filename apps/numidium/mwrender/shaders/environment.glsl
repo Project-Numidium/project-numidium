@@ -23,10 +23,37 @@ layout(set=0,binding=0) uniform ViewEnvironment
     vec4 cycle; // twilight, warmth, darkness, cloud rim
     vec4 response; // local lights, shaft contrast, split tone, adaptation ceiling
     vec4 moon; // eye direction and visible strength
+    vec4 cones[256]; // eye axis / outer cosine, inner cosine / spill / power / shadow layer + 1
 } atmosphere;
 layout(set=0,binding=3) uniform sampler2D cloudSky;
 layout(set=0,binding=1) uniform sampler2DArray shadowDepth;
 layout(set=0,binding=2) uniform sampler2D skyColor;
+
+// The main eye frame is shared by the mirror, water and volume passes.
+// Spill stays omnidirectional. Only the directed light casts a shadow.
+float spotFactor(int i, vec3 point, vec3 toLight)
+{
+    vec4 axis = atmosphere.cones[2*i];
+    // Unlit previews and the separate first-person pass have no cone table.
+    if (axis.w <= 0) return 1.;
+    vec4 shape = atmosphere.cones[2*i+1];
+    float cone = smoothstep(axis.w,shape.x,-dot(axis.xyz,toLight));
+    if (cone > 0 && shape.w > 0)
+    {
+        int layer = int(shape.w)-1;
+        vec4 p = atmosphere.lightClip[layer]*vec4(point,1);
+        if (p.z > 0 && p.z < p.w)
+        {
+            vec3 ndc = p.xyz/p.w;
+            vec2 uv = .5+.5*ndc.xy;
+            vec4 depths = textureGather(shadowDepth,vec3(uv,layer)).wzxy;
+            vec4 visible = step(depths,vec4(ndc.z+.001));
+            vec2 f = fract(uv*textureSize(shadowDepth,0).xy-.5);
+            cone *= mix(mix(visible.x,visible.y,f.x),mix(visible.z,visible.w,f.x),f.y);
+        }
+    }
+    return mix(shape.y,shape.z,cone);
+}
 
 bool hdr()
 {

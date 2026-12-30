@@ -31,6 +31,7 @@ namespace MWRender
         bool mConverted = false;
         VFS::Path::Normalized mModel;
         std::optional<Render::Light> mLight;
+        std::string mLightRecord;
         Physics::Transform mPose{};
         float mScale = 0;
         bool mVisible = false;
@@ -103,6 +104,11 @@ namespace MWRender
             entry->mActor = true;
         else
             return;
+        if (entry->mLight)
+        {
+            entry->mLightRecord = ptr.getCellRef().getRefId().serializeText();
+            entry->mModel = VFS::Path::Normalized(mesh);
+        }
         mEntries.emplace(ptr.mRef, std::move(entry));
         mDirty = true;
     }
@@ -166,7 +172,8 @@ namespace MWRender
                 if (entry->mActor)
                     continue;
                 if (entry->mLight)
-                    room.mLights.push_back({ entry->mId, {}, *entry->mLight });
+                    room.mLights.push_back(
+                        { entry->mId, {}, *entry->mLight, std::string(entry->mModel.value()), entry->mLightRecord });
                 else
                     cell.mPlacements.push_back({ entry->mId, entry->mModel, {}, 1.f });
             }

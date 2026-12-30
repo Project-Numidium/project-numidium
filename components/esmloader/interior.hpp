@@ -3,6 +3,7 @@
 
 #include <components/esm/position.hpp>
 #include <components/render/scene.hpp>
+#include <string>
 
 namespace LuaV2
 {
@@ -20,6 +21,9 @@ namespace EsmLoader
             std::uint32_t mId;
             ESM::Position mPosition;
             Render::Light mLight;
+            std::string mModel;
+            std::string mRecordId;
+            float mScale = 1;
         };
 
         Render::Color mAmbient;

@@ -8,6 +8,7 @@ end
 Services.RunService.EngineReady:Connect(function()
     if Services.ShaderService then
         if Services.LightingService then
+            Services.LightingService:SetLightOverrides(Game.LightOverrides)
             Services.LightingService:SetFoliagePatterns(Game.FoliagePatterns or {})
         end
 

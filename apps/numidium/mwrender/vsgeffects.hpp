@@ -24,7 +24,7 @@ namespace MWRender
         {
             unsigned mWidth = 0, mHeight = 0;
             unsigned mReflection = 0, mReflectionExtent = 0, mShadow = 0;
-            unsigned mCascades = 0, mSkyWidth = 0, mSkyHeight = 0;
+            unsigned mCascades = 0, mSpotShadows = 0, mSkyWidth = 0, mSkyHeight = 0;
             float mBias = 0, mSlope = 0;
             bool mCullFront = false;
             int mDetail = 0;
@@ -54,13 +54,15 @@ namespace MWRender
             bool operator==(const Configuration&) const = default;
         } mConfig;
 
+        void prepareSpotlights(std::span<const Render::ViewLight> lights, float strength, const vsg::dmat4& inverse);
+
         struct ShadowCache;
         std::shared_ptr<ShadowCache> mCache;
         vsg::ref_ptr<vsg::Camera> mReflection;
         unsigned mMirrorFrames = 0, mMirrorSkipped = 0;
         double mMirrorCoverage = 0;
         vsg::ref_ptr<vsg::Camera> mRainCamera;
-        std::vector<vsg::ref_ptr<vsg::Camera>> mCascades;
+        std::vector<vsg::ref_ptr<vsg::Camera>> mCascades, mSpotCameras;
         vsg::ref_ptr<vsg::vec4Array> mViewData, mMirrorData, mForegroundData;
         vsg::ref_ptr<vsg::vec4Array> mData;
         std::vector<vsg::ref_ptr<vsg::vec4Array>> mParameters;
@@ -79,9 +81,10 @@ namespace MWRender
         static constexpr VkFormat hdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
         void report(Misc::Performance& stats) const;
         void invalidateShadows();
-        bool prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::dvec3& lightDirection, const VsgExterior* exterior,
-            const Render::LightingProfile& profile, bool separateDepth, const EffectChain& effects, double time,
-            const vsg::dvec3& jitter);
+        bool prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::dvec3& lightDirection,
+            const VsgExterior* exterior, const Render::LightingProfile& profile, bool separateDepth,
+            const EffectChain& effects, double time, const vsg::dvec3& jitter,
+            std::span<const Render::ViewLight> lights, bool shadowSpots);
         const AuxiliaryViews& auxiliary() const { return mAuxiliary; }
         void attach(const SceneGraphs& graphs, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Camera> camera,
             vsg::ref_ptr<vsg::Group> scene, vsg::ref_ptr<vsg::Group> models, const VsgActors* actors,

@@ -92,6 +92,8 @@ namespace LuaV2
             field("MoonShafts", p.mMoonShafts);
             field("UnderwaterShafts", p.mUnderwaterShafts);
             field("LightVolumes", p.mLightVolumes);
+            field("Spotlights", p.mSpotlights);
+            field("SpotShadowCount", p.mSpotShadowCount);
             field("VolumeQuality", p.mVolumeQuality);
             field("CloudQuality", p.mCloudQuality);
             field("Wetness", p.mWetness);
@@ -118,10 +120,10 @@ namespace LuaV2
             field("EnvironmentBlend", p.mEnvironmentBlend);
             return 1;
         }
-        double lightingNumber(
-            lua_State* lua, const char* name, bool optional, double minimum, double maximum, double fallback)
+        double lightingNumber(lua_State* lua, const char* name, bool optional, double minimum, double maximum,
+            double fallback, int table = 2)
         {
-            lua_getfield(lua, 2, name);
+            lua_getfield(lua, table, name);
             const double value = optional && lua_isnil(lua, -1) ? fallback : Math::number(lua, -1);
             lua_pop(lua, 1);
             if (!(value >= minimum && value <= maximum))
@@ -146,6 +148,89 @@ namespace LuaV2
                 lua_pop(lua, 1);
             }
             MWBase::Environment::get().getResourceSystem()->getImageManager()->setFoliagePatterns(std::move(patterns));
+            return 0;
+        }
+
+        Render::LightOverride readLightOverride(lua_State* lua)
+        {
+            Render::LightOverride rule;
+            lua_getfield(lua, -1, "Type");
+            const auto type = checkString(lua, -1);
+            if (type != "Spot" && type != "Point")
+                throw std::invalid_argument("Light Type must be Spot or Point");
+            const bool point = type == "Point";
+            lua_pop(lua, 1);
+            if (point)
+                return rule;
+
+            const auto vector = [lua](const char* name, bool optional) {
+                lua_getfield(lua, -1, name);
+                const auto value
+                    = optional && lua_isnil(lua, -1) ? glm::vec3(0) : glm::vec3(Math::read<Math::Vector3>(lua, -1));
+                lua_pop(lua, 1);
+                if (!(glm::length(value) <= 65536.f))
+                    throw std::invalid_argument("Invalid light override vector");
+                return value;
+            };
+            const auto number = [lua](const char* name, double maximum, double fallback) {
+                return static_cast<float>(lightingNumber(lua, name, true, 0, maximum, fallback, -1));
+            };
+            const float inner = number("InnerAngle", 89, 30);
+            const float outer = number("OuterAngle", 89, 60);
+            rule.mDirection = vector("Direction", false);
+            if (!(glm::length(rule.mDirection) > 1e-6f && outer >= 1 && inner < outer))
+                throw std::invalid_argument("Expected a nonzero spotlight direction and ordered cone half-angles");
+            rule.mDirection = glm::normalize(rule.mDirection);
+            rule.mInnerCos = std::cos(glm::radians(inner));
+            rule.mOuterCos = std::cos(glm::radians(outer));
+            if (rule.mInnerCos <= rule.mOuterCos)
+                throw std::invalid_argument("Spotlight cone edges are too close");
+            rule.mOffset = vector("Offset", true);
+            rule.mIntensity = number("Intensity", 8, 1);
+            rule.mSpill = number("AmbientSpill", 1, 0);
+            lua_getfield(lua, -1, "CastShadows");
+            rule.mCastShadows = !lua_isnil(lua, -1) && checkBoolean(lua, -1);
+            lua_pop(lua, 1);
+            return rule;
+        }
+
+        int setLightOverrides(lua_State* lua)
+        {
+            auto& target = *static_cast<Render::LightingProfile*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            if (lua_isnoneornil(lua, 2))
+            {
+                target.mLightOverrides.reset();
+                return 0;
+            }
+            luaL_checktype(lua, 2, LUA_TTABLE);
+            const int count = lua_objlen(lua, 2);
+            if (count > 256)
+                throw std::invalid_argument("Too many light overrides");
+            auto rules = std::make_shared<Render::LightOverrides>();
+            lua_pushnil(lua);
+            while (lua_next(lua, 2))
+            {
+                luaL_checktype(lua, -2, LUA_TNUMBER);
+                const double index = Math::number(lua, -2);
+                if (!(index >= 1 && index <= count && index == std::floor(index)))
+                    throw std::invalid_argument("Expected an array of light overrides");
+                luaL_checktype(lua, -1, LUA_TTABLE);
+                lua_getfield(lua, -1, "Model");
+                lua_getfield(lua, -2, "RecordId");
+                const bool model = !lua_isnil(lua, -2);
+                const bool record = !lua_isnil(lua, -1);
+                if (model == record)
+                    throw std::invalid_argument("Expected exactly one of Model or RecordId");
+                const auto key = model ? rules->modelKey(checkString(lua, -2)) : rules->recordKey(checkString(lua, -1));
+                lua_pop(lua, 2);
+                auto& entries = model ? rules->mModels : rules->mRecords;
+                if (key.empty() || key.size() > 512 || !entries.emplace(key, readLightOverride(lua)).second)
+                    throw std::invalid_argument("Invalid or duplicate light override key");
+                lua_pop(lua, 1);
+            }
+            if (rules->mModels.size() + rules->mRecords.size() != static_cast<size_t>(count))
+                throw std::invalid_argument("Expected a dense array of light overrides");
+            target.mLightOverrides = std::move(rules);
             return 0;
         }
 
@@ -262,6 +347,8 @@ namespace LuaV2
         lua_pushlightuserdata(lua, &profile);
         setFunction<getLightingProfile<true>>(lua, "GetResolvedProfile", 1);
         lua_pushlightuserdata(lua, &profile);
+        setFunction<setLightOverrides>(lua, "SetLightOverrides", 1);
+        lua_pushlightuserdata(lua, &profile);
         setFunction<setLightVolumes>(lua, "SetLightVolumes", 1);
         lua_pushlightuserdata(lua, &profile);
         setFunction<setLightingEnvironment>(lua, "SetEnvironment", 1);
@@ -357,6 +444,8 @@ namespace LuaV2
                 profile.mMoonShafts = read("MoonShafts", true);
                 profile.mUnderwaterShafts = read("UnderwaterShafts", true);
                 profile.mLightVolumes = read("LightVolumes", true);
+                profile.mSpotlights = read("Spotlights", true);
+                profile.mSpotShadowCount = integer("SpotShadowCount", 0, 2, 0);
                 profile.mVolumeQuality = integer("VolumeQuality", 0, 4, 0);
                 profile.mCloudQuality = integer("CloudQuality", 0, 3, 0);
                 profile.mWetness = read("Wetness", true);
@@ -383,6 +472,7 @@ namespace LuaV2
                 profile.mEnvironmentBlend = read("EnvironmentBlend", true);
             }
             auto& target = *static_cast<Render::LightingProfile*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            profile.mLightOverrides = target.mLightOverrides;
             profile.mEnvironment = target.mEnvironment;
             profile.mVolumes = target.mVolumes;
             profile.mVolumeCount = target.mVolumeCount;

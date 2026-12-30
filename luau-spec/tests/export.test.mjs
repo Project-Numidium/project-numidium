@@ -15,6 +15,10 @@ test('world lighting exposes a complete client profile', () => {
     assert.ok(member('Services', 'properties', 'LightingService'));
     assert.ok(member('LightingService', 'methods', 'SetProfile'));
     assert.ok(member('LightingService', 'methods', 'SetEnvironment'));
+    assert.ok(member('LightingService', 'methods', 'SetLightOverrides'));
+    for (const field of ['Model', 'RecordId', 'Type', 'Direction', 'Offset', 'InnerAngle', 'OuterAngle',
+        'Intensity', 'AmbientSpill', 'CastShadows'])
+        assert.ok(member('LightOverride', 'properties', field));
     assert.ok(member('LightingService', 'methods', 'SetLightVolumes'));
     for (const field of ['Start', 'Finish', 'Radius', 'Density', 'Color'])
         assert.ok(member('LightVolume', 'properties', field));
@@ -32,7 +36,7 @@ test('world lighting exposes a complete client profile', () => {
         'OcclusionRadius', 'OcclusionSlices', 'ContactLength', 'ReflectionDetail', 'WaterAbsorption', 'WaveStrength', 'ReflectionBlur', 'EdgeSmoothing', 'Sharpness',
         'NightDarkness', 'Moonlight', 'Twilight', 'TwilightWarmth', 'LocalLightBoost', 'ShaftContrast',
         'CloudRim', 'AdaptationLimit', 'SplitTone',
-        'LocalScattering', 'VolumeShadows', 'Anisotropy', 'InteriorScattering', 'GroundMist',
+        'Spotlights', 'SpotShadowCount', 'LocalScattering', 'VolumeShadows', 'Anisotropy', 'InteriorScattering', 'GroundMist',
         'RiverMist', 'MoonShafts', 'UnderwaterShafts', 'LightVolumes',
         'MistHeight', 'MistTurbulence', 'MistDispersion', 'MistSpeed', 'MistCoverage',
         'Underwater', 'TemporalAA', 'Penumbra', 'EnvironmentBlend',

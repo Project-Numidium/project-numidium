@@ -37,8 +37,11 @@ vec3 highlights(vec3 eye, vec3 normal)
         vec3 delta = light.xyz-eye;
         float d = length(delta)/light.w;
         if (d>=1) continue;
+        vec3 l = normalize(delta);
+        float cone = scene.lights[2*i+1].w > 0 ? spotFactor(i,eye,l) : 1.;
+        if (cone <= 0) continue;
         specular += sceneColor(max(scene.lights[2*i+1].rgb,vec3(0))) * localFalloff(d)
-            * pow(max(0,dot(reflection,normalize(delta))),256);
+            * pow(max(0,dot(reflection,l)),256) * cone;
         if (--remaining == 0) break;
     }
     return 1.5*specular;

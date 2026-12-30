@@ -305,13 +305,14 @@ namespace EsmLoader
             if (item.mBaseType != "LIGH"
                 || (item.mDisposition != Tes4Disposition::Placed && item.mDisposition != Tes4Disposition::NoModel))
                 continue;
-            const auto& fields = records.find(item.mBaseKey, "LIGH")->mFields;
+            const auto& base = *records.find(item.mBaseKey, "LIGH");
+            const auto& fields = base.mFields;
             ESM4::Light light{};
             light.mData.colour = static_cast<std::uint32_t>(std::get<double>(fields.at("Color")));
             light.mData.radius = static_cast<std::uint32_t>(std::get<double>(fields.at("Radius")));
             light.mData.flags = static_cast<std::int32_t>(std::get<double>(fields.at("Flags")));
-            result.mLights.push_back(
-                { item.mReference.mId.toUint32(), item.mReference.mPos, SceneUtil::LightCommon(light) });
+            result.mLights.push_back({ item.mReference.mId.toUint32(), item.mReference.mPos,
+                SceneUtil::LightCommon(light), base.mModel, item.mBaseKey, item.mReference.mScale });
         }
         return result;
     }

@@ -2389,6 +2389,28 @@ export type LightVolume = {
     Density: number,
 }
 
+--- Match exactly one case-insensitive model path (optional meshes/ prefix) or record ID.
+--- Record rules take priority. Point restores the authored light for a matching exception.
+export type LightOverride = {
+    Model: string?,
+    RecordId: string?,
+    Type: "Spot" | "Point",
+    --- Required nonzero local axis for Spot. Rotates with the fixture.
+    Direction: Vector3?,
+    --- Local displacement from the reference origin, scaled and rotated with the fixture.
+    Offset: Vector3?,
+    --- Half-angles in degrees, 0 <= inner < outer <= 89. Defaults to 30 and 60.
+    InnerAngle: number?,
+    --- Minimum outer half-angle is 1 degree.
+    OuterAngle: number?,
+    --- Linear multiplier from 0 to 8. Defaults to 1.
+    Intensity: number?,
+    --- Fraction of intensity outside the cone. Defaults to 0.
+    AmbientSpill: number?,
+    --- Request a local shadow map if the profile and shadow settings allow it.
+    CastShadows: boolean?,
+}
+
 export type LightingProfile = {
     --- Strength of the environment’s low sun colors.
     Twilight: number?,
@@ -2490,7 +2512,11 @@ export type LightingProfile = {
     CloudDensity: number?,
     --- Base height in world units, 2000 to 64000. Defaults to 12000.
     CloudAltitude: number?,
-    --- Point light scattering, 0 to 1. Defaults to 0.
+    --- Blend placed lights toward their overrides. Zero preserves authored point lights.
+    Spotlights: number?,
+    --- Maximum concurrent spotlight shadow maps, integer 0 to 2. Defaults to 0.
+    SpotShadowCount: number?,
+    --- Local light scattering, 0 to 1. Defaults to 0.
     LocalScattering: number?,
     --- Depth-based occlusion of local light and moon shafts, 0 to 1. Defaults to 0.
     VolumeShadows: number?,
@@ -2590,6 +2616,8 @@ export type LightingEnvironment = {
 }
 
 export type LightingService = {
+    --- CLIENT. Atomically replace up to 256 placed light rules. Rules persist across profile changes and world reloads until replaced or cleared with nil.
+    SetLightOverrides: (self: LightingService, rules: {LightOverride}?) -> (),
     --- CLIENT. Replace up to eight local volumes, or clear with nil. Independent of profile edits.
     SetLightVolumes: (self: LightingService, volumes: {LightVolume}?) -> (),
     --- CLIENT. Set lowercase literal substrings of normalized foliage texture paths before loading a world.

@@ -27,6 +27,8 @@ local fields = {
     {Id = 'CloudDensity', Label = 'Cloud density', Section = 'Clouds'},
     {Id = 'CloudAltitude', Label = 'Cloud base height', Section = 'Clouds', Minimum = 2000, Maximum = 64000, Step = 500, Default = 12000},
     {Id = 'VolumeQuality', Label = 'Volume quality', Section = 'Volumes', Maximum = 4, Step = 1},
+    {Id = 'Spotlights', Label = 'Spotlights', Section = 'Scattering'},
+    {Id = 'SpotShadowCount', Label = 'Spot shadows', Section = 'Detail', Maximum = 2, Step = 1},
     {Id = 'LocalScattering', Label = 'Local lights', Section = 'Scattering'},
     {Id = 'VolumeShadows', Label = 'Light occlusion', Section = 'Scattering'},
     {Id = 'Anisotropy', Label = 'Anisotropy', Section = 'Atmosphere'},

@@ -58,7 +58,10 @@ void main()
         vec3 delta = p.xyz - position;
         float d = length(delta) / p.w;
         if (d >= 1) continue;
-        light += lightPower(scene.lights[2*i+1].rgb) * localFalloff(d) * max(dot(normal,normalize(delta)),0);
+        vec3 l = normalize(delta);
+        float cone = scene.lights[2*i+1].w > 0 ? spotFactor(i,position,l) : 1.;
+        if (cone <= 0) continue;
+        light += lightPower(scene.lights[2*i+1].rgb) * localFalloff(d) * max(dot(normal,l),0) * cone;
         if (--remaining == 0) break;
     }
     Fog fog = computeFog(eye,false,gl_FragCoord.xy*atmosphere.viewport.xy);

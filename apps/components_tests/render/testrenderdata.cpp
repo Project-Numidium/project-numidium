@@ -1165,8 +1165,17 @@ namespace
         const auto visible = lights.select(128, 16);
         check(visible.size() == 1 && visible.front().mColor == glm::vec3(-.5f, .5f, 0),
             "Frustum culling and signed distance fade must precede the light limit");
-        lights.add({ 0, 0, -1 }, 4, { 0, 0, 1 });
-        check(lights.select(128, 1).front().mColor.b == 1, "Nearby effect light starved by earlier lights");
+        Render::LightOverrides rules;
+        auto& spot = rules.mModels["l/lamp.nif"];
+        spot.mDirection = { 0, 0, -1 };
+        rules.mRecords["exception"] = {};
+        check(rules.find("Meshes\\L\\Lamp.nif", "normal") == &spot && rules.find("other", "unknown") == nullptr,
+            "Spotlight model keys must use normalized mesh paths");
+        check(!rules.find("l/lamp.nif", "Exception")->spot(), "A record can opt out of a model spotlight");
+        lights.add({ 0, 0, -1 }, 4, { 0, 0, 1 }, &spot, { 1, 0, 0 });
+        const auto& first = lights.select(128, 1).front();
+        check(first.mColor.b == 1, "Nearby effect light starved by earlier lights");
+        check(first.mSpot == &spot && first.mDirection == glm::vec3(1, 0, 0), "Sorting must preserve the cone");
         check(lights.select(1, 16).size() == 1, "Forward light capacity exceeded");
         lights.begin({ 2, 0, 1 }, 1, 1, 0, 0, 500);
         lights.add({ 0, 0, -250 }, 10, { 1, 1, 1 });

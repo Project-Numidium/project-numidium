@@ -350,6 +350,14 @@ if profile then
     profile.TraceQuality = 2
     profile.IndirectLight = 0.4
     profile.VolumetricFog = 0.35
+    profile.Spotlights = 1
+    profile.SpotShadowCount = 1
+    lighting:SetLightOverrides({{
+        Model = "l/lamp.nif", Type = "Spot", Direction = Numidium.Vector3.new(0, 0, -1),
+        Offset = Numidium.Vector3.new(0, 0, -12), InnerAngle = 28, OuterAngle = 60,
+        Intensity = 2, AmbientSpill = 0.15, CastShadows = true,
+    }, {RecordId = "exception", Type = "Point"}})
+    lighting:SetLightOverrides(nil)
     profile.VolumeQuality = 4
     profile.LocalScattering = 0.6
     profile.RiverMist = 0.4

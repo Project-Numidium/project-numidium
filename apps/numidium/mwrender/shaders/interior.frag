@@ -236,6 +236,11 @@ void main()
         if (dist >= pos.w) continue;
         vec3 l = delta / max(0.0001,dist);
         float attenuation = localFalloff(dist/pos.w);
+        if (scene.lights[2*i+1].w > 0)
+        {
+            attenuation *= spotFactor(i,position,l);
+            if (attenuation <= 0) continue;
+        }
         vec3 power = lightPower(scene.lights[2*i+1].rgb) * attenuation;
         lighting += power * (max(dot(n,l),0.0) + trans*.32*max(-dot(n,l),0.0));
         if (physical > 0)

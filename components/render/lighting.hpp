@@ -3,6 +3,9 @@
 
 #include "scene.hpp"
 
+#include <components/misc/strings/lower.hpp>
+#include <components/vfs/pathutil.hpp>
+
 #include <glm/geometric.hpp>
 #include <glm/vec3.hpp>
 
@@ -10,7 +13,10 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <span>
+#include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -62,6 +68,40 @@ namespace Render
         float mBounceLight = 1;
     };
 
+    // Directions and emitter offsets are local to a placed fixture.
+    struct LightOverride
+    {
+        glm::vec3 mDirection{}, mOffset{};
+        float mInnerCos = 1, mOuterCos = 0, mSpill = 0, mIntensity = 1;
+        bool mCastShadows = false;
+
+        bool spot() const { return mDirection != glm::vec3(0); }
+    };
+
+    struct LightOverrides
+    {
+        std::unordered_map<std::string, LightOverride> mModels, mRecords;
+
+        static std::string modelKey(std::string_view path)
+        {
+            auto key = VFS::Path::normalizeFilename(path);
+            if (key.starts_with("meshes/"))
+                key.erase(0, 7);
+            return key;
+        }
+
+        static std::string recordKey(std::string_view id) { return Misc::StringUtils::lowerCase(id); }
+
+        const LightOverride* find(const std::string& model, const std::string& record) const
+        {
+            if (const auto it = mRecords.find(recordKey(record)); it != mRecords.end())
+                return &it->second;
+            if (const auto it = mModels.find(modelKey(model)); it != mModels.end())
+                return &it->second;
+            return nullptr;
+        }
+    };
+
     // A zero exposure selects the original display-referred pipeline.
     struct LightingProfile
     {
@@ -101,6 +141,9 @@ namespace Render
         float mLensFlare = 0;
         float mEyeAdaptation = 0;
         float mAirScattering = 0;
+        std::shared_ptr<const LightOverrides> mLightOverrides;
+        float mSpotlights = 0;
+        int mSpotShadowCount = 0;
         float mLocalScattering = 0;
         float mVolumeShadows = 0;
         float mAnisotropy = 0;
@@ -248,6 +291,9 @@ namespace Render
         glm::vec3 mPosition;
         float mRadius;
         glm::vec3 mColor;
+        // Keep the cone attached through frustum culling and priority sorting.
+        const LightOverride* mSpot = nullptr;
+        glm::vec3 mDirection{};
     };
 
     // Each cell holds a bit per selected light in priority order. The view
@@ -332,7 +378,8 @@ namespace Render
             mTop = std::hypot(yScale, 1. + yOffset);
         }
 
-        void add(const glm::dvec3& eye, float radius, glm::vec3 color)
+        void add(const glm::dvec3& eye, float radius, glm::vec3 color, const LightOverride* spot = nullptr,
+            glm::vec3 direction = {})
         {
             if (!(radius > 0))
                 return;
@@ -354,7 +401,7 @@ namespace Render
             }
             // The shader uses inverse distance in units of radius. Extending the cutoff must
             // not also multiply the intensity near the source.
-            mLights.push_back({ glm::vec3(eye), extent, color / mSettings.mRadiusMultiplier });
+            mLights.push_back({ glm::vec3(eye), extent, color / mSettings.mRadiusMultiplier, spot, direction });
         }
 
         std::span<const ViewLight> select(std::size_t capacity, std::size_t budget)
