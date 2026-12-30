@@ -130,7 +130,8 @@ Run.EngineReady:Connect(function()
                 pause.Buttons.MPSession:FireActivated()
                 pause:OnInput('Escape')
             end
-            pause.Buttons.ReturnToTitle:FireActivated()
+            pause.Buttons.Quit:FireActivated()
+            pause.Menu.Buttons[1]:FireActivated()
             pause.Dialog.Confirm:FireActivated()
             Next(if step == 'Hosted' then 'Finish' else 'Copy')
         elseif step == 'Host' and title.Menu.Root.Visible and #title.Menu.Rows > 1 then
@@ -170,6 +171,7 @@ end)
 
 def run(binary, data, profile, renderer="vulkan"):
     prepare(binary, data, profile, renderer=renderer)
+    finish_creation(profile)
     scripts = profile / "resources/vfs/scripts/numidium-v2"
     (scripts / "world_ui.v2.lua").write_bytes((binary.parent / "resources/vfs/scripts/numidium-v2/world_ui.v2.lua").read_bytes())
     with socket.socket() as listener:
@@ -235,7 +237,8 @@ Run.EngineReady:Connect(function()
     end
 
     local function Leave()
-        pause.Buttons.ReturnToTitle:FireActivated()
+        pause.Buttons.Quit:FireActivated()
+        pause.Menu.Buttons[1]:FireActivated()
         pause.Dialog.Confirm:FireActivated()
         stage = 'Leaving'
     end
@@ -307,6 +310,8 @@ Run.EngineReady:Connect(function()
             assert(#network:GetSessionInfo().Players == (if guest then 2 else 1))
             pause:Open()
             assert(pause.Capture and not pause.Buttons.Save.Root.Visible)
+            assert(pause.Heading.Text == 'Menu' and pause.Buttons.MPSession.Root.Visible)
+            assert(not Services.UIService:IsPaused())
             if guest then
                 assert(frames > 0)
                 frames = 0

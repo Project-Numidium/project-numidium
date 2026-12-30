@@ -95,6 +95,18 @@ Run.EngineReady:Connect(function()
                 assert(pause.Capture and Services.UIService:IsInputCaptured())
             elseif previous < 1.2 and elapsed >= 1.2 then
                 assert(Services.UIService:IsPaused())
+                assert(#pause.VisibleButtons == 5 and pause.Heading.Text == 'Paused')
+                assert(pause.VisibleButtons[4] == pause.Buttons.Options and pause.VisibleButtons[5] == pause.Buttons.Quit)
+                pause.Buttons.Options:FireActivated()
+                assert(pause.Menu.Capture and #pause.Menu.Rows > 1)
+                local input = Services.SettingsService.Input
+                local previousAxis = input.InvertYAxis
+                pause.Menu.Buttons[2]:FireActivated()
+                assert(input.InvertYAxis ~= previousAxis)
+                pause.Menu.Buttons[2]:FireActivated()
+                assert(input.InvertYAxis == previousAxis)
+                pause:OnInput('Escape')
+                assert(not pause.Menu.Capture and pause.Capture)
                 pause:OnInput(if entered == 1 then 'Escape' else 'b')
                 assert(not pause.Capture)
                 print('SCENE_RESUMED')
@@ -102,7 +114,8 @@ Run.EngineReady:Connect(function()
                 print('SCENE_GATE', entered)
             elseif previous < 4 and elapsed >= 4 then
                 pause:Open()
-                pause.Buttons.ReturnToTitle:FireActivated()
+                pause.Buttons.Quit:FireActivated()
+                pause.Menu.Buttons[1]:FireActivated()
                 assert(pause.Dialog.Root.Visible)
             elseif elapsed >= 4.5 then
                 leaving = true

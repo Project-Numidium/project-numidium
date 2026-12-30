@@ -17,6 +17,8 @@ local Theme = {
         Cancel = 'sound/fx/ui/menu/ui_menu_cancel.wav',
     }),
     QuestIcon = Texture('icons/quest/icon_miscellaneous', 64, 64),
+    PauseTitle = Colors:FromHex('#304476'),
+    PauseTint = Numidium.Vector3.new(1.32, 1.11, 0.72),
     QuestTitle = Colors:FromHex('#22285b'),
     QuestDate = Colors:FromHex('#aa220e'),
     TitleLeft = Texture('stats/stat_title_left', 64, 32),
