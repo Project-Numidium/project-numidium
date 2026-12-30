@@ -22,10 +22,23 @@ function PlayerControls:OnInputStep(state)
     if self.Session ~= state.Session then
         self.Session = state.Session
         self.AlwaysRun = false
+        self.Ready = false
+        self.ThirdPerson = state.ThirdPerson
     end
 
     if not state.Enabled or Services.UIService:IsInputCaptured() then
+        self.ToggleView = false
+        self.BlockHeld = false
         return
+    end
+
+    if self.ToggleView or Actions:WasPressed('TogglePOV') then
+        self.ThirdPerson = not self.ThirdPerson
+        self.ToggleView = false
+    end
+
+    if Actions:WasPressed('ToggleWeapon') then
+        self.Ready = not self.Ready
     end
 
     if Actions:WasPressed('AlwaysRun') then
@@ -37,6 +50,9 @@ function PlayerControls:OnInputStep(state)
     local running = self.AlwaysRun or forward * forward + right * right > 0.25
 
     Controls:RequestMovement({
+        ThirdPerson = self.ThirdPerson,
+        Stance = if self.Ready then 'Weapon' else 'Nothing',
+        Blocking = self.Ready and self.BlockHeld == true,
         Forward = Axis('MoveForward', 'MoveBackward', forward),
         Right = Axis('MoveRight', 'MoveLeft', right),
         Run = running ~= Actions:IsPressed('Run'),
@@ -60,6 +76,36 @@ local function Look(input)
 end
 
 function PlayerControls:Mount()
+    local input = Services.UserInputService
+    input.PointerDown:Connect(function(event)
+        if Services.UIService:IsInputCaptured() then
+            return
+        end
+
+        if event.ButtonName == 'Middle' then
+            self.ToggleView = true
+        elseif event.ButtonName == 'Right' then
+            self.BlockHeld = true
+        end
+    end)
+    input.PointerUp:Connect(function(event)
+        if event.ButtonName == 'Right' then
+            self.BlockHeld = false
+        end
+    end)
+    local function ReleasePointer()
+        self.BlockHeld = false
+        self.ToggleView = false
+    end
+
+    input.FocusLost:Connect(ReleasePointer)
+    Services.RunService.WorldLeft:Connect(ReleasePointer)
+    -- A paused world skips InputStep and the modal receives the button release.
+    Services.RunService.PreRender:Connect(function()
+        if (self.BlockHeld or self.ToggleView) and Services.UIService:IsInputCaptured() then
+            ReleasePointer()
+        end
+    end)
     Camera.LookInput:Connect(Look)
     Controls.InputStep:Connect(function(state) self:OnInputStep(state) end)
 end

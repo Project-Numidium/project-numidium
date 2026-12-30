@@ -55,10 +55,14 @@ local presentation = table.freeze({
     NormalMapPattern = '_n',
 })
 
-local function CameraPose(yaw, pitch, previewYaw)
+local function CameraPose(yaw, pitch, previewYaw, thirdPerson)
     if previewYaw then
         -- Keep the off-center portrait facing the spawn direction, with the gate behind it.
         return character.EyeHeight, yaw + previewYaw, 0
+    end
+
+    if thirdPerson then
+        return character.EyeHeight + 6, yaw, pitch, 148, 8
     end
 
     return character.EyeHeight, yaw, pitch

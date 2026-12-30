@@ -204,6 +204,11 @@ local function Walk(actor, marker, delta, speed)
         restart = true
     end
 
+    -- The escort packages walk even when their travel speeds differ.
+    if actor:GetAttribute('Running') == nil then
+        actor:SetAttribute('Running', false, true)
+    end
+
     Move(actor, point, delta, speed, false, speed, 3, 6, route.Pathgrid, restart)
     return false
 end

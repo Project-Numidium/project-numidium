@@ -85,6 +85,9 @@ namespace LuaV2
         Presentation mPresentation;
         Runtime& mRuntime;
         ControlState mInput;
+        Movement mMovement;
+        float mDistance = 0;
+        float mRadius = 0;
         Point mFeet;
         glm::dvec3 mOrbitOffset{ 0.0 };
         float mEyes = 0;
@@ -113,10 +116,15 @@ namespace LuaV2
                     lua_pushnumber(lua, preview->mYaw);
                 else
                     lua_pushnil(lua);
-                call(lua, 3, 3);
-                mEyes = static_cast<float>(checkNumber(lua, -3));
-                mYaw = static_cast<float>(checkNumber(lua, -2));
-                mPitch = static_cast<float>(checkNumber(lua, -1));
+                lua_pushboolean(lua, mInput.mThirdPerson);
+                call(lua, 4, 5);
+                mEyes = static_cast<float>(checkNumber(lua, -5));
+                mYaw = static_cast<float>(checkNumber(lua, -4));
+                mPitch = static_cast<float>(checkNumber(lua, -3));
+                mDistance = lua_isnil(lua, -2) ? 0.f : static_cast<float>(checkNumber(lua, -2));
+                mRadius = lua_isnil(lua, -1) ? 0.f : static_cast<float>(checkNumber(lua, -1));
+                if (!(mDistance >= 0 && mDistance <= 10000 && mRadius >= 0 && mRadius <= 256))
+                    throw std::invalid_argument("Invalid camera boom");
                 if (!(mEyes > 0 && mEyes <= mReplica->mCharacterSettings.mHeight) || !std::isfinite(mYaw)
                     || !std::isfinite(mPitch))
                     throw std::invalid_argument("Invalid camera pose");
@@ -284,7 +292,8 @@ namespace LuaV2
                     const auto camera
                         = glm::rotate(glm::translate(glm::dmat4(1.), eye), -double(mYaw), glm::dvec3(0, 0, 1));
                     mActors->update(lua, *mReplica, mCell, mActor, dt, 1. / Network::replicationHz,
-                        glm::rotate(camera, -double(mPitch), glm::dvec3(1, 0, 0)));
+                        glm::rotate(camera, -double(mPitch), glm::dvec3(1, 0, 0)),
+                        { mFeet.mX, mFeet.mY, mFeet.mZ }, mYaw, mMovement, mDistance > 0);
                 });
             for (auto& [id, entry] : mPlacements)
             {
@@ -392,6 +401,8 @@ namespace LuaV2
             view.mPresentation = loadPresentation(lua, view.mReplica->mRecords);
         });
         view.resetMovement(actor);
+        const auto initial = actor.mAttributes.find("InitialThirdPerson");
+        view.mInput.mThirdPerson = initial != actor.mAttributes.end() && initial->second == Value(true);
         view.camera();
         auto meshes = local ? local->mLoadInteractionMesh
                             : EsmLoader::cacheInteractionMeshes([vfs = resources.getVFS()](const auto& shape) {
@@ -487,6 +498,13 @@ namespace LuaV2
             input.mYaw = std::remainder(state.mYaw + look.x(), 2 * pi);
             input.mPitch = std::clamp(state.mPitch + look.y(), -pi / 2, pi / 2);
         }
+        if (!state.mEnabled)
+        {
+            input.mThirdPerson = state.mThirdPerson;
+            input.mStance = view.mMovement.mStance;
+        }
+        state.mThirdPerson = input.mThirdPerson;
+        view.mMovement = input;
         view.mElapsed = dt;
         if (session.isSinglePlayer())
         {
@@ -556,11 +574,18 @@ namespace LuaV2
         view.mScene->drawCollision(*view.mQueries);
         const auto& feet = view.mFeet;
         const auto offset = glm::vec3(view.mOrbitOffset);
-        const Misc::Vec3f eyes(feet.mX + offset.x, feet.mY + offset.y, feet.mZ + view.mEyes + offset.z);
+        Misc::Vec3f eyes(feet.mX + offset.x, feet.mY + offset.y, feet.mZ + view.mEyes + offset.z);
         const Misc::Rotation orientation
             = Misc::Rotation(-view.mPitch, Misc::Vec3f(1, 0, 0)) * Misc::Rotation(-view.mYaw, Misc::Vec3f(0, 0, 1));
         const auto forward = orientation * Misc::Vec3f(0, 1, 0);
         const auto up = orientation * Misc::Vec3f(0, 0, 1);
+        if (view.mDistance > 0)
+        {
+            const auto end = eyes - forward * view.mDistance;
+            const auto hit = view.mQueries->cast({ { eyes.x(), eyes.y(), eyes.z() }, { end.x(), end.y(), end.z() },
+                view.mRadius, 2 * view.mRadius });
+            eyes -= forward * (view.mDistance * (hit ? hit->mFraction : 1.f));
+        }
         const auto xyz = [](const Misc::Vec3f& v) -> std::array<double, 3> { return { v.x(), v.y(), v.z() }; };
         view.mScene->setCamera({ xyz(eyes), xyz(forward), xyz(up) }, view.mPresentation.mProjection);
         client.camera().setSceneYaw(view.mYaw);

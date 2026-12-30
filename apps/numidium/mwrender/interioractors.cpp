@@ -3,6 +3,7 @@
 #include "../mwluav2/classes/services/cameraservice.hpp"
 #include <components/debug/debuglog.hpp>
 #include <components/lua/binding.hpp>
+#include <components/luav2/movementtypes.hpp>
 #include <components/luav2/recordcatalog.hpp>
 #include <components/luav2/recordservice.hpp>
 #include <components/luav2/world.hpp>
@@ -27,6 +28,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include <algorithm>
 #include <cstring>
 #include <map>
 #include <set>
@@ -43,8 +45,18 @@ namespace MWRender
             Render::StrandMaterial mMaterial;
         };
 
+        using Slots = std::map<std::string, std::string>;
+
+        struct Socket
+        {
+            std::string mRest;
+            std::string mFixedBranch;
+        };
+
         struct Outfit
         {
+            int mWeaponType = -1;
+            std::map<Path, Socket> mSockets;
             std::vector<Render::Attachment> mParts;
             std::map<Path, Path> mTextures, mReplacements;
             std::map<Path, StrandRule> mStrands;
@@ -89,6 +101,7 @@ namespace MWRender
 
         struct Part
         {
+            std::vector<std::string> mBranch;
             std::shared_ptr<const Render::Mesh> mMesh;
             Render::Surface mSurface;
             bool mVariants = false;
@@ -100,6 +113,8 @@ namespace MWRender
         struct Instance
         {
             size_t mNode;
+            bool mPoseOnly = false;
+            size_t mRest = Render::NoParent;
             size_t mSocket = Render::NoParent;
             glm::mat4 mOffset{ 1.f };
             std::vector<size_t> mJoints;
@@ -221,6 +236,8 @@ namespace MWRender
                     copy(mesh->mUV, view.mTexCoords.front());
                 mesh->mIndices.assign(triangles.begin(), triangles.end());
                 auto& part = result.emplace_back();
+                for (const auto* node : nodes)
+                    part.mBranch.push_back(Misc::StringUtils::lowerCase(object(node).mName));
                 part.mBind = glm::mat4(world);
                 part.mSurface.mColors.emplace().mVertexMode
                     = static_cast<unsigned>(Nif::NiVertexColorProperty::VertexMode::VertMode_SrcAmbDif);
@@ -307,8 +324,45 @@ namespace MWRender
             return result;
         }
 
+        struct Rig
+        {
+            std::vector<Render::Joint> mJoints;
+            std::map<std::string, size_t, std::less<>> mBones;
+            std::map<std::string, Nif::ActorClip, std::less<>> mPoses;
+            std::vector<bool> mOverlay;
+
+            void load(lua_State* lua, Resource::ResourceSystem& resources, const Path& skeleton, const char* poses,
+                std::string_view upper)
+            {
+                auto& files = *resources.getNifFileManager();
+                mJoints = Nif::describeSkeleton(*files.get(skeleton));
+                for (size_t i = 0; i < mJoints.size(); ++i)
+                {
+                    const auto name = Misc::StringUtils::lowerCase(mJoints[i].mName);
+                    mBones.emplace(name, i);
+                    const auto parent = mJoints[i].mParent;
+                    mOverlay.push_back(upper.empty() || name == upper || (parent < i && mOverlay[parent]));
+                }
+                lua_rawgetfield(lua, -1, poses);
+                lua_pushnil(lua);
+                while (lua_next(lua, -2))
+                {
+                    const std::string name(checkString(lua, -2));
+                    mPoses[name].load(files.get(asset(checkString(lua, -1))));
+                    lua_pop(lua, 1);
+                }
+                lua_pop(lua, 1);
+            }
+        };
+
         struct Actor
         {
+            bool mFirstPerson = false;
+            Slots mSlots;
+            int mWeaponType = -1;
+            std::string mOverlay;
+            float mRaise = 0;
+            float mOverlayTime = 0;
             size_t mRoot = Render::NoParent;
             glm::dvec3 mScale{ 1. };
             LuaV2::Attributes mAppearance;
@@ -332,14 +386,19 @@ namespace MWRender
         size_t mPreviewLight = Render::NoParent;
         std::uint64_t mNextId = 1;
         std::vector<size_t> mFree;
-        std::map<std::string, size_t, std::less<>> mBones;
+        Rig mBodyRig, mViewRig;
+        glm::dvec3 mViewOffset{};
+        float mLower = 0;
+        float mViewScale = 1;
+        std::vector<std::string> mAppearanceKeys;
+        std::set<std::string, std::less<>> mViewBones;
+        RegistryRef mSelectPose;
         std::map<Path, std::vector<Part>> mTemplates;
         std::optional<Nif::FaceControls> mControls;
         std::map<std::pair<Path, Path>, Render::TexturePtr> mStrandDetails;
         std::map<Path, Nif::TextureBasis> mBases;
         RegistryRef mResolve;
         std::string mHead;
-        std::vector<Render::Joint> mJoints;
         RegistryRef mSelectMotion;
         std::map<std::string, Nif::LocomotionClip, std::less<>> mClips;
         double mSnapDistance = 0;
@@ -353,7 +412,7 @@ namespace MWRender
         }
 
         Outfit describe(lua_State* lua, const LuaV2::World& world, std::string_view record, std::string_view ref,
-            const LuaV2::Attributes& attributes) const
+            const LuaV2::Attributes& attributes, bool firstPerson, const Slots& slots) const
         {
             StackGuard guard(lua);
             mResolve.push(lua);
@@ -375,7 +434,18 @@ namespace MWRender
                 lua_setfield(lua, -2, name.c_str());
             }
             lua_setreadonly(lua, -1, true);
-            call(lua, 4, 1);
+            lua_pushboolean(lua, firstPerson);
+            lua_newtable(lua);
+            for (const auto& [slot, id] : slots)
+            {
+                std::string_view key(id);
+                if (key.starts_with("record:"))
+                    key.remove_prefix(7);
+                pushString(lua, key);
+                lua_setfield(lua, -2, slot.c_str());
+            }
+            lua_setreadonly(lua, -1, true);
+            call(lua, 6, 1);
             Outfit result;
             if (!lua_istable(lua, -1))
                 return result;
@@ -498,6 +568,19 @@ namespace MWRender
             readTints("SpecularTints", result.mSpecularTints);
             for (const auto& model : parts(lua, "Body"))
                 result.mParts.push_back({ std::string(model.value()), {}, glm::mat4(1.f) });
+            result.mWeaponType = static_cast<int>(number("WeaponType").value_or(-1));
+            lua_rawgetfield(lua, -1, "Sockets");
+            lua_pushnil(lua);
+            while (lua_next(lua, -2))
+            {
+                const auto model = asset(checkString(lua, -2));
+                result.mSockets.emplace(model, Socket{ Misc::StringUtils::lowerCase(field(lua, "Rest")),
+                    Misc::StringUtils::lowerCase(field(lua, "FixedBranch")) });
+                result.mParts.push_back({ std::string(model.value()),
+                    Misc::StringUtils::lowerCase(field(lua, "Active")), glm::mat4(1.f) });
+                lua_pop(lua, 1);
+            }
+            lua_pop(lua, 1);
             auto faces = parts(lua, "Head");
             std::erase_if(faces, [&](const auto& file) { return !mResources.getVFS()->exists(file); });
             if (faces.empty())
@@ -676,8 +759,44 @@ namespace MWRender
             mFree.push_back(index);
         }
 
+        // Restrict a skinned garment to policy-selected joint subtrees. Never mutate the world mesh.
+        bool restrictViewMesh(Part& part) const
+        {
+            if (!part.mMesh->mSkin || mViewBones.empty())
+                return true;
+            const auto& skin = *part.mMesh->mSkin;
+            std::vector<bool> included(part.mMesh->mPositions.size());
+            for (const auto& [weights, vertices] : skin.mInfluences)
+            {
+                const bool visible = std::any_of(weights.begin(), weights.end(), [&](const auto& entry) {
+                    return entry.second > 0 && mViewBones.contains(skin.mBones.at(entry.first).mName);
+                });
+                if (visible)
+                    for (const auto index : vertices)
+                        included.at(index) = true;
+            }
+            const auto& indices = part.mMesh->mIndices;
+            std::vector<unsigned> filtered;
+            for (size_t i = 0; i + 2 < indices.size(); i += 3)
+                if (included.at(indices[i]) && included.at(indices[i + 1]) && included.at(indices[i + 2]))
+                    filtered.insert(filtered.end(), indices.begin() + i, indices.begin() + i + 3);
+            if (filtered.empty())
+                return false;
+            if (indices.size() != filtered.size())
+            {
+                auto copy = std::make_shared<Render::Mesh>(*part.mMesh);
+                copy->mIndices = std::move(filtered);
+                part.mMesh = std::move(copy);
+            }
+            return true;
+        }
+
         void create(Actor& actor, const Outfit& outfit, std::string_view record)
         {
+            const auto& rig = actor.mFirstPerson ? mViewRig : mBodyRig;
+            const auto& mBones = rig.mBones;
+            const auto& mJoints = rig.mJoints;
+            actor.mWeaponType = outfit.mWeaponType;
             actor.mRoot = allocate();
             mParent.mRoots.push_back(actor.mRoot);
             actor.mWorld.resize(mJoints.size());
@@ -726,6 +845,8 @@ namespace MWRender
                 }
                 for (auto& part : parts)
                 {
+                    if (actor.mFirstPerson && attachment.mJoint.empty() && !restrictViewMesh(part))
+                        continue;
                     auto& colors = *part.mSurface.mColors;
                     if (part.mVariants && part.mSurface.mNormal)
                         colors.mVertexMode = 2;
@@ -746,7 +867,19 @@ namespace MWRender
                     const auto bone = mBones.find(attachment.mJoint);
                     if (!part.mMesh->mSkin && !attachment.mJoint.empty() && bone == mBones.end())
                         continue;
+                    const auto socket = outfit.mSockets.find(path);
+                    const bool movable = socket != outfit.mSockets.end();
+                    const bool fixed = movable
+                        && std::ranges::find(part.mBranch, socket->second.mFixedBranch) != part.mBranch.end();
+                    if (fixed && (actor.mFirstPerson || !mBones.contains(socket->second.mRest)))
+                        continue;
                     auto& link = actor.mParts.emplace_back();
+                    if (movable)
+                    {
+                        if (const auto rest = mBones.find(socket->second.mRest); rest != mBones.end())
+                            link.mRest = rest->second;
+                        link.mPoseOnly = actor.mFirstPerson || link.mRest == Render::NoParent;
+                    }
                     link.mNode = allocate();
                     mParent.mNodes[actor.mRoot].mChildren.push_back({ link.mNode });
                     auto& node = mParent.mNodes[link.mNode];
@@ -765,15 +898,41 @@ namespace MWRender
                     }
                     else if (bone != mBones.end())
                     {
-                        link.mSocket = bone->second;
+                        link.mSocket = fixed ? link.mRest : bone->second;
                         link.mOffset = attachment.mOffset * part.mSocketBind;
                     }
                 }
             }
         }
 
-        void pose(lua_State* lua, Actor& actor, const Render::ActorMotion::Step& step, float dt)
+        void pose(lua_State* lua, Actor& actor, const Render::ActorMotion::Step& step, float dt,
+            bool running, std::string_view stance, bool blocking)
         {
+            const auto& rig = actor.mFirstPerson ? mViewRig : mBodyRig;
+            const auto& mBones = rig.mBones;
+            const auto& mJoints = rig.mJoints;
+            StackGuard guard(lua);
+            mSelectPose.push(lua);
+            pushString(lua, stance);
+            lua_pushboolean(lua, blocking);
+            lua_pushinteger(lua, actor.mWeaponType);
+            call(lua, 3, 1);
+            std::string overlay;
+            if (!lua_isnil(lua, -1))
+                overlay = checkString(lua, -1);
+            if (actor.mFirstPerson)
+            {
+                actor.mRaise = std::clamp(actor.mRaise + (overlay.empty() ? -dt : dt) / mBlendSeconds, 0.f, 1.f);
+                if (overlay.empty())
+                    overlay = actor.mOverlay;
+            }
+            const bool changed = actor.mOverlay != overlay;
+            if (changed)
+            {
+                actor.mOverlay = overlay;
+                actor.mOverlayTime = 0;
+            }
+
             // Filter velocity for gait selection only. The stride clock uses real displayed distance.
             const double response = dt > 0 ? 1 - std::exp(-2 * dt / mBlendSeconds) : 0;
             if (step.mReset)
@@ -784,19 +943,19 @@ namespace MWRender
                 actor.mTurn = std::lerp(actor.mTurn, step.mTurn / dt, response);
             }
 
-            StackGuard guard(lua);
             mSelectMotion.push(lua);
             lua_pushnumber(lua, actor.mSpeed);
             lua_pushnumber(lua, actor.mTurn);
             pushString(lua, actor.mAction);
-            call(lua, 3, 2);
+            lua_pushboolean(lua, running);
+            call(lua, 4, 2);
             const auto action = checkString(lua, -2);
             const auto it = mClips.find(action);
             if (it == mClips.end())
                 throw std::invalid_argument("Unknown actor motion: " + std::string(action));
             const auto& clip = it->second;
             const bool driven = checkBoolean(lua, -1) && clip.mStride > 0;
-            if (step.mReset || actor.mAction != action)
+            if (step.mReset || changed || actor.mAction != action)
             {
                 const bool transition = !step.mReset && !actor.mAction.empty();
                 if (transition)
@@ -817,12 +976,30 @@ namespace MWRender
 
             for (size_t i = 0; i < mJoints.size(); ++i)
                 actor.mLocal[i] = mJoints[i].mBind;
-            for (const auto& [name, channel] : clip.mClip.mTracks)
-                if (const auto bone = mBones.find(name); bone != mBones.end())
+            if (!actor.mFirstPerson)
+            {
+                for (const auto& [name, channel] : clip.mClip.mTracks)
                 {
-                    auto& local = actor.mLocal[bone->second];
-                    local = clip.sample(channel, actor.mTime, local);
+                    if (const auto bone = mBones.find(name); bone != mBones.end())
+                    {
+                        auto& local = actor.mLocal[bone->second];
+                        local = clip.sample(channel, actor.mTime, local);
+                    }
                 }
+            }
+            if (!actor.mOverlay.empty())
+            {
+                const auto& pose = rig.mPoses.at(actor.mOverlay);
+                actor.mOverlayTime = std::fmod(actor.mOverlayTime + dt, pose.mDuration);
+                for (const auto& [name, channel] : pose.mTracks)
+                {
+                    const auto bone = mBones.find(name);
+                    if (bone == mBones.end() || !rig.mOverlay[bone->second])
+                        continue;
+                    auto& local = actor.mLocal[bone->second];
+                    local = pose.sample(channel, actor.mOverlayTime, local);
+                }
+            }
             if (actor.mBlend < 1)
                 for (size_t i = 0; i < mJoints.size(); ++i)
                     actor.mLocal[i] = Render::blendJoint(actor.mBlendFrom[i], actor.mLocal[i], actor.mBlend);
@@ -834,12 +1011,18 @@ namespace MWRender
             for (const auto& part : actor.mParts)
             {
                 auto& node = mParent.mNodes[part.mNode];
+                if (part.mPoseOnly)
+                    node.mMask = actor.mOverlay.empty() ? 0u : ~0u;
                 if (const auto& skin = node.mMesh->mSkin)
                     skin->palette(node.mDeformation->mPose, [&](size_t i) {
                         return part.mJoints[i] == Render::NoParent ? nullptr : &actor.mWorld[part.mJoints[i]];
                     });
                 else if (part.mSocket != Render::NoParent)
-                    node.mLocal = actor.mWorld[part.mSocket] * part.mOffset;
+                {
+                    const auto joint = actor.mOverlay.empty() && part.mRest != Render::NoParent
+                        ? part.mRest : part.mSocket;
+                    node.mLocal = actor.mWorld[joint] * part.mOffset;
+                }
             }
         }
     };
@@ -877,9 +1060,15 @@ namespace MWRender
         lua_pop(lua, 1);
         const auto head = Misc::StringUtils::lowerCase(field(lua, "HeadBone"));
         auto& files = *resources.getNifFileManager();
-        mImpl->mJoints = Nif::describeSkeleton(*files.get(skeleton));
-        for (size_t i = 0; i < mImpl->mJoints.size(); ++i)
-            mImpl->mBones.emplace(Misc::StringUtils::lowerCase(mImpl->mJoints[i].mName), i);
+        mImpl->mBodyRig.load(lua, resources, skeleton, "Poses", Misc::StringUtils::lowerCase(field(lua, "UpperBody")));
+        mImpl->mViewRig.load(lua, resources, asset(field(lua, "ViewSkeleton")), "ViewPoses", {});
+        const auto offset = weights(lua, "ViewOffset");
+        if (offset.size() != 3)
+            throw std::invalid_argument("Expected a view model offset");
+        mImpl->mViewOffset = { offset[0], offset[1], offset[2] };
+        lua_rawgetfield(lua, -1, "SelectPose");
+        mImpl->mSelectPose = RegistryRef(lua, -1);
+        lua_pop(lua, 1);
         const auto root = Misc::StringUtils::lowerCase(field(lua, "MotionRoot"));
         const auto positive = [&](const char* key) {
             lua_rawgetfield(lua, -1, key);
@@ -889,6 +1078,28 @@ namespace MWRender
                 throw std::invalid_argument(std::string("Invalid actor motion parameter: ") + key);
             return value;
         };
+        mImpl->mLower = positive("ViewLower");
+        mImpl->mViewScale = positive("ViewScale");
+        lua_rawgetfield(lua, -1, "AppearanceKeys");
+        for (int i = 1; i <= lua_objlen(lua, -1); ++i)
+        {
+            lua_rawgeti(lua, -1, i);
+            mImpl->mAppearanceKeys.emplace_back(checkString(lua, -1));
+            lua_pop(lua, 1);
+        }
+        lua_pop(lua, 1);
+        lua_rawgetfield(lua, -1, "ViewBones");
+        for (int i = 1; i <= lua_objlen(lua, -1); ++i)
+        {
+            lua_rawgeti(lua, -1, i);
+            mImpl->mViewBones.insert(Misc::StringUtils::lowerCase(std::string(checkString(lua, -1))));
+            lua_pop(lua, 1);
+        }
+        lua_pop(lua, 1);
+        for (const auto& joint : mImpl->mViewRig.mJoints)
+            if (joint.mParent != Render::NoParent && mImpl->mViewBones.contains(
+                    Misc::StringUtils::lowerCase(mImpl->mViewRig.mJoints[joint.mParent].mName)))
+                mImpl->mViewBones.insert(Misc::StringUtils::lowerCase(joint.mName));
         mImpl->mBlendSeconds = positive("BlendSeconds");
         mImpl->mSnapDistance = positive("SnapDistance");
         lua_rawgetfield(lua, -1, "Motions");
@@ -915,7 +1126,8 @@ namespace MWRender
     InteriorActors::~InteriorActors() = default;
 
     void InteriorActors::update(lua_State* lua, const LuaV2::World& replica, std::string_view cell,
-        std::string_view local, float dt, double snapshotInterval, const glm::dmat4& camera)
+        std::string_view local, float dt, double snapshotInterval, const glm::dmat4& camera, glm::dvec3 feet, double yaw,
+        const LuaV2::Movement& movement, bool showBody)
     {
         auto& view = *mImpl;
         const auto* preview = LuaV2::CameraService::preview(lua);
@@ -949,18 +1161,47 @@ namespace MWRender
         {
             const auto& state = node->mState;
             const auto disabled = state.mAttributes.find("Disabled");
-            if ((id == local && !preview) || state.mParent != cell
+            if (state.mParent != cell
                 || (disabled != state.mAttributes.end() && disabled->second == LuaV2::Value(true)))
                 continue;
             const auto ref = state.mAttributes.find("ReferenceId");
             const auto* key = ref == state.mAttributes.end() ? nullptr : std::get_if<std::string>(&ref->second);
             if (!key && state.mKind != LuaV2::Kind::Actor)
                 continue;
+            const bool portrait = id == local && preview;
+            const bool firstPerson = id == local && !portrait && !showBody;
+            const auto& attributes = portrait ? preview->mAttributes : state.mAttributes;
+            const auto flag = [&](std::string_view name) {
+                const auto it = attributes.find(name);
+                return it != attributes.end() && it->second == LuaV2::Value(true);
+            };
+            const auto stanceIt = attributes.find("Stance");
+            const auto* remote = stanceIt == attributes.end() ? nullptr : std::get_if<std::string>(&stanceIt->second);
+            const std::string_view stance = id == local
+                ? (!portrait && movement.mStance == LuaV2::Stance::Weapon ? "Weapon" : "Nothing")
+                : (remote ? std::string_view(*remote) : "Nothing");
+            if (firstPerson && stance == "Nothing")
+            {
+                const auto it = view.mActors.find(id);
+                if (it == view.mActors.end() || !it->second.mFirstPerson || it->second.mRaise <= 0)
+                    continue;
+            }
             visible.insert(id);
             auto [it, added] = view.mActors.try_emplace(id);
             auto& actor = it->second;
-            const auto& attributes = id == local ? preview->mAttributes : state.mAttributes;
-            if (added || (!key && actor.mAppearance != attributes))
+            // Replicated motion and vitals must not invalidate a player's skinned outfit.
+            const auto changed = [&](const std::string& name) {
+                const auto before = actor.mAppearance.find(name);
+                const auto after = attributes.find(name);
+                if (before == actor.mAppearance.end())
+                    return after != attributes.end();
+                return after == attributes.end() || before->second != after->second;
+            };
+            static const Slots empty;
+            const auto gear = replica.find("equipment:" + id);
+            const auto& slots = gear ? gear->mState.mSlots : empty;
+            if (added || actor.mFirstPerson != firstPerson || actor.mSlots != slots
+                || std::any_of(view.mAppearanceKeys.begin(), view.mAppearanceKeys.end(), changed))
             {
                 if (!added)
                 {
@@ -969,33 +1210,47 @@ namespace MWRender
                     actor = {};
                     actor.mTime = time;
                 }
-                if (!key)
-                    actor.mAppearance = attributes;
+                actor.mFirstPerson = firstPerson;
+                actor.mSlots = slots;
+                actor.mAppearance = attributes;
                 auto record = std::string_view(state.mRecord);
                 if (record.starts_with("record:"))
                     record.remove_prefix(7);
-                const auto outfit = view.describe(lua, replica, record, key ? *key : "Player", actor.mAppearance);
+                const auto outfit = view.describe(
+                    lua, replica, record, key ? *key : "Player", attributes, firstPerson, slots);
                 view.create(actor, outfit, record);
                 Log(Debug::Verbose) << "Actor outfit " << id << " record=" << record
                                     << " parts=" << outfit.mParts.size() << " scale=" << actor.mScale.x << ","
                                     << actor.mScale.z;
             }
-            if (id == local)
+            if (portrait)
             {
                 const auto placement = glm::translate(
                     camera, glm::dvec3(preview->mRight, preview->mForward, preview->mHeight * actor.mScale.z));
                 view.mParent.mNodes[actor.mRoot].mLocal
                     = glm::scale(glm::rotate(placement, preview->mYaw + preview->mOrbit, glm::dvec3(0, 0, 1)), actor.mScale);
-                view.pose(lua, actor, {}, dt);
+                view.pose(lua, actor, {}, dt, false, "Nothing", false);
+                continue;
+            }
+            const bool running = id == local ? movement.mRun && !movement.mSneak : flag("Running");
+            const bool blocking = id == local ? movement.mBlocking : flag("Blocking");
+            if (firstPerson)
+            {
+                view.pose(lua, actor, {}, dt, false, stance, blocking);
+                auto offset = view.mViewOffset * actor.mScale;
+                offset.z -= (1 - actor.mRaise) * view.mLower;
+                const auto scaled = glm::scale(camera, glm::dvec3(view.mViewScale));
+                view.mParent.mNodes[actor.mRoot].mLocal = glm::scale(glm::translate(scaled, offset), actor.mScale);
                 continue;
             }
             const auto& p = state.mPosition;
-            const auto step = actor.mMotion.advance({ p.mX, p.mY, p.mZ }, state.mRotation.mZ, state.mTravelSequence,
-                dt, snapshotInterval, view.mSnapDistance);
+            const auto step = actor.mMotion.advance(id == local ? feet : glm::dvec3(p.mX, p.mY, p.mZ),
+                id == local ? yaw : state.mRotation.mZ, state.mTravelSequence, dt,
+                id == local ? std::max(double(dt), 1e-8) : snapshotInterval, view.mSnapDistance);
             const auto placement = glm::translate(glm::dmat4(1.), actor.mMotion.mFeet);
             view.mParent.mNodes[actor.mRoot].mLocal
                 = glm::scale(glm::rotate(placement, -actor.mMotion.mYaw, glm::dvec3(0, 0, 1)), actor.mScale);
-            view.pose(lua, actor, step, dt);
+            view.pose(lua, actor, step, dt, running, stance, blocking);
         }
         std::erase_if(view.mActors, [&](const auto& entry) {
             if (visible.contains(entry.first))
