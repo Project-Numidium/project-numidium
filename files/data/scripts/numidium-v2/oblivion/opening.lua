@@ -50,7 +50,35 @@ local function SetStage(stage)
     clock:SetAttribute('StageStarted', clock:GetAttribute('Seconds') or 0)
 end
 
+local function InitializeLoadout(actor, profile)
+    local race = Services.RecordService:GetRecord(Appearance.RaceId(profile.Race))
+    if race then
+        local values = if profile.Sex == 'Female' then race.FemaleAttributes else race.MaleAttributes
+        local strength, intelligence, willpower, agility, endurance = values[1], values[2], values[3], values[4], values[6]
+        local bonus = if profile.Race == 'High Elf' then 100 elseif profile.Race == 'Breton' then 50 else 0
+        local maxima = {
+            Health = 2 * endurance,
+            Magicka = 2 * intelligence + bonus,
+            Fatigue = strength + willpower + agility + endurance,
+        }
+
+        for stat, base in maxima do
+            local maximum = actor:GetAttribute('Max' .. stat) or base
+            actor:SetAttribute('Max' .. stat, maximum, true)
+            actor:SetAttribute(stat, actor:GetAttribute(stat) or maximum, true)
+        end
+    end
+
+    if actor:GetAttribute('SelectedSpellId') == nil then
+        local player = Services.RecordService:GetRecord('oblivion.esm:0x7')
+        if player and player.SpellIds then
+            actor:SetAttribute('SelectedSpellId', player.SpellIds[1] or '', true)
+        end
+    end
+end
+
 local function Apply(actor, profile)
+    InitializeLoadout(actor, profile)
     actor:SetAttribute('CharacterName', profile.Name, true)
     actor:SetAttribute('Race', profile.Race, true)
     actor:SetAttribute('Sex', profile.Sex, true)

@@ -4,9 +4,13 @@ local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
 
 local Artwork = {}
 
+local function Layout(xScale, x, yScale, y)
+    return LayoutVector.new(xScale, math.round(x), yScale, math.round(y))
+end
+
 local function Place(widget, x, y, width, height)
-    widget.Position = LayoutVector.new(0, x, 0, y)
-    widget.Size = LayoutVector.new(0, width, 0, height)
+    widget.Position = Layout(0, x, 0, y)
+    widget.Size = Layout(0, width, 0, height)
 end
 
 local function Image(parent, texture, x, y, width, height)
@@ -34,6 +38,7 @@ local function Region(parent, texture, scale, x, y, width, height, cropX, cropY)
     end
 end
 
+Artwork.Layout = Layout
 Artwork.Place = Place
 Artwork.Image = Image
 Artwork.Region = Region

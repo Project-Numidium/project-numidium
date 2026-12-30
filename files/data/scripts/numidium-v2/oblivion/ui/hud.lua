@@ -1,16 +1,16 @@
 local Services = Numidium.Services
 local UI = Numidium.UI
-local LayoutVector = UI.LayoutVector
 local Vector3 = Numidium.Vector3
 local Alignment = Numidium.Enum.Alignment
 local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
+local Artwork = require('scripts.numidium-v2.oblivion.ui.components.artwork')
+local StatusStrip = require('scripts.numidium-v2.oblivion.ui.status_strip')
 local Session = require('scripts.numidium-v2.oblivion.session')
 local Opening = require('scripts.numidium-v2.oblivion.ui.opening')
 local character = Session.Movement()
 local eyeOffset = Vector3.new(0, 0, character.EyeHeight)
 local Activation = Services.ActivationService
 local rejection = table.freeze({
-    Locked = 'This door is locked.',
     Progression = 'You cannot use this yet.',
     Reach = 'That is out of reach.',
     Travel = 'The destination is blocked or unavailable.',
@@ -44,19 +44,34 @@ function HUD.new()
     self.FeedbackTime = 0
     self.Root = UI.Frame.new()
     self.Root.Name = 'OblivionHUD'
-    self.Root.Size = LayoutVector.new(1, 0, 1, 0)
+    self.Root.Size = Artwork.Layout(1, 0, 1, 0)
 
     self.Reticle = UI.ImageLabel.new()
     self.Reticle.Source = Theme.Reticle
+    self.Reticle.Opacity = 0.5
     self.Reticle.Parent = self.Root
 
-    self.Prompt = UI.TextLabel.new()
-    self.Prompt.Name = 'FocusPrompt'
-    self.Prompt.TextAlignH = Alignment.Center
-    self.Prompt.TextAlignV = Alignment.Center
-    self.Prompt.TextColor = Theme.Highlight
-    self.Prompt.Font = 'Oblivion.Shadowed'
-    self.Prompt.Parent = self.Root
+    self.Status = StatusStrip.new(self.Root)
+    self.Action = UI.Frame.new()
+    self.Action.Parent = self.Root
+    self.Icon = Artwork.Image(self.Action, Theme.ActivateIcons, 0, 0, 512, 32)
+    self.Lock = UI.Frame.new()
+    self.Lock.Parent = self.Root
+    self.LockIcon = Artwork.Image(self.Lock, Theme.SmallIcons, 0, 0, 512, 32)
+
+    local function Label(name)
+        local label = UI.TextLabel.new()
+        label.Name = name
+        label.TextAlignH = Alignment.End
+        label.TextAlignV = Alignment.Center
+        label.TextColor = Theme.Highlight
+        label.Font = 'Oblivion.Shadowed'
+        label.Parent = self.Root
+        return label
+    end
+
+    self.Prompt = Label('FocusPrompt')
+    self.Detail = Label('FocusDetail')
     return self
 end
 
@@ -86,6 +101,85 @@ function HUD:Activate(state)
     end
 end
 
+local function ActionIndex(target)
+    if target:IsA('Door') then
+        return 7
+    elseif target:IsA('Actor') then
+        return 6
+    elseif target:IsA('Container') then
+        return 1
+    elseif target:IsA('Activator') or target:IsA('Item') then
+        return 0
+    end
+
+    return nil
+end
+
+local difficulties = table.freeze({'Very Easy', 'Easy', 'Average', 'Hard', 'Very Hard'})
+
+local function LockText(target)
+    if not target:GetAttribute('Locked') then
+        return ''
+    end
+
+    local level = target:GetAttribute('LockLevel') or 0
+    if level >= 100 then
+        return 'Needs a key'
+    end
+
+    return difficulties[math.clamp(math.ceil(level / 20), 1, #difficulties)]
+end
+
+function HUD:ShowTarget(target, scale)
+    local record = target and target.Record
+    local name = if target and (not record or target.Name ~= record.RecordId) then target.Name else ''
+    local index = if name ~= '' then ActionIndex(target) else nil
+    local owner = target and target:GetAttribute('OwnerId')
+    local crime = owner and owner ~= '' and owner ~= 'oblivion.esm:0x7'
+    local detail = if index then LockText(target) else ''
+    local prompt = if self.FeedbackTime > 0 then self.Feedback else name
+    if self.FeedbackTime > 0 then
+        detail = ''
+    end
+
+    if self.Scale == scale and self.Prompt.Text == prompt and self.Detail.Text == detail
+        and self.ActionIndex == index and self.Crime == crime then
+        return
+    end
+
+    self.Scale = scale
+    self.ActionIndex = index
+    self.Crime = crime
+    self.Reticle.Visible = index == nil
+    self.Reticle.Size = Artwork.Layout(0, 37 * scale, 0, 37 * scale)
+    local center = math.round(37 * scale * 18 / 64)
+    self.Reticle.Position = Artwork.Layout(0.5, -center, 0.5, -center)
+    self.Action.Visible = index ~= nil
+    if index then
+        self.Action.Position = Artwork.Layout(0.5, -17 * scale, 0.5, -16 * scale)
+        self.Action.Size = Artwork.Layout(0, 34 * scale, 0, 32 * scale)
+        Artwork.Place(self.Icon, -34 * index * scale, 0, 512 * scale, 32 * scale)
+        self.Icon.ColorTint = if crime then Theme.Crime else Theme.Normal
+    end
+
+    local size = math.round(32 * scale)
+    self.Prompt.Text = prompt
+    self.Detail.Text = detail
+    for i, label in {self.Prompt, self.Detail} do
+        label.TextSize = size
+        label.Size = Artwork.Layout(1, -36 * scale, 0, 36 * scale)
+        label.Position = Artwork.Layout(0, 0, 1, (36 * (i - 1) - 106) * scale)
+    end
+
+    self.Lock.Visible = detail ~= ''
+    if self.Lock.Visible then
+        local width = Services.FontService:MeasureText(detail, {Font = 'Oblivion.Shadowed', TextSize = size}).X
+        self.Lock.Position = Artwork.Layout(1, -width - 76 * scale, 1, -68 * scale)
+        self.Lock.Size = Artwork.Layout(0, 32 * scale, 0, 32 * scale)
+        Artwork.Place(self.LockIcon, -192 * scale, 0, 512 * scale, 32 * scale)
+    end
+end
+
 function HUD:Update(dt)
     self.Root.Visible = not Services.UIService:IsInputCaptured()
 
@@ -94,31 +188,12 @@ function HUD:Update(dt)
     end
 
     local width, height = UI.GetViewportSize()
-    local size = math.max(12, math.round(math.min(width / 1280, height / 960) * 32))
-
-    if size ~= self.Size then
-        self.Size = size
-        self.Reticle.Size = LayoutVector.new(0, size, 0, size)
-        -- The stock 64-pixel texture has its center mark at (18, 18).
-        local center = math.round(size * 18 / 64)
-        self.Reticle.Position = LayoutVector.new(0.5, -center, 0.5, -center)
-
-        self.Prompt.TextSize = size
-        self.Prompt.Size = LayoutVector.new(1, 0, 0, size * 2)
-        self.Prompt.Position = LayoutVector.new(0, 0, 0.5, size)
-    end
-
-    if self.FeedbackTime > 0 then
-        self.FeedbackTime -= dt
-        return
-    end
-
+    local scale = math.min(width / 1280, height / 960)
+    local actor = Services.PlayerService.LocalPlayer.Actor
+    self.Status:Update(actor, actor.Rotation:ToEulerAngles().Z, scale)
+    self.FeedbackTime = math.max(0, self.FeedbackTime - dt)
     local hit = self:Focus()
-    local target = hit and hit.Object
-    local record = target and target.Record
-
-    -- Unnamed scenery uses the content key as its internal name.
-    self.Prompt.Text = if target and (not record or target.Name ~= record.RecordId) then target.Name else ''
+    self:ShowTarget(hit and hit.Object, scale)
 end
 
 function HUD:Mount()
@@ -128,9 +203,9 @@ function HUD:Mount()
     Services.PlayerControlService.InputStep:Connect(function(state) self:Activate(state) end)
     Activation.Activated:Connect(PlayActivation)
     Activation.Resolved:Connect(function(result)
-        if result.Result == 'Rejected' then
+        if result.Result == 'Rejected' and result.Reason ~= 'Locked' then
             self.FeedbackTime = 2
-            self.Prompt.Text = rejection[result.Reason] or 'You cannot use that now.'
+            self.Feedback = rejection[result.Reason] or 'You cannot use that now.'
         else
             self.FeedbackTime = 0
         end

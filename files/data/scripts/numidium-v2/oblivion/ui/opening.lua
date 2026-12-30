@@ -98,7 +98,7 @@ function Opening.new()
     self.Caption.TextAlignH = Numidium.Enum.Alignment.Center
     self.Caption.TextAlignV = Numidium.Enum.Alignment.Center
     self.Caption.Size = LayoutVector.new(0.8, 0, 0.19, 0)
-    self.Caption.Position = LayoutVector.new(0.1, 0, 0.77, 0)
+    self.Caption.Position = LayoutVector.new(0.1, 0, 0.68, 0)
     self.Caption.Parent = self.Root
     self.Queue = {}
     return self

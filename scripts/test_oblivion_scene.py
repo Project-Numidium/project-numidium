@@ -240,6 +240,34 @@ def prepare(binary, data, profile, skip_menu=False, travel=False, *, renderer="v
         world.write_text(world.read_text(encoding="utf-8") + WORLD, encoding="utf-8")
         # Keep the real loading layer but omit the four startup movies covered by the title test.
         loading = scripts / "oblivion/startup.lua"
+        check_hud = '''
+    local initialOffset
+    local checked = false
+    Services.RunService.PreRender:Connect(function()
+        if checked or not hud.Root.Visible or not hud.Status.Root then
+            return
+        end
+
+        local status = hud.Status
+        initialOffset = initialOffset or status.Offset
+        if hud.Prompt.Text ~= 'Gate' then
+            return
+        end
+
+        assert(hud.Detail.Text == 'Needs a key' and hud.Lock.Visible)
+        assert(hud.Action.Visible and not hud.Reticle.Visible and hud.Crime)
+        assert(status.Offset ~= initialOffset)
+        for _, stat in {'Health', 'Magicka', 'Fatigue'} do
+            assert(status.Bars[stat].Ratio == 1)
+        end
+        assert(status.WeaponId == '' and status.SpellId == 'oblivion.esm:0x136')
+        assert(string.find(string.lower(status.Magic.Source), 'restore_restoration', 1, true))
+        checked = true
+        print('GATE_HUD')
+    end)
+    '''
+        loading.write_text(loading.read_text(encoding="utf-8").replace("    hud:Mount()", "    hud:Mount()\n" + check_hud),
+                           encoding="utf-8")
         loading.write_text(loading.read_text(encoding="utf-8").replace("if Loading.SkipMenu then", "if true then"),
                            encoding="utf-8")
     (profile / "data").mkdir()
@@ -397,7 +425,7 @@ def run(binary, data, profile, **settings):
             or result.returncode or "OBLIVION_SCENE_PASSED" not in text or " E] " in text
             or any(text.count(key) != 2 for key in ("PREPARATION_CANCELLED", "SCENE_MARKER", "SCENE_GATE",
                                                      "FLOOR_CONTACT", "Attached camera at",
-                                                     "Detached interior scene", "GATE_CONTACT", "LOCKED_GATE", "SCENE_RESUMED", "SCENE_STOPPED"))):
+                                                     "Detached interior scene", "GATE_CONTACT", "GATE_HUD", "LOCKED_GATE", "SCENE_RESUMED", "SCENE_STOPPED"))):
         raise SystemExit(f"Scene test failed ({result.returncode}). See {profile / 'client.log'}")
     profile = profile / "skip"
     profile.mkdir()

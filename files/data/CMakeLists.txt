@@ -196,6 +196,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/oblivion/ui/saves.lua
     scripts/numidium-v2/oblivion/ui/multiplayer.lua
     scripts/numidium-v2/oblivion/ui/hud.lua
+    scripts/numidium-v2/oblivion/ui/status_strip.lua
     scripts/numidium-v2/oblivion/appearance.lua
     scripts/numidium-v2/oblivion/ui/components/selector.lua
     scripts/numidium-v2/oblivion/ui/components/slider.lua
