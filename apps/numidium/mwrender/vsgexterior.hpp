@@ -38,6 +38,7 @@ namespace MWRender
         void setLighting(const Render::LightingProfile& profile);
         vsg::vec4 sunScattering() const;
         float sunVisibility() const;
+        vsg::vec4 moonlight() const;
         vsg::vec4 skyLight() const;
         void selectPages(const vsg::dvec3& eye, double referenceTime);
         struct Changes

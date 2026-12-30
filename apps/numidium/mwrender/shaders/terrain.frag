@@ -49,7 +49,7 @@ void main()
 #else
     normal = mat3(atmosphere.toMain)*normal;
     float cosine = max(dot(normal,scene.directionCount.xyz),0);
-    vec3 light = ambientLight(scene.ambient.rgb,normal) + sceneColor(scene.sun.rgb) * (cosine > 0 ? cosine*visibility(position,normal,plane) : 0);
+    vec3 light = ambientLight(scene.ambient.rgb,normal) + directLight() * (cosine > 0 ? cosine*visibility(position,normal,plane) : 0);
     int remaining = int(scene.sun.w);
     LightList candidates = lightsAt(position);
     for (int i=nextLight(candidates); i<int(scene.directionCount.w); i=nextLight(candidates))
@@ -58,9 +58,7 @@ void main()
         vec3 delta = p.xyz - position;
         float d = length(delta) / p.w;
         if (d >= 1) continue;
-        float edge = max(0.0, (d-.75)*4);
-        float fade = 1-edge*edge;
-        light += lightPower(scene.lights[2*i+1].rgb) * (fade*fade/max(.001,3*d)) * max(dot(normal,normalize(delta)),0);
+        light += lightPower(scene.lights[2*i+1].rgb) * localFalloff(d) * max(dot(normal,normalize(delta)),0);
         if (--remaining == 0) break;
     }
     Fog fog = computeFog(eye,false,gl_FragCoord.xy*atmosphere.viewport.xy);
@@ -73,7 +71,7 @@ void main()
         vec3 sun = scene.directionCount.xyz;
         scale *= 1-.27*wet.x-.12*wet.y;
         offset += microfacet(normal,sun,v,vec3(.038),mix(.42,.17,wet.y))
-            * sceneColor(scene.sun.rgb) * (wet.x*fog.scale*visibility(position,normal,plane));
+            * directLight() * (wet.x*fog.scale*visibility(position,normal,plane));
         coverage = reflectionMask(.14*wet.x+.8*wet.y,dot(normal,v));
     }
 #endif

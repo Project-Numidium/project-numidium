@@ -53,7 +53,11 @@ void main()
     vec3 sky = max(env.sky.rgb,vec3(0));
     vec3 tint = max(env.cloud.rgb,vec3(0));
     vec3 fill = mix(sky*sky,tint*tint,.65);
-    vec3 sun = scene.sun.rgb*scene.sun.rgb*fx.sun.w;
+    float mu = dot(ray,fx.sun.xyz);
+    fill = horizonColor(fill,mu,ray.z,fx.cycle);
+    fill *= 1-.36*fx.cycle.x;
+    vec3 sun = directColor(scene.sun.rgb*scene.sun.rgb,fx.cycle)*fx.sun.w;
+    float rim = fx.cycle.w*(.26+.74*fx.cycle.x)*(.15+.85*max(0,mu));
     float optical = fx.clouds.y/1010.;
     vec3 sum = vec3(0);
     float transmittance = 1;
@@ -70,8 +74,14 @@ void main()
                 + 1850*cloudField(p+fx.sun.xyz*1675,false);
             if (fx.drift.z >= 2) shadow += 2650*cloudField(p+fx.sun.xyz*3900,false);
         }
+        // The top quality samples the long path through the next bank at low sun.
+        if (fx.drift.z >= 3 && rim > 0 && fx.sun.w > 0)
+            shadow += 4200*cloudField(p+fx.sun.xyz*7400,false);
         float light = exp(-shadow*optical);
         vec3 lit = fill*(.19+.85*h+.23*light)+sun*light*(.74+phase*(2.2-density));
+        float edge = (1-density)*light;
+        lit *= 1-rim*.68*(1-light)*(1-h);
+        lit += sun*rim*edge*(1.25+3.5*phase);
         float alpha = 1-exp(-density*stride*optical);
         sum += transmittance*alpha*mix(fill,lit,fx.clouds.w);
         transmittance *= 1-alpha;
@@ -89,7 +99,8 @@ void main()
         sum += transmittance*ice*(fill+.25*sun);
         transmittance *= 1-ice;
     }
-    vec4 result = vec4(sum,1-transmittance)*smoothstep(.07,.26,ray.z);
+    float horizon = mix(.26,.155,fx.cycle.x);
+    vec4 result = vec4(sum,1-transmittance)*smoothstep(.07,horizon,ray.z);
     // Accumulate in world direction, independent of camera rotation and TAA.
     if (fx.volume.w > 0)
     {

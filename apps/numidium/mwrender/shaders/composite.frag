@@ -37,9 +37,7 @@ vec3 highlights(vec3 eye, vec3 normal)
         vec3 delta = light.xyz-eye;
         float d = length(delta)/light.w;
         if (d>=1) continue;
-        float edge = max(0.0,(d-.75)*4);
-        float fade = 1-edge*edge;
-        specular += sceneColor(max(scene.lights[2*i+1].rgb,vec3(0))) * (fade*fade/max(.001,3*d))
+        specular += sceneColor(max(scene.lights[2*i+1].rgb,vec3(0))) * localFalloff(d)
             * pow(max(0,dot(reflection,normalize(delta))),256);
         if (--remaining == 0) break;
     }
@@ -57,7 +55,7 @@ vec3 water(vec3 camera, vec3 ray, float t, float depth, vec3 below)
     if (env.rippleCount.w > 0)
     {
         vec4 surface = texture(surfaceMap, pos * vec2(1,-1) * env.rippleCount.z);
-        vec3 lighting = ambientLight(scene.ambient.rgb,mat3(fx.view)[2]) + sceneColor(scene.sun.rgb) * light * max(sunDirection.z,0);
+        vec3 lighting = ambientLight(scene.ambient.rgb,mat3(fx.view)[2]) + directLight() * light * max(sunDirection.z,0);
         vec3 color = encode(sceneColor(surface.rgb)*lighting*fog.scale + fog.offset);
         return mix(below,color,clamp(surface.a*env.rippleCount.y,0,1));
     }
@@ -154,7 +152,7 @@ vec3 water(vec3 camera, vec3 ray, float t, float depth, vec3 below)
         // shallow transition and more absorption at longer wavelengths.
         float travel = min(1600,thickness*length(ray));
         vec3 transmittance = exp(-vec3(.006,.0026,.0019)*travel*fx.optics.x);
-        vec3 scatterLight = sceneColor(scene.ambient.rgb)+.28*sceneColor(scene.sun.rgb)*light*max(sunDirection.z,0);
+        vec3 scatterLight = sceneColor(scene.ambient.rgb)+.28*directLight()*light*max(sunDirection.z,0);
         vec3 deep = vec3(.028,.13,.155)*scatterLight*fog.scale+fog.offset;
         refracted = mix(deep,refracted,transmittance);
     }
@@ -180,7 +178,7 @@ vec3 water(vec3 camera, vec3 ray, float t, float depth, vec3 below)
     }
     float rainSpec = abs(drops.w)*mix(max(0,mix(-.3,1,sunFade)),1,.05)*.5*clamp(fresnel*6+specular,0,1);
     vec3 rgb = mix(refracted,reflected,fresnel)
-        + (specular*sceneColor(env.sunSpecular.rgb) + rainSpec + highlights(eye,mat3(fx.view)*specNormal))*fog.scale;
+        + (specular*directColor(sceneColor(env.sunSpecular.rgb),fx.cycle) + rainSpec + highlights(eye,mat3(fx.view)*specNormal))*fog.scale;
     if (fx.offset.w > 0)
     {
         float factor = mix(abs(dir.z),1,.2);
@@ -213,7 +211,8 @@ vec3 toneMap(vec3 rgb)
     rgb = max(rgb,vec3(0))*atmosphere.lighting.z;
     rgb *= vec3(1+.28*fx.grade.w,1,1-.28*fx.grade.w);
     // Lift shadow detail without adding a pedestal to true black.
-    rgb += (.006+.014*fx.bloom.w)*rgb/(.0025+rgb);
+    float lift = (.006+.014*fx.bloom.w)*(1-.84*fx.cycle.z);
+    rgb += lift*rgb/(.0025+rgb);
     vec3 exposed = rgb;
     float peak = max(rgb.r,max(rgb.g,rgb.b));
     const float knee = .65;
@@ -221,6 +220,24 @@ vec3 toneMap(vec3 rgb)
     float mapped = knee + excess*(1-knee)/(1-knee+excess);
     rgb *= mapped/max(knee,peak);
     if (fx.grade.x > 0) rgb = mix(rgb,filmic(exposed),fx.grade.x);
+    if (atmosphere.response.z > 0)
+    {
+        // Split the tones after highlight compression. Keep whites neutral
+        // and protect already saturated emissive highlights.
+        float y = dot(rgb,luma);
+        float shade = 1-smoothstep(.005,.16,y);
+        float sun = smoothstep(.12,.48,y)*(1-smoothstep(.52,1,y));
+        vec3 balance = shade*vec3(-.11,-.03,.14) + sun*vec3(.15,.025,-.16);
+        rgb *= 1 + balance*atmosphere.response.z*(.38+.96*fx.cycle.x);
+    }
+    // Low sun can push all channels onto the shoulder at once. Recover
+    // the original hue progressively, before the final saturation control.
+    if (fx.cycle.x > 0 && fx.grade.x > 0)
+    {
+        vec3 hue = exposed/max(.001,peak);
+        float strength = smoothstep(.18,1.6,peak)*fx.cycle.x*fx.grade.x;
+        rgb *= mix(vec3(1),sqrt(hue),.44*strength);
+    }
     if (fx.grade.y != 1) rgb = .18*pow(rgb/.18,vec3(fx.grade.y));
     if (fx.grade.z != 1) rgb = clamp(mix(vec3(dot(rgb,luma)),rgb,fx.grade.z),0,1);
     return scene.range.z > .5 ? rgb : linearToDisplay(rgb);

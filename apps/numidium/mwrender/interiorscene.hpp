@@ -54,6 +54,7 @@ namespace MWRender
         {
             std::string_view mPhase;
             Render::Color mDirection{}, mRight{}, mTint{};
+            float mIlluminatedFraction = 0;
         };
         std::array<Moon, 2> mMoons{};
         bool mStars = false;

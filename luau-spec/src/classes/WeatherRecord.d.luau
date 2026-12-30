@@ -2,6 +2,11 @@
 export type WeatherRecord = {
     RecordId: string,
     ScriptId: number,
+    --- Authored start times and lengths of the morning and evening transitions, in game hours.
+    SunriseHour: number?,
+    SunsetHour: number?,
+    SunriseDuration: number?,
+    SunsetDuration: number?,
     TransitionSeconds: number,
     WindSpeed: number,
     IsStorm: boolean,

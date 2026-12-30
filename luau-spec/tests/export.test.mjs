@@ -16,11 +16,17 @@ test('world lighting exposes a complete client profile', () => {
     assert.ok(member('LightingService', 'methods', 'SetProfile'));
     assert.ok(member('LightingService', 'methods', 'SetEnvironment'));
     assert.ok(member('LightingService', 'methods', 'SetFoliagePatterns'));
-    assert.ok(member('LightingEnvironment', 'properties', 'SurfaceMoisture'));
+    for (const field of ['SurfaceMoisture', 'Twilight', 'TwilightWarmth', 'NightDarkness', 'Moonlight',
+        'LocalLightBoost', 'EmissiveBoost', 'BloomThreshold'])
+        assert.ok(member('LightingEnvironment', 'properties', field));
+    for (const field of ['SunriseHour', 'SunsetHour', 'SunriseDuration', 'SunsetDuration'])
+        assert.ok(member('WeatherRecord', 'properties', field));
     assert.ok(member('LightingService', 'methods', 'GetResolvedProfile'));
     for (const field of ['Exposure', 'AmbientOcclusion', 'ContactShadows', 'ShadowSoftness', 'SunScattering', 'SkyLight',
         'Filmic', 'Contrast', 'Saturation', 'Temperature', 'ShadowLift', 'BounceLight', 'SpecularResponse', 'AerialPerspective', 'HeightFog', 'EmissiveBoost', 'Bloom', 'BloomThreshold', 'BloomRadius',
         'OcclusionRadius', 'OcclusionSlices', 'ContactLength', 'ReflectionDetail', 'WaterAbsorption', 'WaveStrength', 'ReflectionBlur', 'EdgeSmoothing', 'Sharpness',
+        'NightDarkness', 'Moonlight', 'Twilight', 'TwilightWarmth', 'LocalLightBoost', 'ShaftContrast',
+        'CloudRim', 'AdaptationLimit', 'SplitTone',
         'Underwater', 'TemporalAA', 'Penumbra', 'EnvironmentBlend',
         'SunGlare', 'LensFlare', 'EyeAdaptation', 'AirScattering', 'VolumetricFog', 'SunShafts', 'CloudShadows',
         'CloudLighting', 'CloudCoverage', 'CloudDensity', 'CloudAltitude', 'VolumeQuality', 'CloudQuality',

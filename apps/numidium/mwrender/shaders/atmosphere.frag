@@ -7,7 +7,7 @@ layout(location=1) in vec3 uvAlpha;
 layout(location=2) flat in int layer;
 layout(location=0) out vec4 outColor;
 layout(set=1,binding=0) uniform Lighting { vec4 ambient, sun, directionCount, fog, range; } scene;
-layout(set=1,binding=1) uniform Environment { vec4 sky, cloud, weather, water, rotation, sun, disc, moons[6], scattering; } env;
+layout(set=1,binding=1) uniform Environment { vec4 sky, cloud, weather, water, rotation, sun, disc, moons[6], scattering, cycle; } env;
 layout(set=1,binding=2) uniform sampler2D surfaceMap;
 layout(set=1,binding=3) uniform sampler2D nextClouds;
 
@@ -44,7 +44,8 @@ void main()
     }
     vec3 dir = normalize(ray);
     float alignment = max(0,dot(dir,env.sun.xyz/max(.00001,length(env.sun.xyz))));
-    vec3 scattered = encode(scene.sun.rgb)*(env.cloud.w*sunPhase(alignment));
+    vec3 sun = directColor(encode(scene.sun.rgb),env.cycle);
+    vec3 scattered = sun*(env.cloud.w*sunPhase(alignment));
     if (layer >= 2)
     {
         if (env.weather.w > 0) discard;
@@ -52,7 +53,8 @@ void main()
         float opacity = layer == 2 ? 1-env.weather.y : env.weather.y;
         vec3 color = mix(scene.fog.rgb,clamp(cloud.rgb*env.cloud.rgb,0,1),uvAlpha.z);
         // Thin cloud edges transmit more sunlight than dense centers.
-        vec3 lit = airLight(encode(color),encode(scene.sun.rgb),alignment,dir.z,env.cloud.w,env.scattering.x);
+        vec3 lit = airLight(encode(color),sun,alignment,dir.z,env.cloud.w,env.scattering.x);
+        lit = horizonColor(lit,alignment,dir.z,env.cycle);
         float rim = env.scattering.x*cloud.a*(1-cloud.a)*3;
         float silver = env.scattering.w*cloud.a*(1-cloud.a)*4;
         outColor = vec4(lit*(1-.18*env.scattering.w*cloud.a)+scattered*(1-cloud.a+rim+silver),
@@ -67,9 +69,17 @@ void main()
     sky = mix(sky,env.disc.rgb,env.disc.a*smoothstep(.9994,.9997,alignment));
     sky = drawMoon(sky,dir,0,masser,masserMask);
     sky = drawMoon(sky,dir,3,secunda,secundaMask);
-    vec3 lit = airLight(encode(sky),encode(scene.sun.rgb),alignment,dir.z,env.cloud.w,env.scattering.x);
+    vec3 lit = airLight(encode(sky),sun,alignment,dir.z,env.cloud.w,env.scattering.x);
     float daylight = env.disc.a*smoothstep(0,.08,env.sun.z/max(.00001,length(env.sun.xyz)));
-    vec3 radiance = scatterAir(lit+scattered,encode(scene.sun.rgb),alignment,dir.z,daylight,env.scattering.z);
+    vec3 radiance = scatterAir(lit+scattered,sun,alignment,dir.z,daylight,env.scattering.z);
+    radiance = horizonColor(radiance,alignment,dir.z,env.cycle);
+    // Sunlit aerosols remain bright above the ridge even at grazing angles.
+    float aureole = exp(-32*(1-alignment))*exp(-3*abs(dir.z));
+    radiance += vec3(2.2,.74,.08)*aureole*daylight*env.cycle.x;
+    // Preserve the white core but let the surrounding sky retain chroma
+    // through the filmic shoulder.
+    float rim = 1-smoothstep(.9985,.9997,alignment);
+    radiance *= mix(vec3(1),vec3(.88,.61,.44),env.cycle.x*rim);
     radiance += encode(env.disc.rgb)*env.scattering.y*daylight*9*smoothstep(.9994,.9997,alignment);
     if (env.weather.w > 0 && dir.z > 0)
     {

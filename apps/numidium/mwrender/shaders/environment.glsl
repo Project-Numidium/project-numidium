@@ -20,6 +20,9 @@ layout(set=0,binding=0) uniform ViewEnvironment
     vec4 surface; // accumulated rain, puddles, material response, parallax
     vec4 leaves; // transmission, wrap light, screen/probe reflectivity
     vec4 origin; // world camera, overhead depth layer (-1 when dry)
+    vec4 cycle; // twilight, warmth, darkness, cloud rim
+    vec4 response; // local lights, shaft contrast, split tone, adaptation ceiling
+    vec4 moon; // eye direction and visible strength
 } atmosphere;
 layout(set=0,binding=3) uniform sampler2D cloudSky;
 layout(set=0,binding=1) uniform sampler2DArray shadowDepth;
@@ -57,7 +60,30 @@ vec3 ambientLight(vec3 color, vec3 normal)
         vec3 diffuseSky = energy*(vec3(.46,.68,1.05)+.32*sky);
         result += atmosphere.materialLight.x*mix(ground,diffuseSky,hemisphere);
     }
-    return result;
+    if (atmosphere.cycle.x+atmosphere.cycle.z+atmosphere.moon.w <= 0) return result;
+    // Preserve contrast between cool indirect fill and low-angle sunlight.
+    result *= mix(vec3(1),vec3(.50,.54,.81),atmosphere.cycle.x);
+    result *= mix(vec3(1),vec3(.18,.24,.33),atmosphere.cycle.z);
+    float moon = max(dot(normal,atmosphere.moon.xyz),0)*atmosphere.moon.w;
+    return result + vec3(.012,.02,.037)*moon;
+}
+
+vec3 directLight()
+{
+    return directColor(sceneColor(scene.sun.rgb),atmosphere.cycle);
+}
+
+float localFalloff(float d)
+{
+    float edge = max(0,(d-.75)*4);
+    float fade = 1-edge*edge;
+    float original = fade*fade/max(.001,3*d);
+    // Match the authored radius and strengthen the pool near the light.
+    // A finite core keeps the HDR highlight stable as geometry crosses it.
+    if (atmosphere.response.x <= 0) return original;
+    float smoothEdge = 1-d*d;
+    float pool = .48*smoothEdge*smoothEdge/(.055+d*d);
+    return mix(original,max(min(original,8),pool),atmosphere.response.x);
 }
 
 vec3 lightPower(vec3 c)
@@ -142,13 +168,18 @@ Fog computeFog(vec3 eye, bool surface, vec2 screen)
         haze = scatterAir(haze,sceneColor(scene.sun.rgb),dot(direction,atmosphere.visibleSun.xyz),
             dot(direction,atmosphere.waterPlane.xyz),atmosphere.visibleSun.w,atmosphere.air.w);
     }
+    if (atmosphere.cycle.x+atmosphere.cycle.z > 0)
+    {
+        vec3 ray = mat3(atmosphere.toMain)*normalize(eye);
+        haze = horizonColor(haze,dot(ray,atmosphere.visibleSun.xyz),dot(ray,atmosphere.waterPlane.xyz),atmosphere.cycle);
+    }
     Fog fog = Fog((1-amount)*(1-submerged),
         haze*amount + sceneColor(waterColor*length(scene.ambient.rgb))*submerged*(1-amount));
     if (atmosphere.visibleSun.w > 0 && amount > 0)
     {
         vec3 ray = mat3(atmosphere.toMain)*normalize(eye);
         float phase = sunPhase(dot(ray,atmosphere.visibleSun.xyz));
-        fog.offset += sceneColor(scene.sun.rgb)*(atmosphere.visibleSun.w*phase*amount);
+        fog.offset += directLight()*(atmosphere.visibleSun.w*phase*amount);
     }
     float farPlane = atmosphere.fogMode.z, blend = atmosphere.fogMode.w;
     if (blend >= 0 && distanceToEye > blend)

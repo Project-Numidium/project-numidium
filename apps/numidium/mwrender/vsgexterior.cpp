@@ -213,9 +213,9 @@ namespace MWRender
         Image mWhite = blendMap({});
         std::string mCurrent, mNext;
         std::array<std::string_view, 2> mPhases{};
-        vsg::vec4 mSunScattering{}, mSkyLight{};
+        vsg::vec4 mSunScattering{}, mSkyLight{}, mMoonlight{};
         bool mDrawWater = false, mDrawSky = false, mUnderwater = false;
-        vsg::ref_ptr<vsg::vec4Array> mSkyData = vsg::vec4Array::create(14u);
+        vsg::ref_ptr<vsg::vec4Array> mSkyData = vsg::vec4Array::create(15u);
         vsg::ref_ptr<vsg::vec4Array> mWaterData = vsg::vec4Array::create(39u);
 
         Impl(const VFS::Manager& vfs, vsg::ref_ptr<vsg::vec4Array> lights, Resource::ImageManager* assets)
@@ -394,9 +394,20 @@ namespace MWRender
             const auto& sun = frame.mSunDirection;
             (*mSkyData)[5] = vsg::vec4(sun[0], sun[1], sun[2], frame.mSunSpecular[3]);
             size_t index = 7;
+            // One diffuse lobe for the visible discs. Opposing directions cancel
+            // and an unlit phase contributes nothing, even at full opacity.
+            vsg::vec3 axis{};
             for (const auto& moon : frame.mMoons)
+            {
                 for (const auto& value : { moon.mDirection, moon.mRight, moon.mTint })
                     (*mSkyData)[index++] = vsg::vec4(value[0], value[1], value[2], value[3]);
+                const auto& dir = moon.mDirection;
+                const float weight = moon.mIlluminatedFraction * moon.mTint[3] * moon.mRight[3]
+                    * std::clamp(dir[2] * 3.f, 0.f, 1.f);
+                axis += vsg::vec3(dir[0], dir[1], dir[2]) * weight;
+            }
+            const float power = vsg::length(axis);
+            mMoonlight = power > 0 ? vsg::vec4(axis / power, std::min(power, 1.f)) : vsg::vec4{};
             const auto& disc = frame.mSunDisc;
             (*mSkyData)[6] = vsg::vec4(disc[0], disc[1], disc[2], disc[3]);
             const auto& spec = frame.mSunSpecular;
@@ -628,7 +639,15 @@ namespace MWRender
         sky[2].w = float(profile.mCloudQuality > 0 && profile.mExposure > 0 && !mImpl->mUnderwater);
         sky[13] = vsg::vec4(mImpl->mUnderwater ? 0.f : profile.mAerialPerspective, profile.mSunGlare,
             profile.mAirScattering, profile.mCloudLighting);
+        sky[14] = mImpl->mUnderwater ? vsg::vec4{}
+                                    : vsg::vec4(profile.mTwilight, profile.mTwilightWarmth, profile.mNightDarkness,
+                                          profile.mCloudRim);
         sky.dirty();
+    }
+
+    vsg::vec4 VsgExterior::moonlight() const
+    {
+        return mImpl->mMoonlight;
     }
 
     float VsgExterior::sunVisibility() const

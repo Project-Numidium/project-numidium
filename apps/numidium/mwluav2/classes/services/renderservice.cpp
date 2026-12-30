@@ -92,6 +92,15 @@ namespace LuaV2
             field("IndirectLight", p.mIndirectLight);
             field("Irradiance", p.mIrradiance);
             field("TraceQuality", p.mTraceQuality);
+            field("Twilight", p.mTwilight);
+            field("TwilightWarmth", p.mTwilightWarmth);
+            field("NightDarkness", p.mNightDarkness);
+            field("Moonlight", p.mMoonlight);
+            field("LocalLightBoost", p.mLocalLightBoost);
+            field("ShaftContrast", p.mShaftContrast);
+            field("CloudRim", p.mCloudRim);
+            field("SplitTone", p.mSplitTone);
+            field("AdaptationLimit", p.mAdaptationLimit);
             field("EnvironmentBlend", p.mEnvironmentBlend);
             return 1;
         }
@@ -135,6 +144,16 @@ namespace LuaV2
                 const auto scale = [lua](const char* name) {
                     return static_cast<float>(lightingNumber(lua, name, true, .25, 4, 1));
                 };
+                const auto weight = [lua](const char* name) {
+                    return static_cast<float>(lightingNumber(lua, name, true, 0, 1, 0));
+                };
+                environment.mTwilight = weight("Twilight");
+                environment.mTwilightWarmth = weight("TwilightWarmth");
+                environment.mNightDarkness = weight("NightDarkness");
+                environment.mMoonlight = weight("Moonlight");
+                environment.mLocalLightBoost = weight("LocalLightBoost");
+                environment.mEmissiveBoost = scale("EmissiveBoost");
+                environment.mBloomThreshold = scale("BloomThreshold");
                 environment.mSunGlare = scale("SunGlare");
                 environment.mVolumetricFog = scale("VolumetricFog");
                 environment.mSunShafts = scale("SunShafts");
@@ -269,6 +288,15 @@ namespace LuaV2
                 profile.mIndirectLight = read("IndirectLight", true);
                 profile.mIrradiance = read("Irradiance", true);
                 profile.mTraceQuality = integer("TraceQuality", 0, 3, 0);
+                profile.mTwilight = read("Twilight", true);
+                profile.mTwilightWarmth = read("TwilightWarmth", true);
+                profile.mNightDarkness = read("NightDarkness", true);
+                profile.mMoonlight = read("Moonlight", true);
+                profile.mLocalLightBoost = read("LocalLightBoost", true);
+                profile.mShaftContrast = read("ShaftContrast", true);
+                profile.mCloudRim = read("CloudRim", true);
+                profile.mSplitTone = read("SplitTone", true);
+                profile.mAdaptationLimit = read("AdaptationLimit", true, 1, 1.9, 1.9);
                 profile.mEnvironmentBlend = read("EnvironmentBlend", true);
             }
             auto& target = *static_cast<Render::LightingProfile*>(lua_touserdata(lua, lua_upvalueindex(1)));

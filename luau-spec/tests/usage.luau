@@ -351,7 +351,11 @@ if profile then
     profile.IndirectLight = 0.4
     profile.VolumetricFog = 0.35
     profile.SunGlare = 0.5
-    lighting:SetEnvironment({Exposure = 0.95, Temperature = -0.1})
+    profile.NightDarkness = 0.6
+    profile.Moonlight = 0.7
+    profile.ShaftContrast = 0.8
+    profile.AdaptationLimit = 1.3
+    lighting:SetEnvironment({Exposure = 0.95, Temperature = -0.1, Twilight = 0.2, NightDarkness = 0.6, Moonlight = 0.5})
     print(lighting:GetResolvedProfile())
     lighting:SetEnvironment(nil)
     lighting:SetProfile(profile)

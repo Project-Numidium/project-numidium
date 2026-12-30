@@ -2085,6 +2085,11 @@ end
 export type WeatherRecord = {
     RecordId: string,
     ScriptId: number,
+    --- Authored start times and lengths of the morning and evening transitions, in game hours.
+    SunriseHour: number?,
+    SunsetHour: number?,
+    SunriseDuration: number?,
+    SunsetDuration: number?,
     TransitionSeconds: number,
     WindSpeed: number,
     IsStorm: boolean,
@@ -2373,6 +2378,24 @@ export type L10NService = {
 
 -- src/classes/services/LightingService.d.luau
 export type LightingProfile = {
+    --- Strength of the environment’s low sun colors.
+    Twilight: number?,
+    --- Balance between rose and amber in low sunlight.
+    TwilightWarmth: number?,
+    --- Suppress outdoor ambient fill at night.
+    NightDarkness: number?,
+    --- Diffuse fill from visible moons.
+    Moonlight: number?,
+    --- Concentrate the light from nearby lamps.
+    LocalLightBoost: number?,
+    --- Separation between sunlit and shadowed air.
+    ShaftContrast: number?,
+    --- Illumination of thin cloud edges.
+    CloudRim: number?,
+    --- Separate cool shadows from warm highlights outdoors.
+    SplitTone: number?,
+    --- Upper exposure multiplier for eye adaptation, 1–1.9. Default 1.9.
+    AdaptationLimit: number?,
     --- Linear multiplier before highlight compression, from 0.01 to 16.
     Exposure: number,
     --- The following strengths range from 0 (off) to 1.
@@ -2487,8 +2510,16 @@ export type LightingProfile = {
     EnvironmentBlend: number?,
 }
 
---- Optional multipliers from 0.25 to 4, except Temperature (offset) and SurfaceMoisture (absolute).
+--- Optional multipliers from 0.25 to 4, except Temperature (offset), moisture and the weights below.
 export type LightingEnvironment = {
+    --- Outdoor weights from 0 to 1. Omitted weights are zero. Applied through EnvironmentBlend.
+    Twilight: number?,
+    TwilightWarmth: number?,
+    NightDarkness: number?,
+    Moonlight: number?,
+    LocalLightBoost: number?,
+    EmissiveBoost: number?,
+    BloomThreshold: number?,
     Exposure: number?,
     Saturation: number?,
     Temperature: number?,

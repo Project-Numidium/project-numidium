@@ -102,7 +102,7 @@ namespace MWRender
         // Keep the view block in lockstep with environment.glsl.
         vsg::ref_ptr<vsg::vec4Array> viewData()
         {
-            auto data = vsg::vec4Array::create(20u + 4u * maxCascades, vsg::vec4{});
+            auto data = vsg::vec4Array::create(23u + 4u * maxCascades, vsg::vec4{});
             (*data)[0].w = -1;
             for (unsigned i = 0; i < 4; ++i)
                 (*data)[4 + i][i] = 1;
@@ -811,7 +811,7 @@ namespace MWRender
                 params->properties.dataVariance = vsg::DYNAMIC_DATA;
                 mParameters.push_back(params);
             }
-            mData = vsg::vec4Array::create(30u);
+            mData = vsg::vec4Array::create(31u);
             mData->properties.dataVariance = vsg::DYNAMIC_DATA;
         }
         const float height = config.mWater ? (*exterior->water())[3].x : 0;
@@ -852,6 +852,20 @@ namespace MWRender
         view[lighting + 10] = vsg::vec4(
             profile.mLeafTransmission, profile.mFoliageLight, profile.mReflections, profile.mReflectionProbe);
         view[lighting + 11] = vsg::vec4(vsg::vec3(look.eye), config.mRain ? float(config.mCascades) : -1.f);
+        const bool air = outdoors && !underwater;
+        view[lighting + 12] = air
+            ? vsg::vec4(profile.mTwilight, profile.mTwilightWarmth, profile.mNightDarkness, profile.mCloudRim)
+            : vsg::vec4{};
+        view[lighting + 13] = air
+            ? vsg::vec4(profile.mLocalLightBoost, profile.mShaftContrast, profile.mSplitTone, profile.mAdaptationLimit)
+            : vsg::vec4(0.f, 0.f, 0.f, 1.9f);
+        view[lighting + 14] = vsg::vec4{};
+        if (air && profile.mMoonlight > 0)
+        {
+            const auto moon = exterior->moonlight();
+            const auto axis = look.transform() * vsg::dvec4(vsg::dvec3(moon.xyz), 0.);
+            view[lighting + 14] = vsg::vec4(vsg::vec3(axis.xyz), moon.w * profile.mMoonlight);
+        }
         if (mRainCamera)
         {
             const auto clip = shadowCamera(*mRainCamera, look.eye, { 0., 0., 1. }, 3000., 12000., config.mShadow);
@@ -949,7 +963,7 @@ namespace MWRender
             underwater ? profile.mUnderwater : 0.f);
         data[21] = vsg::vec4(profile.mEdgeSmoothing, profile.mSharpness, float(upscale), 0);
         data[22] = config.mAccumulate ? vsg::vec4(float(.5 * jitter.x), float(.5 * jitter.y), 0.f, 0.f) : vsg::vec4{};
-        const bool air = outdoors && !underwater;
+        data[30] = view[lighting + 12];
         const float daylight = air ? exterior->sunVisibility() : 0.f;
         data[23] = vsg::vec4(vsg::vec3(sun.xyz), std::clamp(daylight, 0.f, 1.f));
         const float dt = static_cast<float>(std::clamp(time - mPreviousTime, 0., .25));

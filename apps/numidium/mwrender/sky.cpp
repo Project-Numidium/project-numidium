@@ -86,7 +86,8 @@ namespace MWRender
             return { phases[static_cast<size_t>(state.mPhase)],
                 { direction.x(), direction.y(), direction.z(), .45f * size / 115.f },
                 { right.x(), right.y(), right.z(), state.mShadowBlend },
-                { tint.r(), tint.g(), tint.b(), state.mMoonAlpha * glare } };
+                { tint.r(), tint.g(), tint.b(), state.mMoonAlpha * glare },
+                MoonState::phaseToInt(state.mPhase) / 4.f };
         }
 
         Misc::Vec3f wrap(Misc::Vec3f position, const Misc::Vec3f& range)

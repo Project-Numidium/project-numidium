@@ -214,7 +214,7 @@ void main()
     float physical = max(wet.x,response);
     float wrap = foliage ? atmosphere.leaves.y : 0;
     float trans = foliage ? atmosphere.leaves.x : 0;
-    vec3 sunlight = sceneColor(scene.sun.rgb) * (cosine+wrap+trans > 0 ? visibility(position,geometric,plane) : 0);
+    vec3 sunlight = directLight() * (cosine+wrap+trans > 0 ? visibility(position,geometric,plane) : 0);
     float incidence = dot(n,scene.directionCount.xyz);
     vec3 lighting = sunlight * max(0,(incidence+.35*wrap)/(1+.35*wrap));
     if (trans > 0)
@@ -235,10 +235,7 @@ void main()
         float dist = length(delta);
         if (dist >= pos.w) continue;
         vec3 l = delta / max(0.0001,dist);
-        float radiusFraction = dist / pos.w;
-        float edge = max(0.0, (radiusFraction - 0.75) * 4.0);
-        float fade = 1.0 - edge * edge;
-        float attenuation = fade * fade / max(0.001, 3.0 * radiusFraction);
+        float attenuation = localFalloff(dist/pos.w);
         vec3 power = lightPower(scene.lights[2*i+1].rgb) * attenuation;
         lighting += power * (max(dot(n,l),0.0) + trans*.32*max(-dot(n,l),0.0));
         if (physical > 0)

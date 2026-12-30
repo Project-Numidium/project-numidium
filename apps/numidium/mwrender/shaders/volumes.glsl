@@ -36,6 +36,37 @@ vec4 fillFroxel()
     return vec4(density,lit*density,0,1);
 }
 
+// Resolve narrow gaps between distant silhouettes beyond the shadow cascades.
+// Sample the solar path in the reduced-resolution pass, never the full-size resolve.
+float ridgeTransmission(vec3 ray)
+{
+    vec3 sun = atmosphere.visibleSun.xyz;
+    float strength = atmosphere.response.y*fx.cycle.x;
+    if (strength <= 0 || fx.volume.y <= 0 || fx.sun.w <= 0 || sun.z >= -.05) return 1;
+    float focus = smoothstep(.67,.98,dot(normalize(ray),sun));
+    if (focus <= 0) return 1;
+    vec2 center = .5*(1+fx.projection.xy*sun.xy/-sun.z-fx.offset.xy);
+    vec2 span = center-uv;
+    // Bias the samples toward the disc. A narrow peak near the sun casts
+    // a long shadow through the air even if most of the sky ray is clear.
+    int count = int(2+fx.volume.z*3);
+    float blocked = 0;
+    float weight = 0;
+    for (int i=0; i<count; ++i)
+    {
+        float u = (i+fx.drift.w)/count;
+        float t = u*(1.8-.8*u);
+        vec2 p = uv+span*t;
+        if (any(greaterThan(abs(p-.5),vec2(.5)))) break;
+        // Integrate a 2x2 footprint so a moving branch does not toggle a whole tap.
+        vec4 depths = textureGather(worldDepth,p);
+        blocked += dot(sign(depths),vec4(.25*t));
+        weight += t;
+    }
+    float shadow = smoothstep(.02,.64,blocked/max(.001,weight));
+    return 1-strength*focus*shadow;
+}
+
 vec4 integrateVolume()
 {
     if (fx.volume.z == 0) return vec4(0);
@@ -62,7 +93,9 @@ vec4 integrateVolume()
         if (next >= fraction) break;
         begin = next;
     }
-    return vec4(total/max(fraction,.00001),fraction,1);
+    float transmission = ridgeTransmission(ray);
+    total.y *= transmission;
+    return vec4(total/max(fraction,.00001),fraction,transmission);
 }
 
 vec3 applyVolume(vec3 color, float depth)
@@ -73,26 +106,37 @@ vec3 applyVolume(vec3 color, float depth)
     float range = min(1,distanceAt(depth)/atmosphere.fogMode.z);
     vec2 p = uv*size-.5;
     vec2 f = fract(p);
-    vec3 sum = vec3(0);
+    vec4 sum = vec4(0);
     for (int i=0; i<4; ++i)
     {
         vec2 offset = vec2(i%2,i/2);
-        vec3 value = textureLod(medium,(floor(p)+offset+.5)/size,0).rgb;
+        vec4 value = textureLod(medium,(floor(p)+offset+.5)/size,0);
         vec2 linear = mix(1-f,f,offset);
         float delta = (range-value.b)/(.01+.2*range);
         float weight = linear.x*linear.y/(1+delta*delta);
-        sum += vec3(value.rg,1)*weight;
+        sum += vec4(value.rga,1)*weight;
     }
-    vec2 average = sum.xy/max(sum.z,.000001);
+    vec3 average = sum.xyz/max(sum.w,.000001);
     vec3 ray = eyeRay(uv);
     float path = range*length(ray);
     // Existing material fog already reaches the authored horizon colour.
     // Limit extra attenuation to the middle distance and preserve dark foregrounds.
     float extinction = (1-exp(-path*average.x*fx.volume.x*.19))*(1-.7*range);
-    float mu = dot(normalize(ray),atmosphere.visibleSun.xyz);
+    vec3 direction = normalize(ray);
+    float mu = dot(direction,atmosphere.visibleSun.xyz);
     float direct = (1-exp(-path*average.y*1.6))*fx.volume.y*fx.sun.w;
-    vec3 glow = sceneColor(scene.sun.rgb)*direct*(.019+.31*sunPhase(mu));
-    return mix(color,sceneColor(scene.fog.rgb),extinction)+glow;
+    float phase = sunPhase(mu);
+    float contrast = atmosphere.response.y*(.23+fx.cycle.x);
+    float fraction = clamp(average.y/max(average.x,.0001),0,1);
+    direct *= mix(1,1.65*smoothstep(0,.85,fraction),min(1,contrast));
+    vec3 glow = directLight()*direct*(.019+.31*phase+contrast*(.025*max(mu,0)+.66*phase));
+    vec3 haze = horizonColor(sceneColor(scene.fog.rgb),mu,dot(direction,atmosphere.waterPlane.xyz),fx.cycle);
+    // Retain localized light while attenuating the broad forward halo in
+    // occluded air. Never darken the foreground, or a disabled shaft pass.
+    float shadow = (1-average.z)*smoothstep(0,.16,path)*fx.volume.y*fx.sun.w;
+    vec3 halo = directLight()*phase;
+    vec3 shade = min(color*.34,halo)*shadow;
+    return mix(color-shade,haze,extinction)+glow;
 }
 
 // Estimate scene exposure and solar visibility once per frame on the GPU.
@@ -110,7 +154,7 @@ vec4 measureLight()
                 logLight += log2(clamp(light,.003,1.5));
             }
     }
-    float scale = clamp(.08/exp2(logLight/96),.55,1.9);
+    float scale = clamp(.08/exp2(logLight/96),.55,atmosphere.response.w);
     float visible = 0;
     vec3 sun = atmosphere.visibleSun.xyz;
     if (sun.z < -.001 && fx.sun.w > 0)
@@ -151,7 +195,7 @@ vec3 cameraResponse(vec3 color)
         float ring = length(point+.8*center)-.09;
         vec3 flare = vec3(.35,.7,1)*exp(-180*dot(ghost,ghost))
             +vec3(1,.65,.42)*exp(-4800*ring*ring)*.38;
-        color += response.y*sceneColor(scene.sun.rgb)*(glare*fx.lens.x+.22*flare*fx.lens.y);
+        color += response.y*directLight()*(glare*fx.lens.x+.22*flare*fx.lens.y);
     }
     return color*mix(1,response.x,fx.lens.z);
 }

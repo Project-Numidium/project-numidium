@@ -25,6 +25,13 @@ namespace Render
         float mCloudCoverage = 1;
         float mCloudDensity = 1;
         float mCloudShadows = 1;
+        float mTwilight = 0;
+        float mTwilightWarmth = 0;
+        float mNightDarkness = 0;
+        float mMoonlight = 0;
+        float mLocalLightBoost = 0;
+        float mEmissiveBoost = 1;
+        float mBloomThreshold = 1;
         float mSurfaceMoisture = 0;
         float mExposure = 1;
         float mSaturation = 1;
@@ -98,13 +105,28 @@ namespace Render
         float mIndirectLight = 0;
         float mIrradiance = 0;
         int mTraceQuality = 0;
+        float mTwilight = 0;
+        float mTwilightWarmth = 0;
+        float mNightDarkness = 0;
+        float mMoonlight = 0;
+        float mLocalLightBoost = 0;
+        float mShaftContrast = 0;
+        float mCloudRim = 0;
+        float mSplitTone = 0;
+        float mAdaptationLimit = 1.9f;
         LightingEnvironment mEnvironment;
 
         LightingProfile resolved() const
         {
             LightingProfile result = *this;
             result.mWetness *= mEnvironment.mSurfaceMoisture;
-            if (mEnvironmentBlend <= 0 || mExposure <= 0)
+            const float blend = mExposure > 0 ? mEnvironmentBlend : 0.f;
+            result.mTwilight *= blend * mEnvironment.mTwilight;
+            result.mTwilightWarmth *= blend * mEnvironment.mTwilightWarmth;
+            result.mNightDarkness *= blend * mEnvironment.mNightDarkness;
+            result.mMoonlight *= blend * mEnvironment.mMoonlight;
+            result.mLocalLightBoost *= blend * mEnvironment.mLocalLightBoost;
+            if (blend <= 0)
                 return result;
             const auto adjust = [&](float value, float scale, float maximum = 1.f) {
                 return std::min(maximum, value * std::lerp(1.f, scale, mEnvironmentBlend));
@@ -122,6 +144,8 @@ namespace Render
             result.mSunScattering = adjust(mSunScattering, mEnvironment.mSunScattering);
             result.mHeightFog = adjust(mHeightFog, mEnvironment.mHeightFog);
             result.mAerialPerspective = adjust(mAerialPerspective, mEnvironment.mAerialPerspective);
+            result.mEmissiveBoost = adjust(mEmissiveBoost, mEnvironment.mEmissiveBoost, 4.f);
+            result.mBloomThreshold = adjust(mBloomThreshold, mEnvironment.mBloomThreshold, 4.f);
             result.mBloom = adjust(mBloom, mEnvironment.mBloom);
             result.mWaveStrength = adjust(mWaveStrength, mEnvironment.mWaveStrength, 2.f);
             result.mBounceLight = adjust(mBounceLight, mEnvironment.mBounceLight);
