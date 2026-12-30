@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <components/misc/vector.hpp>
+#include <memory>
+#include <optional>
 
 #include "soundoutput.hpp"
 
@@ -31,6 +33,7 @@ namespace MWSound
 
     struct SoundParams
     {
+        std::optional<std::weak_ptr<Misc::Vec3f>> mEmitter;
         Misc::Vec3f mPos;
         Misc::Vec3f mLastPos;
         Misc::Vec3f mVel;
@@ -59,6 +62,17 @@ namespace MWSound
         friend class OpenALOutput;
 
     public:
+        bool updateEmitter()
+        {
+            if (!mParams.mEmitter)
+                return true;
+            const auto position = mParams.mEmitter->lock();
+            if (!position)
+                return false;
+            mParams.mPos = *position;
+            return true;
+        }
+
         void setPosition(const Misc::Vec3f& pos) { mParams.mPos = pos; }
         void setLastPosition(const Misc::Vec3f& lastpos) { mParams.mLastPos = lastpos; }
         void setVelocity(const Misc::Vec3f& vel) { mParams.mVel = vel; }

@@ -254,6 +254,9 @@ namespace MWSound
         ///< Sound::setPosition.
         ///< @param offset Number of seconds into the sound to start playback.
 
+        bool playSceneLoop(VFS::Path::NormalizedView file, const std::shared_ptr<Misc::Vec3f>& position, float volume,
+            float minimum, float maximum, bool spatial, bool ignoreEnvironment) override;
+
         void stopSound(Sound* sound) override;
         ///< Stop the given sound from playing
         /// @note no-op if \a sound is null

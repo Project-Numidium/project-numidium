@@ -7,6 +7,7 @@
 #include <components/esm3/loadsoun.hpp>
 #include <components/esm4/loadsndr.hpp>
 #include <components/esm4/loadsoun.hpp>
+#include <components/esm4/soundparams.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/settings/values.hpp>
@@ -207,7 +208,7 @@ namespace MWSound
     {
         VFS::Path::Normalized path = Misc::ResourceHelpers::correctResourcePath({ { soundDir } },
             VFS::Path::toNormalized(sound.mSoundFile), *MWBase::Environment::get().getResourceSystem()->getVFS(), mp3);
-        float volume = 1, min = 1, max = 255; // TODO: needs research
+        const auto [volume, min, max] = ESM4::soundParams(sound.mData);
         SoundBuffer& sfx = mSoundBuffers.emplace_back(std::move(path), volume, min, max);
         mBufferNameMap.emplace(soundId, &sfx);
         return &sfx;

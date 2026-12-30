@@ -680,6 +680,34 @@ namespace MWSound
         return result;
     }
 
+    bool SoundManager::playSceneLoop(VFS::Path::NormalizedView file, const std::shared_ptr<Misc::Vec3f>& position,
+        float volume, float minimum, float maximum, bool spatial, bool ignoreEnvironment)
+    {
+        if (!mOutput->isInitialized() || !mVFS->exists(file))
+            return false;
+        auto* buffer = mSoundBuffers.load(file);
+        if (!buffer)
+            return false;
+        auto sound = getSoundRef();
+        SoundParams params;
+        params.mEmitter = position;
+        params.mPos = *position;
+        params.mVolume = volume;
+        params.mBaseVolume = volumeFromType(Type::Sfx);
+        params.mMinDistance = minimum;
+        params.mMaxDistance = maximum;
+        params.mFlags = PlayMode::Loop | Type::Sfx | (spatial ? Play_3D : Play_2D);
+        if (ignoreEnvironment)
+            params.mFlags |= static_cast<int>(PlayMode::NoEnv);
+        sound->init(params);
+        if (!(spatial ? mOutput->playSound3D(sound.get(), buffer->getHandle(), 0)
+                      : mOutput->playSound(sound.get(), buffer->getHandle(), 0)))
+            return false;
+        mActiveSounds[nullptr].mList.emplace_back(std::move(sound), buffer);
+        mSoundBuffers.use(*buffer);
+        return true;
+    }
+
     void SoundManager::stopSound(Sound* sound)
     {
         if (sound)
@@ -1115,6 +1143,7 @@ namespace MWSound
             while (sndidx != snditer->second.mList.end())
             {
                 Sound* sound = sndidx->first.get();
+                const bool active = sound->updateEmitter();
 
                 if (sound->getIs3D())
                 {
@@ -1130,7 +1159,7 @@ namespace MWSound
                     cull3DSound(sound);
                 }
 
-                if (!sound->updateFade(duration) || !mOutput->isSoundPlaying(sound))
+                if (!active || !sound->updateFade(duration) || !mOutput->isSoundPlaying(sound))
                 {
                     mOutput->finishSound(sound);
                     if (sound == mUnderwaterSound)

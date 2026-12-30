@@ -193,6 +193,11 @@ namespace MWBase
         ///< Play a 3D sound at \a initialPos. If the sound should be moving, it must be updated using
         ///< Sound::setPosition.
 
+        // Each placement owns its position. Dropping the last owner ends just that loop.
+        virtual bool playSceneLoop(VFS::Path::NormalizedView file, const std::shared_ptr<Misc::Vec3f>& position,
+            float volume, float minimum, float maximum, bool spatial, bool ignoreEnvironment)
+            = 0;
+
         virtual void stopSound(Sound* sound) = 0;
         ///< Stop the given sound from playing
 
