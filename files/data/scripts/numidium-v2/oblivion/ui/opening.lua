@@ -5,6 +5,7 @@ local Sound = Services.SoundService
 local Choices = require('scripts.numidium-v2.oblivion.ui.components.choices')
 local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
 local CharacterCreation = require('scripts.numidium-v2.oblivion.ui.character_creation')
+local QuestNotice = require('scripts.numidium-v2.oblivion.ui.quest_notice')
 local Opening = {}
 Opening.__index = Opening
 
@@ -46,6 +47,9 @@ function Opening.new()
     self.Root.Name = 'PrisonOpening'
     self.Root.Size = LayoutVector.new(1, 0, 1, 0)
     self.Menu = Choices.new(self)
+    self.Notice = QuestNotice.new(self)
+    local changed = Services.ReplicationService:GetEvent('Oblivion.QuestChanged')
+    self.QuestConnection = changed.OnClientEvent:Connect(function(...) self.Notice:Enqueue(...) end)
     self.Caption = UI.TextLabel.new()
     self.Caption.Font = 'Oblivion.Shadowed'
     self.Caption.TextColor = Theme.Highlight
@@ -124,6 +128,16 @@ function Opening:Activate()
     return true
 end
 
+function Opening:ResizeModal()
+    local width, height = UI.GetViewportSize()
+    if self.Modal and self.Modal.Root.Visible then
+        if self.Width ~= width or self.Height ~= height then
+            self.Modal:Resize(width, height)
+        end
+    end
+    self.Width, self.Height = width, height
+end
+
 function Opening:Update(dt)
     local actor = Services.PlayerService.LocalPlayer.Actor
     local clock = Services.WorldService:GetObjectById('simulation')
@@ -133,6 +147,11 @@ function Opening:Update(dt)
     local creating = inside and not actor:GetAttribute('CharacterName')
 
     self:UpdateCreation(creating)
+    self.Notice:Update()
+    self:ResizeModal()
+    if self.Notice.Pause then
+        return
+    end
     if self.Inside and not inside then
         self:Speak({})
         self.Menu:Close()
@@ -198,13 +217,7 @@ function Opening:Update(dt)
             end
         end
     end
-    local width, height = UI.GetViewportSize()
-    if self.Modal and self.Modal.Root.Visible then
-        if self.Width ~= width or self.Height ~= height then
-            self.Modal:Resize(width, height)
-        end
-    end
-    self.Width, self.Height = width, height
+    local width, height = self.Width, self.Height
     self.Caption.Visible = inside and not Services.UIService:IsInputCaptured()
     self.Caption.TextSize = math.max(14, math.round(28 * math.min(width / 1280, height / 960)))
     self.Caption.Text = if self.Speaking then self.Speaking.Text else prompt
@@ -229,6 +242,8 @@ function Opening:Mount()
         if self.Creation then
             self.Creation:Close()
         end
+        self.QuestConnection:Disconnect()
+        self.Notice:Close()
         self.Root:Destroy()
     end)
 end

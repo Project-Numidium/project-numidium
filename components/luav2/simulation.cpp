@@ -83,6 +83,13 @@ namespace LuaV2
         RegistryRef beginTimePassage;
         runtime.registerService(role, "TimeService", [&](lua_State* lua) {
             RuntimeSignal* passed = nullptr;
+            if (rules)
+            {
+                rules->pushFunction(lua, "Calendar");
+                lua_pushvalue(lua, -2);
+                view.push(lua, simulationState);
+                call(lua, 2, 0);
+            }
             if (role == Role::Server)
             {
                 auto& paused = runtime.createSignal();

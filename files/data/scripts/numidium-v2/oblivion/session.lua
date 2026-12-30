@@ -135,6 +135,38 @@ function Session.Activation()
     return DecideActivation, 1, Session.ActivationReach
 end
 
+local monthLengths = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+
+-- Oblivion.esm starts at 01:00 on the 27th of Last Seed, day index 238.
+local timeScale = 30
+local function GameHours(seconds)
+    return 1 + seconds * timeScale / 3600
+end
+
+local function Date(seconds)
+    local hours = GameHours(seconds)
+    local days = math.floor(hours / 24)
+    local date = 238 + days
+    local day = date % 365
+    local month = 1
+
+    while day >= monthLengths[month] do
+        day -= monthLengths[month]
+        month += 1
+    end
+
+    return {
+        Year = 433 + math.floor(date / 365), Month = month, Day = day + 1,
+        Hour = hours % 24, DaysPassed = days + 1, TimeScale = timeScale, SimulationSeconds = seconds,
+    }
+end
+
+function Session.Calendar(timeService, clock)
+    function timeService:GetTime()
+        return Date(clock:GetAttribute('Seconds') or 0)
+    end
+end
+
 function Session.Simulation(clock, persistence, playerAdded)
     -- The world owns the passage and door states. Discovery belongs to each
     -- character in this world, even when another player opened the way.
@@ -157,8 +189,22 @@ function Session.Simulation(clock, persistence, playerAdded)
 
     local seconds = clock:GetAttribute('Seconds') or 0
 
+    local function PublishDate()
+        local date = Date(seconds)
+
+        for _, key in {'Year', 'Month', 'Day', 'DaysPassed', 'TimeScale'} do
+            clock:SetAttribute(key, date[key], true)
+        end
+    end
+
+    PublishDate()
     return function(delta)
+        local previous = seconds
         seconds += delta
+        if math.floor(GameHours(seconds) / 24) ~= math.floor(GameHours(previous) / 24) then
+            PublishDate()
+        end
+
         clock:SetAttribute('Seconds', seconds, true)
     end
 end

@@ -11,9 +11,14 @@ end
 
 local Theme = {
     Sounds = table.freeze({
+        QuestNew = 'sound/fx/ui/ui_questnew.wav',
+        QuestUpdate = 'sound/fx/ui/ui_questupdate.wav',
         Accept = 'sound/fx/ui/menu/ui_menu_ok.wav',
         Cancel = 'sound/fx/ui/menu/ui_menu_cancel.wav',
     }),
+    QuestIcon = Texture('icons/quest/icon_miscellaneous', 64, 64),
+    QuestTitle = Colors:FromHex('#22285b'),
+    QuestDate = Colors:FromHex('#aa220e'),
     TitleLeft = Texture('stats/stat_title_left', 64, 32),
     TitleRight = Texture('stats/stat_title_right', 64, 32),
     Separator = Texture('stats/stat_border_horizontal_1', 1024, 8),

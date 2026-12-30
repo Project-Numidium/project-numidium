@@ -202,6 +202,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/oblivion/ui/components/scroll_bar.lua
     scripts/numidium-v2/oblivion/ui/character_creation.lua
     scripts/numidium-v2/oblivion/ui/opening.lua
+    scripts/numidium-v2/oblivion/ui/quest_notice.lua
     scripts/numidium-v2/oblivion/ui/pause_menu.lua
     scripts/numidium-v2/oblivion/ui/theme.lua
     scripts/numidium-v2/oblivion/ui/title_screen.lua

@@ -4,6 +4,27 @@ local Advance, clock, Simulation, Services, Vector3, Move = ...
 local Players = Services.PlayerService
 local Pages = Services.PersistenceService
 local Request = Services.ReplicationService:CreateEvent('Oblivion.Opening')
+local QuestChanged = Services.ReplicationService:CreateEvent('Oblivion.QuestChanged')
+
+-- Journal entries belong to this character in this world. Only server scripts advance them.
+local function SetQuestStage(player, id, stage, completed)
+    local actor = player.Actor
+    local previous = Pages:Get('CharacterWorld', actor, 'Quests', id)
+
+    if previous and (previous.Completed or (previous.Stage == stage and not completed)) then
+        return
+    end
+
+    local status = if completed then 'completed' elseif previous then 'updated' else 'added'
+    local entry = {
+        Stage = stage, Completed = completed == true,
+        Day = clock:GetAttribute('Day'), Month = clock:GetAttribute('Month'), Year = clock:GetAttribute('Year'),
+    }
+
+    Pages:Set('CharacterWorld', actor, 'Quests', id, entry)
+    QuestChanged:FireClient(player, id, stage, status, entry.Day, entry.Month, entry.Year)
+end
+
 local prison = 'ImperialDungeon01'
 local cellId = 'cell:' .. prison
 local cast = {
@@ -110,6 +131,7 @@ Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
     Apply(actor, profile)
     actor:SetAttribute('PlayerControlsDisabled', nil, true)
     actor:SetAttribute('PlayerLookingDisabled', nil, true)
+    SetQuestStage(player, 'MQ01', 10, false)
     if Stage() == 5 then
         SetStage(6)
     end
