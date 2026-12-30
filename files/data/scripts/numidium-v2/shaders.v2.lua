@@ -7,6 +7,10 @@ end
 
 Services.RunService.EngineReady:Connect(function()
     if Services.ShaderService then
+        if Services.LightingService then
+            Services.LightingService:SetFoliagePatterns(Game.FoliagePatterns or {})
+        end
+
         local Shaders = require('scripts.numidium-v2.ui.shaders')
         Shaders.new(Game)
     end

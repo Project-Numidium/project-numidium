@@ -346,6 +346,9 @@ if profile then
     profile.TemporalAA = 0.7
     profile.EnvironmentBlend = 1
     profile.CloudQuality = 2
+    profile.Wetness = 0.8
+    profile.TraceQuality = 2
+    profile.IndirectLight = 0.4
     profile.VolumetricFog = 0.35
     profile.SunGlare = 0.5
     lighting:SetEnvironment({Exposure = 0.95, Temperature = -0.1})

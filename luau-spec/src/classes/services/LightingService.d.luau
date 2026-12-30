@@ -85,11 +85,35 @@ export type LightingProfile = {
     VolumeQuality: number?,
     --- Integer resolution and sampling tier, 0 (off) to 3.
     CloudQuality: number?,
+    --- Rain response multiplied by SurfaceMoisture independently of EnvironmentBlend, 0 to 1. Defaults to 0.
+    Wetness: number?,
+    --- Puddles, 0 to 1. Defaults to 0.
+    Puddles: number?,
+    --- Physical lighting, 0 to 1. Defaults to 0.
+    MaterialResponse: number?,
+    --- Parallax, 0 to 1. Defaults to 0.
+    Parallax: number?,
+    --- Leaf transmission, 0 to 1. Defaults to 0.
+    LeafTransmission: number?,
+    --- Wind movement, 0 to 1. Defaults to 0.
+    WindResponse: number?,
+    --- Foliage lighting, 0 to 1. Defaults to 0.
+    FoliageLight: number?,
+    --- Screen reflections, 0 to 1. Defaults to 0.
+    Reflections: number?,
+    --- Reflection probe, 0 to 1. Defaults to 0.
+    ReflectionProbe: number?,
+    --- Screen bounce, 0 to 1. Defaults to 0.
+    IndirectLight: number?,
+    --- Diffuse probe, 0 to 1. Defaults to 0.
+    Irradiance: number?,
+    --- Sampling tier from 0 (disables screen traces and both probe contributions) to 3.
+    TraceQuality: number?,
     --- Influence of the local environment, 0 to 1. Zero retains the base profile.
     EnvironmentBlend: number?,
 }
 
---- Optional multipliers from 0.25 to 4, except Temperature which is an offset from -1 to 1.
+--- Optional multipliers from 0.25 to 4, except Temperature (offset) and SurfaceMoisture (absolute).
 export type LightingEnvironment = {
     Exposure: number?,
     Saturation: number?,
@@ -106,10 +130,14 @@ export type LightingEnvironment = {
     CloudCoverage: number?,
     CloudDensity: number?,
     CloudShadows: number?,
+    --- Current moisture from 0 (dry) to 1 (saturated). Defaults to 0.
+    SurfaceMoisture: number?,
     BounceLight: number?,
 }
 
 export type LightingService = {
+    --- CLIENT. Set lowercase literal substrings of normalized foliage texture paths before loading a world.
+    SetFoliagePatterns: (self: LightingService, patterns: {string}) -> (),
     --- CLIENT. Replace local environmental modifiers. Pass nil to clear them.
     SetEnvironment: (self: LightingService, environment: LightingEnvironment?) -> (),
     --- Detached profile after environment blending, or nil in classic mode.

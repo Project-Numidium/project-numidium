@@ -97,6 +97,10 @@ function Startup.StartPauseMenu()
     end
 end
 
+Startup.FoliagePatterns = table.freeze({
+    'trees/', 'flora/', 'plants/', 'grass/', 'leaf', 'leav', 'frond',
+})
+
 Startup.LightingProfile = table.freeze({
     Exposure = 1.0,
     AmbientOcclusion = 0.65,
@@ -122,6 +126,18 @@ for key, value in {
     CloudAltitude = 16000,
     VolumeQuality = 2,
     CloudQuality = 1,
+    Wetness = 0.7,
+    Puddles = 0.44,
+    MaterialResponse = 0.51,
+    Parallax = 0.3,
+    LeafTransmission = 0.55,
+    WindResponse = 0.42,
+    FoliageLight = 0.5,
+    Reflections = 0.45,
+    ReflectionProbe = 0.46,
+    IndirectLight = 0.45,
+    Irradiance = 0.22,
+    TraceQuality = 1,
     OcclusionRadius = 22,
     OcclusionSlices = 4,
     ContactLength = 13,

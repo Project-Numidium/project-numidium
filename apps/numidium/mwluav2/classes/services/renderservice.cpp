@@ -3,9 +3,10 @@
 
 #include <components/lua/binding.hpp>
 #include <components/luav2/datatypes/math.hpp>
-#include <components/sceneutil/viewportprojection.hpp>
 #include <components/render/lighting.hpp>
+#include <components/resource/imagemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
+#include <components/sceneutil/viewportprojection.hpp>
 #include <components/settings/values.hpp>
 
 #include "../../../mwbase/environment.hpp"
@@ -79,6 +80,18 @@ namespace LuaV2
             field("CloudAltitude", p.mCloudAltitude);
             field("VolumeQuality", p.mVolumeQuality);
             field("CloudQuality", p.mCloudQuality);
+            field("Wetness", p.mWetness);
+            field("Puddles", p.mPuddles);
+            field("MaterialResponse", p.mMaterialResponse);
+            field("Parallax", p.mParallax);
+            field("LeafTransmission", p.mLeafTransmission);
+            field("WindResponse", p.mWindResponse);
+            field("FoliageLight", p.mFoliageLight);
+            field("Reflections", p.mReflections);
+            field("ReflectionProbe", p.mReflectionProbe);
+            field("IndirectLight", p.mIndirectLight);
+            field("Irradiance", p.mIrradiance);
+            field("TraceQuality", p.mTraceQuality);
             field("EnvironmentBlend", p.mEnvironmentBlend);
             return 1;
         }
@@ -91,6 +104,26 @@ namespace LuaV2
             if (!(value >= minimum && value <= maximum))
                 throw std::invalid_argument(std::string("Invalid lighting field: ") + name);
             return value;
+        }
+
+        int setFoliagePatterns(lua_State* lua)
+        {
+            luaL_checktype(lua, 2, LUA_TTABLE);
+            const int count = lua_objlen(lua, 2);
+            if (count > 128)
+                throw std::invalid_argument("Too many foliage texture patterns");
+            std::vector<std::string> patterns;
+            for (int i = 1; i <= count; ++i)
+            {
+                lua_rawgeti(lua, 2, i);
+                const auto token = checkString(lua, -1);
+                if (token.empty() || token.size() > 128)
+                    throw std::invalid_argument("Expected a nonempty foliage texture substring of at most 128 bytes");
+                patterns.emplace_back(token);
+                lua_pop(lua, 1);
+            }
+            MWBase::Environment::get().getResourceSystem()->getImageManager()->setFoliagePatterns(std::move(patterns));
+            return 0;
         }
 
         int setLightingEnvironment(lua_State* lua)
@@ -108,6 +141,8 @@ namespace LuaV2
                 environment.mCloudCoverage = scale("CloudCoverage");
                 environment.mCloudDensity = scale("CloudDensity");
                 environment.mCloudShadows = scale("CloudShadows");
+                environment.mSurfaceMoisture
+                    = static_cast<float>(lightingNumber(lua, "SurfaceMoisture", true, 0, 1, 0));
                 environment.mExposure = scale("Exposure");
                 environment.mSaturation = scale("Saturation");
                 environment.mTemperature = static_cast<float>(lightingNumber(lua, "Temperature", true, -1, 1, 0));
@@ -142,6 +177,7 @@ namespace LuaV2
         setFunction<getLightingProfile<true>>(lua, "GetResolvedProfile", 1);
         lua_pushlightuserdata(lua, &profile);
         setFunction<setLightingEnvironment>(lua, "SetEnvironment", 1);
+        setFunction<setFoliagePatterns>(lua, "SetFoliagePatterns");
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, -2, "LightingService");
     }
@@ -221,6 +257,18 @@ namespace LuaV2
                 profile.mCloudAltitude = read("CloudAltitude", true, 2000, 64000, 12000);
                 profile.mVolumeQuality = integer("VolumeQuality", 0, 3, 0);
                 profile.mCloudQuality = integer("CloudQuality", 0, 3, 0);
+                profile.mWetness = read("Wetness", true);
+                profile.mPuddles = read("Puddles", true);
+                profile.mMaterialResponse = read("MaterialResponse", true);
+                profile.mParallax = read("Parallax", true);
+                profile.mLeafTransmission = read("LeafTransmission", true);
+                profile.mWindResponse = read("WindResponse", true);
+                profile.mFoliageLight = read("FoliageLight", true);
+                profile.mReflections = read("Reflections", true);
+                profile.mReflectionProbe = read("ReflectionProbe", true);
+                profile.mIndirectLight = read("IndirectLight", true);
+                profile.mIrradiance = read("Irradiance", true);
+                profile.mTraceQuality = integer("TraceQuality", 0, 3, 0);
                 profile.mEnvironmentBlend = read("EnvironmentBlend", true);
             }
             auto& target = *static_cast<Render::LightingProfile*>(lua_touserdata(lua, lua_upvalueindex(1)));

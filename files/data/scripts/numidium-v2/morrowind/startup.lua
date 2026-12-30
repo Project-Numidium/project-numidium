@@ -61,6 +61,10 @@ local function WatchNativeMenus()
     end)
 end
 
+Startup.FoliagePatterns = table.freeze({
+    'leaf', 'leav', 'frond', 'grass', 'fern', 'kresh', 'tx_flora_', 'tx_bc_moss', 'tx_tree_ash',
+})
+
 Startup.LightingProfile = table.freeze({
     Exposure = 1.1,
     AmbientOcclusion = 0.55,
@@ -86,6 +90,18 @@ for key, value in {
     CloudAltitude = 13500,
     VolumeQuality = 2,
     CloudQuality = 1,
+    Wetness = 0.82,
+    Puddles = 0.55,
+    MaterialResponse = 0.62,
+    Parallax = 0.38,
+    LeafTransmission = 0.53,
+    WindResponse = 0.48,
+    FoliageLight = 0.45,
+    Reflections = 0.64,
+    ReflectionProbe = 0.53,
+    IndirectLight = 0.42,
+    Irradiance = 0.24,
+    TraceQuality = 1,
     OcclusionRadius = 32,
     OcclusionSlices = 3,
     ContactLength = 19,

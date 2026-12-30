@@ -2,11 +2,13 @@
 
 import argparse
 import json
+import math
 import os
 import re
 from pathlib import Path
 import shutil
 import statistics
+import struct
 import subprocess
 import tempfile
 import time
@@ -52,6 +54,7 @@ Services.RunService.PreRender:Connect(function(dt)
             assert(p:Apply() and #p.Edit.Chain == 0 and p.Slots[2])
             assert(math.abs(lighting:GetProfile().Exposure - original) < 0.001)
             assert(lighting:GetProfile().Filmic == 0 and lighting:GetProfile().Bloom == 0)
+            assert(lighting:GetProfile().TraceQuality == 0 and lighting:GetProfile().WindResponse == 0)
             assert(lighting:GetProfile().CloudQuality == 0 and lighting:GetProfile().VolumeQuality == 0)
             assert(lighting:GetProfile().SunGlare == 0 and lighting:GetProfile().EyeAdaptation == 0)
             panel:Close()
@@ -62,6 +65,7 @@ Services.RunService.PreRender:Connect(function(dt)
             assert(p.Applied == 2 and #p.Edit.Chain == 2 and p.Edit.Lighting.Exposure == 2)
             assert(p.Edit.Chain[1].Values.warmth == 0.5)
             assert(p.Edit.Lighting.ReflectionDetail == 2 and p.Edit.Lighting.TemporalAA > 0)
+            assert(p.Edit.Lighting.TraceQuality == 3 and p.Edit.Lighting.Parallax == 0.75)
             assert(p.Edit.Lighting.CloudQuality == 3 and p.Edit.Lighting.VolumeQuality == 1)
             assert(p.Edit.Lighting.CloudAltitude == 18500 and p.Edit.Lighting.SunShafts == 0.75)
             assert(math.abs(p.Edit.Lighting.Bloom - Game.EnhancedLighting.Bloom) < 0.001)
@@ -78,7 +82,10 @@ Services.RunService.PreRender:Connect(function(dt)
         for field, bad in {Filmic = 2, Temperature = -2, Contrast = 0, Bloom = 0/0, EmissiveBoost = 5,
             ReflectionDetail = 1.5, OcclusionSlices = 7, TemporalAA = 2, Sharpness = -1, WaterAbsorption = 1.1,
             CloudQuality = 1.5, VolumeQuality = 4, CloudAltitude = 0, SunGlare = -1, EyeAdaptation = 1.5,
-            CloudCoverage = 1.1, SunShafts = 2, VolumetricFog = 0/0, LensFlare = -1} do
+            CloudCoverage = 1.1, SunShafts = 2, VolumetricFog = 0/0, LensFlare = -1,
+            TraceQuality = 2.5, Reflections = -1, IndirectLight = 2, Irradiance = 0/0, ReflectionProbe = 2,
+            Wetness = -1, Puddles = 2, MaterialResponse = 2, Parallax = -1,
+            FoliageLight = -1, WindResponse = 2, LeafTransmission = -1} do
             local invalid = table.clone(Game.EnhancedLighting)
             invalid[field] = bad
             assert(not pcall(function() lighting:SetProfile(invalid) end))
@@ -90,10 +97,24 @@ Services.RunService.PreRender:Connect(function(dt)
         end
         local base = lighting:GetProfile()
         assert(not pcall(function() lighting:SetEnvironment({Exposure = -1}) end))
+        assert(not pcall(function() lighting:SetFoliagePatterns({''}) end))
+        assert(not pcall(function() lighting:SetEnvironment({SurfaceMoisture = 1.1}) end))
+        lighting:SetEnvironment({SurfaceMoisture = 0.5})
+        assert(math.abs(lighting:GetResolvedProfile().Wetness - base.Wetness * 0.5) < 0.001)
+        lighting:SetEnvironment(nil)
+        assert(lighting:GetResolvedProfile().Wetness == 0)
         assert(base.TemporalAA > 0 and base.Penumbra > 0)
         if Game.EnhancedLighting.EnvironmentBlend then
             local weather = require('scripts.numidium-v2.morrowind.weather_lighting')
             local state = {Current = {RecordId = 'Clear'}, Next = {RecordId = 'Foggy'}}
+            local rain = {Current = {RecordId = 'Rain'}, Next = {RecordId = 'Thunderstorm'}}
+            assert(math.abs(weather.Moisture(rain, 0.5, nil, 0) - 0.925) < 0.001)
+            local wet = weather.Moisture(rain, 1, 0, 8)
+            assert(wet > 0.63 and wet < 0.64)
+            assert(weather.Moisture(state, 1, wet, 0) == wet)
+            assert(weather.Moisture(state, 1, wet, -1) == 0)
+            assert(weather.Moisture(state, 1, wet, 8) > 0.55)
+            assert(weather.Moisture(state, 1, wet, 72) < 0.24)
             local fog = weather.Sample(state, 0.5, 12, {})
             assert(math.abs(fog.HeightFog - 1.375) < 0.001)
             assert(math.abs(fog.CloudCoverage - 1.175) < 0.001)
@@ -128,6 +149,12 @@ Services.RunService.PreRender:Connect(function(dt)
         panel.Tabs.Water:FireActivated()
     elseif frame == 70 then
         panel.Tabs.Clouds:FireActivated()
+    elseif frame == 74 then
+        panel.Tabs.Materials:FireActivated()
+    elseif frame == 78 then
+        panel.Tabs.Foliage:FireActivated()
+    elseif frame == 82 then
+        panel.Tabs.Indirect:FireActivated()
     elseif frame == 90 then
         panel.Tabs.Detail:FireActivated()
     elseif frame == 92 then
@@ -144,6 +171,8 @@ Services.RunService.PreRender:Connect(function(dt)
         assert(p.Edit.Chain[1].Id == balance)
         p.Edit.Chain[1].Values.warmth = 0.5
         p.Edit.Lighting.Exposure = 2
+        p.Edit.Lighting.TraceQuality = 3
+        p.Edit.Lighting.Parallax = 0.75
         p.Edit.Lighting.VolumeQuality = 1
         p.Edit.Lighting.CloudQuality = 3
         p.Edit.Lighting.CloudAltitude = 18500
@@ -260,6 +289,46 @@ Numidium.Services.RunService.PreRender:Connect(function()
 end)
 """
 
+# A paused view of Balmora isolates the packed material and shelter passes.
+MATERIALS = """
+local panel = Shaders.new(Game)
+local lighting = Services.LightingService
+local profile = table.clone(Game.EnhancedLighting)
+profile.EyeAdaptation = 0
+profile.Parallax = 0
+profile.TraceQuality = 2
+local frame = 0
+Services.RunService.PreRender:Connect(function()
+    if not panel.Ready then return end
+    frame += 1
+    if frame == 10 then
+        lighting:SetProfile(profile)
+    elseif frame == 105 then
+        profile.Parallax = 1
+        lighting:SetProfile(profile)
+    elseif frame == 325 then
+        lighting:SetProfile(Game.LightingProfile)
+    elseif frame == 365 then
+        print('NFX_CAPTURED')
+        Services.MenuService.Quit()
+    end
+    lighting:SetEnvironment({SurfaceMoisture = if frame >= 220 and frame < 325 then 1 else 0})
+end)
+"""
+
+
+def add_material_fixture(profile):
+    # Linear RGBA DDS with alternating metal strips and an independent relief pattern.
+    textures = profile / "data/textures"
+    textures.mkdir(exist_ok=True)
+    header = struct.pack("<4s31I", b"DDS ", 124, 0x100f, 64, 64, 256, 0, 0, *([0] * 11),
+                         32, 65, 0, 32, 0xff, 0xff00, 0xff0000, 0xff000000, 0x1000, 0, 0, 0, 0)
+    pixels = bytes(v for y in range(64) for x in range(64)
+                   for v in (255, 55, 208 if x % 16 < 8 else 0, int(125 + 110 * math.sin(x*.39) * math.sin(y*.39))))
+    for name in ("wall2_01", "wall2_02", "wall2_03", "topedge_01", "topedge_02", "sideedge_01", "door_01"):
+        (textures / f"tx_hlaalu_{name}_ormh.dds").write_bytes(header + pixels)
+
+
 STABILITY_FRAMES = range(75, 85)
 STABILITY = """
 local panel = Shaders.new(Game)
@@ -365,11 +434,15 @@ def run(args, folder, oblivion):
         command.append("--skip-menu")
     if args.benchmark:
         return benchmark(command, profile, env, entry, source, args.enhanced)
-    if args.capture or args.stability:
+    if args.capture or args.stability or args.materials:
         driver = STABILITY if args.stability else CAPTURE
-        if args.stability:
+        if args.materials:
+            add_material_fixture(profile)
+            driver = MATERIALS
+        if args.stability or args.materials:
             with (scripts / "world_ui.v2.lua").open("a", encoding="utf8") as output:
                 output.write(PAUSE_WORLD)
+        if args.stability:
             env["NUMIDIUM_VSG_CAPTURE_FRAMES"] = ",".join(map(str, STABILITY_FRAMES))
         else:
             env["NUMIDIUM_VSG_CAPTURE_FRAMES"] = "85,205,305"
@@ -383,6 +456,13 @@ def run(args, folder, oblivion):
         if "meter=1" not in text:
             raise SystemExit(f"Enhanced exposure pass missing. See {log}")
         graphs = re.findall(r"VSG effects: .*?cloudSize=(\d+) volumeQuality=(\d+) meter=(\d+)", text)
+        surface = re.findall(r"traceQuality=(\d+) probe=(\d+) rain=(\d+)", text)
+        if not any(int(q) and int(p) for q, p, _ in surface):
+            raise SystemExit(f"Enhanced indirect illumination missing. See {log}")
+        if not args.stability and surface[-1] != ("0", "0", "0"):
+            raise SystemExit(f"Default did not release material passes. See {log}")
+        if oblivion and any(int(rain) for _, _, rain in surface):
+            raise SystemExit(f"Rain passes active indoors. See {log}")
         if not args.stability and (not graphs or graphs[-1] != ("0", "0", "0")):
             raise SystemExit(f"Default did not release atmospheric passes. See {log}")
         if oblivion and any(size != "0" or quality != "0" for size, quality, _ in graphs):
@@ -405,6 +485,15 @@ def run(args, folder, oblivion):
         for n in (85, 205, 305):
             width, height, rgb = read_frame(next(profile.rglob(f"vsg-ui-{n}.bmp")))
             captures.append(b"".join(rgb(x, y) for x in range(0, width, 8) for y in range(0, height, 8)))
+        if args.materials:
+            if ("2", "1", "1") not in surface or "NFX_PAUSED" not in text:
+                raise SystemExit(f"Missing wet material pass or pause. See {log}")
+            for name, a, b in zip(("parallax", "rain"), captures, captures[1:]):
+                delta = statistics.mean(abs(x - y) for x, y in zip(a, b, strict=True))
+                print(name, "mean absolute channel change", round(delta, 3))
+                if delta < 0.15:
+                    raise SystemExit(f"No visible {name} response. Use a nearby Balmora street view. See {log}")
+            return
         for name, frame in zip(("Enhanced", "restored"), captures[1:]):
             delta = statistics.mean(abs(a - b) for a, b in zip(captures[0], frame, strict=True))
             print(profile.name, name, "mean absolute channel change", round(delta, 3))
@@ -454,6 +543,7 @@ if __name__ == "__main__":
     mode.add_argument("--benchmark", action="store_true", help="Time Default and both sample passes in ABBA order")
     parser.add_argument("--enhanced", action="store_true", help="Benchmark Enhanced instead of sample effects")
     mode.add_argument("--stability", action="store_true", help="Check paused Enhanced frames for temporal shimmer")
+    mode.add_argument("--materials", action="store_true", help="Check parallax and rain in a Balmora street save")
     mode.add_argument("--capture", action="store_true", help="Capture Default, Enhanced and restored Default")
     parser.add_argument("--animated-water", action="store_true",
                         help="Start with simple water to verify Enhanced reflections and Default restoration")
@@ -464,6 +554,8 @@ if __name__ == "__main__":
     options = parser.parse_args()
     if bool(options.profile) != bool(options.world) or not (options.world or options.oblivion):
         parser.error("Supply --profile and --world or --oblivion")
+    if options.materials and options.oblivion:
+        parser.error("--materials requires a Morrowind snapshot only")
     root = Path(__file__).resolve().parents[1] / "ai-tests"
     root.mkdir(exist_ok=True)
     result = Path(tempfile.mkdtemp(prefix="shaders-", dir=root))

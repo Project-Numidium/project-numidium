@@ -149,13 +149,45 @@ The paused stability run in shaders-by21fuf8 measured p99 channel range 3 in bot
 
 Both FPSTest perspective stress runs completed 60 switches without new first-person rigs. The first run (streaming-tyb6zozn) recorded a single 32.88 ms interval with 21.19 ms spent compiling two scene branches and 2.34 ms on the GPU. The repeat (streaming-oxdaw1t1) peaked at 16.55 ms with a 6.23 ms median and 10.48 ms p95. The client build, 31 preset tests, Luau type check and 13 export tests passed.
 
+### Phases 20–24 · Materials and indirect light
+
+F2 exposes Materials, Foliage and Indirect. Each game supplies its Enhanced settings and foliage path rules in its Luau v2 startup module. Default keeps the new strengths and trace quality at zero. Existing custom profiles that omit the controls use zero too. The new passes run in the client. No save, server simulation, or mod asset conversion is required.
+
+20. **Rain and drying.** LightingEnvironment.SurfaceMoisture is an absolute input from 0 to 1. The resolved response is Wetness times SurfaceMoisture, independent of EnvironmentBlend. Morrowind interpolates between dry, rain (0.85) and thunderstorm (1), with 8 and 72 simulation-second time constants for soaking and drying. The initial weather sets the starting moisture. Ordinary interiors clear the response. While wet, an overhead reverse-depth pass shares the shadow array and one of eight cascade slots. At the eight-cascade limit, seven remain for sunlight. Near the camera, roofs shelter the ground. The test fades out at 3,000 world units. Patches of standing water favour flat, exposed terrain and models. This is a shading approximation with no fluid simulation. Oblivion can use the same inputs once its weather controller supplies them.
+
+21. **Material authoring.** Place a linear RGBA DDS beside a stable base texture in the VFS. For example, textures/stone.dds takes textures/stone_ormh.dds. Red is occlusion (white is open), green is roughness, blue is metalness, alpha is height (white is high). MaterialResponse blends a GGX response with authored shading. Missing maps use dielectric reflectance and an estimate from gloss. Existing normal and glow textures still work. Parallax uses 8–16 height steps and refines the hit. It fades between 350 and 1,450 units. Cutouts, blends and animated base sequences avoid UV displacement. It does not alter silhouettes, depth or collision. The indexed path packs 24 groups of four images into the existing 96 sampler budget.
+
+22. **Vegetation.** Before loading a world, LightingService:SetFoliagePatterns accepts up to 128 lowercase literal texture path substrings. Matched rigid surfaces and instanced groundcover receive wrap lighting, transmitted light and wind. Skinned and morphing actor surfaces do not use the texture heuristic. Existing groundcover motion remains available in Default. Moving foliage pages use the live caster group to avoid freezing their shadow in the static cache. The rules are approximate for mods that use unusual texture names.
+
+23. **Reflections.** The opaque HDR pass supplies a reflectivity mask in alpha. A reduced-resolution ray march refines depth crossings and fades incomplete hits to a camera-local 64×64 octahedral probe. The probe accumulates visible radiance in world directions and fades unseen regions toward authored ambient with travel and time. A graph rebuild, water transition or large relocation invalidates history. It cannot see geometry that has never been on screen. Water retains its separate planar path.
+
+24. **Indirect lighting.** Nearby depth and HDR colour supply one diffuse bounce. Hemisphere samples of the same probe supply broader irradiance. Four depth-weighted taps reconstruct the result before temporal filtering and tone mapping. TraceQuality 0 removes the probe and trace passes. Low, Medium and High use one quarter, one third and one half of the world buffer dimensions on each axis, with 12, 18 and 24 reflection steps and 6, 10 and 14 diffuse samples. Both games start Enhanced at Low. Reflections and bounce estimates depend on visible depth, so thin surfaces, disocclusions and screen edges can still lose detail.
+
+### Materials verification
+
+The isolated Balmora test in `scripts/test_vsg_shaders.py --materials` adds synthetic striped ORMH companions in a disposable profile. With a paused camera in Autosave, switching on parallax alone changed sampled display channels by a mean of 0.772 on a 0–255 scale. Applying full environmental moisture then changed them by 2.465 (shaders-i2iwm769). The stripes exercise the loader and are deliberately artificial. The test requires nearby Hlaalu meshes.
+
+The ten-frame paused Enhanced check in shaders-odwratqo measured p99 channel ranges of 2 in Autosave and 4 in the Imperial Prison. The FPSTest and Imperial Prison captures in shaders-gov79tg8 changed by 32.685 and 15.777 respectively against Default. After switching back to Default, mean differences were 0.460 and 1.492 including live world motion. The FPSTest run started with animated water, enabled planar reflections in Enhanced and restored animated water. Both games released probe and trace passes on Default. The prison skipped the exterior rain pass.
+
+The RTX 3080 comparison in shaders-lkuulxgr used the dry 1920×1009 Balmora Autosave. Each run used four five-second blocks in ABBA order and excluded the first two seconds per block, screenshots and custom NFX. This measures steady state and excludes preset-switch costs.
+
+| Preset | Frames | Median GPU ms | p95 GPU ms | Median interval ms | p95 interval ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Default | 828 | 1.750 | 2.200 | 6.105 | 10.411 |
+| Enhanced | 808 | 2.408 | 3.011 | 6.323 | 11.100 |
+
+In shaders-zm2e8mx8 the same binary alternated Enhanced with the twelve new controls zeroed and Enhanced with those controls enabled. Median GPU time rose from 2.296 to 2.416 ms. GPU p95 rose from 2.923 to 3.036 ms. Median frame intervals were 6.191 and 6.559 ms. This comparison includes the same pipeline code on both sides. Neither measurement covers the cost of active rain, densely mapped assets, or High tracing.
+
+The client built under RelWithDebInfo. All 31 CTest checks, the Luau type check and all 13 export checks passed. Both games passed the F2, custom NFX, validation, save and restart checks in shaders-fjea6_he. In vsg-exterior-ac8oyakz the Enhanced client followed six moves near Seyda Neen and through the Balmora Guild of Mages with synthetic weather input passed to the Luau moisture model. The rain pass stopped in the guild and resumed outdoors. The run recorded eight terrain updates and 17 distinct views. An earlier concurrent run (vsg-exterior-2z0cgo54) disconnected before the first move with “Invalid server message”. The isolated repeat passed. The cause of the disconnect is unknown.
+
+### Minimap crash after a preset change
+
+A graphics graph rebuild could omit idle minimap views from VSG compile-context discovery. After new scenery arrived, the next map tile tried to bind a missing view-specific pipeline. MapPass now suppresses only command recording. Discovery and incremental compilation can always see the map views. No tiles are redrawn while idle.
+
+Use `scripts/test_vsg_streaming.py --check-map-recompile` with a Balmora exterior snapshot. The test waits to move until the graph has been rebuilt, then requests adjacent map tiles while streaming. The pre-fix client crashed with 0xc0000005 at the first tile after incremental scenery compilation (streaming-n_b6ar6k). The fixed client completed 21 subsequent requests in streaming-boqs08oc.
+
 ### Remaining proposed phases
 
-20. Dynamic wetness and rain-dependent materials
-21. Physically based material support and parallax
-22. Foliage transmission, wind and vegetation shading
-23. Screen-space reflections and reflection probes
-24. Screen-space global illumination and indirect lighting
 25. Dynamic local shadows and volumetric local lighting
 26. Advanced weather, ashstorms, lightning and precipitation
 27. Terrain detail and environmental material blending

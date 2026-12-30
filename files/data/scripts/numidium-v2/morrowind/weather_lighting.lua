@@ -83,12 +83,41 @@ function WeatherLighting.Sample(state, progress, hour, result)
     return result
 end
 
+-- Moisture belongs to the local presentation. The server supplies the weather
+-- blend and simulation clock, so pausing a world also stops surface drying.
+local moistureTargets = {Rain = 0.85, Thunderstorm = 1}
+local moisture
+local lastTime
 local modifiers = {}
+
+function WeatherLighting.Moisture(state, progress, previous, elapsed)
+    local current = moistureTargets[state.Current.RecordId] or 0
+    local target = if state.Next then moistureTargets[state.Next.RecordId] or 0 else current
+    local amount = current + (target - current) * progress
+
+    if not previous or elapsed < 0 then
+        return amount
+    end
+
+    local seconds = if amount > previous then 8 else 72
+    return amount + (previous - amount) * math.exp(-elapsed / seconds)
+end
 
 function WeatherLighting.Apply(state, progress)
     if Lighting then
-        local hour = if state then Services.TimeService:GetTime().Hour else 12
-        Lighting:SetEnvironment(WeatherLighting.Sample(state, progress, hour, modifiers))
+        if not state then
+            Lighting:SetEnvironment(indoor)
+            return
+        end
+
+        local time = Services.TimeService:GetTime()
+        local now = time.SimulationSeconds
+        local values = WeatherLighting.Sample(state, progress, time.Hour, modifiers)
+
+        moisture = WeatherLighting.Moisture(state, progress, moisture, now - (lastTime or now))
+        lastTime = now
+        values.SurfaceMoisture = moisture
+        Lighting:SetEnvironment(values)
     end
 end
 
