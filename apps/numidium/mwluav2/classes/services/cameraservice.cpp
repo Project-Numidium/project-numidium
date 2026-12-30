@@ -47,6 +47,8 @@ namespace LuaV2
         preview.mForward = checkNumber(lua, 4);
         preview.mHeight = checkNumber(lua, 5);
         preview.mYaw = checkNumber(lua, 6);
+        if (!lua_isnoneornil(lua, 8))
+            preview.mOrbit = checkNumber(lua, 8);
         if (!lua_isnoneornil(lua, 7))
         {
             luaL_checktype(lua, 7, LUA_TTABLE);
@@ -64,7 +66,7 @@ namespace LuaV2
                 if (!(channel >= 0 && channel <= 16))
                     throw std::invalid_argument("Expected preview light channels between zero and 16");
         }
-        for (const auto n : { preview.mRight, preview.mForward, preview.mHeight, preview.mYaw })
+        for (const auto n : { preview.mRight, preview.mForward, preview.mHeight, preview.mYaw, preview.mOrbit })
             if (!std::isfinite(n) || std::abs(n) > 10000)
                 throw std::invalid_argument("Invalid preview transform");
         lua_pushnil(lua);

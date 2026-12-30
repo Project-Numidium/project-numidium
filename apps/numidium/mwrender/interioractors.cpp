@@ -907,7 +907,7 @@ namespace MWRender
                 const auto placement = glm::translate(
                     camera, glm::dvec3(preview->mRight, preview->mForward, preview->mHeight * actor.mScale.z));
                 view.mParent.mNodes[actor.mRoot].mLocal
-                    = glm::scale(glm::rotate(placement, preview->mYaw, glm::dvec3(0, 0, 1)), actor.mScale);
+                    = glm::scale(glm::rotate(placement, preview->mYaw + preview->mOrbit, glm::dvec3(0, 0, 1)), actor.mScale);
                 actor.mTime += dt;
                 view.pose(actor, view.mIdle);
                 continue;

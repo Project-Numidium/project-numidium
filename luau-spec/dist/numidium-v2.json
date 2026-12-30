@@ -22012,7 +22012,7 @@
             "file": "src/classes/services/CameraService.d.luau",
             "line": 16
           },
-          "description": "Show a client-only actor using the session appearance policy. Offsets are relative to the camera in world units, yaw is in radians. Pass nil as attributes to clear both actor and light.",
+          "description": "Show a client-only actor using the session appearance policy. Offsets are relative to the camera in world units, yaw and optional horizontal camera orbit around the actor are in radians. Pass nil as attributes to clear both actor and light.",
           "parameters": [
             {
               "name": "attributes",
@@ -22094,6 +22094,16 @@
                 "value": {
                   "kind": "Reference",
                   "name": "PreviewLight"
+                }
+              }
+            },
+            {
+              "name": "orbit",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
                 }
               }
             }

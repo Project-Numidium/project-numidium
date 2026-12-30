@@ -21,7 +21,7 @@ namespace LuaV2
     struct ActorPreview
     {
         Attributes mAttributes;
-        double mRight, mForward, mHeight, mYaw;
+        double mRight, mForward, mHeight, mYaw, mOrbit;
         std::optional<PreviewLight> mLight;
     };
 

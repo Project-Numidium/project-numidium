@@ -86,6 +86,7 @@ namespace LuaV2
         Runtime& mRuntime;
         ControlState mInput;
         Point mFeet;
+        glm::dvec3 mOrbitOffset{ 0.0 };
         float mEyes = 0;
         float mYaw = 0;
         float mPitch = 0;
@@ -119,6 +120,19 @@ namespace LuaV2
                 if (!(mEyes > 0 && mEyes <= mReplica->mCharacterSettings.mHeight) || !std::isfinite(mYaw)
                     || !std::isfinite(mPitch))
                     throw std::invalid_argument("Invalid camera pose");
+
+                mOrbitOffset = glm::dvec3(0.0);
+                if (const auto* preview = CameraService::preview(lua); preview && preview->mOrbit != 0)
+                {
+                    // Keep the preview pivot fixed in world space as the camera circles it.
+                    const auto displacement = [&](double yaw) {
+                        return glm::dvec3(preview->mRight * std::cos(yaw) + preview->mForward * std::sin(yaw),
+                            preview->mForward * std::cos(yaw) - preview->mRight * std::sin(yaw), 0.0);
+                    };
+                    const auto pivot = displacement(mYaw);
+                    mYaw += static_cast<float>(preview->mOrbit);
+                    mOrbitOffset = pivot - displacement(mYaw);
+                }
             });
         }
 
@@ -266,7 +280,7 @@ namespace LuaV2
             const auto dt = std::exchange(mElapsed, 0.f);
             if (mActors)
                 mRuntime.withState([&](lua_State* lua) {
-                    const auto eye = glm::dvec3(mFeet.mX, mFeet.mY, mFeet.mZ + mEyes);
+                    const auto eye = glm::dvec3(mFeet.mX, mFeet.mY, mFeet.mZ + mEyes) + mOrbitOffset;
                     const auto camera
                         = glm::rotate(glm::translate(glm::dmat4(1.), eye), -double(mYaw), glm::dvec3(0, 0, 1));
                     mActors->update(
@@ -541,7 +555,8 @@ namespace LuaV2
         view.syncPlacements();
         view.mScene->drawCollision(*view.mQueries);
         const auto& feet = view.mFeet;
-        const Misc::Vec3f eyes(feet.mX, feet.mY, feet.mZ + view.mEyes);
+        const auto offset = glm::vec3(view.mOrbitOffset);
+        const Misc::Vec3f eyes(feet.mX + offset.x, feet.mY + offset.y, feet.mZ + view.mEyes + offset.z);
         const Misc::Rotation orientation
             = Misc::Rotation(-view.mPitch, Misc::Vec3f(1, 0, 0)) * Misc::Rotation(-view.mYaw, Misc::Vec3f(0, 0, 1));
         const auto forward = orientation * Misc::Vec3f(0, 1, 0);

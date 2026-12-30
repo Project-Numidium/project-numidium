@@ -47,13 +47,30 @@ function CharacterCreation.new(owner)
     self.Root.ZIndex = 3
     self.Root.Parent = owner.Root
 
+    self.Root.Size = LayoutVector.new(1, 0, 1, 0)
+    self.Portrait = UI.Frame.new()
+    self.Portrait.Name = 'PortraitOrbit'
+    self.Portrait.Parent = self.Root
+    self.Portrait.PointerDown:Connect(function(event)
+        if event.ButtonName == 'Left' then
+            self:BeginOrbit(event)
+        end
+    end)
+    self.Portrait.PointerMove:Connect(function(event) self:MoveOrbit(event) end)
+    self.Portrait.PointerUp:Connect(function(event)
+        if event.ButtonName == 'Left' then
+            self.Drag = nil
+        end
+    end)
+    self.Panel = UI.Frame.new()
+    self.Panel.Parent = self.Root
     self.Background = UI.Frame.new()
     self.Background.Size = LayoutVector.new(1, 0, 1, 0)
-    self.Background.Parent = self.Root
+    self.Background.Parent = self.Panel
     self.Content = UI.Frame.new()
     self.Content.Size = LayoutVector.new(1, 0, 1, 0)
     self.Content.ZIndex = 1
-    self.Content.Parent = self.Root
+    self.Content.Parent = self.Panel
 
     self.Header = Button.new('CharacterName', placeholder)
     self.Header.Root.Parent = self.Content
@@ -66,7 +83,7 @@ function CharacterCreation.new(owner)
     self.Entry.TextChanged:Connect(function() self:UpdateName() end)
     self.Entry.SelectionGained:Connect(function() self:UpdateName(true) end)
     self.Entry.SelectionLost:Connect(function() self:UpdateName(false) end)
-    self.Entry.Submitted:Connect(function() self.Rows[1].Button.Root:Focus() end)
+    self.Entry.Submitted:Connect(function() self.Focus[if self.Page == 'Main' then 2 else 1]:Focus() end)
     self.Entry.PointerEnter:Connect(function() self.Header.Highlight.Visible = true end)
     self.Entry.PointerLeave:Connect(function() self.Header.Highlight.Visible = false end)
     self.Header.Activated:Connect(function() self.Entry:Focus() end)
@@ -109,7 +126,7 @@ function CharacterCreation:UpdateName(focused)
 
     self.Header.Label.TextSize = math.max(1, math.floor(size * math.min(1, self:Pixels(404) / math.max(1, width))))
     self.Header.Label.Text = display
-    self.Header.Label.Visible = self.Page ~= 'Main' or (text == '' and not editing)
+    self.Header.Label.Visible = text == '' and not editing
     self.Entry.TextSize = size
     local distance = math.min(self:Pixels(204), math.ceil(width / 2)) + self:Pixels(20)
     local center = self:Pixels(324)
@@ -129,7 +146,9 @@ function CharacterCreation:Resize(width, height)
     end
 
     local w, h = Pixels(648), Pixels(828)
-    Artwork.Place(self.Root, Pixels(26), math.floor((height - h) / 2), w, h)
+    local edge = Pixels(26) + w
+    Artwork.Place(self.Portrait, edge, 0, width - edge, height)
+    Artwork.Place(self.Panel, Pixels(26), math.floor((height - h) / 2), w, h)
     if self.Paper then
         self.Paper:Destroy()
         self.Left:Destroy()
@@ -163,6 +182,20 @@ function CharacterCreation:Resize(width, height)
     end
 end
 
+function CharacterCreation:BeginOrbit(event)
+    if self.Capture and not self.Alert.Capture then
+        self.Drag = {Id = event.DeviceId, X = event.LocalX, Angle = self.Orbit}
+    end
+end
+
+function CharacterCreation:MoveOrbit(event)
+    local drag = self.Drag
+    if drag and drag.Id == event.DeviceId and not self.Alert.Capture then
+        self.Orbit = (drag.Angle + (event.LocalX - drag.X) * math.pi / self:Pixels(420)) % (2 * math.pi)
+        self:Preview()
+    end
+end
+
 function CharacterCreation:Preview()
     local profile = assert(Appearance.Validate(Appearance.Encode(self.Values), self.Options))
     local _, height = UI.GetViewportSize()
@@ -178,7 +211,7 @@ function CharacterCreation:Preview()
         Color = Numidium.Vector3.new(0.8, 0.63, 0.46),
         Radius = 108,
     }
-    Services.CameraService:SetActorPreview(profile, offset, 30, -116, math.pi - math.atan(offset / 30), light)
+    Services.CameraService:SetActorPreview(profile, offset, 30, -116, math.pi - math.atan(offset / 30), light, self.Orbit)
 end
 
 function CharacterCreation:LoadOptions()
@@ -198,6 +231,7 @@ end
 
 function CharacterCreation:Open()
     self.Owner.Modal = self
+    self.Orbit = 0
     self.Values = table.clone(Appearance.Default)
     self.Race = 'Imperial'
     self.Sex = 'Male'
@@ -216,6 +250,7 @@ end
 
 function CharacterCreation:Close()
     if self.Capture then
+        self.Drag = nil
         self.Pending = nil
         self.Alert:Close(false)
         self.Capture:Release()
@@ -335,8 +370,6 @@ function CharacterCreation:Refresh()
     local maximum = math.max(0, #items - pageSize)
 
     self.Focus = if main then {self.Entry} else {}
-    self.Entry.Visible = main
-    self.Header.Root.Enabled = main
     self:UpdateName()
     self.Description.Visible = self.Page == 'Race'
     self.Scroll.Root.Visible = maximum > 0
@@ -445,7 +478,9 @@ function CharacterCreation:OnInput(key)
     end
 
     local focus = Services.UIService:GetFocusedWidget()
-    if key == 'Escape' or key == 'b' then
+    if focus == self.Entry and (key == 'Escape' or key == 'b') then
+        self.Footer.Root:Focus()
+    elseif key == 'Escape' or key == 'b' then
         if self.Page ~= 'Main' then
             self.Footer:FireActivated()
         end
