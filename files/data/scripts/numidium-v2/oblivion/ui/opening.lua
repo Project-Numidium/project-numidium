@@ -4,11 +4,10 @@ local LayoutVector = UI.LayoutVector
 local Sound = Services.SoundService
 local Choices = require('scripts.numidium-v2.oblivion.ui.components.choices')
 local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
-local Appearance = require('scripts.numidium-v2.oblivion.appearance')
+local CharacterCreation = require('scripts.numidium-v2.oblivion.ui.character_creation')
 local Opening = {}
 Opening.__index = Opening
 
-local races = Appearance.Races
 local voices = {
     [0x3333f] = 'high elf/m/charactergen_chargentaunt2',
     [0x4f235] = 'high elf/m/charactergen_chargentaunt2',
@@ -59,95 +58,18 @@ function Opening.new()
     return self
 end
 
-function Opening:Customize(name, sex, race, values, options, face)
-    local preview = assert(Appearance.Validate(Appearance.Encode(values), options))
-    local width, height = UI.GetViewportSize()
-    local items = {}
-
-    preview.Race = race
-    preview.Sex = sex
-    Services.CameraService:SetActorPreview(preview, -11 * width / height, 36, -119, math.pi + math.atan(11 * width / height / 36))
-    self.Menu.Side = true
-
-    local function Refresh(showFace)
-        self:Customize(name, sex, race, values, options, showFace)
-    end
-
-    local function Clear()
-        self.Menu.Side = false
-        Services.CameraService:SetActorPreview(nil)
-    end
-
-    local function Cycle(key, label, minimum, maximum, step, caption)
-        local value = values[key]
-
-        table.insert(items, {Text = label .. '  ' .. (caption or tostring(value)), Select = function()
-            values[key] = if value + step > maximum then minimum else value + step
-            Refresh(face)
-        end})
-    end
-
-    if face then
-        Cycle('Age', 'Age', 18, 80, 2)
-        Cycle('Shade', 'Complexion', -5, 5, 1)
-        Cycle('Flush', 'Skin tone', -5, 5, 1)
-        Cycle('Chin', 'Chin width', -5, 5, 1)
-        Cycle('Nose', 'Nose length', -5, 5, 1)
-        Cycle('EyesHeight', 'Eye height', -5, 5, 1)
-        self.Menu:Show('Face', items, function() Refresh(false) end, nil, nil, 'Done')
-        return
-    end
-
-    table.insert(items, {Text = 'Finish', Select = function()
-        Clear()
-        self.Menu:Prompt(name .. '  /  ' .. sex .. '  /  ' .. race, 'Begin', function()
-            self.Request:FireServer('Create', name, race, sex, Appearance.Encode(values))
-        end, nil, function() Refresh(false) end)
-    end})
-    table.insert(items, {Text = 'Face and Age', Select = function() Refresh(true) end})
-
-    for _, key in {'Hair', 'Eyes'} do
-        local record = options[key][values[key]]
-        if record then
-            Cycle(key, key, 1, #options[key], 1, if record.Name ~= '' then record.Name else record.EditorId)
+function Opening:UpdateCreation(required)
+    if required then
+        if not self.Creation then
+            self.Creation = CharacterCreation.new(self)
         end
-    end
-    Cycle('Color', 'Hair color', 1, #Appearance.Colors, 1, Appearance.Colors[values.Color][1])
-    Cycle('Length', 'Hair length', 0, 10, 1)
-    self.Menu:Show('Appearance', items, function()
-        Clear()
-        self:ChooseRace(name, sex)
-    end)
-end
 
-function Opening:ChooseRace(name, sex)
-    local items = {}
-    for _, race in races do
-        table.insert(items, {Text = race, Select = function()
-            local options = Appearance.Options(race, sex, Services.RecordService)
-            self:Customize(name, sex, race, table.clone(Appearance.Default), options, false)
-        end})
+        if not self.Creation.Capture then
+            self.Creation:Open()
+        end
+    elseif self.Creation then
+        self.Creation:Close()
     end
-    self.Menu:Show('Race', items, function() self:ChooseSex(name) end)
-end
-
-function Opening:ChooseSex(name)
-    local items = {}
-    for _, sex in {'Male', 'Female'} do
-        table.insert(items, {Text = sex, Select = function() self:ChooseRace(name, sex) end})
-    end
-    self.Menu:Show('Sex', items, function() self:Create(name) end)
-end
-
-function Opening:Create(name)
-    self.Menu:Prompt('Enter your name', 'Continue', function(value)
-        self:ChooseSex(string.match(value, '^%s*(.-)%s*$'))
-    end, {
-        Default = name,
-        Validate = function(value)
-            return #value <= 64 and string.find(value, '%S') ~= nil and not string.find(value, '%c')
-        end,
-    })
 end
 
 function Opening:Speak(ids)
@@ -194,9 +116,7 @@ function Opening:Converse(answer)
 end
 
 function Opening:Activate()
-    if self.Action == 'Create' then
-        self:Create()
-    elseif self.Action == 'Talk' then
+    if self.Action == 'Talk' then
         self:Converse(self.Answer)
     else
         return false
@@ -210,6 +130,9 @@ function Opening:Update(dt)
     local stage = clock and clock:GetAttribute('Charactergen') or 5
     local inside = actor.Parent and actor.Parent.Id == 'cell:ImperialDungeon01'
     local answer = actor:GetAttribute('Audience') or 0
+    local creating = inside and not actor:GetAttribute('CharacterName')
+
+    self:UpdateCreation(creating)
     if self.Inside and not inside then
         self:Speak({})
         self.Menu:Close()
@@ -223,7 +146,7 @@ function Opening:Update(dt)
 
     if stage ~= self.Stage then
         self.Stage = stage
-        if inside then
+        if inside and not creating then
             self:Speak(lines[stage] or {})
         end
         if stage ~= 17 then
@@ -245,11 +168,8 @@ function Opening:Update(dt)
         self.Remaining = math.max(1.5, #self.Speaking.Text / 22)
         Sound.PlayVoice(self.Speaking.Path)
     end
-    if inside then
-        if not actor:GetAttribute('CharacterName') then
-            self.Action = 'Create'
-            prompt = 'Activate to create your character'
-        elseif stage == 13 then
+    if inside and not creating then
+        if stage == 13 then
             prompt = 'Stand back from the cell door.'
         elseif stage == 17 then
             local emperor = Services.WorldService:GetObjectById(tostring(0x32a18))
@@ -292,6 +212,8 @@ end
 
 function Opening:Mount()
     self.Root.Parent = UI.Root
+    self:Update(0)
+
     local function Input(key)
         if self.Modal and self.Modal.Root.Visible then
             self.Modal:OnInput(key)
@@ -303,6 +225,9 @@ function Opening:Mount()
     Services.RunService.Stopping:Connect(function()
         if self.Speaking then
             Sound.StopVoice()
+        end
+        if self.Creation then
+            self.Creation:Close()
         end
         self.Root:Destroy()
     end)

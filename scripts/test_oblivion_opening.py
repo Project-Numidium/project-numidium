@@ -29,7 +29,7 @@ Run.EngineReady:Connect(function()
             playing += dt
             if world and playing > 3 then
                 Services.MenuService.Quit()
-            elseif not world and playing > 112 then
+            elseif not world and playing > 116 then
                 playing = nil
                 local request = assert(saves:SaveSnapshot('Audience', 'Manual'))
                 request.Completed:Connect(function(status)
@@ -91,57 +91,137 @@ Run.PreRender:Connect(function(dt)
     nextAction = elapsed + 0.6
     local opening = hud.Opening
     local menu = opening.Menu
+    local creation = opening.Creation
     if step == 0 and stage == 20 and elapsed > 1 then
+        assert(not creation and not Services.UIService:IsInputCaptured())
         assert(actor:GetAttribute('CharacterName') == 'Aelia' and actor:GetAttribute('Audience') == 1)
         assert(Services.WorldService:GetObjectById(tostring(0x1fc41)).IsOpen and emperor.Position.Y > 2000)
+        local axes = actor:GetAttribute('FaceAxes')
+        -- The nose bridge and beard tone changes must both survive SQLite restoration.
+        assert(axes and string.byte(axes, 40) == 90 and string.byte(axes, 53) == 82)
         assert(actor:GetAttribute('Age') == 32 and actor:GetAttribute('Shade') == 1)
         assert(actor:GetAttribute('HairId') ~= '' and actor:GetAttribute('EyesId') ~= '')
         print('OPENING_RESTORED')
         step = 7
-    elseif step == 0 and opening.Action == 'Create' then
+    elseif step == 0 and stage == 5 then
+        assert(creation and creation.Capture and creation.Root.Visible and Services.UIService:IsInputCaptured())
+        assert(not opening:Activate() and opening.Caption.Text == '')
+        assert(actor:GetAttribute('PlayerControlsDisabled') and actor:GetAttribute('PlayerLookingDisabled'))
+        creation:OnInput('Escape')
+        creation:OnInput('b')
+        assert(creation.Capture and creation.Root.Visible)
         opening.Request:FireServer('Create', 'Rejected', 'Imperial', 'Female', '1,1,2,5,999,0,0,0,0,0')
-        assert(opening:Activate())
+        opening.Request:FireServer('Create', 'Rejected', 'Imperial', 'Male', '1,1,2,5,30,0,0,0,0,0~bad')
+        print('SHEET', 'Main')
         step = 1
     elseif step == 1 then
-        assert(stage == 5 and not actor:GetAttribute('CharacterName'))
-        menu.Form.Entry.Text = 'Aelia'
-        menu.Form.Confirm:FireActivated()
+        assert(stage == 5 and not actor:GetAttribute('CharacterName') and creation.Capture)
+        assert(creation.Entry.Text == '' and creation.Race == 'Imperial' and creation.Sex == 'Male')
+        creation.Footer:FireActivated()
+        assert(creation.Pending == 'Name')
+        creation.Alert.Confirm:FireActivated()
+        creation.Entry.Text = 'Aelia'
+        creation.Rows[1].Button:FireActivated()
+        assert(creation.Page == 'Race' and #creation.Description.Text > 0)
+        local race = creation.Rows[2].Selector
+        race:OnInput('Left')
+        assert(creation.Race == 'High Elf')
+        race:OnInput('dpright')
+        assert(creation.Race == 'Imperial')
+        print('SHEET', 'Race')
         step = 2
     elseif step == 2 then
-        menu.Buttons[2]:FireActivated()
-        step = 3
-    elseif step == 3 then
-        -- Exercise both pages of races and give the renderer a frame for each preview.
         if sample < 20 then
-            local sex = if sample < 10 then 'Female' else 'Male'
-            opening:ChooseRace('Aelia', sex)
-            local choice = 1 + sample % 10
-            if choice > 6 then
-                menu.Buttons[7]:FireActivated()
-                choice -= 6
+            if sample == 10 then
+                creation.Rows[1].Selector:Step(1)
             end
-            menu.Buttons[choice]:FireActivated()
-            assert(menu.Title.Text == 'Appearance')
+            creation.Rows[2].Selector:Step(1)
             print('PREVIEW', sample)
             sample += 1
             nextAction = elapsed + 0.32
             return
         end
-        opening:ChooseRace('Aelia', 'Female')
-        menu.Buttons[5]:FireActivated()
+        assert(creation.Race == 'Imperial' and creation.Sex == 'Female')
+        creation.Footer:FireActivated()
+        creation.Rows[3].Button:FireActivated()
+        creation.Rows[1].Selector:Step(1)
+        creation.Rows[3].Slider:SetValue(7)
+        creation.Footer:FireActivated()
+        creation.Rows[2].Button:FireActivated()
+        print('SHEET', 'Face')
+        step = 3
+    elseif step == 3 then
+        creation.Rows[3].Button:FireActivated()
+        print('SHEET', 'Random')
+        step = 3.1
+    elseif step == 3.1 then
+        creation.Alert.Cancel:FireActivated()
+        assert(creation.Values[1] == nil)
+        creation.Rows[3].Button:FireActivated()
+        creation.Alert.Confirm:FireActivated()
+        assert(creation.Values[1] ~= nil)
+        creation.Rows[4].Button:FireActivated()
+        creation.Alert.Confirm:FireActivated()
+        assert(creation.Values[1] == 0)
+        creation.Rows[2].Button:FireActivated()
+        creation.Rows[1].Button:FireActivated()
+        creation.Rows[1].Slider:SetValue(4)
+        creation.Footer:FireActivated()
+        creation.Footer:FireActivated()
+        creation.Rows[1].Button:FireActivated()
+        print('SHEET', 'Shape')
+        step = 3.2
+    elseif step == 3.2 then
+        -- Focus requests are applied at the next UI layout pass.
+        creation.Focus[6]:Focus()
+        step = 3.25
+    elseif step == 3.25 then
+        assert(Services.UIService:GetFocusedWidget() == creation.Focus[6])
+        creation:OnInput('dpdown')
+        assert(creation.Offset == 1)
+        creation.Scroll:OnPointerDown({LocalY = creation.Scroll.Length, DeviceId = 1})
+        assert(creation.Offset == 2)
+        creation.Scroll:SetValue(3)
+        assert(creation.Rows[6].Item.Text == 'Nose')
+        print('SHEET', 'ShapeEnd')
+        step = 3.3
+    elseif step == 3.3 then
+        creation.Rows[6].Button:FireActivated()
+        assert(creation.Rows[1].Label.Text == 'Nose bridge shallow/deep')
+        local slider = creation.Rows[1].Slider
+        slider:OnPointerDown({LocalX = slider.Center, DeviceId = 1})
+        slider:OnPointerMove({LocalX = slider.Length, DeviceId = 1})
+        assert(slider.Value == slider.Maximum)
+        slider:EndDrag({LocalX = slider.Inset + 0.65 * slider.Travel, DeviceId = 1})
+        assert(slider.Value == 12)
+        slider:OnInput('Left')
+        slider:OnInput('dpright')
+        assert(slider.Value == 12)
+        print('SHEET', 'Nose')
         step = 4
     elseif step == 4 then
-        assert(menu.Title.Text == 'Appearance')
-        menu.Buttons[2]:FireActivated()
-        menu.Buttons[1]:FireActivated()
-        menu.Buttons[2]:FireActivated()
+        creation.Scroll:SetValue(7)
+        creation.Footer:FireActivated()
+        assert(creation.Offset == 3)
+        creation.Footer:FireActivated()
+        creation.Footer:FireActivated()
+        creation.Rows[5].Slider:SetValue(32)
+        creation.Rows[6].Slider:SetValue(1)
+        print('SHEET', 'Updated')
         step = 4.5
     elseif step == 4.5 then
-        menu.Buttons[7]:FireActivated()
-        menu.Buttons[1]:FireActivated()
-        menu.Alert.Confirm:FireActivated()
+        creation.Footer:FireActivated()
+        creation.Alert.Cancel:FireActivated()
+        assert(creation.Capture and creation.Entry.Text == 'Aelia')
+        creation.Footer:FireActivated()
+        creation.Alert.Confirm:FireActivated()
+        assert(creation.Capture and Services.UIService:IsInputCaptured())
         step = 5
-    elseif step == 5 and stage == 17 and opening.Action == 'Talk' then
+    elseif step == 5 and actor:GetAttribute('CharacterName') then
+        assert(not creation.Capture and not creation.Root.Visible and not Services.UIService:IsInputCaptured())
+        assert(not actor:GetAttribute('PlayerControlsDisabled') and not actor:GetAttribute('PlayerLookingDisabled'))
+        step = 5.5
+    elseif step == 5.5 and stage == 17 and opening.Action == 'Talk' then
         assert(actor:GetAttribute('Race') == 'Imperial' and actor:GetAttribute('Sex') == 'Female')
         assert(actor:GetAttribute('CharacterName') == 'Aelia')
         assert(opening:Activate())

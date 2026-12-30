@@ -109,13 +109,7 @@ local function Resolve(id, reference, getRecord, attributes)
     if profile then
         outfit.Age = profile.Age or 30
         outfit.Gender = if female then 1.5 else -1.5
-        outfit.Controls = {
-            ['Chin - wide / thin'] = (profile.Chin or 0) * 0.45,
-            ['Nose - short / long'] = (profile.Nose or 0) * 0.45,
-            ['Eyes - down / up'] = (profile.EyesHeight or 0) * 0.45,
-            ['Skin Shade Dark / Light'] = (profile.Shade or 0) * 0.3,
-            ['Skin Flushed / Pale'] = (profile.Flush or 0) * 0.4,
-        }
+        outfit.Controls = Appearance.Controls(profile)
     end
 
     if player then

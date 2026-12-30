@@ -44,6 +44,13 @@ namespace LuaV2
         preview.mForward = checkNumber(lua, 4);
         preview.mHeight = checkNumber(lua, 5);
         preview.mYaw = checkNumber(lua, 6);
+        if (!lua_isnoneornil(lua, 7))
+        {
+            const auto fill = checkNumber(lua, 7);
+            if (!std::isfinite(fill) || fill < 0 || fill > 1)
+                throw std::invalid_argument("Expected a preview fill between zero and one");
+            preview.mFill = static_cast<float>(fill);
+        }
         for (const auto n : { preview.mRight, preview.mForward, preview.mHeight, preview.mYaw })
             if (!std::isfinite(n) || std::abs(n) > 10000)
                 throw std::invalid_argument("Invalid preview transform");

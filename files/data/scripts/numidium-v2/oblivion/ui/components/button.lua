@@ -38,12 +38,13 @@ function Button.new(name, text)
     return button
 end
 
-local function Resize(button, textSize, scale, style)
+local function Resize(button, textSize, scale, style, fixedWidth)
     local textWidth = Numidium.Services.FontService:MeasureText(button.Label.Text, {TextSize = textSize}).X
-    local width = textWidth + math.round(style.Padding * scale)
+    local width = fixedWidth or textWidth + math.round(style.Padding * scale)
     local height = math.round(style.Height * scale)
 
     button.Label.TextSize = textSize
+    button.Label.Size = LayoutVector.new(1, 0, 1, 0)
     button.Label.Position = LayoutVector.new(0, 0, 0, -math.round(style.Baseline * scale))
     button.Highlight.Position = LayoutVector.new(0, 0, 0, math.round(3 * scale))
     button.Root.Size = LayoutVector.new(0, width, 0, height)
@@ -59,8 +60,38 @@ local function Resize(button, textSize, scale, style)
     return width
 end
 
-function Button.ResizeFloating(button, textSize, scale)
-    return Resize(button, textSize, scale, floating)
+function Button.ResizeFloating(button, textSize, scale, width)
+    return Resize(button, textSize, scale, floating, width)
+end
+
+function Button.ResizeLong(button, textSize, scale)
+    local width, height = math.round(177 * scale), math.round(44 * scale)
+
+    if button.Paper then
+        button.Paper:Destroy()
+    end
+
+    button.Paper = UI.Frame.new()
+    button.Paper.Size = LayoutVector.new(1, 0, 1, 0)
+    button.Highlight.ZIndex = 1
+    button.Label.ZIndex = 2
+    button.Paper.Parent = button.Root
+    Artwork.Region(button.Paper, Theme.LongButton, scale, 0, 0, width, height)
+
+    if button.Art then
+        button.Art:Destroy()
+    end
+
+    button.Art = UI.Frame.new()
+    button.Art.Size = LayoutVector.new(1, 0, 1, 0)
+    button.Art.Parent = button.Highlight
+    Artwork.Region(button.Art, Theme.LongButtonHover, scale, 0, 0, width, height)
+    button.Label.TextSize = textSize
+    -- Only the first 37 of 44 source rows are inside the button's outline.
+    -- Center the line there, then account for Kingthings' low glyphs at this text size.
+    button.Label.Size = LayoutVector.new(1, 0, 0, math.round(37 * scale))
+    button.Label.Position = LayoutVector.new(0, 0, 0, -math.round(textSize / 5))
+    button.Root.Size = LayoutVector.new(0, width, 0, height)
 end
 
 function Button.ResizeChoice(button, textSize, scale)

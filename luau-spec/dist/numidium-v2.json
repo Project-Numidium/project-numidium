@@ -19544,7 +19544,7 @@
       "extends": "Record",
       "properties": [
         {
-          "name": "MaleHeight",
+          "name": "Description",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 2
@@ -19552,11 +19552,11 @@
           "readOnly": true,
           "type": {
             "kind": "Primitive",
-            "name": "number"
+            "name": "string"
           }
         },
         {
-          "name": "MaleWeight",
+          "name": "MaleHeight",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 3
@@ -19568,7 +19568,7 @@
           }
         },
         {
-          "name": "FemaleHeight",
+          "name": "MaleWeight",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 4
@@ -19580,7 +19580,7 @@
           }
         },
         {
-          "name": "FemaleWeight",
+          "name": "FemaleHeight",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 5
@@ -19592,7 +19592,7 @@
           }
         },
         {
-          "name": "MaleHairId",
+          "name": "FemaleWeight",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 6
@@ -19600,11 +19600,11 @@
           "readOnly": true,
           "type": {
             "kind": "Primitive",
-            "name": "string"
+            "name": "number"
           }
         },
         {
-          "name": "FemaleHairId",
+          "name": "MaleHairId",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 7
@@ -19616,22 +19616,19 @@
           }
         },
         {
-          "name": "HairChoices",
+          "name": "FemaleHairId",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 8
           },
           "readOnly": true,
           "type": {
-            "kind": "Array",
-            "element": {
-              "kind": "Primitive",
-              "name": "string"
-            }
+            "kind": "Primitive",
+            "name": "string"
           }
         },
         {
-          "name": "EyeChoices",
+          "name": "HairChoices",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 9
@@ -19646,7 +19643,7 @@
           }
         },
         {
-          "name": "HeadParts",
+          "name": "EyeChoices",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 10
@@ -19655,13 +19652,13 @@
           "type": {
             "kind": "Array",
             "element": {
-              "kind": "Reference",
-              "name": "TES4BodyPart"
+              "kind": "Primitive",
+              "name": "string"
             }
           }
         },
         {
-          "name": "FemaleHeadParts",
+          "name": "HeadParts",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 11
@@ -19676,7 +19673,7 @@
           }
         },
         {
-          "name": "MaleBodyParts",
+          "name": "FemaleHeadParts",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 12
@@ -19691,7 +19688,7 @@
           }
         },
         {
-          "name": "FemaleBodyParts",
+          "name": "MaleBodyParts",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 13
@@ -19706,7 +19703,7 @@
           }
         },
         {
-          "name": "SymmetricShapeWeights",
+          "name": "FemaleBodyParts",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 14
@@ -19715,13 +19712,13 @@
           "type": {
             "kind": "Array",
             "element": {
-              "kind": "Primitive",
-              "name": "number"
+              "kind": "Reference",
+              "name": "TES4BodyPart"
             }
           }
         },
         {
-          "name": "AsymmetricShapeWeights",
+          "name": "SymmetricShapeWeights",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 15
@@ -19736,7 +19733,7 @@
           }
         },
         {
-          "name": "TextureWeights",
+          "name": "AsymmetricShapeWeights",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 16
@@ -19751,7 +19748,7 @@
           }
         },
         {
-          "name": "FemaleSymmetricShapeWeights",
+          "name": "TextureWeights",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 17
@@ -19766,7 +19763,7 @@
           }
         },
         {
-          "name": "FemaleAsymmetricShapeWeights",
+          "name": "FemaleSymmetricShapeWeights",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 18
@@ -19781,10 +19778,25 @@
           }
         },
         {
-          "name": "FemaleTextureWeights",
+          "name": "FemaleAsymmetricShapeWeights",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 19
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "FemaleTextureWeights",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 20
           },
           "readOnly": true,
           "type": {
@@ -20096,10 +20108,55 @@
           }
         },
         {
-          "name": "TextAlignH",
+          "name": "Font",
           "source": {
             "file": "src/classes/TextBox.d.luau",
             "line": 3
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "TextSize",
+          "source": {
+            "file": "src/classes/TextBox.d.luau",
+            "line": 4
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "TextColor",
+          "source": {
+            "file": "src/classes/TextBox.d.luau",
+            "line": 5
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Union",
+              "types": [
+                {
+                  "kind": "Reference",
+                  "name": "Color"
+                },
+                {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "TextAlignH",
+          "source": {
+            "file": "src/classes/TextBox.d.luau",
+            "line": 6
           },
           "type": {
             "kind": "Reference",
@@ -20110,7 +20167,7 @@
           "name": "Masked",
           "source": {
             "file": "src/classes/TextBox.d.luau",
-            "line": 4
+            "line": 7
           },
           "type": {
             "kind": "Primitive",
@@ -20121,7 +20178,7 @@
           "name": "MultiLine",
           "source": {
             "file": "src/classes/TextBox.d.luau",
-            "line": 6
+            "line": 9
           },
           "description": "Wrap long lines and insert newlines on Enter. Ignored when Masked is true.",
           "type": {
@@ -20137,7 +20194,7 @@
           "name": "TextChanged",
           "source": {
             "file": "src/classes/TextBox.d.luau",
-            "line": 7
+            "line": 10
           },
           "readOnly": true,
           "type": {
@@ -20155,7 +20212,7 @@
           "name": "Submitted",
           "source": {
             "file": "src/classes/TextBox.d.luau",
-            "line": 9
+            "line": 12
           },
           "description": "Fires with the current text when the focused editor accepts Enter or keypad Enter.",
           "readOnly": true,
@@ -21904,7 +21961,7 @@
             "file": "src/classes/services/CameraService.d.luau",
             "line": 6
           },
-          "description": "Show a client-only actor using the session appearance policy. Offsets are relative to the camera in world units, yaw is in radians. Pass nil to clear.",
+          "description": "Show a client-only actor using the session appearance policy. Offsets are relative to the camera in world units, yaw is in radians. Optional fill (0 to 1) brightens only the preview. Pass nil to clear.",
           "parameters": [
             {
               "name": "attributes",
@@ -21971,6 +22028,16 @@
             },
             {
               "name": "yaw",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              }
+            },
+            {
+              "name": "fill",
               "type": {
                 "kind": "Optional",
                 "value": {

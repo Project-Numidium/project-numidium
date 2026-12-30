@@ -65,10 +65,10 @@ end
 function Choices:Resize(width, height)
     local scale = math.min(width / 1280, height / 960)
     local extra = if self.Description.Visible then 165 else 0
-    local w, h = math.round((if self.Side then 630 else 1030) * scale), math.round((160 + extra + 64 * #self.Rows) * scale)
+    local w, h = math.round(1030 * scale), math.round((160 + extra + 64 * #self.Rows) * scale)
 
     self.Root.Size = LayoutVector.new(0, w, 0, h)
-    self.Root.Position = LayoutVector.new(if self.Side then 0.735 else 0.5, -math.floor(w / 2), 0.5, -math.floor(h / 2))
+    self.Root.Position = LayoutVector.new(0.5, -math.floor(w / 2), 0.5, -math.floor(h / 2))
 
     if self.Paper then
         self.Paper:Destroy()
@@ -83,7 +83,7 @@ function Choices:Resize(width, height)
         local pixels = math.max(1, math.round(size * scale))
         local measured = Services.FontService:MeasureText(text, {TextSize = pixels}).X
 
-        return math.max(1, math.floor(pixels * math.min(1, (if self.Side then 520 else 880) * scale / math.max(measured, 1))))
+        return math.max(1, math.floor(pixels * math.min(1, 880 * scale / math.max(measured, 1))))
     end
 
     self.Title.TextSize = Size(self.Title.Text, 34)

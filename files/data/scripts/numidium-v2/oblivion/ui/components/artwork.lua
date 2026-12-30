@@ -14,6 +14,7 @@ local function Image(parent, texture, x, y, width, height)
     image.Source = texture.Source
     Place(image, x, y, width, height)
     image.Parent = parent
+    return image
 end
 
 -- A child image is clipped to its frame. Keep the original texel scale and
@@ -32,6 +33,10 @@ local function Region(parent, texture, scale, x, y, width, height, cropX, cropY)
         end
     end
 end
+
+Artwork.Place = Place
+Artwork.Image = Image
+Artwork.Region = Region
 
 function Artwork.Panel(parent, width, height, scale)
     local edge = math.round(44 * scale)

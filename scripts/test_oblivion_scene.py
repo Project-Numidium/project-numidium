@@ -183,7 +183,11 @@ Run.WorldLeft:Connect(function()
 end)
 Run.EngineReady:Connect(function()
     Services.PlayerControlService.InputStep:Connect(function(state)
-        assert(entered and state.Enabled and not Services.UIService:IsInputCaptured())
+        assert(entered)
+        if not state.Enabled then
+            return
+        end
+        assert(not Services.UIService:IsInputCaptured())
         sampled = true
     end)
 end)
@@ -244,7 +248,7 @@ local ready = false
 Services.RunService.Heartbeat:Connect(function()
     local player = Services.PlayerService:GetPlayers()[1]
 
-    if ready or not player then
+    if ready or not player or not player.Actor:GetAttribute('CharacterName') then
         return
     end
 
@@ -303,9 +307,36 @@ end)
 '''
 
 
+def finish_creation(profile):
+    # Follow the production UI through confirmation before testing movement or travel.
+    startup = profile / "resources/vfs/scripts/numidium-v2/oblivion/startup.lua"
+    confirm = '''
+    local creation = assert(hud.Opening.Creation)
+    assert(creation.Capture and Services.UIService:IsInputCaptured())
+    local elapsed = 0
+    local connection
+    connection = Services.RunService.PreRender:Connect(function(dt)
+        elapsed += dt
+        if elapsed < 0.25 then
+            return
+        end
+
+        connection:Disconnect()
+        assert(creation.Capture and creation.Root.Visible and not hud.Root.Visible)
+        creation.Entry.Text = 'Prisoner'
+        creation.Footer:FireActivated()
+        creation.Alert.Confirm:FireActivated()
+        assert(creation.Capture)
+    end)
+    '''
+    startup.write_text(startup.read_text(encoding="utf-8").replace("    hud:Mount()", "    hud:Mount()\n" + confirm),
+                       encoding="utf-8")
+
+
 def run_travel(binary, data, profile, **settings):
     profile.mkdir()
     prepare(binary, data, profile, skip_menu=True, travel=True, **settings)
+    finish_creation(profile)
     scripts = profile / "resources/vfs/scripts/numidium-v2"
     with (scripts / "world_ui.v2.lua").open("a", encoding="utf-8") as world:
         world.write("\n" + TRAVEL_WORLD)
@@ -326,6 +357,7 @@ def run_travel(binary, data, profile, **settings):
 
 def run(binary, data, profile, **settings):
     prepare(binary, data, profile, **settings)
+    finish_creation(profile)
     with (profile / "client.log").open("w", encoding="utf-8") as log:
         result = subprocess.run([binary, "--replace=config", "--config", profile], cwd=profile,
                                 env={**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE"},
@@ -341,6 +373,7 @@ def run(binary, data, profile, **settings):
     profile = profile / "skip"
     profile.mkdir()
     prepare(binary, data, profile, skip_menu=True, **settings)
+    finish_creation(profile)
     with (profile / "client.log").open("w", encoding="utf-8") as log:
         result = subprocess.run([binary, "--replace=config", "--config", profile, "--skip-menu"], cwd=profile,
                                 env={**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE"},

@@ -14,6 +14,16 @@ local Theme = {
         Accept = 'sound/fx/ui/menu/ui_menu_ok.wav',
         Cancel = 'sound/fx/ui/menu/ui_menu_cancel.wav',
     }),
+    TitleLeft = Texture('stats/stat_title_left', 64, 32),
+    TitleRight = Texture('stats/stat_title_right', 64, 32),
+    Separator = Texture('stats/stat_border_horizontal_1', 1024, 8),
+    Previous = Texture('shared/shared_arrow_left', 128, 64),
+    Next = Texture('shared/shared_arrow_right', 128, 64),
+    SliderParts = Texture('shared/horizontal_scrollbar_parts', 256, 64),
+    SliderTrack = Texture('shared/horizontal_scrollbar_line', 1024, 16),
+    ScrollParts = Texture('shared/all_general_scrollbar', 64, 128),
+    LongButton = Texture('shared/shared_button_long_off', 256, 64),
+    LongButtonHover = Texture('shared/shared_button_long_on', 256, 64),
     Selection = Texture('dialog/dialog_selection_full', 2048, 64),
     SelectionEnd = Texture('dialog/dialog_selection_cut', 128, 64),
     Paper = Texture('genericbackground/center_background', 1024, 1024),
@@ -76,6 +86,10 @@ function Theme.PlaySound(path)
 end
 
 function Theme.GetSmallFont()
+    -- World UI has a separate Luau environment from the title's font registration.
+    if smallFont == 'Default' and table.find(Fonts:GetFonts(), 'Oblivion.Small') then
+        smallFont = 'Oblivion.Small'
+    end
     return smallFont
 end
 

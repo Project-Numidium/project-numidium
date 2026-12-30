@@ -198,7 +198,7 @@ A live mid-motion join and persistence through restart belong to phase 7. When i
 
 ## Phase 8 — Build the scripted opening
 
-The checkpoint is the first ambush chamber in ImperialDungeon01, before combat. Press Activate in the cell, enter a name, choose sex and race, and confirm. Stand clear of the door. Approach Uriel and press Activate when prompted. Ask about prison and finish the audience. Follow the party through the sliding wall and down the stairs. The wall remains open so late joiners can follow.
+The checkpoint is the first ambush chamber in ImperialDungeon01, before combat. After the intro ends or is skipped, a new character starts on the character sheet with the cell door behind the portrait. Enter a name, choose sex and race, and confirm. The server enables movement, looking and activation after it accepts the profile. Returning characters with a saved profile skip the sheet. Stand clear of the door. Approach Uriel and press Activate when prompted. Ask about prison and finish the audience. Follow the party through the sliding wall and down the stairs. The wall remains open so late joiners can follow.
 
 ### Installed records and Luau ownership
 
@@ -210,6 +210,12 @@ The checkpoint is the first ambush chamber in ImperialDungeon01, before combat. 
 | 18–20 | CGPrisonSecretWallSwitchSCRIPT (SCPT 0004E90E), linked ACTI pair, CGMarkerC destinations and wait packages 0001513C–3E | The captain starts the mechanism. The party waits for motion to finish, then walks to the chamber. A blocked actor can recover to a validated destination after five seconds without progress. |
 
 [Server Luau](../files/data/scripts/numidium-v2/oblivion/opening.lua) implements this subset of the quest, packages and conditions. Joining or returning restores the player's profile and dialogue cursor without restarting the world. Scenario changes participate in live session matching while old saves can initialize the new pages lazily. The [client](../files/data/scripts/numidium-v2/oblivion/ui/opening.lua) chooses prompts, topics, subtitles and voice paths. The [actor policy](../files/data/scripts/numidium-v2/oblivion/actors.lua) selects stock meshes, materials and KF clips. C++ loads placed actors, pathgrids and ordered INFO fragments, binds skins, samples animation and exposes mechanism state. No TES4 bytecode interpreter is involved.
+
+## Character creation references
+
+The [character sheet](../files/data/scripts/numidium-v2/oblivion/ui/character_creation.lua) uses the layout of `menus/chargen/race_sex_menu.xml` in the stock Misc archive. The [theme](../files/data/scripts/numidium-v2/oblivion/ui/theme.lua) resolves the artwork through the VFS. The title ornaments and separator come from `textures/menus/stats`. The shared arrow pair, `horizontal_scrollbar_parts.dds`, `horizontal_scrollbar_line.dds`, `all_general_scrollbar.dds` and long button states come from `textures/menus/shared`. The stock prefabs `horiz_floating_scroll.xml`, `vertical_scroll.xml` and `button_long.xml` give the crop rectangles. Race descriptions come from RACE/DESC in the active plugin set.
+
+The [appearance policy](../files/data/scripts/numidium-v2/oblivion/appearance.lua) maps 55 symmetric shape and 33 texture axes from `facegen/si.ctl`. Keep the numeric keys stable for saved characters. Change the category lists to adjust the visible grouping and order. The Shape category list and first six Nose rows follow the supplied screenshots. Other groupings, Hair options, Reset confirmation and randomization ranges remain provisional until compared with the original menus.
 
 ## Oblivion parity follow-up
 

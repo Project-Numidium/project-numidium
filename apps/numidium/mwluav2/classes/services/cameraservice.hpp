@@ -13,6 +13,7 @@ namespace LuaV2
     {
         Attributes mAttributes;
         double mRight, mForward, mHeight, mYaw;
+        float mFill = 0;
     };
 
     class CameraService

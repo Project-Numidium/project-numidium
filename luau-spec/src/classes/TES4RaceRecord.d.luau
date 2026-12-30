@@ -1,4 +1,5 @@
 declare extern type TES4RaceRecord extends Record with
+    read Description: string
     read MaleHeight: number
     read MaleWeight: number
     read FemaleHeight: number

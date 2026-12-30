@@ -159,7 +159,7 @@ test('nested tables, generic packs and multiple returns remain structured', () =
 test('TES4 appearance, region and sound records retain their base classes and typed fields', () => {
     for (const [record, base, fields] of [
         ['TES4NPCRecord', 'ActorRecord', ['RaceId', 'HairId', 'EyesId', 'HairColor', 'IsFemale']],
-        ['TES4RaceRecord', 'Record', ['HeadParts', 'FemaleBodyParts', 'SymmetricShapeWeights', 'FemaleTextureWeights']],
+        ['TES4RaceRecord', 'Record', ['Description', 'HeadParts', 'FemaleBodyParts', 'SymmetricShapeWeights', 'FemaleTextureWeights']],
         ['TES4WearableRecord', 'ItemRecord', ['Slots', 'Armor', 'MaleModel', 'FemaleModel']],
         ['TES4HairRecord', 'Record', ['Texture', 'Flags']],
         ['TES4EyesRecord', 'Record', ['Texture', 'Flags']],
@@ -199,6 +199,8 @@ test('performance snapshots expose read-only timings and application shortcuts',
         assert.equal(member('PerformanceSnapshot', 'properties', name).readOnly, true);
     }
     assert.ok(member('UserInputService', 'properties', 'ReservedKeyDown'));
+    for (const field of ['Font', 'TextSize', 'TextColor'])
+        assert.ok(member('TextBox', 'properties', field));
     assert.ok(member('CameraService', 'methods', 'SetActorPreview'));
     assert.ok(member('UIService', 'methods', 'UsePassiveOverlayLayer'));
 });

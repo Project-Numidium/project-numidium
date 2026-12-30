@@ -302,6 +302,7 @@ namespace MWRender
         {
             size_t mRoot = Render::NoParent;
             glm::dvec3 mScale{ 1. };
+            float mFill = 0;
             LuaV2::Attributes mAppearance;
             glm::dvec3 mFeet{};
             std::vector<glm::mat4> mLocal, mWorld;
@@ -649,6 +650,13 @@ namespace MWRender
                         colors.mDiffuse = glm::vec4(tint->second, colors.mDiffuse.w);
                         colors.mAmbient = glm::vec4(tint->second, colors.mAmbient.w);
                     }
+                    // Add a texture-modulated fill to the preview instance only. Keep the
+                    // shared templates, the world lights and other actors unchanged.
+                    if (actor.mFill > 0)
+                    {
+                        const auto emission = glm::vec3(colors.mEmission) * colors.mEmission.w;
+                        colors.mEmission = glm::vec4(emission + actor.mFill * glm::vec3(colors.mDiffuse), 1.f);
+                    }
                     const auto bone = mBones.find(attachment.mJoint);
                     if (!part.mMesh->mSkin && !attachment.mJoint.empty() && bone == mBones.end())
                         continue;
@@ -778,13 +786,17 @@ namespace MWRender
             auto [it, added] = view.mActors.try_emplace(id);
             auto& actor = it->second;
             const auto& attributes = id == local ? preview->mAttributes : state.mAttributes;
-            if (added || (!key && actor.mAppearance != attributes))
+            const float fill = id == local ? preview->mFill : 0.f;
+            if (added || (!key && actor.mAppearance != attributes) || actor.mFill != fill)
             {
                 if (!added)
                 {
+                    const float time = actor.mTime;
                     release(actor);
                     actor = {};
+                    actor.mTime = time;
                 }
+                actor.mFill = fill;
                 if (!key)
                     actor.mAppearance = attributes;
                 auto record = std::string_view(state.mRecord);

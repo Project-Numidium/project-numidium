@@ -114,7 +114,8 @@ function Confirmation:Resize(width, height)
         self.Field.Size = LayoutVector.new(0, inner - math.round(80 * scale), 0, math.round(52 * scale))
     end
 
-    for index, button in {self.Confirm, self.Cancel} do
+    local buttons = if self.NegativeFirst and self.Cancel.Root.Visible then {self.Cancel, self.Confirm} else {self.Confirm, self.Cancel}
+    for index, button in buttons do
         local buttonWidth = Button.ResizeChoice(button, size, scale)
         local top = edge + extra + fieldHeight + math.round((60 + (index - 1) * 50) * scale)
 

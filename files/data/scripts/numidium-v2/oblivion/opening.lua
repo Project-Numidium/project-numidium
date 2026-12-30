@@ -46,6 +46,9 @@ Players.PlayerAdded:Connect(function(player)
 
     if profile then
         Apply(actor, profile)
+    elseif Inside(actor) then
+        actor:SetAttribute('PlayerControlsDisabled', true, true)
+        actor:SetAttribute('PlayerLookingDisabled', true, true)
     end
     actor:SetAttribute('Audience', Pages:Get('CharacterWorld', actor, 'Oblivion', 'Audience') or 0, true)
 end)
@@ -105,6 +108,8 @@ Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
     local profile = {Name = name, Race = race, Sex = sex, Appearance = appearance}
     Pages:Set('Character', actor, 'Profile', 'Identity', profile)
     Apply(actor, profile)
+    actor:SetAttribute('PlayerControlsDisabled', nil, true)
+    actor:SetAttribute('PlayerLookingDisabled', nil, true)
     if Stage() == 5 then
         SetStage(6)
     end

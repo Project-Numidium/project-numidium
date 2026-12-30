@@ -323,6 +323,14 @@ namespace
         check(!scene.rigidPoses().contains(2), "Removed placement still simulated");
     }
 
+    void finishCreation(Network::WorldSession& session, Network::SessionScripts& scripts, unsigned id)
+    {
+        scripts.dispatchWorldEvents();
+        session.graph()->deliver(
+            { "Oblivion.Opening", { "Create", "Prisoner", "Imperial", "Male" }, "player:" + std::to_string(id) });
+        scripts.dispatchWorldEvents();
+    }
+
     void verifyRoster(Network::WorldSession session)
     {
         using namespace Network;
@@ -348,6 +356,7 @@ namespace
         const auto clock = graph.find("simulation");
         check(clock->mState.mAttributes.contains("Seconds") && !clock->mState.mAttributes.contains("Year"),
             "Unexpected simulation clock");
+        finishCreation(session, scripts, actor);
         const auto moved = session.stepPlayer(actor, MovementIntent{ 1, { .mRight = 1, .mYaw = -1, .mPitch = 0.25f } },
             scripts.movement(), movementSeconds);
         check(moved && moved->mYaw == -1, "Rejected valid movement");
@@ -392,6 +401,22 @@ namespace
         return test(server, client, wait);
     }
 
+    void finishCreation(Network::Server& server, Network::Client& client, const auto& wait, bool local = false)
+    {
+        const auto actor = client.world()->find("actor:" + std::to_string(client.assignment()->mActor));
+        client.send(
+            Network::makeRemoteEvent({ "Oblivion.Opening", { "Create", "Prisoner", "Imperial", "Male" }, {} }));
+        wait([&] {
+            if (local)
+                server.advanceLocal(0.1, std::nullopt, 0, true);
+            client.poll();
+            return actor->mState.mAttributes.contains("CharacterName");
+        });
+        check(!actor->mState.mAttributes.contains("PlayerControlsDisabled")
+                && !actor->mState.mAttributes.contains("PlayerLookingDisabled"),
+            "Finished character still has disabled controls");
+    }
+
     Physics::Point verifyConnection(Network::Transport& transport, Network::WorldSession session,
         const Network::Content::Manifest& clientContent, bool singlePlayer, Network::WorldSave& save)
     {
@@ -406,6 +431,7 @@ namespace
                         && actor->mState.mParent == "cell:ImperialDungeon01" && actor->mState.mRotation.mZ == 1.25f,
                     "Wrong replicated player base or transform");
 
+                finishCreation(server, client, wait, singlePlayer);
                 auto scripts = std::make_shared<LuaV2::Bundle>(*clientContent.mScripts);
                 scripts->mSources.push_back({ LuaV2::ScriptKind::Client, "pause.lua", R"(
             local services = Numidium.Services
@@ -491,6 +517,7 @@ namespace
                     id = server.worldId();
                     host = a.assignment();
                     guest = b.assignment();
+                    finishCreation(server, b, wait);
                     for (unsigned i = 1; i <= stepsPerSnapshot; ++i)
                         b.send(makeMovement({ i, { .mForward = 1, .mYaw = 0 } }));
                     wait([&] {
@@ -713,6 +740,7 @@ namespace
                 SessionScripts replica(clientContent.mScripts, assignment.mWorld, assignment.mCharacter, nullptr,
                     singlePlayer ? SessionMode::Private : SessionMode::Multiplayer, graph);
                 const auto actor = graph->find("actor:" + std::to_string(assignment.mActor));
+                finishCreation(server, client, wait, singlePlayer);
                 check(actor && actor->mState.mPosition.mX == 568, "Did not replicate the prison start");
                 for (unsigned i = 1; i <= 90; ++i)
                 {
@@ -752,6 +780,7 @@ namespace
         const auto* player = session.createCharacter(AccountId::generate(), "Prisoner");
         check(player && player->mActor.mYaw == session.worldContent()->mEntry->rot[2], "Spawn heading changed");
         session.addPlayer(*player);
+        finishCreation(session, scripts, player->mActor.mId);
         const auto actor = session.graph()->find("actor:" + std::to_string(player->mActor.mId));
         const auto& state = actor->mState;
         const auto& cast = session.graph()->mCast;
@@ -831,6 +860,7 @@ namespace
         const auto& chains = *std::ranges::find(geometry, 0x85a45, &Physics::Body::mId);
         const auto* player = session.createCharacter(AccountId::generate(), "Prisoner");
         session.addPlayer(*player);
+        finishCreation(session, scripts, player->mActor.mId);
         const auto actor = graph.find("actor:" + std::to_string(player->mActor.mId));
         for (int i = 0; i < 180; ++i)
             session.stepDynamics(movementSeconds);
@@ -923,6 +953,7 @@ namespace
         withConnection(
             transport, std::move(world), clientContent, false, {},
             [&](Server& server, Client& escort, const auto& wait) {
+                finishCreation(server, escort, wait);
                 const auto trigger = std::to_string(0x4e90d);
                 const auto wall = std::to_string(0x1fc41);
                 check(escort.requestActivation(trigger, { 0, Physics::Point{ 814, 130, -14 } }),
@@ -971,6 +1002,7 @@ namespace
         withConnection(
             transport, std::move(world), clientContent, false, save,
             [&](Server& server, Client& traveler, const auto& wait) {
+                finishCreation(server, traveler, wait);
                 save.mConfig.mWorldId = server.worldId();
                 Client observer(transport, server.port(), makeHello(clientContent.mFingerprint, spectator));
                 observer.world()->mRecords = clientContent.mScripts->mRecords;
@@ -1125,6 +1157,14 @@ namespace
         };
         send({ "Create", "Prisoner", "Invalid", "Male" });
         check(stage() == 5, "Invalid race accepted");
+        const auto initial = actor->mState.mPosition;
+        const auto facing = actor->mState.mRotation;
+        session.stepPlayer(player->mActor.mId,
+            MovementIntent{ 1, { .mForward = 1, .mJump = true, .mYaw = 0, .mHasFacing = true } },
+            scripts.movement(), movementSeconds);
+        check(actor->mState.mPosition.mX == initial.mX && actor->mState.mPosition.mY == initial.mY
+                && actor->mState.mPosition.mZ <= initial.mZ && actor->mState.mRotation.mZ == facing.mZ,
+            "Unfinished character could move or turn");
         send({ "Create", "Aelia", "Imperial", "Female" });
         check(stage() == 6, "Character creation failed");
         send({ "Create", "Second", "Nord", "Male" });
@@ -1246,6 +1286,8 @@ namespace
                     + " expected " + std::string(LuaV2::failureName(expected)));
         };
         auto& state = actor->mState;
+        request(0x1fc44, Failure::Controls);
+        finishCreation(session, scripts, id);
         request(0x4e90d, Failure::Reach);
         state.mPosition = { 400, -54, -102 };
         request(0x1fc44, Failure::Locked);

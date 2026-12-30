@@ -136,6 +136,7 @@ namespace EsmLoader
                 else
                 {
                     const auto scale = [](float f) { return std::isfinite(f) && f > 0 ? double(f) : 1.; };
+                    record.mFields["Description"] = value.mDesc;
                     record.mFields["MaleHeight"] = scale(value.mHeightMale);
                     record.mFields["MaleWeight"] = scale(value.mWeightMale);
                     record.mFields["FemaleHeight"] = scale(value.mHeightFemale);

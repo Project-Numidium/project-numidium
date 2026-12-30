@@ -108,7 +108,11 @@ namespace LuaV2
                 mPresentation.mCamera.push(lua);
                 lua_pushnumber(lua, mInput.mYaw);
                 lua_pushnumber(lua, mInput.mPitch);
-                call(lua, 2, 3);
+                if (const auto* preview = CameraService::preview(lua))
+                    lua_pushnumber(lua, preview->mYaw);
+                else
+                    lua_pushnil(lua);
+                call(lua, 3, 3);
                 mEyes = static_cast<float>(checkNumber(lua, -3));
                 mYaw = static_cast<float>(checkNumber(lua, -2));
                 mPitch = static_cast<float>(checkNumber(lua, -1));
@@ -413,9 +417,9 @@ namespace LuaV2
     {
         auto& view = *mImpl;
         view.mScene->attach();
-        draw();
         client.ui().mMultiplayer = !view.mSession.isSinglePlayer();
         client.startWorldUi(view.mReplica, view.mSession.assignment()->mCharacter.toString(), {}, {});
+        draw();
         // Direct entry can bypass the transition out of a title input capture.
         const auto& environment = MWBase::Environment::get();
         if (!environment.getWindowManager()->isGuiMode())
@@ -435,19 +439,31 @@ namespace LuaV2
         state.mSession = view.mId;
         state.mPrivate = session.isSinglePlayer();
         state.mCharacterReady = true;
-        state.mCameraEnabled = state.mEnabled = !MWBase::Environment::get().getWindowManager()->isGuiMode();
+        const auto& flags = view.actor().mAttributes;
+        const auto disabled = [&](std::string_view key) {
+            const auto it = flags.find(key);
+            return it != flags.end() && it->second == Value(true);
+        };
+        const bool gameplay = !MWBase::Environment::get().getWindowManager()->isGuiMode();
+        state.mEnabled = gameplay && !disabled("PlayerControlsDisabled");
+        state.mCameraEnabled = gameplay && !disabled("PlayerLookingDisabled");
         auto input = client.controls().sample(state, presses, client.ui().mWorldInput.get()).value_or(Movement{});
         if (const auto scripted = session.takeMovementRequest())
             view.mScripted = scripted;
         if (!state.mEnabled)
         {
             input = {};
-            look = {};
             view.mScripted.reset();
         }
         else if (view.mScripted)
             input = *view.mScripted;
-        if (!input.mHasFacing)
+        if (!state.mCameraEnabled)
+        {
+            input.mYaw = state.mYaw;
+            input.mPitch = state.mPitch;
+            input.mHasFacing = true;
+        }
+        else if (!input.mHasFacing)
         {
             // Keep relative look within the same bounds as explicit movement requests.
             constexpr float pi = std::numbers::pi_v<float>;
@@ -502,7 +518,6 @@ namespace LuaV2
     {
         auto& view = *mImpl;
         const auto& actor = view.actor();
-        view.syncPlacements();
         if (view.mPrediction)
         {
             const auto& accepted = view.mSession.connectedClient().actors().at(view.mSession.assignment()->mActor);
@@ -518,8 +533,10 @@ namespace LuaV2
             view.mInput.mCurrentSpeed = view.mPrediction->speed();
             view.mInput.mGrounded = view.mPrediction->grounded();
         }
-        view.mScene->drawCollision(*view.mQueries);
         view.camera();
+        // Camera-relative actors must use the same pose as this frame's view.
+        view.syncPlacements();
+        view.mScene->drawCollision(*view.mQueries);
         const auto& feet = view.mFeet;
         const Misc::Vec3f eyes(feet.mX, feet.mY, feet.mZ + view.mEyes);
         const Misc::Rotation orientation

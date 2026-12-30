@@ -70,6 +70,17 @@ namespace LuaV2
             node.mWidget->setNeedKeyFocus(inside && node.mSelectable);
         }
 
+        void applyTextColor(const WidgetNode& node, MyGUI::TextBox& text)
+        {
+            if (const auto* color = std::get_if<Misc::Color>(&node.mTextColor))
+                text.setTextColour(toGuiRgb(*color));
+            else if (const auto* rgb = std::get_if<unsigned int>(&node.mTextColor))
+            {
+                text.setTextColour(MyGUI::Colour(static_cast<float>(*rgb >> 16) / 255.f,
+                    static_cast<float>((*rgb >> 8) & 255) / 255.f, static_cast<float>(*rgb & 255) / 255.f));
+            }
+        }
+
         void applyStyle(WidgetNode& node)
         {
             if (node.mKind == WidgetKind::Frame)
@@ -86,6 +97,15 @@ namespace LuaV2
             else if (node.mKind == WidgetKind::TextBox)
             {
                 auto* editor = node.mWidget->castType<MyGUI::EditBox>();
+                if (node.mFont != "Default")
+                {
+                    const auto& font = getUiFont(node.mFont);
+                    if (editor->getFontName() != font.getResourceName())
+                        editor->setFontName(font.getResourceName());
+                }
+                if (node.mTextSize && editor->getFontHeight() != *node.mTextSize)
+                    editor->setFontHeight(*node.mTextSize);
+                applyTextColor(node, *editor);
                 if (editor->getEditPassword() != node.mMasked)
                     editor->setEditPassword(node.mMasked);
                 const bool multiline = node.mMultiLine && !node.mMasked;
@@ -124,13 +144,7 @@ namespace LuaV2
                 text->setCaption(MyGUI::TextIterator::toTagsString(caption));
                 text->setTextAlign(horizontal[static_cast<std::size_t>(node.mTextAlignH)]
                     | vertical[static_cast<std::size_t>(node.mTextAlignV)]);
-                if (const auto* color = std::get_if<Misc::Color>(&node.mTextColor))
-                    text->setTextColour(toGuiRgb(*color));
-                else if (const auto* rgb = std::get_if<unsigned int>(&node.mTextColor))
-                {
-                    text->setTextColour(MyGUI::Colour(static_cast<float>(*rgb >> 16) / 255.f,
-                        static_cast<float>((*rgb >> 8) & 255) / 255.f, static_cast<float>(*rgb & 255) / 255.f));
-                }
+                applyTextColor(node, *text);
             }
         }
 

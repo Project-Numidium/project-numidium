@@ -363,15 +363,15 @@ namespace LuaV2
                 lua_pushboolean(lua, node.mMasked);
             else if (key == "MultiLine" && node.mKind == WidgetKind::TextBox)
                 lua_pushboolean(lua, node.mMultiLine);
-            else if (key == "Font" && node.mKind == WidgetKind::TextLabel)
+            else if (key == "Font" && (node.mKind == WidgetKind::TextLabel || node.mKind == WidgetKind::TextBox))
                 pushString(lua, node.mFont);
-            else if (key == "TextSize" && node.mKind == WidgetKind::TextLabel)
+            else if (key == "TextSize" && (node.mKind == WidgetKind::TextLabel || node.mKind == WidgetKind::TextBox))
                 lua_pushinteger(lua, node.mTextSize ? *node.mTextSize : getUiFontHeight(getUiFont(node.mFont)));
             else if ((key == "TextAlignH" && node.mKind == WidgetKind::TextBox)
                 || ((key == "TextAlignH" || key == "TextAlignV" || key == "TextAlignment")
                     && node.mKind == WidgetKind::TextLabel))
                 pushAlignment(lua, key == "TextAlignV" ? node.mTextAlignV : node.mTextAlignH);
-            else if (key == "TextColor" && node.mKind == WidgetKind::TextLabel)
+            else if (key == "TextColor" && (node.mKind == WidgetKind::TextLabel || node.mKind == WidgetKind::TextBox))
             {
                 if (const auto* color = std::get_if<Misc::Color>(&node.mTextColor))
                     LuaUtil::pushMathValue(lua, *color);
@@ -503,19 +503,19 @@ namespace LuaV2
             }
             else if (key == "TextWrapped" && node.mKind == WidgetKind::TextLabel)
                 node.mTextWrapped = checkBoolean(lua, 3);
-            else if (key == "Font" && node.mKind == WidgetKind::TextLabel)
+            else if (key == "Font" && (node.mKind == WidgetKind::TextLabel || node.mKind == WidgetKind::TextBox))
             {
                 const auto font = lua_isnil(lua, 3) ? std::string_view("Default") : checkString(lua, 3);
                 getUiFont(font);
                 node.mFont = font;
                 node.invalidateTextSize();
             }
-            else if (key == "TextSize" && node.mKind == WidgetKind::TextLabel)
+            else if (key == "TextSize" && (node.mKind == WidgetKind::TextLabel || node.mKind == WidgetKind::TextBox))
             {
                 node.mTextSize = lua_isnil(lua, 3) ? std::nullopt : std::optional{ readTextSize(lua, 3) };
                 node.invalidateTextSize();
             }
-            else if (key == "TextColor" && node.mKind == WidgetKind::TextLabel)
+            else if (key == "TextColor" && (node.mKind == WidgetKind::TextLabel || node.mKind == WidgetKind::TextBox))
             {
                 if (const auto color = LuaUtil::readMathValue<Misc::Color>(lua, 3))
                     node.mTextColor = *color;
