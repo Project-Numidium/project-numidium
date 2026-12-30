@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import statistics
@@ -58,6 +59,7 @@ Services.RunService.PreRender:Connect(function(dt)
         elseif restart == 1 then
             assert(p.Applied == 2 and #p.Edit.Chain == 2 and p.Edit.Lighting.Exposure == 2)
             assert(p.Edit.Chain[1].Values.warmth == 0.5)
+            assert(p.Edit.Lighting.ReflectionDetail == 2 and p.Edit.Lighting.TemporalAA > 0)
             assert(math.abs(p.Edit.Lighting.Bloom - Game.EnhancedLighting.Bloom) < 0.001)
             panel.Slots[5]:FireActivated()
             assert(p:Apply() and p.Applied == 4)
@@ -69,7 +71,8 @@ Services.RunService.PreRender:Connect(function(dt)
         assert(p.Applied == 0 and #p.Edit.Chain == 0)
         assert(math.abs(lighting:GetProfile().Exposure - original) < 0.001)
         assert(lighting:GetProfile().Contrast == 1 and lighting:GetProfile().Saturation == 1)
-        for field, bad in {Filmic = 2, Temperature = -2, Contrast = 0, Bloom = 0/0, EmissiveBoost = 5} do
+        for field, bad in {Filmic = 2, Temperature = -2, Contrast = 0, Bloom = 0/0, EmissiveBoost = 5,
+            ReflectionDetail = 1.5, OcclusionSlices = 7, TemporalAA = 2, Sharpness = -1, WaterAbsorption = 1.1} do
             local invalid = table.clone(Game.EnhancedLighting)
             invalid[field] = bad
             assert(not pcall(function() lighting:SetProfile(invalid) end))
@@ -79,9 +82,37 @@ Services.RunService.PreRender:Connect(function(dt)
         for field, value in Game.EnhancedLighting do
             assert(math.abs(lighting:GetProfile()[field] - value) < 0.001, field)
         end
+        local base = lighting:GetProfile()
+        assert(not pcall(function() lighting:SetEnvironment({Exposure = -1}) end))
+        assert(base.TemporalAA > 0 and base.Penumbra > 0)
+        if Game.EnhancedLighting.EnvironmentBlend then
+            local weather = require('scripts.numidium-v2.morrowind.weather_lighting')
+            local state = {Current = {RecordId = 'Clear'}, Next = {RecordId = 'Foggy'}}
+            local fog = weather.Sample(state, 0.5, 12, {})
+            assert(math.abs(fog.HeightFog - 1.375) < 0.001)
+            assert(weather.Sample(state, 0, 0, {}).Temperature < 0)
+            assert(weather.Sample(nil, 0, 12, {}).BounceLight > 1)
+            for _, id in {'Rain', 'Cloudy', 'Ashstorm', 'Overcast', 'Blight', 'Thunderstorm', 'Snow', 'Blizzard'} do
+                state.Next.RecordId = id
+                lighting:SetEnvironment(weather.Sample(state, 1, 12, {}))
+            end
+            lighting:SetEnvironment(fog)
+            assert(math.abs(lighting:GetResolvedProfile().HeightFog - base.HeightFog * 1.375) < 0.001)
+            assert(lighting:GetProfile().HeightFog == base.HeightFog)
+            p:Preview(true)
+            assert(lighting:GetResolvedProfile().HeightFog == 0)
+            p:Preview(false)
+            lighting:SetEnvironment(nil)
+        else
+            assert(lighting:GetResolvedProfile().EnvironmentBlend == 0)
+        end
         panel.Tabs.Color:FireActivated()
+    elseif frame == 50 then
+        panel.Tabs.Shadows:FireActivated()
     elseif frame == 63 then
-        panel.Tabs.Atmosphere:FireActivated()
+        panel.Tabs.Water:FireActivated()
+    elseif frame == 90 then
+        panel.Tabs.Detail:FireActivated()
     elseif frame == 92 then
         panel.Tabs.Glow:FireActivated()
     elseif frame == 105 then
@@ -239,6 +270,12 @@ def run(args, folder, oblivion):
         prepare_prison(binary, args.oblivion.resolve(), profile, skip_menu=True)
     else:
         prepare_snapshot(args, profile)
+        if args.animated_water:
+            settings = profile / "settings.cfg"
+            config = settings.read_text(encoding="utf8")
+            # Strip only the shader setting inside the copied Water section.
+            config = re.sub(r"(?ms)(^\[Water\][^[]*?)^shader *= *true *$", r"\g<1>shader = false", config)
+            settings.write_text(config, encoding="utf8")
     scripts = profile / "resources/vfs/scripts/numidium-v2"
     startup = scripts / "startup.v2.lua"
     if oblivion:
@@ -271,6 +308,11 @@ def run(args, folder, oblivion):
         text = log.read_text(encoding="utf8", errors="replace")
         if " E] " in text or "NFX_CAPTURED" not in text or "bloom=1" not in text:
             raise SystemExit(f"Capture failed. See {log}")
+        if args.animated_water and not oblivion:
+            reflections = re.findall(r"VSG effects: water=1 reflection=(\d+)", text)
+            if ("VSG animated surface:" not in text or not reflections or reflections[0] != "0"
+                    or reflections[-1] != "0" or not any(int(n) for n in reflections)):
+                raise SystemExit(f"Water material did not switch and restore. See {log}")
         # Report drift separately because actors, weather and water animate.
         captures = []
         for n in (85, 205, 305):
@@ -306,7 +348,7 @@ def run(args, folder, oblivion):
                     proc.wait()
         text = log.read_text(encoding="utf8", errors="replace")
         required = [
-            ["NFX_PASSED", "VSG NFX passes: 3", "NFX_REJECTED", "bloom=1"],
+            ["NFX_PASSED", "VSG NFX passes: 3", "NFX_REJECTED", "bloom=1 accumulate=1 detailFilter=1"],
             ["NFX_SAVED"],
             ["NFX_RESTORED"],
         ][restart]
@@ -324,6 +366,8 @@ if __name__ == "__main__":
     parser.add_argument("--benchmark", action="store_true", help="Time Default and both sample passes in ABBA order")
     parser.add_argument("--enhanced", action="store_true", help="Benchmark Enhanced instead of sample effects")
     parser.add_argument("--capture", action="store_true", help="Capture Default, Enhanced and restored Default")
+    parser.add_argument("--animated-water", action="store_true",
+                        help="Start with simple water to verify Enhanced reflections and Default restoration")
     parser.add_argument("--profile", type=Path)
     parser.add_argument("--world", type=uuid.UUID)
     parser.add_argument("--snapshot", default="FPSTest")

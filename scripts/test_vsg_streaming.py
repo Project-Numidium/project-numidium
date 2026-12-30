@@ -158,6 +158,9 @@ def run(args, output, profile):
     if args.classic:
         with (scripts / "world_ui.v2.lua").open("a", encoding="utf8") as world_ui:
             world_ui.write("\nNumidium.Services.LightingService:SetProfile(nil)\n")
+    if args.enhanced:
+        with (scripts / "world_ui.v2.lua").open("a", encoding="utf8") as world_ui:
+            world_ui.write("\nNumidium.Services.LightingService:SetProfile(Game.EnhancedLighting)\n")
     if not args.capture_views and not args.check_perspective:
         controls = scripts / "morrowind/player_controls.lua"
         text = controls.read_text(encoding="utf8")
@@ -242,6 +245,8 @@ def run(args, output, profile):
         if travel.count("VSG terrain:") > 1:
             raise SystemExit(f"Stationary perspective changes repeatedly replaced terrain in {log}")
         print("Player perspective changes", len(views), "new first-person rigs", len(rigs))
+    if args.enhanced and verbose and "accumulate=1 detailFilter=1" not in text:
+        raise SystemExit(f"Enhanced lighting not active in {log}")
     if args.check_water_crossing:
         states = re.findall(r"VSG atmosphere: .* underwater=([01])", warmup)
         if not states or not re.search(rf"VSG atmosphere: .* underwater={1 - int(states[-1])}", travel):
@@ -269,7 +274,9 @@ if __name__ == "__main__":
     parser.add_argument("--seconds", type=int, default=16)
     parser.add_argument("--min-activations", type=int, default=0,
                         help="Require at least this many distinct cell loads after warm-up during travel")
-    parser.add_argument("--classic", action="store_true", help="Reset the lighting profile in the copied client")
+    lighting = parser.add_mutually_exclusive_group()
+    lighting.add_argument("--enhanced", action="store_true", help="Run with the game's Enhanced lighting profile")
+    lighting.add_argument("--classic", action="store_true", help="Reset the lighting profile in the copied client")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--capture-views", action="store_true", help="Capture stationary views instead of timing travel")
     modes.add_argument("--check-perspective", action="store_true",

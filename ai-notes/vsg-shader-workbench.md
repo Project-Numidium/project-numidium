@@ -6,7 +6,7 @@ Open a world and press F2. The panel requests a pause in private games. In multi
 
 - **Default** previews the game's original lighting and effect list. **Default → Apply** restores it across restarts without erasing custom slots. Morrowind retains exposure 1.10, skylight 0.48, sun scattering 0.65, ambient occlusion 0.55, contact shadows 0.28 and shadow softness 0.70. Both games initially have an empty custom chain.
 - **Enhanced → Apply** opts into the game's new lighting. Each game defines its own frozen EnhancedLighting in its Luau startup module. Older profiles use neutral values for missing fields. Default stays selected on a fresh installation.
-- **Lighting** sets exposure and the original light and shadow controls. **Color** blends in the filmic response and adjusts contrast, saturation, warmth and shadow detail. **Atmosphere** controls diffuse bounce, specular response, directional haze and low mist. **Glow** controls emission and HDR bloom. **Effects** manages NFX passes.
+- **Lighting** controls sky light, scattering, indirect light, specular response, aerial perspective and low mist. **Shadows** controls ambient occlusion, contact shadows and shadow filtering. **Color** controls exposure, filmic response, contrast, saturation, warmth and shadow detail. **Glow** controls emission and HDR bloom. **Water** changes reflections, absorption, wave strength, reflection blur and underwater haze. **Detail** controls occlusion sampling, temporal AA, edge smoothing, sharpening and the environment blend when supplied by the game. **Effects** manages NFX passes and reloads.
 - Choose **Custom 1**, **Custom 2** or **Custom 3** to edit a particular slot. Editing Default or Enhanced picks the first unused slot, or Custom 1 when all three are occupied. Apply replaces the selected slot. Switching slots discards unapplied edits.
 - Drag a slider, use the arrow keys on a focused slider or select Reset. Compare toggles the game default while keeping the edit in memory. Revert returns to the last applied slot. Esc, F2 and Close discard unapplied changes.
 - Under Effects use the arrows to choose a file. Enable or disable it and move it earlier or later within its stage. The frame and selected pass GPU times are completed Vulkan timestamp samples, when available. They exclude CPU compilation time. Per-pass times exclude shared preparation and final scaling work.
@@ -50,6 +50,9 @@ python -B scripts/test_vsg_streaming.py @worldArgs --check-perspective --seconds
 python -B scripts/test_vsg_shaders.py @worldArgs --benchmark
 python -B scripts/test_vsg_shaders.py @worldArgs --benchmark --enhanced
 python -B scripts/test_vsg_shaders.py @worldArgs --capture
+python -B scripts/test_vsg_shaders.py @worldArgs --capture --animated-water
+python -B scripts/test_vsg_streaming.py @worldArgs --enhanced --check-perspective --seconds 13
+python -B scripts/test_vsg_streaming.py --numidium $client --profile $profile --world $world --snapshot Autosave --enhanced --check-water-crossing --seconds 19
 python -B scripts/test_vsg_shaders.py @worldArgs --oblivion 'C:/Steam/steamapps/common/Oblivion/Data'
 ```
 
@@ -88,3 +91,28 @@ Two ABBA runs used the RTX 3080 at 1920x1009 with the F2 panel closed, water ref
 GPU utilization sampled at 66% with Numidium closed between runs. The two runs added 0.315 and 0.432 ms of mean GPU time. The opposing changes in frame intervals and the competing load preclude a reliable estimate of standalone FPS. These samples exclude preset-switch costs.
 
 The Guild of Mages and Seyda Neen checks also ran Enhanced with 75% render scale, temporal reconstruction, shadow maps and the exterior atmosphere test settings. The latter included water reflections and the lower-resolution sky colour target. The Seyda Neen run recorded a 200 ms final interval at frame capture. Repeating with --no-frame-capture gave a median of 16.54 ms, p95 of 20.51 ms and maximum of 26.28 ms.
+
+## Phases 10–14
+
+10. **Occlusion and shadows.** Positive AO radius enables paired horizon searches along two to six screen-space axes. Each ray retains the largest nearby elevation. Zero radius uses the original eight samples. Positive contact reach uses eight depth tests with a footprint-dependent bias. Directional shadows estimate separation from four receiver-corrected depths, then adjust the cubic filter in each cascade. Penumbra controls the influence of that estimate. Contact shadows require exterior shadow maps. Screen-space effects cannot see blockers outside the view.
+11. **Temporal AA and reconstruction.** A positive temporal strength uses an eight-position jitter sequence. The renderer reprojects the previous resolved world, rejects depth discontinuities, clips the history to neighbourhood variance and reduces the contribution of moving or changed pixels. History resets on graph rebuilds, large camera moves, abrupt rotations, projection changes and transitions through water. The temporal path uses camera and depth reprojection. Independently animated objects have no per-object motion vectors, so fast movement can still leave short trails. Scaled rendering uses a five-sample cubic reconstruction in the temporal path. Edge smoothing and bounded sharpening run after water and HDR effects, before bloom composition, grading, display effects, hands and UI. Zero temporal strength follows the existing video settings.
+12. **Water.** Auto restores the configured water material and reflection settings. Sky, Land, World, FX and All select shader water with progressively more geometry in reflections, without writing video settings. Shader water uses path-length absorption and ambient and sun lighting for deep water. The reflection filter widens at grazing angles. The surface crop includes its extra texels. Submerged views use wavelength-dependent attenuation and directional haze up to the nearer of world geometry and the exit surface.
+13. **Morrowind environments.** The weather controller blends modifiers for the ten authored weather types using the same progress as weather presentation. Local time smoothly adds a night adjustment. Enclosed interiors have a separate warm fill. Unknown weather IDs use neutral modifiers. LightingService:SetEnvironment accepts generic multipliers and a temperature offset. GetProfile returns the editable base, and GetResolvedProfile includes current environment influence. Default has zero environment blend. Morrowind Enhanced uses full influence. Only the base is saved.
+14. **Oblivion interiors.** Oblivion's startup module owns both profiles. The Imperial Prison uses a smaller AO radius, four sampling axes, lighter occlusion, more shadow lift and restrained bloom in Enhanced. Oblivion supplies no Morrowind weather policy. Entering a world clears transient environment values before game presentation starts. Both games keep the same three custom slot IDs and unmodified Default profiles.
+
+### Verification of phases 10–14
+
+The FPSTest and Imperial Prison captures in shaders-cchyl79g compare Default, Enhanced and restored Default. Mean absolute channel changes versus the first frame were 20.84 and 0.58 in Balmora and 8.07 and 1.01 in the prison. These include world animation. The animated-water test in shaders-sx53a9ax switched the reflection target from disabled to 512 pixels and back to disabled. Both games passed live NFX editing, preset persistence, validation and restoration checks in shaders-kbo39n0d.
+
+The 19-second Pelagiad Autosave test in streaming-zzymu16v crossed into water, activated five cells and saw no frame graph rebuild after warm-up. Median frame interval was 8.20 ms, p95 was 13.73 ms and maximum was 25.51 ms. The Guild of Mages and Seyda Neen checks used 960x540 internal rendering and 1280x720 output with Enhanced and temporal reconstruction.
+
+The RTX 3080 FPSTest comparison in shaders-2di_zvc4 used four five-second blocks, Default, Enhanced, Enhanced, Default. It discarded the first two seconds of each block. The 1920x1009 world had no custom NFX chain. Measurements exclude graph changes and screenshot readback.
+
+| Preset | Frames | Median GPU ms | Mean GPU ms | p95 GPU ms | Median interval ms | p95 interval ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Default | 798 | 1.745 | 1.862 | 2.241 | 6.419 | 10.261 |
+| Enhanced | 811 | 1.981 | 2.085 | 2.414 | 6.221 | 10.289 |
+
+The median GPU difference was 0.236 ms. The results do not establish an FPS gain. Background load can vary, so compare presets within the same launch. The perspective stress test in streaming-vx_vzguh completed 60 switches, created no additional first-person rigs and measured a 7.18 ms median interval. The scaled Seyda Neen capture run recorded a 200 ms final interval coincident with screenshot readback. Without capture, render-baseline-9pvba1c7 measured 7.02 ms median, 10.67 ms p95 and 15.72 ms maximum.
+
+The client build and 31 preset tests passed. Luau type checking and all 13 export tests passed. The weather checks exercised the modifier values and transition math, with visual inspection limited to the captured weather and interiors. No other GPU or operating system was tested.
