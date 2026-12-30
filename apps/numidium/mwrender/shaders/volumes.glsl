@@ -23,22 +23,44 @@ float sunlightAt(vec3 point)
     return transmission;
 }
 
+// Average silhouette coverage once per column in the unused blue channel
+// of the first slice. A depth sample on a twig otherwise casts a full shadow
+// down every shaft that crosses it. Keep this mask in raster coordinates.
+float ridgeCoverage(vec2 coord, vec2 pitch)
+{
+    float covered = 0;
+    for (int y=0; y<4; ++y)
+        for (int x=0; x<4; ++x)
+        {
+            vec2 p = coord + (vec2(x,y)-1.5)*.25*pitch;
+            covered += dot(sign(textureGather(worldDepth,p)),vec4(1./64.));
+        }
+    return covered;
+}
+
 vec4 fillFroxel()
 {
     if (fx.volume.z == 0) return vec4(0);
     vec2 tile = uv*vec2(4,fx.volume.z);
     float index = floor(tile.y)*4+floor(tile.x);
-    float fraction = (index+fx.drift.w)/(4*fx.volume.z);
-    vec3 point = eyeRay(fract(tile))*atmosphere.fogMode.z*fraction*fraction;
+    // Keep the volume on stable rays and slice midpoints. Raster jitter
+    // must not move all shadow lookups through the scene in lockstep.
+    float fraction = (index+.5)/(4*fx.volume.z);
+    vec3 point = eyeRay(fract(tile)+fx.jitter.xy)*atmosphere.fogMode.z*fraction*fraction;
     float height = atmosphere.air.z+dot(point,atmosphere.waterPlane.xyz);
     float density = exp(-clamp(height/3500.,-.4,6.));
-    float lit = fx.volume.y > 0 && fx.sun.w > 0 ? sunlightAt(point) : 0;
-    return vec4(density,lit*density,0,1);
+    bool shafts = fx.volume.y > 0 && fx.sun.w > 0;
+    float lit = shafts ? sunlightAt(point) : 0;
+    vec2 pitch = fwidth(tile);
+    float coverage = 0;
+    if (index == 0 && shafts && atmosphere.response.y*fx.cycle.x > 0 && atmosphere.visibleSun.z < -.05)
+        coverage = ridgeCoverage(tile,pitch);
+    return vec4(density,lit*density,coverage,1);
 }
 
 // Resolve narrow gaps between distant silhouettes beyond the shadow cascades.
 // Sample the solar path in the reduced-resolution pass, never the full-size resolve.
-float ridgeTransmission(vec3 ray)
+float ridgeTransmission(vec3 ray, vec2 tiles, vec2 margin)
 {
     vec3 sun = atmosphere.visibleSun.xyz;
     float strength = atmosphere.response.y*fx.cycle.x;
@@ -49,18 +71,20 @@ float ridgeTransmission(vec3 ray)
     vec2 span = center-uv;
     // Bias the samples toward the disc. A narrow peak near the sun casts
     // a long shadow through the air even if most of the sky ray is clear.
-    int count = int(2+fx.volume.z*3);
+    // Follow the filtered mask at roughly one tap per cell, with a bounded
+    // cost for long rays. Sparse point taps repeat entire displaced outlines.
+    float cells = length(span/(2*margin));
+    int count = int(clamp(ceil(cells*1.25),8.,12.+6.*fx.volume.z));
     float blocked = 0;
     float weight = 0;
     for (int i=0; i<count; ++i)
     {
-        float u = (i+fx.drift.w)/count;
+        float u = (i+.5)/count;
         float t = u*(1.8-.8*u);
         vec2 p = uv+span*t;
         if (any(greaterThan(abs(p-.5),vec2(.5)))) break;
-        // Integrate a 2x2 footprint so a moving branch does not toggle a whole tap.
-        vec4 depths = textureGather(worldDepth,p);
-        blocked += dot(sign(depths),vec4(.25*t));
+        vec2 st = clamp(p,margin,1-margin)/tiles;
+        blocked += textureLod(medium,st,0).b*t;
         weight += t;
     }
     float shadow = smoothstep(.02,.64,blocked/max(.001,weight));
@@ -80,7 +104,7 @@ vec4 integrateVolume()
     float fraction = end/atmosphere.fogMode.z;
     vec2 tiles = vec2(4,fx.volume.z);
     vec2 margin = .5*tiles/textureSize(medium,0);
-    vec2 coord = clamp(uv,margin,1-margin);
+    vec2 coord = clamp(uv-fx.jitter.xy,margin,1-margin);
     vec2 total = vec2(0);
     float begin = 0;
     int slices = int(fx.volume.z)*4;
@@ -93,7 +117,7 @@ vec4 integrateVolume()
         if (next >= fraction) break;
         begin = next;
     }
-    float transmission = ridgeTransmission(ray);
+    float transmission = ridgeTransmission(ray,tiles,margin);
     total.y *= transmission;
     return vec4(total/max(fraction,.00001),fraction,transmission);
 }

@@ -12,7 +12,7 @@ layout(set=1,binding=0) uniform Frame
     vec4 lens; // glare, flare, adaptation, elapsed seconds
     vec4 volume; // extinction, shafts, depth tile rows, history validity
     vec4 clouds; // coverage, density, base altitude, lighting
-    vec4 drift; // wind offset, quality, sample phase
+    vec4 drift; // wind offset and cloud quality
     vec4 indirect; // screen specular, reflection probe, screen diffuse, diffuse probe
     vec4 trace; // quality, previous probe valid, camera travel
     vec4 cycle; // twilight, warmth, darkness, cloud rim

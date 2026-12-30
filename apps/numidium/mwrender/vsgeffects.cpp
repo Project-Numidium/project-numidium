@@ -1142,8 +1142,7 @@ namespace MWRender
         }
         data[34] = vsg::vec4(profile.mMistHeight, profile.mMistTurbulence, profile.mMistDispersion, profile.mMistCoverage);
         data[35] = vsg::vec4(vsg::vec3(mMistOffset), 0.f);
-        data[27] = vsg::vec4(float(mWindOffset.x), float(mWindOffset.y), float(profile.mCloudQuality),
-            .5f + float(jitter.x * config.mWidth) * .4f);
+        data[27] = vsg::vec4(float(mWindOffset.x), float(mWindOffset.y), float(profile.mCloudQuality), 0.f);
         data[28]
             = vsg::vec4(profile.mReflections, profile.mReflectionProbe, profile.mIndirectLight, profile.mIrradiance);
         data[29] = vsg::vec4(float(config.mTraceQuality),

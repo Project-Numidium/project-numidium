@@ -63,7 +63,9 @@ void main()
     float transmittance = 1;
     for (int i=0; i<steps; ++i)
     {
-        vec3 p = eye+ray*(begin+stride*(float(i)+fx.drift.w));
+        // This hemisphere is shared by every view. Only wind and camera
+        // motion should change the cloud field sampled along a fixed ray.
+        vec3 p = eye+ray*(begin+stride*(float(i)+.5));
         float density = cloudField(p,true);
         if (density <= .001) continue;
         float h = clamp((p.z-fx.clouds.z)/4200.,0,1);
