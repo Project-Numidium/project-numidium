@@ -181,6 +181,17 @@ namespace MWRender
             visible.insert(id);
             auto [it, added] = view.mActors.try_emplace(id);
             auto& actor = it->second;
+            const auto motion = attributes.find("IdleMotion");
+            const auto* path = motion == attributes.end() ? nullptr : std::get_if<std::string>(&motion->second);
+            const auto request = attributes.find("IdleRequest");
+            const auto* serial = request == attributes.end() ? nullptr : std::get_if<double>(&request->second);
+            if (!path || portrait)
+                actor.mIdleMotion.clear();
+            else if (!serial || actor.mIdleRequest != *serial)
+            {
+                actor.mIdleMotion = *path;
+                actor.mIdleRequest = serial ? *serial : 0;
+            }
             // Replicated motion and vitals must not invalidate a player's skinned outfit.
             const auto changed = [&](const std::string& name) {
                 const auto before = actor.mAppearance.find(name);

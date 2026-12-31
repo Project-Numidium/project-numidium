@@ -89,7 +89,13 @@ namespace MWRender::Replica
         pushString(lua, stance);
         lua_pushinteger(lua, actor.mWeaponType);
         lua_pushboolean(lua, actor.mFirstPerson);
-        call(lua, 15, 4);
+        if (actor.mMotionFinished && actor.mAction == actor.mIdleMotion)
+            actor.mIdleMotion.clear();
+        if (!actor.mIdleMotion.empty() && rig.ensureMotion(actor.mIdleMotion))
+            pushString(lua, actor.mIdleMotion);
+        else
+            lua_pushnil(lua);
+        call(lua, 16, 4);
         const auto& clips = rig.mMotions;
         const auto selected = checkString(lua, -4);
         const std::string_view action = clips.contains(selected) ? selected : std::string_view("Idle");

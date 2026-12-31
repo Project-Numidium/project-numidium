@@ -20,7 +20,10 @@ namespace MWRender::Replica
         std::map<std::string, size_t, std::less<>> mBones;
         std::map<std::string, Nif::ActorClip, std::less<>> mPoses;
         std::vector<bool> mOverlay;
-        std::map<std::string, Nif::LocomotionClip, std::less<>> mMotions;
+        std::string mMotionRoot;
+        Resource::ResourceSystem* mResources = nullptr;
+        bool ensureMotion(const std::string& path) const;
+        mutable std::map<std::string, Nif::LocomotionClip, std::less<>> mMotions;
         std::map<std::string, std::vector<std::pair<float, std::string>>, std::less<>> mKeys;
         LuaUtil::Binding::RegistryRef mAvailable;
 

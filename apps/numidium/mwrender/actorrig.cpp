@@ -16,9 +16,31 @@ namespace MWRender::Replica
         return Misc::ResourceHelpers::correctMeshPath(Path(path));
     }
 
+    bool ActorRig::ensureMotion(const std::string& name) const
+    {
+        if (mMotions.contains(name))
+            return true;
+        const auto path = meshPath(name);
+        if (!mResources || !mResources->getVFS()->exists(path))
+            return false;
+        try
+        {
+            mMotions[name].load(mResources->getNifFileManager()->get(path), mMotionRoot);
+            return true;
+        }
+        catch (const std::exception& error)
+        {
+            mMotions.erase(name);
+            Log(Debug::Warning) << "Skipping motion " << path.value() << ": " << error.what();
+            return false;
+        }
+    }
+
     void ActorRig::loadMotions(
         lua_State* lua, Resource::ResourceSystem& resources, const std::string& root, const char* fieldName)
     {
+        mMotionRoot = root;
+        mResources = &resources;
         lua_rawgetfield(lua, -1, fieldName);
         if (lua_isnil(lua, -1))
         {

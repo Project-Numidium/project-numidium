@@ -112,7 +112,7 @@ local function AirMotion(action, stance, weaponType, available)
 end
 
 function Animation.SelectMotion(speed, turn, previous, running, forward, right, sneak, grounded, vertical,
-    depth, finished, available, stance, weaponType, view)
+    depth, finished, available, stance, weaponType, view, idleMotion)
     local swimming = depth > 80
     if not swimming then
         local phase = previous:match('^%a+')
@@ -159,6 +159,9 @@ function Animation.SelectMotion(speed, turn, previous, running, forward, right, 
         return if turn < 0 then 'TurnLeft' else 'TurnRight', false, true
     end
 
+    if idleMotion and not swimming and not sneak and speed <= 2 and (previous ~= idleMotion or not finished) then
+        return idleMotion, false, false
+    end
     return if swimming then 'SwimIdle' elseif sneak then 'SneakIdle' else 'Idle', false, true, if swimming then 2 else 0
 end
 

@@ -51,6 +51,8 @@ namespace MWRender::Replica
         Render::ActorMotion mMotion;
         std::vector<glm::mat4> mBlendFrom;
         std::string mAction;
+        std::string mIdleMotion;
+        double mIdleRequest = -1;
         double mSpeed = 0;
         double mTurn = 0;
         float mBlend = 1;
