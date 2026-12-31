@@ -128,6 +128,23 @@ function Lifecycle:OnAssignment(ref, index, value)
     self:TrackSpeech(ref, index, value)
 end
 
+-- Run the initial quest once for the world. Later characters need their
+-- own identity without replaying shared quest fragments.
+function Lifecycle:BeginCharacter(actor, id)
+    local previous = self.Player
+    self.Player = actor
+    local quest = id and self:Quest(id)
+    if quest and not self.Pages:Get('World', nil, 'OBQuestState', id) and not quest.Stage then
+        self:SetRunning(quest, true)
+        self.Delta = 0
+        self:Dispatch(quest, self.Event.GameMode)
+    end
+    if not actor:GetAttribute('RaceMenu') then
+        self:ShowRaceMenu(actor)
+    end
+    self.Player = previous
+end
+
 function Lifecycle:StartWorld()
     if self.Started then
         return

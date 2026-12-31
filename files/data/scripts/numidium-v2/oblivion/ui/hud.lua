@@ -6,7 +6,7 @@ local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
 local Artwork = require('scripts.numidium-v2.oblivion.ui.components.artwork')
 local StatusStrip = require('scripts.numidium-v2.oblivion.ui.status_strip')
 local Session = require('scripts.numidium-v2.oblivion.session')
-local Opening = require('scripts.numidium-v2.oblivion.ui.opening')
+local Interaction = require('scripts.numidium-v2.oblivion.ui.interaction')
 local character = Session.Movement()
 local eyeOffset = Vector3.new(0, 0, character.EyeHeight)
 local Activation = Services.ActivationService
@@ -58,8 +58,6 @@ local function PlayActivation(event)
         if sound and sound.File and sound.File ~= '' then
             Theme.PlaySound('sound/' .. sound.File)
         end
-    elseif event.Action == 'Open' and record.RecordId == 'oblivion.esm:0x4e90c' then
-        Theme.PlaySound('sound/fx/doors/drs_prisonsecretwallopen.wav')
     end
 end
 
@@ -235,8 +233,8 @@ end
 
 function HUD:Mount()
     self.Root.Parent = UI.Root
-    self.Opening = Opening.new()
-    self.Opening:Mount()
+    self.Interaction = Interaction.new()
+    self.Interaction:Mount()
     Services.PlayerControlService.InputStep:Connect(function(state) self:Activate(state) end)
     Activation.Activated:Connect(PlayActivation)
     Activation.Resolved:Connect(function(result)

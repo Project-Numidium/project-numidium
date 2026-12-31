@@ -2,15 +2,18 @@
 local Session = {
     Skills = Skills,
     ActivationReach = 192,
+    -- The stock initial quest has no Start Game Enabled flag. Use its stable
+    -- form key so a winning plugin can replace its editor ID and script.
+    InitialQuest = 'oblivion.esm:0x2466e',
     StartingCell = 'ImperialDungeon01',
+    StartingMarker = 'CGPlayerStartMarker',
 }
 
-function Session.Start(cell)
-    assert(string.lower(cell) == string.lower(Session.StartingCell), 'No player start defined for ' .. cell)
-    return 'oblivion.esm:0x7', 'CGPlayerStartMarker', {
+function Session.Start()
+    return 'oblivion.esm:0x7', Session.StartingMarker, {
         RequireExactContent = true,
         CheckpointOnShutdown = true,
-        -- Admission grants refer to short-lived actors. Never transfer them to a new session.
+        -- Drop legacy admission grants and stale conversation handles on restore.
         TransientAttributes = {
             'EscortActorId', 'TravelActorId', 'DialogueSpeaker', 'DialogueRevision',
             'DialogueInfo', 'DialogueChoices', 'DialogueHeard',

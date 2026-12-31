@@ -206,7 +206,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/oblivion/ui/components/scroll_bar.lua
     scripts/numidium-v2/oblivion/ui/character_creation.lua
     scripts/numidium-v2/oblivion/speech.lua
-    scripts/numidium-v2/oblivion/ui/opening.lua
+    scripts/numidium-v2/oblivion/ui/interaction.lua
     scripts/numidium-v2/oblivion/ui/quest_notice.lua
     scripts/numidium-v2/oblivion/ui/pause_menu.lua
     scripts/numidium-v2/oblivion/ui/theme.lua
@@ -446,7 +446,7 @@ set(BUILTIN_DATA_FILES
 # Trusted policy modules are loaded directly by the client and dedicated server.
 # Keep them out of user script discovery and the saved content fingerprint.
 file(GLOB SESSION_POLICIES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
-    "scripts/numidium-v2/session_registry.lua" "scripts/numidium-v2/*/opening.lua" "scripts/numidium-v2/*/obscript/*.lua"
+    "scripts/numidium-v2/session_registry.lua" "scripts/numidium-v2/*/simulation.lua" "scripts/numidium-v2/*/obscript/*.lua"
     "scripts/numidium-v2/*/skills/*.lua" "scripts/numidium-v2/*/skills/perks/*.lua"
     "scripts/numidium-v2/*/actors.lua" "scripts/numidium-v2/*/equipment.lua"
     "scripts/numidium-v2/*/animation_controller.lua" "scripts/numidium-v2/*/fall_damage.lua")

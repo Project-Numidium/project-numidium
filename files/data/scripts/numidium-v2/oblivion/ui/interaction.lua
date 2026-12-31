@@ -6,14 +6,14 @@ local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
 local Dialogue = require('scripts.numidium-v2.oblivion.ui.dialogue')
 local CharacterCreation = require('scripts.numidium-v2.oblivion.ui.character_creation')
 local QuestNotice = require('scripts.numidium-v2.oblivion.ui.quest_notice')
-local Opening = {}
-Opening.__index = Opening
+local Interaction = {}
+Interaction.__index = Interaction
 
-function Opening.new()
-    local self = setmetatable({}, Opening)
-    self.Request = Services.ReplicationService:GetEvent('Oblivion.Opening')
+function Interaction.new()
+    local self = setmetatable({}, Interaction)
+    self.Request = Services.ReplicationService:GetEvent('Oblivion.Interaction')
     self.Root = UI.Frame.new()
-    self.Root.Name = 'PrisonOpening'
+    self.Root.Name = 'WorldInteraction'
     self.Root.Size = LayoutVector.new(1, 0, 1, 0)
     self.Menu = Dialogue.new(self)
     self.Notice = QuestNotice.new(self)
@@ -48,7 +48,7 @@ function Opening.new()
     return self
 end
 
-function Opening:UpdateCreation(required)
+function Interaction:UpdateCreation(required)
     if required then
         if not self.Creation then
             self.Creation = CharacterCreation.new(self)
@@ -62,7 +62,7 @@ function Opening:UpdateCreation(required)
     end
 end
 
-function Opening:UpdateSpeech(actor, dt)
+function Interaction:UpdateSpeech(actor, dt)
     if self.SpeechCell ~= actor.Parent then
         self.SpeechCell = actor.Parent
         self.Actors = {}
@@ -84,7 +84,7 @@ function Opening:UpdateSpeech(actor, dt)
     self.Speaking, self.Subtitles = self.Speech:Update(dt, looking)
 end
 
-function Opening:EndConversation()
+function Interaction:EndConversation()
     if self.Talking then
         self.Speech:Stop(self.Talking)
         self.Menu:Close()
@@ -92,7 +92,7 @@ function Opening:EndConversation()
     end
 end
 
-function Opening:UpdateConversation(actor)
+function Interaction:UpdateConversation(actor)
     local id = actor:GetAttribute('DialogueSpeaker')
     local speaker = id and Services.WorldService:GetObjectById(tostring(id))
     if not speaker or speaker.Parent ~= actor.Parent or self.Talking ~= id then
@@ -142,7 +142,7 @@ function Opening:UpdateConversation(actor)
     self.Menu.AutoClose = goodbye and bit32.band(info.ResponseFlags or 0, 1) ~= 0
 end
 
-function Opening:ResizeModal()
+function Interaction:ResizeModal()
     local width, height = UI.GetViewportSize()
     if self.Modal and self.Modal.Root.Visible then
         if self.Width ~= width or self.Height ~= height then
@@ -152,11 +152,8 @@ function Opening:ResizeModal()
     self.Width, self.Height = width, height
 end
 
-function Opening:Update(dt)
+function Interaction:Update(dt)
     local actor = Services.PlayerService.LocalPlayer.Actor
-    local clock = Services.WorldService:GetObjectById('simulation')
-    local stage = clock and clock:GetAttribute('Charactergen') or 5
-    local inside = actor.Parent and actor.Parent.Id == 'cell:ImperialDungeon01'
     local creating = actor:GetAttribute('RaceMenu') == true
 
     self:UpdateCreation(creating)
@@ -172,38 +169,19 @@ function Opening:Update(dt)
         self:EndConversation()
     end
     self.Answer = actor:GetAttribute('DialogueInfo')
-    local prompt = ''
     if actor.Parent and not creating then
         self:UpdateSpeech(actor, dt)
         self:UpdateConversation(actor)
     else
         self:EndConversation()
     end
-    if inside and not creating then
-        if stage == 13 then
-            prompt = 'Stand back from the cell door.'
-        elseif stage >= 19 then
-            local feet = actor.Position
-            local reached = stage == 20 and math.abs(feet.X) < 240 and feet.Y > 1850 and feet.Z < -550
-            if not reached then
-                prompt = 'Follow the Blades through the passage.'
-            elseif not self.Reached then
-                self.Reached = true
-                self.Arrival = 4
-            end
-            if self.Arrival and self.Arrival > 0 then
-                self.Arrival -= dt
-                prompt = 'You have reached the ambush chamber.'
-            end
-        end
-    end
     local width, height = self.Width, self.Height
-    self.Caption.Visible = inside and not Services.UIService:IsInputCaptured()
+    self.Caption.Visible = self.Speaking ~= nil and not creating and not Services.UIService:IsInputCaptured()
     self.Caption.TextSize = math.max(14, math.round(28 * math.min(width / 1280, height / 960)))
-    self.Caption.Text = if self.Speaking then self.Subtitles else prompt
+    self.Caption.Text = if self.Speaking then self.Subtitles else ''
 end
 
-function Opening:Mount()
+function Interaction:Mount()
     self.Root.Parent = UI.Root
     self:Update(0)
 
@@ -229,4 +207,4 @@ function Opening:Mount()
     end)
 end
 
-return table.freeze(Opening)
+return table.freeze(Interaction)

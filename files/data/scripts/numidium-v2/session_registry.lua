@@ -30,7 +30,9 @@ return {
             'Lifecycle', 'oblivion/obscript/lifecycle.lua',
             'Quests', 'oblivion/obscript/quests.lua',
             'Packages', 'oblivion/obscript/packages.lua',
-            'oblivion/opening.lua',
+            'Navigation', 'oblivion/obscript/navigation.lua',
+            'Session', 'oblivion/session.lua',
+            'oblivion/simulation.lua',
         }),
         Inventory = {'oblivion/equipment.lua'},
         Actors = {

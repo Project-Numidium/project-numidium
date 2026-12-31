@@ -1,20 +1,9 @@
--- Charactergen, through the Blades' arrival in the first ambush room.
 -- Server actions use the authenticated sender. Never accept a stage or a target from a client.
 local Advance, clock, Simulation, Services, Vector3, Move, context = ...
 local Players = Services.PlayerService
 local Pages = Services.PersistenceService
-local Request = Services.ReplicationService:CreateEvent('Oblivion.Opening')
+local Request = Services.ReplicationService:CreateEvent('Oblivion.Interaction')
 FallDamage.Connect(Simulation, Services.RecordService)
-
-local prison = 'ImperialDungeon01'
-local cellId = 'cell:' .. prison
-local function Inside(actor)
-    return actor and actor.Parent and actor.Parent.Id == cellId
-end
-
-local function SetStage(stage)
-    clock:SetAttribute('Charactergen', stage, true)
-end
 
 local function InitializeLoadout(actor, profile)
     local race = Services.RecordService:GetRecord(Appearance.RaceId(profile.Race))
@@ -57,25 +46,8 @@ local function Apply(actor, profile)
     end
 end
 
-local vm = Quests.Configure(context, Services, clock, Simulation, prison)
+local vm = Quests.Configure(context, Services, clock, Simulation)
 vm.Vector3 = Vector3
-local quest, tutorial
-
--- The game starts its character generation quest explicitly. Its GameMode
--- block chooses the first stage and its result requests the character menu.
-local function StartCreation(actor)
-    local previous = vm.Player
-    vm.Player = actor
-    if quest and not quest.Stage then
-        vm:SetRunning(quest, true)
-        vm.Delta = 0
-        vm:Dispatch(quest, vm.Event.GameMode)
-    else
-        -- A new participant needs a private menu without replaying world scripts.
-        vm:ShowRaceMenu(actor)
-    end
-    vm.Player = previous
-end
 
 -- The server owns the speaker and response. Only a topic and the revision
 -- displayed to this listener can be submitted by a client.
@@ -212,62 +184,26 @@ Services.ActivationService.Activated:Connect(function(event)
 end)
 
 local Speech = Services.ReplicationService:CreateEvent('Oblivion.Speech')
-local function SyncTutorial(actor)
-    if not tutorial or not tutorial.Stage then
-        return
+vm.OnSpeech = function(speaker, target, topic, info)
+    local serial = (clock:GetAttribute('SpeechSerial') or 0) + 1
+    local duration = 0
+    for _, text in info.Responses do
+        duration += math.clamp(#text / 10 + 1.2, 1, 22)
     end
-    local previous = vm.Player
-    vm.Player = actor
-    for _, row in tutorial.Record.StageEntries do
-        if row.Text and tutorial.Done[tostring(row.Stage)] then
-            local entries = vm:Entries(tutorial.Record, row.Stage, tutorial)
-            vm:Journal(actor, tutorial.Record, row.Stage, entries, false)
-        end
-    end
-    vm.Player = previous
-end
-
-local function Initialize()
-    local creationRecord = vm.Records:GetByEditorId('QUST', 'Charactergen')
-    local tutorialRecord = vm.Records:GetByEditorId('QUST', 'MQ01')
-    quest = creationRecord and vm:Quest(creationRecord.RecordId)
-    tutorial = tutorialRecord and vm:Quest(tutorialRecord.RecordId)
-    vm.OnStage = function(owner, stage)
-        if owner == tutorial then
-            for _, participant in Players:GetPlayers() do
-                local actor = participant.Actor
-                if actor ~= vm.Player and actor:GetAttribute('CharacterName') then
-                    SyncTutorial(actor)
-                end
-            end
-        end
-        if owner == quest then
-            SetStage(stage)
-        end
-    end
-    vm.OnSpeech = function(speaker, target, topic, info)
-        local serial = (clock:GetAttribute('SpeechSerial') or 0) + 1
-        local duration = 0
-        for _, text in info.Responses do
-            duration += math.clamp(#text / 10 + 1.2, 1, 22)
-        end
-        clock:SetAttribute('SpeechSerial', serial)
-        Speech:FireAllClients(speaker.Form, if target then target.Form else 0, topic.RecordId, info.RecordId, serial)
-        return duration, serial
-    end
+    clock:SetAttribute('SpeechSerial', serial)
+    Speech:FireAllClients(speaker.Form, if target then target.Form else 0, topic.RecordId, info.RecordId, serial)
+    return duration, serial
 end
 
 Players.PlayerAdded:Connect(function(player)
     local actor = player.Actor
     local profile = Pages:Get('Character', actor, 'Profile', 'Identity')
 
-    if not quest then
-        Initialize()
-    end
     if profile then
         Apply(actor, profile)
-    elseif Inside(actor) then
-        StartCreation(actor)
+        vm:SyncJournal(actor)
+    else
+        vm:BeginCharacter(actor, Session.InitialQuest)
     end
     actor:SetAttribute('DialogueSpeaker', nil, true)
 end)
@@ -308,95 +244,10 @@ Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
     actor:SetAttribute('RaceMenu', nil, true)
     actor:SetAttribute('PlayerControlsDisabled', nil, true)
     actor:SetAttribute('PlayerLookingDisabled', nil, true)
-    SyncTutorial(actor)
+    vm:SyncJournal(actor)
 end)
 
--- Follow authored paths first. If progress stops, discard stale corners and retry
--- against the live navigation mesh. A blocked actor must never skip a locked gate.
-local movementSpeed = MovementSpeed.Create(setmetatable({}, {
-    __index = function(_, name)
-        local setting = Services.RecordService:GetRecord(name)
-        return setting and setting.Value
-    end,
-}))
-local routes = {}
-local function Walk(actor, marker, delta, point, radius, moving)
-
-    if not point then
-        return false
-    end
-
-    local distance = (actor.Position - point).Magnitude
-
-    if distance < (radius or 46) then
-        routes[actor.Id] = nil
-        return true
-    end
-
-    local route = routes[actor.Id]
-    local restart = not route or route.Marker ~= marker
-
-    if restart then
-        route = {Marker = marker, Position = actor.Position, Wait = 0, Pathgrid = not moving}
-        routes[actor.Id] = route
-    end
-
-    route.Wait += delta
-    route.Probe = (route.Probe or 0) - delta
-    if route.Probe <= 0 then
-        route.Probe = 0.25
-        local door, traveled = Packages.OpenDoor(vm, actor, point, Vector3)
-        if traveled then
-            routes[actor.Id] = nil
-            return false
-        end
-        route.Door = door
-    end
-    if route.Door and route.Door.IsValid and route.Door.IsMoving then
-        return false
-    end
-
-    if (actor.Position - route.Position).Magnitude > 48 then
-        route.Position = actor.Position
-        route.Wait = 0
-    elseif route.Wait >= 2 then
-        route.Wait = 0
-        route.Pathgrid = not route.Pathgrid
-        restart = true
-    end
-
-    -- A package walks unless the actor explicitly requests a run.
-    if actor:GetAttribute('Running') == nil then
-        actor:SetAttribute('Running', false, true)
-    end
-
-    local record = actor.Record
-    local creature = record:IsA('TES4CreatureRecord')
-    local speed = movementSpeed({
-        Creature = creature,
-        Speed = actor:GetAttribute('Speed') or record.Speed,
-        SkillSource = actor,
-        Equipment = actor.Equipment and actor.Equipment:GetRecords(),
-        Encumbrance = actor:GetAttribute('Encumbrance'),
-    }, actor:GetAttribute('Running'), actor:GetAttribute('Sneaking'), actor:GetAttribute('Stance') == 'Weapon',
-        actor:GetAttribute('Swimming'))
-    if speed > 0 then
-        local moved = Move(actor, point, delta, speed, false, speed, 3, 6, route.Pathgrid, restart)
-        -- A drop between two disconnected walkable surfaces may end an authored
-        -- path just above its goal. Walk off the edge only toward supported ground.
-        local drop = actor.Position.Z - point.Z
-        if moved == nil and distance < 512 and drop > 32 and drop < 256 then
-            local lift = Vector3.new(0, 0, 48)
-            local ground = actor.Parent.Physics:Raycast(point + lift, point - lift)
-            local angle = Simulation:TurnTowards(actor, point, delta, 180)
-            if ground and angle and angle < 0.25 then
-                Simulation:MoveRelative(actor, Vector3.new(0, speed, 0), delta)
-            end
-        end
-    end
-    return false
-end
-
+local Walk = Navigation(vm, Move)
 return function(delta)
     Advance(delta)
     for _, participant in Players:GetPlayers() do

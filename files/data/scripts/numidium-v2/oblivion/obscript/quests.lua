@@ -1,7 +1,7 @@
 local Quests = {}
 local playerForm = 0x14
 
-function Quests.Configure(context, services, clock, simulation, cell)
+function Quests.Configure(context, services, clock, simulation)
     context.PlayerId = 'oblivion.esm:0x14'
     context.Records = services.RecordService
     context.Pages = services.PersistenceService
@@ -10,7 +10,6 @@ function Quests.Configure(context, services, clock, simulation, cell)
     context.Clock = clock
     context.Players = services.PlayerService
     context.Simulation = simulation
-    context.Cell = cell
     context.QuestChanged = services.ReplicationService:CreateEvent('Oblivion.QuestChanged')
     context.Active = {}
     context.Playback = {}
@@ -54,7 +53,7 @@ function Quests:Position(ref)
         return actual.Object.Position
     end
     local cell = self.Player and self.Player.Parent
-    return self.Simulation:GetMarkerPlacement(if cell then cell.Id:sub(6) else self.Cell, ref.Id)
+    return cell and self.Simulation:GetMarkerPlacement(cell.Id:sub(6), ref.Id)
 end
 
 function Quests:ObserveActor(ref)
@@ -212,6 +211,87 @@ function Quests:Journal(actor, record, stage, entries, complete)
     end
 end
 
+local function HasText(row)
+    return row.Text and row.Text ~= ''
+end
+
+-- Older worlds stored a set of reached stages, without their chronology.
+-- Use authored order once when importing those saves.
+function Quests:JournalStages(record)
+    local history = self.Pages:Get('World', nil, 'OBJournal', record.RecordId)
+    if history then
+        return history
+    end
+    local done = self.Pages:Get('World', nil, 'OBStageHistory', record.RecordId)
+    if not done then
+        return nil
+    end
+    local seen = {}
+    history = {}
+    for _, row in record.StageEntries or {} do
+        if HasText(row) and done[tostring(row.Stage)] and not seen[row.Stage] then
+            seen[row.Stage] = true
+            table.insert(history, row.Stage)
+        end
+    end
+    if #history > 0 then
+        self.Pages:Set('World', nil, 'OBJournal', record.RecordId, history)
+        return history
+    end
+    return nil
+end
+
+-- Re-evaluate journal conditions per listener without replaying result scripts.
+function Quests:ShareJournal(quest, stage)
+    local visible = false
+    for _, row in quest.Record.StageEntries do
+        if row.Stage == stage and HasText(row) then
+            visible = true
+            break
+        end
+    end
+    if not visible and not quest.Completed then
+        return
+    end
+    local history = self:JournalStages(quest.Record) or {}
+    if not table.find(history, stage) then
+        table.insert(history, stage)
+        self.Pages:Set('World', nil, 'OBJournal', quest.Id, history)
+    end
+    local previous = self.Player
+    for _, participant in self.Players:GetPlayers() do
+        local actor = participant.Actor
+        if actor ~= previous and actor:GetAttribute('CharacterName') then
+            self.Player = actor
+            self:Journal(actor, quest.Record, stage, self:Entries(quest.Record, stage, quest), quest.Completed)
+        end
+    end
+    self.Player = previous
+end
+
+function Quests:SyncJournal(actor)
+    local previous = self.Player
+    self.Player = actor
+    for _, record in self.Records:GetAll('QUST') do
+        local history = self:JournalStages(record)
+        if not history then
+            continue
+        end
+        local journal = self.Pages:Get('CharacterWorld', actor, 'Quests', record.EditorId or record.RecordId)
+        if journal and journal.Completed then
+            continue
+        end
+        for index, stage in history do
+            if not journal or not journal.Done or not journal.Done[tostring(stage)] then
+                local quest = self:Quest(record.RecordId)
+                local complete = quest.Completed and index == #history
+                self:Journal(actor, record, stage, self:Entries(record, stage, quest), complete)
+            end
+        end
+    end
+    self.Player = previous
+end
+
 function Quests:SetStage(quest, stage)
     local key = tostring(stage)
     local repeatable = bit32.btest(quest.Record.QuestFlags or 0, 8)
@@ -250,9 +330,7 @@ function Quests:SetStage(quest, stage)
     if self.Player then
         self:Journal(self.Player, quest.Record, stage, entries, quest.Completed)
     end
-    if self.OnStage then
-        self.OnStage(quest, stage)
-    end
+    self:ShareJournal(quest, stage)
     for _, row in entries do
         self:Dispatch(quest, self.Event.Result, nil, quest.Record, stage, row.Entry)
     end
