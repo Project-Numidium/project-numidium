@@ -61,6 +61,7 @@ local function PlayActivation(event)
     end
 end
 
+local controlFadeSeconds = 0.25
 local HUD = {}
 HUD.__index = HUD
 
@@ -204,6 +205,27 @@ function HUD:ShowTarget(target, scale)
     end
 end
 
+-- Fade the gameplay layer only. Dialogue, subtitles and menus are siblings.
+function HUD:UpdateControlFade(disabled, dt)
+    if disabled and not self.NormalOpacity then
+        self.NormalOpacity = self.Root.Opacity
+        self.Fade = 1
+    end
+    if not self.NormalOpacity then
+        return
+    end
+
+    local delta = dt / controlFadeSeconds
+    local fade = math.clamp(self.Fade + (if disabled then -delta else delta), 0, 1)
+    if fade ~= self.Fade then
+        self.Fade = fade
+        self.Root.Opacity = fade * self.NormalOpacity
+    end
+    if fade == 1 and not disabled then
+        self.NormalOpacity = nil
+    end
+end
+
 function HUD:Update(dt)
     for index = #pending, 1, -1 do
         local cue = pending[index]
@@ -214,7 +236,9 @@ function HUD:Update(dt)
         end
     end
 
-    self.Root.Visible = not Services.UIService:IsInputCaptured()
+    local actor = Services.PlayerService.LocalPlayer.Actor
+    self:UpdateControlFade(actor:GetAttribute('PlayerControlsDisabled') == true, dt)
+    self.Root.Visible = self.Root.Opacity > 0 and not Services.UIService:IsInputCaptured()
 
     if not self.Root.Visible then
         return
@@ -222,7 +246,6 @@ function HUD:Update(dt)
 
     local width, height = UI.GetViewportSize()
     local scale = math.min(width / 1280, height / 960)
-    local actor = Services.PlayerService.LocalPlayer.Actor
     local yaw = Services.CameraService:GetSceneYaw() or actor.Rotation:ToEulerAngles().Z
 
     self.Status:Update(actor, yaw, scale)

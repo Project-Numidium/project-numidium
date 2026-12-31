@@ -303,11 +303,32 @@ local baurusStart, captainStart
 local overlap = false
 local lastVoice
 local frozen, response, voiceTime, serial
+local fadingOut, hidden, fadingIn, fadeVerified = false, false, false, false
 Run.PreRender:Connect(function(dt)
     elapsed += dt
     local actor = Services.PlayerService.LocalPlayer.Actor
     local clock = Services.WorldService:GetObjectById('simulation')
     local stage = clock and clock:GetAttribute('Charactergen') or 5
+    if stage >= 14 then
+        local opacity = hud.Root.Opacity
+        assert(hud.Reticle.Opacity == 0.5)
+        if actor:GetAttribute('PlayerControlsDisabled') then
+            if opacity > 0 and opacity < 1 then
+                fadingOut = true
+            elseif opacity == 0 then
+                assert(not hud.Root.Visible)
+                hidden = true
+            end
+        elseif hidden and opacity > 0 and opacity < 1 then
+            fadingIn = true
+        elseif fadingIn and opacity == 1 and hud.Root.Visible then
+            if not fadeVerified then
+                assert(fadingOut)
+                print('CONTROL_FADE_PASSED')
+                fadeVerified = true
+            end
+        end
+    end
     local emperor = Services.WorldService:GetObjectById(tostring(0x32a18))
     if emperor then
         if lastPosition then
@@ -596,6 +617,8 @@ Run.PreRender:Connect(function(dt)
         assert(not menu.Capture and not menu.Pause and not menu.Root.Visible)
         assert(wall.IsOpen and not wall.IsMoving)
         assert(emperor.Position.Y > 2000 and walked > 5000)
+        assert(fadeVerified and hud.Root.Opacity == 1 and hud.Root.Visible,
+            'Missing scripted HUD transition')
         print('OPENING_COMPLETE', walked)
         step = 7
     end

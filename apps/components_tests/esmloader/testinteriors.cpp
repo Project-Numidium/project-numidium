@@ -1474,6 +1474,17 @@ namespace
         }
         check(stage() == 14 && trigger->mState.mAttributes.contains("Disabled"),
             "Player did not trip and disable the authored sensor");
+        check(actor->mState.mAttributes.at("PlayerControlsDisabled") == LuaV2::Value(true),
+            "DisablePlayerControls did not reach the player");
+        const auto blocked = actor->mState.mPosition;
+        const auto turn = session.stepPlayer(player->mActor.mId,
+            MovementIntent{ 180, { .mForward = 1, .mJump = true, .mYaw = -0.75f, .mPitch = 0.25f, .mHasFacing = true } },
+            scripts.movement(), movementSeconds);
+        check(turn && turn->mYaw == -0.75f && turn->mPitch == 0.25f && actor->mState.mRotation.mZ == turn->mYaw,
+            "DisablePlayerControls blocked camera or character rotation");
+        check(actor->mState.mPosition.mX == blocked.mX && actor->mState.mPosition.mY == blocked.mY
+                && actor->mState.mPosition.mZ <= blocked.mZ,
+            "Player moved or jumped while controls were disabled");
         transitions.push_back(14);
         advance(17);
         // The greeting package approaches the listener after the stage change.
@@ -1497,6 +1508,8 @@ namespace
         scripts.dispatchWorldEvents();
         check(stage() == 17, "Late arrival reset the quest");
         const auto guestActor = graph->find("actor:" + std::to_string(guest->mActor.mId));
+        check(!guestActor->mState.mAttributes.contains("PlayerControlsDisabled"),
+            "The speaker's control lock leaked to a late joiner");
         check(guestActor->pages().mLocal.contains("Quests/MQ01"), "Late arrival missed the journal");
         graph->deliver({ "Oblivion.Interaction", { "Answer", "Finish", std::get<double>(dialogue.at("DialogueRevision")) },
             guestSender });
@@ -1522,6 +1535,8 @@ namespace
         send({ "Answer", "Finish", revision() });
         advance(18);
         advance(20);
+        check(!actor->mState.mAttributes.contains("PlayerControlsDisabled"),
+            "EnablePlayerControls did not restore gameplay");
         check(transitions == std::vector<int>{ 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20 },
             "Unexpected Charactergen stage transitions");
         check(packages[0x32a16].contains("oblivion.esm:0x32b16"), "Missing Glenroy approach package");
@@ -1544,12 +1559,15 @@ namespace
         }
         check(emperor->mState.mPosition.mY > 2000, "Emperor missed the ambush room");
         check(!graph->mCast({ { 690, 60, 0 }, { 690, 305, 0 } }), "An invisible wall blocked the opening");
-        // Follow the passage on foot with ordinary movement inputs for both players.
-        for (const auto* source : { player, guest })
+        // Both players must cross the passage before either reaches the
+        // ambush trigger. The scripted wall closes behind the first arrival.
+        unsigned playerSequence = 180;
+        unsigned guestSequence = 0;
+        const auto followPassage = [&](const auto* source, bool enter)
         {
             const auto id = source->mActor.mId;
             const auto& feet = graph->find("actor:" + std::to_string(id))->mState.mPosition;
-            unsigned sequence = 0;
+            auto& sequence = source == player ? playerSequence : guestSequence;
             const auto walk = [&](float x, float y) {
                 for (int tick = 0; tick < 300; ++tick)
                 {
@@ -1566,8 +1584,12 @@ namespace
                     + "," + std::to_string(feet.mY) + "," + std::to_string(feet.mZ) + " toward " + std::to_string(x)
                     + "," + std::to_string(y));
             };
-            walk(670, 30);
-            walk(662, 400);
+            if (enter)
+            {
+                walk(670, 30);
+                walk(662, source == player ? 650.f : 400.f);
+                return;
+            }
             walk(660, 1274);
             walk(736, 1385);
             walk(871, 1452);
@@ -1579,7 +1601,12 @@ namespace
             walk(0, 1705);
             walk(0, 1870);
             walk(source == player ? -70.f : 70.f, 1910);
-        }
+        };
+        followPassage(player, true);
+        followPassage(guest, true);
+        check(wall->mState.mOpen, "Passage closed before either player reached the ambush");
+        followPassage(player, false);
+        followPassage(guest, false);
         check(stage() >= 22, "Approaching the authored markers did not start the ambush");
         check(!wall->mState.mOpen, "Backward group did not close the wall");
         const auto fighting = [&] {

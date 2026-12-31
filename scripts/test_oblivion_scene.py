@@ -246,6 +246,21 @@ def prepare(binary, data, profile, skip_menu=False, travel=False, *, renderer="v
         # Keep the real loading layer but omit the four startup movies covered by the title test.
         loading = scripts / "oblivion/startup.lua"
         check_hud = '''
+    -- Drive the real HUD with fixed deltas, including reversal halfway through.
+    local original = hud.Root.Opacity
+    hud.Root.Opacity = 0.75
+    hud:UpdateControlFade(true, 0.125)
+    assert(hud.Root.Opacity == 0.375 and hud.Reticle.Opacity == 0.5)
+    hud:UpdateControlFade(false, 0.125)
+    assert(hud.Root.Opacity == 0.75)
+    hud:UpdateControlFade(true, 0.25)
+    assert(hud.Root.Opacity == 0)
+    hud:UpdateControlFade(false, 0.125)
+    assert(hud.Root.Opacity == 0.375)
+    hud:UpdateControlFade(false, 0.125)
+    assert(hud.Root.Opacity == 0.75 and hud.Interaction.Root.Opacity == 1)
+    hud.Root.Opacity = original
+
     local initialOffset, previousOffset
     local fractional = false
     local checked = false

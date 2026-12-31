@@ -8,7 +8,6 @@ function Lifecycle:SetControls(disabled)
     local actor = self.Player
     local blocked = disabled or actor:GetAttribute('RaceMenu')
     actor:SetAttribute('PlayerControlsDisabled', blocked or nil, true)
-    actor:SetAttribute('PlayerLookingDisabled', blocked or nil, true)
 end
 
 function Lifecycle:ShowRaceMenu(actor)
