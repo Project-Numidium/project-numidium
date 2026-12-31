@@ -41,6 +41,7 @@ Run.EngineReady:Connect(function()
     local elapsed = 0
     local timeout = 100
     local original, current
+    local playableFrames = 0
 
     local function Next(value)
         print('SESSION_STEP', value)
@@ -65,6 +66,10 @@ Run.EngineReady:Connect(function()
     end)
 
     Services.PlayerControlService.InputStep:Connect(function(state)
+        if not state.Enabled or Services.UIService:IsInputCaptured() then
+            return
+        end
+        playableFrames += 1
         if first and step == 'Playing' then
             Services.PlayerControlService:RequestMovement({
                 Forward = 1, Right = 0, Run = false, Sneak = false, Jump = false,
@@ -76,6 +81,7 @@ Run.EngineReady:Connect(function()
     end)
 
     Run.WorldEntered:Connect(function()
+        playableFrames = 0
         assert(not title.Root.Visible and not title.NewGameIntro.Playing)
         if step == 'Host' then
             assert(network:GetSessionInfo().IsHost and network:GetWorldId() ~= original)
@@ -112,7 +118,8 @@ Run.EngineReady:Connect(function()
                 Services.MenuService.Quit()
                 Next('Done')
             end
-        elseif elapsed > 0.5 and step == 'Playing' then
+        -- Character creation and the tutorial notice can outlast the initial loading frames.
+        elseif elapsed > 0.5 and step == 'Playing' and playableFrames >= 2 and not Services.UIService:IsInputCaptured() then
             pause:Open()
             assert(pause.Capture and saves:CanSnapshot())
             local input = Services.InputActionService

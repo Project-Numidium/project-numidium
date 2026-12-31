@@ -335,7 +335,7 @@ def run(binary, data, renderer="vulkan"):
         log = profile / f"{name}.log"
         with log.open("w", encoding="utf-8") as output:
             result = subprocess.run([binary, "--replace=config", "--config", profile],
-                                    cwd=profile, env={**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE"},
+                                    cwd=profile, env={**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE", "NUMIDIUM_MORPH_PROFILE": "1"},
                                     stdout=output, stderr=subprocess.STDOUT, timeout=230)
         text = log.read_text(encoding="utf-8", errors="replace")
         if name == "client":

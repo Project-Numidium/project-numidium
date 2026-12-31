@@ -80,7 +80,7 @@ def check(binary, data, profile):
     with (profile / "numidium.cfg").open("a", encoding="utf-8") as config:
         config.write("content=actor.nscripts\n")
     frames = ",".join(str(i) for i in range(30, 840, 24))
-    env = {**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE",
+    env = {**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE", "NUMIDIUM_MORPH_PROFILE": "1",
            "NUMIDIUM_VSG_CAPTURE_WORLD_ONLY": "1", "NUMIDIUM_VSG_CAPTURE_FRAMES": frames}
     log = profile / "client.log"
     with log.open("w", encoding="utf-8") as output:
