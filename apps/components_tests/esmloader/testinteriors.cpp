@@ -100,11 +100,11 @@ namespace
         return "GRUP" + bytes(unsigned(data.size() + 20)) + label + bytes(type) + bytes(0u) + data;
     }
 
-    std::string header(bool patch = false)
+    std::string header(bool patch = false, std::string master = "BASE.esm")
     {
         std::string data = sub("HEDR", bytes(1.f) + bytes(12u) + bytes(1000u));
         if (patch)
-            data += sub("MAST", std::string("BASE.esm") + '\0') + sub("DATA", bytes(std::uint64_t(0)));
+            data += sub("MAST", master + '\0') + sub("DATA", bytes(std::uint64_t(0)));
         return record("TES4", 0, data, patch ? 0 : 1);
     }
 
@@ -358,7 +358,7 @@ namespace
     {
         scripts.dispatchWorldEvents();
         session.graph()->deliver(
-            { "Oblivion.Opening", { "Create", "Prisoner", "Imperial", "Male" }, "player:" + std::to_string(id) });
+            { "Oblivion.Interaction", { "Create", "Prisoner", "Imperial", "Male" }, "player:" + std::to_string(id) });
         scripts.dispatchWorldEvents();
     }
 
@@ -438,7 +438,7 @@ namespace
     {
         const auto actor = client.world()->find("actor:" + std::to_string(client.assignment()->mActor));
         client.send(
-            Network::makeRemoteEvent({ "Oblivion.Opening", { "Create", "Prisoner", "Imperial", "Male" }, {} }));
+            Network::makeRemoteEvent({ "Oblivion.Interaction", { "Create", "Prisoner", "Imperial", "Male" }, {} }));
         wait([&] {
             if (local)
                 server.advanceLocal(0.1, std::nullopt, 0, true);
@@ -699,6 +699,12 @@ namespace
         check(readBytes(snapshot) == legacySnapshot, "Migration modified the legacy snapshot");
     }
 
+    int questStage(const auto& graph)
+    {
+        const auto& value = graph.mWorldPages.at("OBStages/oblivion.esm:0x2466e").mData;
+        return int(std::get<double>(value));
+    }
+
     void testSession(const std::filesystem::path& dir)
     {
         using namespace Network;
@@ -710,7 +716,9 @@ namespace
                 + sub("DATA", bytes(ESM::Position{ { 32, -16, 8 }, { -0.25f, 0, 1.25f } })));
         std::ofstream(file, std::ios::binary)
             << header() << group("STAT", 0, record("STAT", 3, sub("MODL", std::string("MarkerX.nif") + '\0')))
-            << group("NPC_", 0, record("NPC_", 7, editor("Player"))) << group("CELL", 0, cell + children(marker));
+            << group("NPC_", 0, record("NPC_", 7, editor("Player")))
+            << group("QUST", 0, record("QUST", 0x2466e, editor("Charactergen") + sub("DATA", bytes(std::uint16_t(0)))))
+            << group("CELL", 0, cell + children(marker));
         const auto server = Content::prepare({ file });
         const auto client = Content::prepare({ file });
         check(server.mFingerprint == Content::fingerprint({ file })
@@ -741,6 +749,35 @@ namespace
         const auto floorShape = data->mGeometry.front().mShape;
         unsafe({ { 1, floorShape, { { 0, 0, -150 } } } });
         unsafe({ data->mGeometry.front(), { 2, floorShape, { { 0, 0, 110 } } } });
+        // Replace the initial quest with a plugin-authored GameMode block.
+        // Its new editor ID and stage must win without any prison-specific setup.
+        const auto patch = dir / "AlternateStart.esp";
+        const auto word = [](unsigned n) { return bytes(static_cast<std::uint16_t>(n)); };
+        const auto code = word(0x10) + word(6) + word(0) + bytes(0u)
+            + word(0x1039) + word(10) + word(2) + "r" + word(1) + "n" + bytes(42u) + word(0x11) + word(0);
+        std::ofstream(patch, std::ios::binary) << header(true, "Oblivion.esm")
+            << group("CELL", 0, children(record("REFR", 10, editor("CGPlayerStartMarker") + sub("NAME", bytes(3u))
+                + sub("DATA", bytes(ESM::Position{ { 64, 16, 8 }, { 0, 0, 1.f } })))))
+            << group("SCPT", 0, record("SCPT", 0x1000800, editor("AlternateScript")
+                + sub("SCDA", code) + sub("SCRO", bytes(0x2466eu))))
+            << group("QUST", 0, record("QUST", 0x2466e, editor("AlternateQuest")
+                + sub("SCRI", bytes(0x1000800u)) + sub("DATA", word(0)) + sub("INDX", word(42))
+                + sub("QSDT", bytes(std::uint8_t(0)))));
+        const auto patched = Content::prepare({ file, patch });
+        auto alternate = std::make_shared<WorldContent>(loadWorldContent(FilesList{ file, patch }, data->mCellName));
+        Content::preparePlayerStart(*alternate, patched);
+        check(alternate->mEntry && alternate->mEntry->pos[0] == 64 && alternate->mEntry->rot[2] == 1.f,
+            "Plugin start marker did not override the master");
+        alternate->mGeometry = data->mGeometry;
+        WorldSession custom(patched.mFingerprint, DoorState{}, {}, patched.mScripts, {}, alternate);
+        custom.startObjects();
+        SessionScripts customScripts(custom);
+        custom.prepareSpawn(customScripts.movement());
+        const auto* customPlayer = custom.createCharacter(AccountId::generate(), "Visitor");
+        custom.addPlayer(*customPlayer);
+        customScripts.dispatchWorldEvents();
+        check(questStage(*custom.graph()) == 42, "Plugin quest script did not control new-game progression");
+
         verifyRoster(session);
         Transport transport;
         WorldSave save{ dir, { { file }, data->mCellName } };
@@ -1315,13 +1352,9 @@ namespace
         const auto graph = session.graph();
         const auto sender = "player:" + std::to_string(player->mActor.mId);
         const auto actor = graph->find("actor:" + std::to_string(player->mActor.mId));
-        const auto clock = graph->find("simulation");
-        const auto stage = [&] {
-            const auto& fields = clock->mState.mAttributes;
-            return fields.contains("Charactergen") ? int(std::get<double>(fields.at("Charactergen"))) : 5;
-        };
+        const auto stage = [&] { return questStage(*graph); };
         const auto send = [&](std::vector<LuaV2::RemoteMessage::Argument> args) {
-            graph->deliver({ "Oblivion.Opening", std::move(args), sender });
+            graph->deliver({ "Oblivion.Interaction", std::move(args), sender });
             scripts.dispatchWorldEvents();
         };
         std::vector<int> transitions;
@@ -1460,9 +1493,16 @@ namespace
         session.addPlayer(*guest);
         scripts.dispatchWorldEvents();
         const auto guestSender = "player:" + std::to_string(guest->mActor.mId);
-        graph->deliver({ "Oblivion.Opening", { "Create", "Lars", "Nord", "Male" }, guestSender });
+        graph->deliver({ "Oblivion.Interaction", { "Create", "Lars", "Nord", "Male" }, guestSender });
         scripts.dispatchWorldEvents();
         check(stage() == 17, "Late arrival reset the quest");
+        const auto guestActor = graph->find("actor:" + std::to_string(guest->mActor.mId));
+        check(guestActor->pages().mLocal.contains("Quests/MQ01"), "Late arrival missed the journal");
+        graph->deliver({ "Oblivion.Interaction", { "Answer", "Finish", std::get<double>(dialogue.at("DialogueRevision")) },
+            guestSender });
+        scripts.dispatchWorldEvents();
+        check(!guestActor->mState.mAttributes.contains("DialogueSpeaker") && dialogue.contains("DialogueSpeaker"),
+            "Guest took over another listener's conversation");
         const auto revision = [&] { return std::get<double>(dialogue.at("DialogueRevision")); };
         const double initialRevision = revision();
         send({ "Answer", "Finish", initialRevision });
@@ -1542,6 +1582,18 @@ namespace
         }
         check(stage() >= 22, "Approaching the authored markers did not start the ambush");
         check(!wall->mState.mOpen, "Backward group did not close the wall");
+        const auto fighting = [&] {
+            for (const auto id : { 0x178c4, 0x178c3, 0x14a30, 0x14a2c })
+                if (graph->find(std::to_string(id))->mState.mAttributes.contains("CombatTarget"))
+                    return true;
+            return false;
+        };
+        for (int tick = 0; tick < 7200 && stage() < 26 && !fighting(); ++tick)
+        {
+            scripts.step(movementSeconds);
+            session.stepKinematics(movementSeconds);
+        }
+        check(fighting() && stage() < 26, "Missing live combat checkpoint");
         const auto checkpoint = stage();
         auto db = Persistence::openDatabase(":memory:");
         Persistence::Store store(*db);
@@ -1576,6 +1628,8 @@ namespace
                     && !fields.contains("DialogueSpeaker"),
                 "Restored characters shared a name or dialogue");
             const auto& pages = restored.graph()->find("actor:" + std::to_string(saved->mActor.mId))->pages().mLocal;
+            check(pages.contains("OBTalked/oblivion.esm:0x32a18") == (source == player),
+                "Restored conversation history was shared between listeners");
             const auto& journal = std::get<Persistence::Value::Map>(pages.at("Quests/MQ01").mData);
             const auto& history = std::get<Persistence::Value::Array>(journal.at("History").mData);
             check(std::ranges::count_if(history, [](const auto& row) {
@@ -1588,13 +1642,22 @@ namespace
         }
         resumed.step(movementSeconds);
         verifyStopped(restored.graph()->mWorldPages);
-        check(std::get<double>(restored.graph()->find("simulation")->mState.mAttributes.at("Charactergen")) == checkpoint
+        check(questStage(*restored.graph()) == checkpoint
                 && !restored.graph()->find(wall->mState.mId)->mState.mOpen
                 && restored.graph()->find(std::to_string(0x32a18))->mState.mPosition.mY > 2000,
             "Checkpoint lost quest stage, passage or escort position");
+        for (int tick = 0; tick < 7200 && questStage(*restored.graph()) < 26; ++tick)
+        {
+            resumed.step(movementSeconds);
+            restored.stepKinematics(movementSeconds);
+        }
+        check(questStage(*restored.graph()) == 26, "Restored ambush stalled at "
+                + std::to_string(questStage(*restored.graph())));
         advance(26);
         for (const auto id : { 0x178c4, 0x178c3, 0x14a30, 0x14a2c, 0x32a15 })
-            check(graph->find(std::to_string(id))->mState.mAttributes.contains("Dead"), "Ambush death missing");
+            for (const auto& world : { graph, restored.graph() })
+                check(world->find(std::to_string(id))->mState.mAttributes.contains("Dead"),
+                    "Ambush death missing for " + std::to_string(id));
     }
 
     void testPassage(Network::WorldSession session)

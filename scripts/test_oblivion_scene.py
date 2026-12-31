@@ -366,7 +366,7 @@ def finish_creation(profile, *, shared=False):
     # Follow the production UI through confirmation before testing movement or travel.
     startup = profile / "resources/vfs/scripts/numidium-v2/oblivion/startup.lua"
     confirm = '''
-    local creation = hud.Opening.Creation
+    local creation = hud.Interaction.Creation
     if not creation then
         return
     end
@@ -380,14 +380,14 @@ def finish_creation(profile, *, shared=False):
             return
         end
 
-        if hud.Opening.Notice.Capture then
+        if hud.Interaction.Notice.Capture then
             if SHARED_WORLD then
-                assert(not hud.Opening.Notice.Pause)
+                assert(not hud.Interaction.Notice.Pause)
                 print('QUEST_UNPAUSED')
             end
-            hud.Opening.Notice.Continue:FireActivated()
+            hud.Interaction.Notice.Continue:FireActivated()
             if SHARED_WORLD then
-                local dialog = hud.Opening.Menu
+                local dialog = hud.Interaction.Menu
                 local function Close() dialog:Close() end
                 local speaker = Services.WorldService:GetObjectById(tostring(0x32a17))
                 local topics = {{Text = 'The Blades', Select = Close}, {Text = 'Uriel Septim', Heard = true, Select = Close}}
@@ -461,8 +461,8 @@ end)
     Services.RunService.PreRender:Connect(function()
         local npc = Services.WorldService:GetObjectById(tostring(0x32a17))
         local actor = Services.PlayerService.LocalPlayer.Actor
-        local menu = hud.Opening.Menu
-        if not npc or not actor:GetAttribute('CharacterName') or hud.Opening.Notice.Capture then
+        local menu = hud.Interaction.Menu
+        if not npc or not actor:GetAttribute('CharacterName') or hud.Interaction.Notice.Capture then
             return
         end
         if not sent or (sent == 1 and rejected and not npc:GetAttribute('InCombat')) then

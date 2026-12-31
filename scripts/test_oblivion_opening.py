@@ -4,6 +4,7 @@ import argparse
 import os
 import re
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 
@@ -322,7 +323,7 @@ Run.PreRender:Connect(function(dt)
         print('SCENE_GATE', stage)
         previous = stage
     end
-    local channels = hud.Opening.Speech.Channels
+    local channels = hud.Interaction.Speech.Channels
     if channels[0x1fc43] and channels[0x32a15] then
         overlap = true
     end
@@ -340,7 +341,7 @@ Run.PreRender:Connect(function(dt)
         assert((captain.Position - captainStart).Magnitude > 500, 'Captain never descended')
         captainStart = nil
     end
-    local current = hud.Opening.Speaking
+    local current = hud.Interaction.Speaking
     if current and current ~= lastLine and current.Path:find('chargenmain') and nextLine < 14 then
         lastLine = current
         print('STAIR_LINE', nextLine, current.Speaker, current.Path, current.Audio, elapsed)
@@ -361,7 +362,7 @@ Run.PreRender:Connect(function(dt)
         return
     end
     nextAction = elapsed + 0.6
-    local opening = hud.Opening
+    local opening = hud.Interaction
     local menu = opening.Menu
     local creation = opening.Creation
     if step == 0 and stage == 20 and elapsed > 1 then
@@ -636,6 +637,16 @@ def run(binary, data, renderer="vulkan"):
     (scripts / "startup.v2.lua").write_text(STARTUP, encoding="utf-8")
     (scripts / "world_ui.v2.lua").write_bytes(
         (binary.parent / "resources/vfs/scripts/numidium-v2/world_ui.v2.lua").read_bytes())
+    # Only this test profile replicates the monitored quest stage to the client.
+    simulation = scripts / "oblivion/simulation.lua"
+    source = simulation.read_text(encoding="utf-8")
+    tick = "    Advance(delta)"
+    assert source.count(tick) == 1
+    simulation.write_text(source.replace(tick, tick + """
+    local stage = Pages:Get('World', nil, 'OBStages', 'oblivion.esm:0x2466e')
+    if stage and stage ~= clock:GetAttribute('Charactergen') then
+        clock:SetAttribute('Charactergen', stage, true)
+    end"""), encoding="utf-8")
     conditions = scripts / "oblivion/obscript/conditions.lua"
     queries = conditions.with_name("queries.lua").read_text(encoding="utf-8")
     check = TAUNTS.replace("-- INSERT_QUERIES", queries).replace("-- INSERT_CONDITIONS", conditions.read_text(encoding="utf-8")) + CHECK
@@ -651,12 +662,21 @@ def run(binary, data, renderer="vulkan"):
     source = original.read_text(encoding="utf-8").replace("if Loading.SkipMenu then", "if true then")
     hud.write_text(source.replace("    hud:Mount()", "    hud:Mount()\n" + check),
                    encoding="utf-8")
+    # Trusted simulation modules are resolved relative to the executable.
+    root = profile / "bin"
+    root.mkdir()
+    for filename in (binary.name, "numidium.cfg", "defaults.bin", "gamecontrollerdb.txt"):
+        shutil.copy2(binary.parent / filename, root / filename)
+    shutil.copytree(profile / "resources", root / "resources")
+    env = {**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE", "NUMIDIUM_MORPH_PROFILE": "1"}
+    env["PATH"] = str(binary.parent) + os.pathsep + env["PATH"]
+    binary = root / binary.name
     for name, markers in [('client', ('PREVIEW\t19', 'DRETH_BRANCHES\t20', 'DIALOGUE_CONDITIONS_PASSED', 'QUEST_LIFECYCLE_PASSED', 'OPENING_COMPLETE', 'OPENING_SAVE\tSaved')),
                           ('restore', ('OPENING_RESTORED',))]:
         log = profile / f"{name}.log"
         with log.open("w", encoding="utf-8") as output:
             result = subprocess.run([binary, "--replace=config", "--config", profile],
-                                    cwd=profile, env={**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE", "NUMIDIUM_MORPH_PROFILE": "1"},
+                                    cwd=profile, env=env,
                                     stdout=output, stderr=subprocess.STDOUT, timeout=270)
         text = log.read_text(encoding="utf-8", errors="replace")
         if name == "client":
