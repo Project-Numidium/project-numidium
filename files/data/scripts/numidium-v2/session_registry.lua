@@ -21,9 +21,11 @@ return {
         Simulation = WithMovement({
             'Appearance', 'oblivion/appearance.lua',
             'FallDamage', 'oblivion/fall_damage.lua',
+            'Queries', 'oblivion/obscript/queries.lua',
             'RegisterCommands', 'oblivion/obscript/commands.lua',
             'Matches', 'oblivion/obscript/conditions.lua',
             'Dialogue', 'oblivion/obscript/dialogue.lua',
+            'PickIdle', 'oblivion/obscript/idles.lua',
             'Quests', 'oblivion/obscript/quests.lua',
             'Packages', 'oblivion/obscript/packages.lua',
             'oblivion/opening.lua',

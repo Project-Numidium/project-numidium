@@ -239,6 +239,7 @@ function Session.Simulation(clock, persistence, playerAdded)
     end
 
     PublishDate()
+    clock:SetAttribute('Hour', GameHours(seconds) % 24)
     return function(delta)
         local previous = seconds
         seconds += delta
@@ -246,6 +247,7 @@ function Session.Simulation(clock, persistence, playerAdded)
             PublishDate()
         end
 
+        clock:SetAttribute('Hour', GameHours(seconds) % 24)
         clock:SetAttribute('Seconds', seconds, true)
     end
 end

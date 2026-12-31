@@ -58,8 +58,8 @@ end
 
 -- DIAL records can be shared by several quests. Test the quest associated with
 -- each INFO, never an arbitrary quest from the topic's list.
-function Dialogue:Response(topic, speaker, questId)
-    if not topic or not self:Matches(topic, speaker) then
+function Dialogue:Response(topic, speaker, questId, listener)
+    if not topic or not self:Matches(topic, speaker, nil, nil, listener) then
         return nil
     end
 
@@ -73,10 +73,10 @@ function Dialogue:Response(topic, speaker, questId)
         local id = info.QuestId
         if id and allowed[id] == nil then
             local quest = self.Records:GetRecord(id)
-            allowed[id] = quest ~= nil and self:Matches(quest, speaker)
+            allowed[id] = quest ~= nil and self:Matches(quest, speaker, nil, nil, listener)
         end
 
-        if (not id or allowed[id]) and self:Matches(info, speaker) then
+        if (not id or allowed[id]) and self:Matches(info, speaker, nil, nil, listener) then
             return info
         end
     end
@@ -101,7 +101,7 @@ end
 function Dialogue:Say(owner, target, topic)
     local speaker = self.References[owner.Form]
     local dialogue = self.Records:GetRecord(topic.Id)
-    local info = speaker and self:Response(dialogue, speaker)
+    local info = speaker and self:Response(dialogue, speaker, nil, target and (self:Resolve(target.Form) or target))
     if not info then
         return nil
     end

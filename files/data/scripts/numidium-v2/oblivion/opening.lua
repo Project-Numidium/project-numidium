@@ -8,6 +8,7 @@ local QuestChanged = Services.ReplicationService:CreateEvent('Oblivion.QuestChan
 FallDamage.Connect(Simulation, Services.RecordService)
 
 -- Journal entries belong to this character in this world. Only server scripts advance them.
+local vm
 local function SetQuestStage(player, id, stage, completed)
     local actor = player.Actor
     local previous = Pages:Get('CharacterWorld', actor, 'Quests', id)
@@ -26,6 +27,17 @@ local function SetQuestStage(player, id, stage, completed)
     }
 
     Pages:Set('CharacterWorld', actor, 'Quests', id, entry)
+    if vm.Journals then
+        vm.Journals[actor] = nil
+    end
+    local record = Services.RecordService:GetByEditorId('QUST', id)
+    if record then
+        if completed then
+            actor:SetAttribute('QuestTargets:' .. record.RecordId, nil, true)
+        else
+            vm:UpdateTargets(actor, record)
+        end
+    end
     QuestChanged:FireClient(player, id, stage, status, entry.Day, entry.Month, entry.Year)
 end
 
@@ -103,7 +115,7 @@ Players.PlayerAdded:Connect(function(player)
     actor:SetAttribute('Audience', Pages:Get('CharacterWorld', actor, 'Oblivion', 'Audience') or 0, true)
 end)
 
-local vm = Quests.Configure(context, Services, clock, Simulation, prison)
+vm = Quests.Configure(context, Services, clock, Simulation, prison)
 local quest, escorts
 
 -- The server owns the speaker and response. Only a topic and the revision
@@ -161,6 +173,7 @@ local function BeginDialogue(speaker, actor, package)
 
     local info = if key then Services.RecordService:GetRecord(key) else vm:Greeting(speaker)
     if info then
+        Pages:Set('CharacterWorld', actor, 'OBTalked', speaker.Id, true)
         vm.Dialogue = Pages:Get('CharacterWorld', actor, 'OBDialogue', info.QuestId) or {}
         Present(actor, {Speaker = speaker, Audience = audience, Package = package, Variables = vm.Dialogue}, info)
         vm.Dialogue = nil
@@ -236,6 +249,7 @@ Services.ActivationService.Activated:Connect(function(event)
 end)
 
 local Speech = Services.ReplicationService:CreateEvent('Oblivion.Speech')
+local managed = {[0x1fc43] = true}
 local function Initialize(cell)
     quest = vm:Quest(Services.RecordService:GetByEditorId('QUST', 'Charactergen').RecordId)
     vm.OnStage = function(owner, stage)
@@ -260,6 +274,9 @@ local function Initialize(cell)
     end
     vm:Bind(0x1fc43)
     escorts = vm:BindQuestActors(cell, quest)
+    for _, ref in escorts do
+        managed[ref.Form] = true
+    end
 end
 
 Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
@@ -314,7 +331,7 @@ local movementSpeed = MovementSpeed.Create(setmetatable({}, {
 }))
 local routes = {}
 local function Walk(actor, marker, delta, target, radius)
-    local point = target or Simulation:GetMarkerPlacement(prison, marker)
+    local point = target or Simulation:GetMarkerPlacement(actor.Parent.Id:sub(6), marker)
 
     if not point then
         return false
@@ -459,4 +476,6 @@ return function(delta)
     if stage > 5 and stage <= 20 then
         Update(delta, stage)
     end
+    Packages.Update(vm, Players, Walk, delta, managed)
+    vm:RefreshTargets()
 end

@@ -1,9 +1,3 @@
-local conditions = {
-    [1] = 'GetDistance', [53] = 'GetScriptVariable', [58] = 'GetStage', [59] = 'GetStageDone',
-    [67] = 'GetInCell', [69] = 'GetIsRace', [70] = 'GetIsSex', [72] = 'GetIsID',
-    [79] = 'GetQuestVariable', [230] = 'GetInCellParam', [254] = 'GetIsPlayableRace',
-    [289] = 'IsInCombat', [300] = 'IsInInterior', [365] = 'IsChild',
-}
 local comparisons = {
     [0] = function(a, b) return a == b end,
     [1] = function(a, b) return a ~= b end,
@@ -13,62 +7,67 @@ local comparisons = {
     [5] = function(a, b) return a <= b end,
 }
 
-local function Matches(self, record, owner, entry)
-    local group = false
+local function Evaluate(vm, row, owner, listener)
+    local query = Queries[row.FunctionId]
+    local compare = comparisons[bit32.rshift(row.Flags, 5)]
+    if not query or not compare or bit32.band(row.Flags, 24) ~= 0 then
+        return nil
+    end
+    local subject = owner
+    if row.Entry > 0 and not owner.Object and vm.Player then
+        subject = {Object = vm.Player, Form = 0x14, Id = 'player'}
+    end
+    if bit32.band(row.Flags, 2) ~= 0 then
+        subject = listener or {Object = vm.Player, Form = 0x14, Id = 'player'}
+    end
+    local expected = row.Comparison
+    if bit32.band(row.Flags, 4) ~= 0 then
+        expected = Queries[74].Run(vm, subject, {Id = row.GlobalId})
+    end
+    if expected == nil or (row.FormId == '' and row.FunctionId ~= 76)
+        or (row.SecondFormId == '' and row.FunctionId ~= 60) then
+        return nil
+    end
+    local a = if row.FormId then {Id = row.FormId, Form = row.Form} else row.Parameter1
+    local b = if row.SecondFormId then {Id = row.SecondFormId, Form = row.SecondForm} else row.Parameter2
+    local value = query.Run(vm, subject, a, b)
+    if type(value) == 'boolean' then
+        value = if value then 1 else 0
+    end
+    if type(value) == 'number' then
+        return compare(value, expected)
+    end
+end
+
+local function Matches(self, record, owner, entry, target, listener)
+    local matched, pending = false, false
     for _, row in record.TES4Conditions or {} do
-        if row.Entry ~= (entry or 0) then
+        if row.Entry ~= (entry or 0) or (row.Target or 0) ~= (target or 0) then
             continue
         end
-        local fn = row.FunctionId
-        local value
-        local quest = self.Quests[row.FormId]
-        local subject = if bit32.band(row.Flags, 2) ~= 0 then self.Player else owner.Object
-        if fn == 69 and subject then
-            local race = Appearance.RaceId(subject:GetAttribute('Race')) or subject.Record.RaceId
-            value = if race == row.FormId then 1 else 0
-        elseif fn == 254 and subject then
-            local id = Appearance.RaceId(subject:GetAttribute('Race')) or (subject.Record and subject.Record.RaceId)
-            local race = id and self.Records:GetRecord(id)
-            value = if race and bit32.band(race.RaceFlags, 1) ~= 0 then 1 else 0
-        elseif fn == 289 and subject then
-            value = if subject:GetAttribute('InCombat') then 1 else 0
-        elseif fn == 365 and subject then
-            value = if subject:GetAttribute('IsChild') then 1 else 0
-        elseif fn == 70 and subject then
-            local sex = subject:GetAttribute('Sex')
-            local female = if sex then sex == 'Female' else subject.Record.IsFemale
-            value = if row.Parameter1 == (if female then 1 else 0) then 1 else 0
-        elseif fn == 58 and quest then
-            value = quest.Stage
-        elseif fn == 59 and quest then
-            local stage = row.Parameter2
-            value = if quest.Stage == stage or (quest.Done and quest.Done[tostring(stage)]) then 1 else 0
-        elseif fn == 79 and quest then
-            value = self:Read(quest, row.Parameter2)
-        elseif fn == 72 then
-            local target = bit32.band(row.Flags, 2) ~= 0
-            local record = if target then subject and subject.Record else owner.Record
-            value = if record and record.RecordId == row.FormId then 1 else 0
-        end
-        local compare = comparisons[bit32.rshift(row.Flags, 5)]
-        if value == nil or not compare or bit32.band(row.Flags, 28) ~= 0 then
-            if (fn == 58 or fn == 59 or fn == 79) and not quest then
-                self:Warn('unbound quest ' .. tostring(row.FormId) .. ' for CTDA ' .. conditions[fn], record, owner)
-            else
-                self:Warn(string.format('unsupported CTDA %s (function %d, opcode 0x%04X) flags=0x%02X',
-                    conditions[fn] or '<unknown>', fn, 0x1000 + fn, row.Flags), record, owner)
+        if not matched then
+            local ok, result = pcall(Evaluate, self, row, owner, listener)
+            if not ok then
+                self:Warn('condition ' .. row.FunctionId .. ' failed: ' .. tostring(result), record, owner)
+                result = false
             end
-            return false
+            if result == nil then
+                local query = Queries[row.FunctionId]
+                self:Warn(string.format('unresolved condition %s (function %d, opcode 0x%04X) flags=0x%02X entry=%d target=%d',
+                    if query then query.Name else '<unknown>', row.FunctionId, 0x1000 + row.FunctionId,
+                    row.Flags, row.Entry, row.Target or 0), record, owner)
+            end
+            matched = result == true
         end
-        group = group or compare(value, row.Comparison)
-        if bit32.band(row.Flags, 1) == 0 then
-            if not group then
+        pending = bit32.band(row.Flags, 1) ~= 0
+        if not pending then
+            if not matched then
                 return false
             end
-            group = false
+            matched = false
         end
     end
-    return true
+    return not pending or matched
 end
 
 return Matches
