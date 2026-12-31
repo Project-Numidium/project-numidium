@@ -37,37 +37,44 @@ namespace Nif
         return true;
     }
 
-    std::vector<glm::vec3> readEgm(
-        std::istream& stream, std::span<const float> symmetric, std::span<const float> asymmetric)
+    Render::ShapeBasis readEgmBasis(std::istream& stream, size_t symmetric, size_t asymmetric)
     {
         std::array<unsigned char, 64> header;
         if (!stream.read(reinterpret_cast<char*>(header.data()), header.size())
             || std::string_view(reinterpret_cast<const char*>(header.data()), 8) != "FREGM002")
             throw std::runtime_error("Invalid EGM header");
         const auto count = word(&header[8]);
-        if (!count || count > 65535 || word(&header[12]) != symmetric.size() || word(&header[16]) != asymmetric.size()
-            || symmetric.size() + asymmetric.size() > 1024)
+        if (!count || count > 65535 || word(&header[12]) != symmetric || word(&header[16]) != asymmetric
+            || symmetric + asymmetric > 1024)
             throw std::runtime_error("Incompatible EGM basis dimensions");
-        std::vector<glm::vec3> result(count, glm::vec3(0.f));
+        Render::ShapeBasis result;
+        result.mCount = count;
         std::vector<unsigned char> data(4 + 6 * count);
-        for (auto weights : { symmetric, asymmetric })
-            for (const float weight : weights)
+        for (size_t mode = 0; mode < symmetric + asymmetric; ++mode)
+        {
+            if (!stream.read(reinterpret_cast<char*>(data.data()), data.size()))
+                throw std::runtime_error("Incomplete EGM basis");
+            const float scale = std::bit_cast<float>(word(data.data()));
+            if (!std::isfinite(scale))
+                throw std::runtime_error("Invalid EGM coefficient");
+            result.mScale.push_back(scale);
+            const auto* src = data.data() + 4;
+            for (unsigned j = 0; j < count; ++j)
             {
-                if (!stream.read(reinterpret_cast<char*>(data.data()), data.size()))
-                    throw std::runtime_error("Incomplete EGM basis");
-                const float scale = std::bit_cast<float>(word(data.data())) * weight;
-                if (!std::isfinite(scale))
-                    throw std::runtime_error("Invalid EGM coefficient");
-                const auto* src = data.data() + 4;
-                for (auto& delta : result)
-                    for (int k = 0; k < 3; ++k, src += 2)
-                    {
-                        const auto offset = static_cast<int16_t>(src[0] | (src[1] << 8));
-                        delta[k] += scale * offset;
-                        if (!std::isfinite(delta[k]))
-                            throw std::runtime_error("Invalid EGM offset");
-                    }
+                auto& delta = result.mOffsets.emplace_back();
+                for (int k = 0; k < 3; ++k, src += 2)
+                    delta[k] = static_cast<int16_t>(src[0] | (src[1] << 8));
             }
+        }
         return result;
+    }
+
+    std::vector<glm::vec3> readEgm(
+        std::istream& stream, std::span<const float> symmetric, std::span<const float> asymmetric)
+    {
+        const auto basis = readEgmBasis(stream, symmetric.size(), asymmetric.size());
+        std::vector<float> weights(symmetric.begin(), symmetric.end());
+        weights.insert(weights.end(), asymmetric.begin(), asymmetric.end());
+        return basis.evaluate(weights);
     }
 }

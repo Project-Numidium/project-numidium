@@ -1552,6 +1552,13 @@ namespace
         std::array<glm::vec3, 1> vertex{ glm::vec3(1, 1, 1) };
         Render::applyMorph(vertex, offsets, 1);
         check(vertex[0] == glm::vec3(2, 3, 1), "Signed EGM morph");
+        std::istringstream decoded(bytes);
+        const auto basis = Nif::readEgmBasis(decoded, 1, 1);
+        check(basis.evaluate(std::array{ .5f, -.5f }) == offsets, "Cached geometry basis diverged");
+        check(basis.evaluate(std::array{ 0.f, 1.f }).front() == glm::vec3(0, -4, 0),
+            "A previous preview contaminated the next edit");
+        check(basis.evaluate(std::array{ 0.f, 0.f }).front() == glm::vec3(0),
+            "Reset did not restore the neutral mesh");
         bytes.pop_back();
         std::istringstream truncated(bytes);
         try

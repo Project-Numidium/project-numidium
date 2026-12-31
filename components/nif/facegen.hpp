@@ -1,7 +1,7 @@
 #ifndef NUMIDIUM_NIF_FACEGEN_HPP
 #define NUMIDIUM_NIF_FACEGEN_HPP
 
-#include <components/render/texture.hpp>
+#include <components/render/morph.hpp>
 #include <glm/vec3.hpp>
 #include <iosfwd>
 #include <map>
@@ -31,14 +31,9 @@ namespace Nif
             std::optional<float> gender) const;
     };
 
-    struct TextureBasis
+    struct TextureBasis : Render::ColorBasis
     {
-        unsigned mWidth, mHeight;
-        std::vector<float> mScale;
-        std::vector<std::int8_t> mPlanes;
         static TextureBasis read(std::istream& input);
-        Render::TexturePtr compose(
-            const Render::Texture& base, std::span<const float> weights, const Render::Texture* detail) const;
     };
 
     bool applyTriMorph(std::istream& input, std::string_view name, float amount, std::span<glm::vec3> positions);

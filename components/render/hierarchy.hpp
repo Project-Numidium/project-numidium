@@ -95,6 +95,7 @@ namespace Render
         float mRadius;
     };
 
+    struct MorphState;
     struct SceneNode
     {
         struct Edge
@@ -115,6 +116,7 @@ namespace Render
         std::optional<PointLight> mLight;
         std::shared_ptr<const Mesh> mMesh;
         std::unique_ptr<Deformation> mDeformation;
+        std::shared_ptr<const MorphState> mEdit;
         std::unique_ptr<std::vector<Particle>> mParticles;
     };
 
