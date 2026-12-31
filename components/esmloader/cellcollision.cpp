@@ -6,6 +6,7 @@
 #include <components/misc/resourcehelpers.hpp>
 #include <components/nif/collisionloader.hpp>
 #include <components/nif/node.hpp>
+#include <components/nif/havokcollision.hpp>
 #include <components/nif/extra.hpp>
 #include <components/nif/animation.hpp>
 #include <components/resource/collisionshapemanager.hpp>
@@ -261,7 +262,7 @@ namespace EsmLoader
         ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);
         Resource::NifFileManager files(&vfs, &encoder.getStatelessEncoder());
         Resource::CollisionShapeManager shapes(&vfs, files, 0);
-        Physics::Geometry geometry;
+        Physics::Geometry geometry, triggers;
         cell.mOpenDoors.clear();
         if (cell.mLand)
             geometry.push_back(terrain(cell));
@@ -270,6 +271,17 @@ namespace EsmLoader
             const auto path = Misc::ResourceHelpers::correctMeshPath(ref.mModel);
             if (!path.value().ends_with(".nif"))
                 throw std::runtime_error("Unsupported collision model: " + std::string(path.value()));
+            if (cell.mActivators.contains(ref.mId))
+            {
+                const auto file = files.get(path);
+                auto sensor = std::make_shared<Resource::CollisionShape>();
+                sensor->mFileName = path;
+                for (const auto& record : file->mRecords)
+                    if (const auto* node = dynamic_cast<const Nif::NiAVObject*>(record.get()))
+                        Nif::appendHavokTrigger(*node, *sensor);
+                if (sensor->hasCollision())
+                    triggers.push_back({ ref.mId, std::move(sensor), pose(ref.mPosition), ref.mScale, Physics::Layer::Trigger });
+            }
             auto shape = shapes.getShape(path);
             if (!shape || !shape->hasCollision()
                 || shape->mVisualCollisionType != Resource::VisualCollisionType::None)
@@ -294,6 +306,7 @@ namespace EsmLoader
                 cell.mOpenDoors.emplace(ref.mId, pose(open));
             }
         }
+        cell.mTriggers = triggers.empty() ? nullptr : std::make_shared<Physics::Scene>(triggers);
         cell.mGeometry = std::move(geometry);
     }
 }

@@ -20,6 +20,8 @@ export type SimulationService = {
     RelocateActor: (self: SimulationService, actor: Actor, position: Vector3) -> boolean,
     --- Placed objects within a 3D radius in the specified active cells, independent of collision shapes.
     GetObjectsInRadius: (self: SimulationService, origin: Vector3, radius: number, cells: {Cell}) -> {WorldObject},
+    --- SERVER. Actors overlapping the placement's non-solid sensor geometry.
+    GetActorsInTrigger: (self: SimulationService, object: WorldObject) -> {Actor},
     --- SERVER. Grounded actors supported by this placement's collision geometry.
     GetActorsStandingOn: (self: SimulationService, object: WorldObject) -> {Actor},
     --- SERVER. Actors whose movement cylinders touch this placement's collision geometry.

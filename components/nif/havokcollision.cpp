@@ -161,6 +161,42 @@ namespace Nif
         };
     }
 
+    // Keep non-solid sensing geometry separate from movement and interaction casts.
+    void appendHavokTrigger(const NiAVObject& node, Resource::CollisionShape& result)
+    {
+        const auto* collision = dynamic_cast<const bhkCollisionObject*>(node.mCollision.getPtr());
+        if (!collision || collision->mBody.empty())
+            return;
+        const auto* body = dynamic_cast<const bhkWorldObject*>(collision->mBody.getPtr());
+        if (!body || body->mShape.empty())
+            return;
+        auto transform = node.mTransform.matrix();
+        auto* current = &node;
+        for (int depth = 0; !current->mParents.empty(); ++depth)
+        {
+            if (depth >= 128)
+                throw std::runtime_error("Cyclic trigger node hierarchy");
+            current = current->mParents.front();
+            transform = current->mTransform.matrix() * transform;
+        }
+        if (const auto* phantom = dynamic_cast<const bhkSimpleShapePhantom*>(body))
+        {
+            auto local = phantom->mTransform;
+            local[3] = glm::vec4(glm::vec3(local[3]) * units, 1.f);
+            transform *= local;
+        }
+        else if (body->mHavokFilter.mLayer != 12)
+            return;
+        else if (body->mRecordType == RC_bhkRigidBodyT)
+        {
+            const auto& info = static_cast<const bhkRigidBody&>(*body).mInfo;
+            auto local = glm::mat4_cast(glm::quat(glm::normalize(info.mRotation)));
+            local[3] = glm::vec4(glm::vec3(info.mTranslation) * units, 1.f);
+            transform *= local;
+        }
+        Builder{ result, static_cast<int>(node.mRecordIndex) }.append(body->mShape, transform);
+    }
+
     void appendHavokCollision(const NiAVObject& node, const Parent* parent, Resource::CollisionShape& result)
     {
         const auto* collision = dynamic_cast<const bhkCollisionObject*>(node.mCollision.getPtr());

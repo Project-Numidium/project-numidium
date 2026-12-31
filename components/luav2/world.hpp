@@ -238,6 +238,7 @@ namespace LuaV2
             return it == mCellCasts.end() ? mCast : it->second;
         }
         std::function<bool(const ObjectPtr&, const Destination&)> mTravel;
+        std::function<bool(const std::string&, const Physics::Query&)> mTriggerOverlap;
         std::function<std::optional<Destination>(std::string_view, std::string_view)> mMarkerPlacement;
         using ExecuteInventory = std::function<bool(std::string_view actor, const InventoryRequest&, bool privileged)>;
         ExecuteInventory mExecuteInventory;

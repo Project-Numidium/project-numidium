@@ -59,6 +59,7 @@ namespace EsmLoader
         std::optional<LuaV2::ObjectState> scenery(std::uint32_t id, const LuaV2::RecordCatalog& records) const;
         std::map<std::uint32_t, LuaV2::Mechanism> mMechanisms;
         std::map<std::uint32_t, LuaV2::ObjectState> mActivators;
+        std::shared_ptr<const Physics::Scene> mTriggers;
         Physics::Geometry mGeometry;
         std::map<std::uint32_t, Physics::Transform> mOpenDoors;
         std::optional<float> mWaterLevel;

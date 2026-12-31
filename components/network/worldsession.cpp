@@ -689,6 +689,10 @@ namespace Network
     {
         if (!mHasPhysics)
             return;
+        mObjects->mTriggerOverlap = [this](const std::string& cell, const Physics::Query& query) {
+            const auto* region = loadGeometry(cell);
+            return region && region->mTriggers && region->mTriggers->cast(query).has_value();
+        };
         mObjects->mMarkerPlacement = [this](std::string_view cell, std::string_view marker) {
             return mWorldContent->markerPlacement(cell, marker);
         };

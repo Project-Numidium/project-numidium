@@ -41,7 +41,7 @@ namespace LuaV2
         int sampleAttachment(lua_State* lua);
         int getActive(lua_State* lua);
         int getObjectsInRadius(lua_State* lua);
-        template <bool Standing>
+        template <bool Standing, bool Trigger = false>
         int getContactActors(lua_State* lua);
         int setCellPinned(lua_State* lua);
         int resolvePlacement(lua_State* lua);
@@ -184,6 +184,8 @@ namespace LuaV2
             setFunction<getContactActors<true>>(lua, "GetActorsStandingOn", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<getContactActors<false>>(lua, "GetActorsTouching", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<getContactActors<false, true>>(lua, "GetActorsInTrigger", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<markerPlacement>(lua, "GetMarkerPlacement", 1);
             lua_pushlightuserdata(lua, &view);
@@ -808,7 +810,7 @@ namespace LuaV2
             return 1;
         }
 
-        template <bool Standing>
+        template <bool Standing, bool Trigger>
         int getContactActors(lua_State* lua)
         {
             auto& view = bindings(lua);
@@ -849,7 +851,12 @@ namespace LuaV2
                     query.mFilter = &onlyTarget;
                     query.mRadius += shape.mCollisionMargin;
                     query.mHeight += 2 * shape.mCollisionMargin;
-                    if (!cast(query))
+                    if constexpr (Trigger)
+                    {
+                        if (!world.mTriggerOverlap || !world.mTriggerOverlap(object.mParent, query))
+                            continue;
+                    }
+                    else if (!cast(query))
                         continue;
                 }
                 view.push(lua, actor);
