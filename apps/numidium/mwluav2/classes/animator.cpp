@@ -24,6 +24,20 @@ namespace LuaV2
         constexpr char posesKey[] = "Numidium.Animation.FacePoses";
         using Poses = std::map<std::weak_ptr<Node>, FacePose, std::owner_less<>>;
 
+        int getSequenceEvents(lua_State* lua)
+        {
+            lua_rawgetfield(lua, LUA_REGISTRYINDEX, "Numidium.Animation.Sequences");
+            if (!lua_istable(lua, -1))
+                return 0;
+            lua_pushvalue(lua, 2);
+            lua_rawget(lua, -2);
+            if (!lua_istable(lua, -1))
+                return 0;
+            lua_pushvalue(lua, 3);
+            lua_rawget(lua, -2);
+            return 1;
+        }
+
         int setFacePose(lua_State* lua)
         {
             auto& view = *static_cast<WorldBindings*>(lua_touserdata(lua, lua_upvalueindex(1)));
@@ -46,7 +60,7 @@ namespace LuaV2
             if (!lua_isnoneornil(lua, 4))
             {
                 pose.mLip = checkString(lua, 4);
-                pose.mSeconds = checkNumber(lua, 5);
+                pose.mSeconds = static_cast<float>(checkNumber(lua, 5));
                 if (!pose.mLip.ends_with(".lip") || pose.mLip.find("..") != std::string::npos
                     || !std::isfinite(pose.mSeconds) || pose.mSeconds < 0)
                     throw std::invalid_argument("Expected a lip track and playback time");
@@ -54,7 +68,7 @@ namespace LuaV2
             if (!lua_isnoneornil(lua, 6))
             {
                 pose.mExpression = checkString(lua, 6);
-                pose.mStrength = checkNumber(lua, 7);
+                pose.mStrength = static_cast<float>(checkNumber(lua, 7));
                 if (!(pose.mStrength >= 0 && pose.mStrength <= 1))
                     throw std::invalid_argument("Expected a normalized expression strength");
             }
@@ -104,6 +118,7 @@ namespace LuaV2
         lua_pushvalue(lua, -1);
         lua_rawsetfield(lua, LUA_REGISTRYINDEX, posesKey);
         setFunction<setFacePose>(lua, "SetFacePose", 2);
+        setFunction<getSequenceEvents>(lua, "GetSequenceEvents");
     }
 
     const FacePose* facePose(lua_State* lua, const ObjectPtr& actor)

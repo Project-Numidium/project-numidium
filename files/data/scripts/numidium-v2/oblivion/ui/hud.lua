@@ -17,6 +17,25 @@ local rejection = table.freeze({
     Stale = 'That has already changed.',
 })
 
+local sounds = {}
+local pending = {}
+local function PlaySequence(event)
+    local keys = Services.AnimationService:GetSequenceEvents(event.TargetId, event.Action)
+    local scheduled = false
+    for _, key in keys or {} do
+        local name = key.Text:match('^sound:%s*(.+)$')
+        if name then
+            local sound = sounds[name] or Services.RecordService:GetByEditorId('SOUN', name)
+            if sound and sound.File ~= '' then
+                sounds[name] = sound
+                table.insert(pending, {Target = event.TargetId, Delay = key.Time, Path = 'sound/' .. sound.File})
+                scheduled = true
+            end
+        end
+    end
+    return scheduled
+end
+
 local function PlayActivation(event)
     local record = event.Record
 
@@ -24,6 +43,14 @@ local function PlayActivation(event)
         return
     end
 
+    for index = #pending, 1, -1 do
+        if pending[index].Target == event.TargetId then
+            table.remove(pending, index)
+        end
+    end
+    if PlaySequence(event) then
+        return
+    end
     if event.TargetType == 'Door' and event.Action ~= 'Handled' then
         local id = if event.Action == 'Close' then record.CloseSoundId else record.OpenSoundId
         local sound = id and Services.RecordService:GetRecord(id)
@@ -181,6 +208,15 @@ function HUD:ShowTarget(target, scale)
 end
 
 function HUD:Update(dt)
+    for index = #pending, 1, -1 do
+        local cue = pending[index]
+        cue.Delay -= dt
+        if cue.Delay <= 0 then
+            Theme.PlaySound(cue.Path)
+            table.remove(pending, index)
+        end
+    end
+
     self.Root.Visible = not Services.UIService:IsInputCaptured()
 
     if not self.Root.Visible then

@@ -6,6 +6,7 @@
 #include <components/misc/resourcehelpers.hpp>
 #include <components/nif/collisionloader.hpp>
 #include <components/nif/node.hpp>
+#include <components/nif/extra.hpp>
 #include <components/nif/animation.hpp>
 #include <components/resource/collisionshapemanager.hpp>
 #include <components/resource/niffilemanager.hpp>
@@ -26,12 +27,14 @@ namespace EsmLoader
         // delta, including the pivot inherited from any non-animated parent nodes.
         Physics::PartTrack makeTrack(const Nif::NIFFile& file, const Physics::Body& body, const LuaV2::Mechanism& rule)
         {
+            float start = 0;
             std::map<std::string, const Nif::NiKeyframeData*> channels;
             for (const auto& record : file.mRecords)
             {
                 const auto* sequence = dynamic_cast<const Nif::NiControllerSequence*>(record.get());
                 if (!sequence || sequence->mName != rule.mSequence)
                     continue;
+                start = sequence->mStartTime;
                 for (const auto& block : sequence->mControlledBlocks)
                 {
                     if (block.mInterpolator.empty())
@@ -80,7 +83,7 @@ namespace EsmLoader
                 const auto inverse = glm::inverse(ancestors * rest);
                 for (unsigned i = 0; i <= count; ++i)
                 {
-                    const auto sample = controller.sample(rule.mSeconds * i / count);
+                    const auto sample = controller.sample(start + rule.mSeconds * i / count);
                     auto local = rest;
                     if (sample.mRotation)
                     {
@@ -109,6 +112,49 @@ namespace EsmLoader
                             = Physics::interpolate(poses[i].mPose, (*frames)[index + 1][i].mPose, sample - index);
                 return poses;
             };
+        }
+
+        // A door can have a dedicated return clip. Both clips use the same normalized
+        // openness, so reversal, snapshots and collision probes share one clock.
+        bool bindDoor(const Nif::NIFFile& file, Physics::Body& body, LuaV2::Mechanism& rule)
+        {
+            if (body.mShape->mParts.empty())
+                return false;
+            for (const auto& record : file.mRecords)
+            {
+                const auto* sequence = dynamic_cast<const Nif::NiControllerSequence*>(record.get());
+                if (!sequence)
+                    continue;
+                const float duration = sequence->mStopTime - sequence->mStartTime;
+                if (!(duration > 0 && duration <= 60))
+                    continue;
+                const bool reverse = sequence->mName == rule.mReverseSequence;
+                if (!reverse && sequence->mName != rule.mSequence)
+                    continue;
+                (reverse ? rule.mReverseSeconds : rule.mSeconds) = duration;
+                if (!sequence->mTextKeys.empty())
+                {
+                    SceneUtil::TextKeyMap keys;
+                    if (const auto* events = dynamic_cast<const Nif::NiTextKeyExtraData*>(sequence->mTextKeys.getPtr()))
+                        Nif::extractTextKeys(events, keys);
+                    for (const auto& [time, text] : keys)
+                        (reverse ? rule.mReverseEvents : rule.mEvents).emplace(time - sequence->mStartTime, text);
+                }
+            }
+            if (!rule.mSeconds)
+                return false;
+            try
+            {
+                body.mTrack = makeTrack(file, body, rule);
+                if (rule.mReverseSeconds)
+                    body.mReturnTrack = makeTrack(file, body, { rule.mReverseSequence, {}, rule.mReverseSeconds });
+            }
+            catch (const std::runtime_error& error)
+            {
+                Log(Debug::Warning) << "Door animation " << body.mId << ": " << error.what();
+                rule.mReverseSeconds = 0;
+            }
+            return bool(body.mTrack);
         }
 
         Physics::Body terrain(const CellContent& cell)
@@ -232,7 +278,15 @@ namespace EsmLoader
             const auto layer = cell.mDoors.contains(ref.mId) ? Physics::Layer::Door : Physics::Layer::World;
             geometry.push_back({ ref.mId, std::move(shape), pose(ref.mPosition), ref.mScale, layer, ref.mNoSettle });
             if (const auto rule = cell.mMechanisms.find(ref.mId); rule != cell.mMechanisms.end())
-                geometry.back().mTrack = makeTrack(*files.get(path), geometry.back(), rule->second);
+            {
+                if (layer != Physics::Layer::Door)
+                    geometry.back().mTrack = makeTrack(*files.get(path), geometry.back(), rule->second);
+                else if (!cell.mDoors.at(ref.mId).mAttributes.contains("Teleport")
+                    && bindDoor(*files.get(path), geometry.back(), rule->second))
+                    continue;
+                else
+                    cell.mMechanisms.erase(rule);
+            }
             if (cell.mDoors.contains(ref.mId) && !cell.mDoors.at(ref.mId).mAttributes.contains("Teleport"))
             {
                 auto open = ref.mPosition;

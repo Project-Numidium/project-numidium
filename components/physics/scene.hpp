@@ -38,6 +38,7 @@ namespace Physics
         Layer mLayer = Layer::World;
         bool mNoSettle = false;
         PartTrack mTrack;
+        PartTrack mReturnTrack;
     };
 
     using Geometry = std::vector<Body>;
@@ -57,8 +58,8 @@ namespace Physics
         const RigidPoses& rigidPoses() const;
         bool articulated(std::uint32_t id) const;
         bool hasTrack(std::uint32_t id) const;
-        std::vector<RigidState> setProgress(std::uint32_t id, float progress);
-        bool overlapsAt(std::uint32_t id, float progress, const Occupant& actor) const;
+        std::vector<RigidState> setProgress(std::uint32_t id, float progress, bool closing = false);
+        bool overlapsAt(std::uint32_t id, float progress, const Occupant& actor, bool closing = false) const;
         void setRigidPoses(std::uint32_t id, std::span<const RigidState> poses);
         void simulate(float seconds, std::span<const Pusher> actors);
         ~Scene();

@@ -111,6 +111,7 @@ local tunnelDoor = 'oblivion.esm:0x248b2'
 
 function Session.Mechanisms()
     return {
+        Door = {Sequence = 'Open', ReverseSequence = 'Close'},
         [prisonSwitch] = { Sequence = 'Forward', Seconds = 10, Linked = prisonWall },
         [prisonWall] = { Sequence = 'Forward', Seconds = 10 },
     }

@@ -160,6 +160,7 @@ namespace Physics
             std::vector<BodyHandle> mParts;
             std::vector<BodyHandle> mMoving;
             PartTrack mTrack;
+            PartTrack mReturnTrack;
             BodyHandle mVisualBody;
             // The content cache is weak. Keep the neutral mesh alive for the placement's lifetime.
             std::shared_ptr<const Resource::CollisionShape> mVisualSource;
@@ -303,6 +304,7 @@ namespace Physics
             if (body.mTrack)
             {
                 instance.mTrack = body.mTrack;
+                instance.mReturnTrack = body.mReturnTrack;
                 instance.mParts
                     = mImpl->mQueries->addAssembly(body.mId, shape, body.mTransform, body.mScale, false, false);
                 if (instance.mParts.empty() || instance.mParts.size() != instance.mTrack(0).size())
@@ -349,21 +351,21 @@ namespace Physics
         return it != mImpl->mBodies.end() && it->second.mTrack;
     }
 
-    std::vector<RigidState> Scene::setProgress(std::uint32_t id, float progress)
+    std::vector<RigidState> Scene::setProgress(std::uint32_t id, float progress, bool closing)
     {
         const auto& instance = mImpl->mBodies.at(id);
-        auto poses = instance.mTrack(progress);
+        auto poses = closing && instance.mReturnTrack ? instance.mReturnTrack(1.f - progress) : instance.mTrack(progress);
         for (std::size_t i = 0; i < poses.size(); ++i)
             mImpl->mQueries->setTransform(instance.mParts.at(i), poses[i].mPose);
         return poses;
     }
 
-    bool Scene::overlapsAt(std::uint32_t id, float progress, const Occupant& actor) const
+    bool Scene::overlapsAt(std::uint32_t id, float progress, const Occupant& actor, bool closing) const
     {
         const auto& instance = mImpl->mBodies.at(id);
         if (!instance.mEnabled)
             return false;
-        const auto poses = instance.mTrack(progress);
+        const auto poses = closing && instance.mReturnTrack ? instance.mReturnTrack(1.f - progress) : instance.mTrack(progress);
         for (std::size_t i = 0; i < poses.size(); ++i)
             if (mImpl->mQueries->overlaps(instance.mParts.at(i), poses[i].mPose, actor))
                 return true;

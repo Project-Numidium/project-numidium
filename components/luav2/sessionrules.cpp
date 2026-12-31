@@ -119,6 +119,13 @@ namespace LuaV2
                 lua_rawgetfield(lua, -1, "Sequence");
                 entry.mSequence = checkString(lua, -1);
                 lua_pop(lua, 1);
+                if (key == "Door")
+                {
+                    lua_rawgetfield(lua, -1, "ReverseSequence");
+                    entry.mReverseSequence = checkString(lua, -1);
+                    lua_pop(lua, 2);
+                    continue;
+                }
                 lua_rawgetfield(lua, -1, "Seconds");
                 entry.mSeconds = static_cast<float>(checkNumber(lua, -1));
                 if (!(entry.mSeconds > 0 && entry.mSeconds <= 60))

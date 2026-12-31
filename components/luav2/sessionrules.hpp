@@ -18,7 +18,10 @@ namespace LuaV2
     {
         std::string mSequence;
         std::string mLinked;
-        float mSeconds;
+        float mSeconds = 0;
+        std::string mReverseSequence;
+        float mReverseSeconds = 0;
+        std::multimap<float, std::string> mEvents, mReverseEvents;
     };
 
     // The catalog selects trusted policy even without a user CLIENT entry.

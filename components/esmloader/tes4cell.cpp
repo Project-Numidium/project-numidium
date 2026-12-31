@@ -266,7 +266,11 @@ namespace EsmLoader
             else
             {
                 if (base->mType->mCollection == "DOOR")
+                {
                     reader.addDoor(cell, ref, *base);
+                    if (const auto it = mMechanisms.find("Door"); it != mMechanisms.end())
+                        cell.mMechanisms.emplace(id.toUint32(), it->second);
+                }
                 else
                     cell.mScenery.push_back({ id.toUint32(), ESM::RefId::stringRefId(base->mId), ref.mPos });
                 if (item.mBaseType == "ACTI")

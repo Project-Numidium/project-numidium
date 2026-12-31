@@ -1104,6 +1104,14 @@ namespace
                 && std::ranges::count(chains.mParts, true, &Resource::RigidPart::mMovable) == 28,
             "Prison chain anchors or constraints missing");
         const auto& gate = body(0x1fc44);
+        check(gate.mTrack && gate.mReturnTrack, "Gate has no independent open and close tracks");
+        const auto& mechanism = dedicated.worldContent()->mMechanisms.at(0x1fc44);
+        const auto hasSound = [](const auto& key) { return key.second.starts_with("sound:"); };
+        check(std::ranges::any_of(mechanism.mEvents, hasSound)
+                && std::ranges::any_of(mechanism.mReverseEvents, hasSound),
+            "Missing embedded door sounds");
+        const auto leaves = gate.mTrack(1);
+        check(leaves.size() == 2 && leaves[0].mPose != leaves[1].mPose, "Gate leaves moved as a single body");
         const auto& wall = body(0x1fc41);
         check(gate.mLayer == Physics::Layer::Door && gate.mShape->mChildren.size() == 2
                 && std::ranges::all_of(gate.mShape->mChildren,

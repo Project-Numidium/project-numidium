@@ -373,7 +373,7 @@ namespace LuaV2
                 mScene->update(id, enabled, transform);
                 mQueries->setEnabled(id, enabled);
                 if (tracked)
-                    mScene->updateParts(id, mQueries->setProgress(id, progress));
+                    mScene->updateParts(id, mQueries->setProgress(id, progress, state && !state->mOpen));
                 else
                     mQueries->setTransform(id, transform);
             }
@@ -407,6 +407,32 @@ namespace LuaV2
         }
         const EsmLoader::CellContent& content = loaded ? *loaded : static_cast<const EsmLoader::CellContent&>(*local);
         client.runtime().withState([&](lua_State* lua) {
+            using namespace LuaUtil::Binding;
+            lua_newtable(lua);
+            for (const auto& [id, rule] : content.mMechanisms)
+            {
+                lua_newtable(lua);
+                const auto publish = [&](const auto& keys, const auto& sequence) {
+                    lua_newtable(lua);
+                    int index = 0;
+                    for (const auto& [time, text] : keys)
+                    {
+                        lua_newtable(lua);
+                        lua_pushnumber(lua, time);
+                        lua_setfield(lua, -2, "Time");
+                        pushString(lua, text);
+                        lua_setfield(lua, -2, "Text");
+                        lua_setreadonly(lua, -1, true);
+                        lua_rawseti(lua, -2, ++index);
+                    }
+                    lua_setreadonly(lua, -1, true);
+                    lua_setfield(lua, -2, sequence.c_str());
+                };
+                publish(rule.mEvents, rule.mSequence);
+                publish(rule.mReverseEvents, rule.mReverseSequence);
+                lua_setfield(lua, -2, std::to_string(id).c_str());
+            }
+            lua_rawsetfield(lua, LUA_REGISTRYINDEX, "Numidium.Animation.Sequences");
             view.mRules.loadRules(lua, *view.mReplica);
             CameraService::clearPreview(lua);
             view.mPresentation = loadPresentation(lua, view.mReplica->mRecords);

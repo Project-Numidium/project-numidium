@@ -570,7 +570,7 @@ namespace Network
                     {
                         const auto& state = node->mState;
                         scene->setProgress(
-                            body.mId, state.mMotion ? state.mMotion->sample(mMotionTime) : float(state.mOpen));
+                            body.mId, state.mMotion ? state.mMotion->sample(mMotionTime) : float(state.mOpen), !state.mOpen);
                     }
                 }
             for (const auto& [placement, poses] : scene->rigidPoses())
@@ -773,6 +773,16 @@ namespace Network
         auto state = door;
         const float from = door.mMotion ? door.mMotion->sample(mMotionTime) : (door.mOpen ? 1.f : 0.f);
         state.mMotion = Physics::KinematicMotion{ from, open ? 1.f : 0.f, mObjects->mDoorSwingSeconds, mMotionTime };
+        if (const auto* cell = readRegion(door.mParent))
+        {
+            const auto rule = cell->mMechanisms.find(id);
+            if (rule != cell->mMechanisms.end() && rule->second.mSeconds > 0)
+            {
+                const auto& clip = rule->second;
+                const float seconds = !open && clip.mReverseSeconds > 0 ? clip.mReverseSeconds : clip.mSeconds;
+                state.mMotion = Physics::KinematicMotion{ from, float(open), seconds, mMotionTime };
+            }
+        }
         state.mOpen = open;
         ++state.mRevision;
         if (id == mDoor.mId)
@@ -864,7 +874,7 @@ namespace Network
                     const auto hits = [&](const LuaV2::ObjectPtr& node) {
                         const auto id = node->mState.mNetworkId;
                         return scene->second->hasTrack(id)
-                            ? scene->second->overlapsAt(id, progress, occupant)
+                            ? scene->second->overlapsAt(id, progress, occupant, !state.mOpen)
                             : scene->second->overlaps(
                                 id, Physics::interpolate(body.mClosed, body.mOpen, progress), occupant);
                     };
@@ -901,7 +911,7 @@ namespace Network
                 for (const auto& [cell, physics] : mScenes)
                 {
                     if (physics->hasTrack(state.mNetworkId))
-                        physics->setProgress(state.mNetworkId, progress);
+                        physics->setProgress(state.mNetworkId, progress, !state.mOpen);
                     else
                         physics->setTransform(state.mNetworkId, pose, settled);
                     if (linked && physics->hasTrack(linked->mState.mNetworkId))
