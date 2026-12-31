@@ -9,6 +9,7 @@
 - Read `files/data/scripts/numidium-v2/CODESTYLE.md` before working on Luau code.
 - Use Lua API v2 in new dehardcoded Luau scripts. Ask for direction if a missing capability has no clear design for Lua API v2.
 - Put AI-generated plans, notes, and documentation in `ai-notes/` unless the user specifies another location.
+- Game functionality or mechanics that come from the original game's scripting engine (MWScript, OBScript, etc.) must be compiled/interpreted in C++ and bridged into Luau for function handling. Hardcoding sequences instead of allowing the game's scripting language to handle it via a Luau API bridge is not allowed.
 
 ## Luau API Spec
 - Any changes to the Luau API spec in C must be reflected in the type declarations in `luau-spec/src`
