@@ -144,6 +144,13 @@ namespace
                 for _, owner in {a, a, b} do
                     session:Attach(owner, {ScriptId = 'sample'})
                 end
+                service:RegisterCommand(0x104a, function(owner, args)
+                    assert(owner.Id == 'first' and args[1].Id == 'package')
+                    return 7
+                end)
+                local global = instruction(0x15, 's' .. word(3) .. expression(' G' .. word(1) .. ' ~'))
+                vm.Decode(global, refs)[1].Run(session, a, refs)
+                assert(session:Read(a, 3) == -7)
                 session:Step(0.1, {})
                 assert(calls == 2 and a.Slots.temp == 2)
                 session:Dispatch(a, session.Event.OnPackageDone, 'wrong')
@@ -155,6 +162,14 @@ namespace
                 assert(session:Read(a, 2) == 0)
                 session.Dialogue = nil
                 assert(session:Read(a, 2) == 2)
+                a.Interval, b.Suspended = 0.25, true
+                session:Step(0.125, {})
+                assert(calls == 2)
+                session:Step(0.125, {})
+                assert(calls == 3 and session.Delta == 0.125)
+                b.Suspended = false
+                session:Step(0.125, {})
+                assert(calls == 4)
                 session:Warn('test warning', script)
                 session:Warn('test warning', script)
                 local count = 0

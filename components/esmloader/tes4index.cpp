@@ -513,7 +513,8 @@ namespace EsmLoader
                     reader.get(data.data(), size);
                     std::memcpy(&variable, data.data(), 4);
                 }
-                else if (tag == ESM::fourCC("FULL") && type.mCollection == "DIAL")
+                else if (tag == ESM::fourCC("FULL")
+                    && (type.mCollection == "DIAL" || type.mCollection == "QUST"))
                     reader.getLocalizedString(record.mName);
                 else if (tag == ESM::fourCC("QSTI") && type.mCollection == "DIAL" && size == 4)
                 {
@@ -533,12 +534,26 @@ namespace EsmLoader
                     reader.get(stageIndex);
                     stage = stageIndex;
                 }
-                else if (tag == ESM::fourCC("QSDT"))
+                else if (tag == ESM::fourCC("ICON") && type.mCollection == "QUST")
                 {
+                    std::string path;
+                    reader.getZString(path);
+                    record.mFields["QuestIcon"] = std::move(path);
+                }
+                else if (tag == ESM::fourCC("QSDT") && type.mCollection == "QUST" && size == 1)
+                {
+                    std::uint8_t flags;
+                    reader.get(flags);
                     ++entry;
-                    record.mRows["StageEntries"].push_back({ { "Stage", double(stage) }, { "Entry", double(entry) } });
+                    record.mRows["StageEntries"].push_back({ { "Stage", double(stage) }, { "Entry", double(entry) },
+                        { "Flags", double(flags) } });
                     program = nullptr;
-                    reader.skipSubRecordData();
+                }
+                else if (tag == ESM::fourCC("CNAM") && type.mCollection == "QUST" && entry && !target)
+                {
+                    std::string text;
+                    reader.getLocalizedString(text);
+                    record.mRows["StageEntries"].back()["Text"] = std::move(text);
                 }
                 else if (tag == ESM::fourCC("SCDA"))
                 {

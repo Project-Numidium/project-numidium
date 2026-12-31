@@ -56,7 +56,7 @@ namespace OBScript
     int dispatch(lua_State* lua)
     {
         // Receiver, instance, event, optional filter, fragment source and stage.
-        lua_settop(lua, 6);
+        lua_settop(lua, 7);
         luaL_checkstack(lua, 32, "OBScript event");
         const int depth = lua_tointeger(lua, field(lua, 1, "Depth"));
         if (depth >= 12)
@@ -80,7 +80,15 @@ namespace OBScript
                 continue;
             if (lua_getfield(lua, block, "Filter") != LUA_TNIL && !lua_rawequal(lua, -1, 4))
                 continue;
-            if (!lua_isnil(lua, 6))
+            // A preselected journal entry has already passed its conditions.
+            // Rechecking a random predicate here can separate text from its result.
+            if (!lua_isnil(lua, 7))
+            {
+                if (!lua_rawequal(lua, field(lua, block, "Entry"), 7)
+                    || !lua_rawequal(lua, field(lua, block, "Stage"), 6))
+                    continue;
+            }
+            else if (!lua_isnil(lua, 6))
             {
                 if (!lua_rawequal(lua, field(lua, block, "Stage"), 6))
                     continue;
@@ -107,11 +115,30 @@ namespace OBScript
         const int count = lua_objlen(lua, instances);
         for (int i = 1; i <= count; ++i)
         {
-            method(lua, 1, "Dispatch");
+            StackGuard guard(lua);
             lua_rawgeti(lua, instances, i);
+            const int instance = lua_gettop(lua);
+            if (lua_toboolean(lua, field(lua, instance, "Suspended")))
+                continue;
+            double elapsed = lua_tonumber(lua, 2);
+            const double interval = lua_tonumber(lua, field(lua, instance, "Interval"));
+            if (interval > 0)
+            {
+                elapsed += lua_tonumber(lua, field(lua, instance, "Elapsed"));
+                lua_pushnumber(lua, elapsed < interval ? elapsed : 0);
+                lua_setfield(lua, instance, "Elapsed");
+                if (elapsed < interval)
+                    continue;
+            }
+            lua_pushnumber(lua, elapsed);
+            lua_setfield(lua, 1, "Delta");
+            method(lua, 1, "Dispatch");
+            lua_pushvalue(lua, instance);
             lua_pushinteger(lua, 0);
             call(lua, 3, 0);
         }
+        lua_pushvalue(lua, 2);
+        lua_setfield(lua, 1, "Delta");
         // Drain only this tick's results. A result can enqueue more work.
         const int results = field(lua, 1, "Results");
         lua_newtable(lua);

@@ -1,5 +1,6 @@
 declare extern type TES4QuestRecord extends Record with
-    read StageEntries: {{Stage: number, Entry: number}}?
+    read QuestIcon: string?
+    read StageEntries: {{Stage: number, Entry: number, Flags: number, Text: string?}}?
     read Targets: {{Id: string, Form: number, Flags: number}}?
     read QuestFlags: number?
     read Priority: number?

@@ -175,6 +175,23 @@ namespace OBScript
                         stack.push_back(local(receiver, read(bytes)));
                         receiver = 0;
                     }
+                    else if (tag == 'G')
+                    {
+                        // A global expression operand indexes the same SCRO table
+                        // as GetGlobalValue. Delegate its value to the same handler.
+                        bytes.remove_prefix(1);
+                        StackGuard guard(lua);
+                        method("Command");
+                        lua_pushinteger(lua, 0x1000 + ESM4::FUN_GetGlobalValue);
+                        reference(0);
+                        lua_newtable(lua);
+                        reference(read(bytes));
+                        lua_rawseti(lua, -2, 1);
+                        call(lua, 4, 1);
+                        if (!lua_isnumber(lua, -1))
+                            return {};
+                        stack.push_back(checkNumber(lua, -1));
+                    }
                     else if (tag == 'X')
                     {
                         bytes.remove_prefix(1);
@@ -194,6 +211,11 @@ namespace OBScript
                         if (error == std::errc{} && end == token.data() + token.size())
                         {
                             stack.push_back(number);
+                            continue;
+                        }
+                        if (token == "~" && !stack.empty())
+                        {
+                            stack.back() = -stack.back();
                             continue;
                         }
                         if (stack.size() < 2)
