@@ -5,6 +5,8 @@ function Quests.Configure(context, services, clock, simulation, cell)
     context.PlayerId = 'oblivion.esm:0x14'
     context.Records = services.RecordService
     context.Pages = services.PersistenceService
+    context.World = services.WorldService
+    context.Inventory = services.InventoryService
     context.Clock = clock
     context.Players = services.PlayerService
     context.Simulation = simulation
@@ -61,6 +63,7 @@ function Quests:ObserveActor(ref)
     end
     ref.Watching = true
     local object = ref.Object
+    Combat.Initialize(self, ref)
     local friendly = self.Pages:Get('World', nil, 'OBFriendlyHits', ref.Id)
     if friendly ~= nil then
         object:SetAttribute('IgnoreFriendlyHits', friendly, true)
@@ -132,8 +135,13 @@ function Quests:RefreshTargets()
     end
 end
 
-function Quests:Bind(form)
+function Quests:Bind(form, placement)
     local ref = self:Resolve(form)
+    -- Validated activations can precede the first active-cell scan.
+    if not ref and form and placement and placement.IsValid then
+        ref = {Form = form, Id = placement:GetAttribute('ReferenceId'), Object = placement}
+        self.References[form] = ref
+    end
     if ref and ref.Object and not ref.Record then
         self:Attach(ref, ref.Object.Record)
     end

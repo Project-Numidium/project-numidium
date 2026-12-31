@@ -116,15 +116,10 @@ function Session.Movement(settings)
     return character, Velocity
 end
 
-local prisonSwitch = 'oblivion.esm:0x4e90d'
-local prisonWall = 'oblivion.esm:0x1fc41'
-local tunnelDoor = 'oblivion.esm:0x248b2'
-
 function Session.Mechanisms()
     return {
         Door = {Sequence = 'Open', ReverseSequence = 'Close'},
-        [prisonSwitch] = { Sequence = 'Forward', Seconds = 10, Linked = prisonWall },
-        [prisonWall] = { Sequence = 'Forward', Seconds = 10 },
+        Activator = {Sequence = 'Forward', ReverseSequence = 'Backward'},
     }
 end
 
@@ -135,21 +130,13 @@ local function DecideActivation(request)
         return 'Reject'
     end
 
-    local reference = target:GetAttribute('ReferenceId')
-
     if request.TargetType == 'NPC' then
         return if target:GetAttribute('InCombat') then 'Reject' else 'Handled'
     end
 
     if request.TargetType == 'Activator' then
-        -- Only the escort operates this switch during character generation.
-        -- No player or client script can grant the server's authorization.
-        if reference == prisonSwitch and target:GetAttribute('EscortActorId') == request.ActorId then
+        if target:GetAttribute('DefaultAction') == 'Open' then
             return 'Standard', 'Open'
-        end
-
-        if reference ~= prisonSwitch and target:GetAttribute('Scripted') then
-            return 'Handled'
         end
         return 'Reject', 'Progression'
     end
@@ -160,15 +147,6 @@ local function DecideActivation(request)
 
     if target:GetAttribute('Locked') then
         return 'Reject', 'Locked'
-    end
-
-    if target:GetAttribute('Scripted') then
-        if reference ~= tunnelDoor then
-            return 'Handled'
-        end
-        if target:GetAttribute('TravelActorId') ~= request.ActorId then
-            return 'Reject', 'Progression'
-        end
     end
 
     if target:GetAttribute('Teleport') then

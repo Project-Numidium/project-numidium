@@ -1,7 +1,7 @@
 -- Evaluate PKID in plugin priority order. Reuse the selected package until the
 -- next evaluation so pathfinding and OnPackageDone have a stable identity.
 local Packages = {}
-local follow, escort, travel, activate, dialogue = 1, 2, 6, 8, 9
+local find, follow, escort, travel, activate, dialogue = 0, 1, 2, 6, 8, 9
 local nearReference, currentLocation, editorLocation = 0, 2, 3
 
 local monthLengths = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
@@ -49,6 +49,12 @@ function Packages.Select(vm, actor)
     local previous = actor.Package
     actor.Listener = vm.Player
     actor.ReevaluateAt = now + 1
+    -- Must Complete travel packages retain their destination even if a
+    -- concurrent quest fragment makes a higher-priority Find eligible.
+    if previous and previous.PackageType == travel and bit32.btest(previous.PackageFlags or 0, 4)
+        and vm.Pages:Get('World', nil, 'OBPackages', actor.Id) ~= previous.RecordId then
+        return previous
+    end
     local selected
     for _, key in (actor.Record or actor.Object.Record).PackageIds or {} do
         local package = vm.Records:GetRecord(key)
@@ -98,6 +104,60 @@ local function Destination(vm, actor, package)
     end
 end
 
+local function Authorized(actor, door)
+    if not door:GetAttribute('Locked') then
+        return true
+    end
+    local ref = {Object = actor}
+    local owner = door:GetAttribute('OwnerId')
+    local key = door:GetAttribute('KeyId')
+
+    return (owner and (actor.Record.RecordId == owner or Queries[73].Run(nil, ref, {Id = owner}) >= 0))
+        or (key and Queries[47].Run(nil, ref, {Id = key}) > 0)
+end
+
+function Packages.OpenDoor(vm, actor, destination, Vector3)
+    local direction = destination - actor.Position
+    local length = math.sqrt(direction.X ^ 2 + direction.Y ^ 2)
+    if length < 1 then
+        return
+    end
+    local start = actor.Position + Vector3.new(0, 0, 64)
+    local ahead = Vector3.new(direction.X, direction.Y, 0) * math.min(1, 160 / length)
+    local hit = actor.Parent.Physics:Raycast(start, start + ahead, {Observer = actor})
+    local door = hit and hit.Object
+
+    if not door or not door:IsA('Door') or door:GetAttribute('Disabled') then
+        return
+    end
+    if door.IsMoving then
+        return door
+    end
+    if not door.IsOpen and Authorized(actor, door) then
+        local source = vm:Bind(tonumber(actor.Id))
+        if door:GetAttribute('Teleport') then
+            local cell = vm.World:GetObjectById('cell:' .. (door:GetAttribute('DestinationCellId') or ''))
+            if cell ~= actor.Parent or not door:GetAttribute('DestinationX') then
+                return
+            end
+            local point = Vector3.new(door:GetAttribute('DestinationX'), door:GetAttribute('DestinationY'),
+                door:GetAttribute('DestinationZ'))
+            if (point - destination).Magnitude >= direction.Magnitude then
+                return
+            end
+            if vm:Interact(vm:Bind(tonumber(door.Id)), source, vm.Event.OnActivate)
+                and vm.Simulation:RelocateActor(actor, point, cell, door:GetAttribute('DestinationYaw')) then
+                return door, true
+            end
+        elseif vm:Interact(vm:Bind(tonumber(door.Id)), source, vm.Event.OnActivate) then
+            door:SetAttribute('Locked', false, true)
+            door:SetAttribute('LockLevel', 0, true)
+            door.IsOpen = true
+            return door
+        end
+    end
+end
+
 function Packages.Finish(vm, actor, package)
     if vm.Pages:Get('World', nil, 'OBPackages', actor.Id) ~= package.RecordId then
         vm.Pages:Set('World', nil, 'OBPackages', actor.Id, package.RecordId)
@@ -125,7 +185,16 @@ function Packages.Advance(vm, actor, package, walk, delta)
     local point = Destination(vm, actor, package)
     local radius = Range(package.LocationRadius, 46)
     local spacing = Range(package.TargetRadius, 128)
-    if kind == follow or kind == escort then
+    if kind == find and target and target.Object:IsA('Actor') then
+        if target.Object:GetAttribute('Dead') then
+            Packages.Finish(vm, actor, package)
+        elseif Combat.Hostile(vm, actor, target) then
+            Combat.Start(vm, actor, target)
+        elseif Approach(actor, target, walk, delta, spacing) then
+            Packages.Finish(vm, actor, package)
+        end
+        return
+    elseif kind == follow or kind == escort then
         if not target or not target.Object or target.Object.Parent ~= actor.Object.Parent then
             return
         end
@@ -180,7 +249,7 @@ function Packages.Update(vm, players, walk, delta)
             continue
         end
         if object:GetAttribute('Disabled') or object:GetAttribute('Dead')
-            or object:GetAttribute('InCombat') or not object.Record.PackageIds then
+            or object:GetAttribute('InCombat') or object:GetAttribute('KnockedDown') or not object.Record.PackageIds then
             continue
         end
         local nearest, distance = nil, math.huge
@@ -192,6 +261,9 @@ function Packages.Update(vm, players, walk, delta)
                     nearest, distance = player, range
                 end
             end
+        end
+        if ref.Conversation and ref.Conversation.IsValid then
+            continue
         end
         if nearest then
             vm.Player = nearest

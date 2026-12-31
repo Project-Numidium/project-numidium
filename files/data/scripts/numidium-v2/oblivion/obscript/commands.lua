@@ -1,5 +1,17 @@
 -- Numeric encodings are confined to the format's command table.
 local Opcode = table.freeze({
+    Autosave = 0x115e,
+    AddItem = 0x1002,
+    SetEssential = 0x1003,
+    SetActorValue = 0x100f,
+    ForceActorValue = 0x110e,
+    StartCombat = 0x1016,
+    StopCombat = 0x1017,
+    StartConversation = 0x1056,
+    SetAlert = 0x105a,
+    Unlock = 0x1073,
+    Kill = 0x108b,
+    SetFactionReaction = 0x10a8,
     Activate = 0x100d,
     GetButtonPressed = 0x101f,
     Enable = 0x1021,
@@ -67,6 +79,53 @@ return function(service, context)
             return if type(result) == 'boolean' then (if result then 1 else 0) else result
         end)
     end
+
+    Register('Autosave', function() context.Simulation:RequestAutosave() end)
+    Register('SetEssential', function(_, args)
+        Combat.SetEssential(context, args[1].Id, args[2] ~= 0)
+    end)
+    Register('SetFactionReaction', function(_, args)
+        Combat.SetReaction(context, args[1].Id, args[2].Id, args[3])
+    end)
+    local function SetValue(owner, args)
+        local ref = context:Resolve(owner.Form)
+        local name = if args[1] == 33 then 'Aggression' elseif args[1] == 8 then 'Health' else nil
+        if ref and name then
+            ref.Object:SetAttribute(name, args[2], true)
+        else
+            context:Warn('unsupported SetActorValue ' .. tostring(args[1]))
+        end
+    end
+    Register('SetActorValue', SetValue)
+    Register('ForceActorValue', SetValue)
+    Register('AddItem', function(owner, args)
+        local ref = context:Resolve(owner.Form)
+        if not ref or not context.Inventory or not context.Inventory:CreateItem(ref.Object, args[1].Id, args[2] or 1) then
+            context:Warn('cannot add item ' .. args[1].Id)
+        end
+    end)
+    Placement('StartCombat', function(ref, target)
+        Combat.Start(context, ref, context:Resolve(target.Form))
+    end)
+    Placement('StopCombat', function(ref) Combat.Stop(ref) end)
+    Placement('Kill', function(ref, killer)
+        Combat.Kill(context, ref, killer and context:Resolve(killer.Form))
+    end)
+    Placement('SetAlert', function(ref, value) ref.Object:SetAttribute('Alerted', value ~= 0, true) end)
+    Placement('Unlock', function(ref)
+        ref.Object:SetAttribute('Locked', false, true)
+        ref.Object:SetAttribute('LockLevel', 0, true)
+    end)
+    Register('StartConversation', function(owner, args)
+        local speaker = context:Bind(owner.Form)
+        if speaker and args[1].Form == 0x14 then
+            context.OnGreeting(speaker, context.Player, nil, args[2])
+        elseif speaker and args[2] then
+            context:Say(speaker, args[1], args[2])
+        else
+            context:Warn('unresolved StartConversation')
+        end
+    end)
 
     Register('GetButtonPressed', function()
         local button = context.Button
@@ -145,10 +204,12 @@ return function(service, context)
         ref.Object:SetAttribute('LockLevel', level or 0, true)
     end)
     Placement('PlayGroup', function(ref, group)
-        if group ~= 3 then
+        if (group == 3 or group == 4) and ref.Object:IsA('Activator') then
+            if not ref.Object.IsMoving then
+                ref.Object.IsOpen = group == 3
+            end
+        else
             context:Warn('unsupported PlayGroup animation ' .. tostring(group))
-        elseif not ref.Object.IsMoving and not ref.Object.IsOpen then
-            ref.Object.IsOpen = true
         end
     end)
 end

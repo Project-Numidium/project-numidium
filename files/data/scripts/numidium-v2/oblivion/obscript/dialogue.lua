@@ -108,6 +108,7 @@ function Dialogue:Say(owner, target, topic)
 
     local duration, serial = self.OnSpeech(speaker, target, dialogue, info)
     local playback = {Duration = duration, Started = self.Clock:GetAttribute('Seconds'), Speaker = speaker}
+    playback.Recipient = self.Player
     playback.Listener = target and target.Form
     self.Playback[serial] = playback
     self.Assignment = playback
@@ -140,9 +141,9 @@ end
 
 -- Completion is only a timing hint. The listener can shorten a pending timer
 -- within a bounded window but cannot supply a speaker, variable, stage or result.
-function Dialogue:Complete(serial)
+function Dialogue:Complete(serial, recipient)
     local playback = self.Playback[serial]
-    if not playback or not playback.Owner then
+    if not playback or playback.Recipient ~= recipient or not playback.Owner then
         return
     end
     local elapsed = self.Clock:GetAttribute('Seconds') - playback.Started

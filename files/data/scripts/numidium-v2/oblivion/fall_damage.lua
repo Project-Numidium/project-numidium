@@ -20,7 +20,9 @@ function FallDamage.Connect(simulation, records)
         local fall = falls[actor]
         falls[actor] = nil
         local health = actor:GetAttribute('Health')
-        if not health or health <= 0 or actor.IsSwimming or actor.IsFlying
+        -- This estimate uses player airborne time. Package-driven drops of
+        -- placed actors include navigation delays and need a separate model.
+        if actor:GetAttribute('ReferenceId') or not health or health <= 0 or actor.IsSwimming or actor.IsFlying
             or actor:GetAttribute('GodMode') or actor:GetAttribute('PlayerControlsDisabled') then
             return
         end

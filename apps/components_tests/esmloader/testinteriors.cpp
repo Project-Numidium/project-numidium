@@ -996,11 +996,13 @@ namespace
         const Network::Content::Manifest& clientContent)
     {
         using namespace Network;
-        // Stage a server-authorized escort on the switch side of the masonry.
+        // Exercise paired late-join snapshots independently of the stock NPC-only switch script.
         const auto account = AccountId::generate();
         const auto character = CharacterId::generate();
         auto content = std::make_shared<WorldContent>(*session.worldContent());
-        content->mActivators.at(0x4e90d).mAttributes["EscortActorId"] = std::string("actor:1");
+        content->mActivators.at(0x4e90d).mAttributes.erase("Scripted");
+        content->mActivators.at(0x4e90d).mAttributes["DefaultAction"] = std::string("Open");
+        content->mMechanisms.at(0x4e90d).mLinked = "oblivion.esm:0x1fc41";
         WorldIdentity identity;
         identity.mCharacters[account].push_back({ character, "Escort" });
         identity.mPositions[character] = { 894, 130, -126, "cell:ImperialDungeon01" };
@@ -1538,6 +1540,9 @@ namespace
             walk(0, 1870);
             walk(source == player ? -70.f : 70.f, 1910);
         }
+        check(stage() >= 22, "Approaching the authored markers did not start the ambush");
+        check(!wall->mState.mOpen, "Backward group did not close the wall");
+        const auto checkpoint = stage();
         auto db = Persistence::openDatabase(":memory:");
         Persistence::Store store(*db);
         store.createSchema();
@@ -1568,22 +1573,28 @@ namespace
             const auto& fields
                 = restored.graph()->find("actor:" + std::to_string(saved->mActor.mId))->mState.mAttributes;
             check(std::get<std::string>(fields.at("CharacterName")) == (source == player ? "Aelia" : "Lars")
-                    && std::get<double>(fields.at("Audience")) == (source == player ? 1 : 0),
+                    && !fields.contains("DialogueSpeaker"),
                 "Restored characters shared a name or dialogue");
             const auto& pages = restored.graph()->find("actor:" + std::to_string(saved->mActor.mId))->pages().mLocal;
             const auto& journal = std::get<Persistence::Value::Map>(pages.at("Quests/MQ01").mData);
             const auto& history = std::get<Persistence::Value::Array>(journal.at("History").mData);
-            check(history.size() == 1, "Missing or duplicated tutorial journal entry");
+            check(std::ranges::count_if(history, [](const auto& row) {
+                const auto& data = std::get<Persistence::Value::Map>(row.mData);
+                return std::get<std::string>(data.at("Text").mData).find("&sUActnForward;") != std::string::npos;
+            }) == 1, "Missing or duplicated tutorial journal entry");
             const auto& entry = std::get<Persistence::Value::Map>(history.front().mData);
             check(std::get<std::string>(entry.at("Text").mData).find("&sUActnForward;") != std::string::npos,
                 "Expected authored keyboard tutorial text");
         }
         resumed.step(movementSeconds);
         verifyStopped(restored.graph()->mWorldPages);
-        check(std::get<double>(restored.graph()->find("simulation")->mState.mAttributes.at("Charactergen")) == 20
-                && restored.graph()->find(wall->mState.mId)->mState.mOpen
+        check(std::get<double>(restored.graph()->find("simulation")->mState.mAttributes.at("Charactergen")) == checkpoint
+                && !restored.graph()->find(wall->mState.mId)->mState.mOpen
                 && restored.graph()->find(std::to_string(0x32a18))->mState.mPosition.mY > 2000,
             "Checkpoint lost quest stage, passage or escort position");
+        advance(26);
+        for (const auto id : { 0x178c4, 0x178c3, 0x14a30, 0x14a2c, 0x32a15 })
+            check(graph->find(std::to_string(id))->mState.mAttributes.contains("Dead"), "Ambush death missing");
     }
 
     void testPassage(Network::WorldSession session)
@@ -1630,27 +1641,29 @@ namespace
         const Physics::Point button{ 814, 130, -14 };
         request(0x4e90d, Failure::Reach, button);
         state.mPosition = { 894, 130, -126 };
-        request(0x4e90d, Failure::Progression, button);
-        graph->setAttribute(trigger, "EscortActorId", state.mId, false);
-        const auto events = graph->mOutgoingActivations.size();
+        Failure failure{};
         const auto revision = trigger->mState.mRevision;
-        request(0x4e90d, Failure::None, button);
-        Failure conflict{};
-        session.activate(id, { 0x4e90d, revision, 1, { 0, button } }, scripts.activation(), {}, &conflict);
-        check(conflict == Failure::Stale, "Concurrent switch request changed an already moving wall");
-        request(0x4e90d, Failure::InvalidAction, button);
-        check(graph->mOutgoingActivations.size() == events + 1, "Replayed opening event");
+        const auto decision = session.activate(
+            id, { 0x4e90d, revision, 1, { 0, button } }, scripts.activation(), {}, &failure);
+        check(decision == LuaV2::ActivationDecision::Handled && !wall->mState.mOpen && !trigger->mState.mOpen,
+            "Player switch script failed: " + std::string(LuaV2::failureName(failure)));
+        graph->setOpen(trigger, true);
+        graph->setOpen(wall, true);
+        session.activate(id, { 0x4e90d, revision, 1, { 0, button } }, scripts.activation(), {}, &failure);
+        check(failure == Failure::Stale, "Concurrent switch request changed an already moving wall");
         state.mPosition = { 680, 280, -102 };
-        session.stepKinematics(5);
-        check(trigger->mState.mMotion && trigger->mState.mMotion == wall->mState.mMotion, "Unsynchronized switch");
-        const auto snapshot = readObjectUpdate(makeObjectUpdate(wall->mState, false, {}, false, 5));
-        check(
-            snapshot && snapshot->mState.mMotion && snapshot->mState.mMotion->mFrom == 0.5f, "Late join lost progress");
-        session.stepKinematics(6);
-        check(wall->mState.mMotion && wall->mState.mMotion->mPaused && trigger->mState.mMotion == wall->mState.mMotion,
-            "Mechanism passed through an actor");
+        const auto duration = session.worldContent()->mMechanisms.at(0x1fc41).mSeconds;
+        check(duration > 0 && wall->mState.mMotion && trigger->mState.mMotion, "Missing Forward animation");
+        session.stepKinematics(duration / 2);
+        const auto snapshot = readObjectUpdate(makeObjectUpdate(wall->mState, false, {}, false, duration / 2));
+        check(snapshot && snapshot->mState.mMotion && wall->mState.mMotion
+                && snapshot->mState.mMotion->mFrom == wall->mState.mMotion->sample(duration / 2)
+                && snapshot->mState.mMotion->mFrom > 0,
+            "Late join lost progress");
+        session.stepKinematics(duration);
+        check(wall->mState.mMotion && wall->mState.mMotion->mPaused, "Mechanism passed through an actor");
         state.mPosition = { 568, -54, -102 };
-        session.stepKinematics(6);
+        session.stepKinematics(duration);
         check(wall->mState.mOpen && !wall->mState.mMotion && trigger->mState.mOpen && !trigger->mState.mMotion,
             "Passage failed to settle");
         check(!cast(across), "Open passage retained collision");
@@ -1695,11 +1708,6 @@ namespace
             state.mPosition = back.mPosition;
             request(source, Failure::Locked);
             graph->setAttribute(node(source), "Locked", false, true);
-            if (source == 0x248b2)
-            {
-                request(source, Failure::Progression);
-                graph->setAttribute(node(source), "TravelActorId", state.mId, false);
-            }
             travel(source, destination);
             request(source, Failure::Reach);
             travel(exit, back);

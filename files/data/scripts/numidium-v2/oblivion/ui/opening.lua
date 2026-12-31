@@ -157,7 +157,6 @@ function Opening:Update(dt)
     local clock = Services.WorldService:GetObjectById('simulation')
     local stage = clock and clock:GetAttribute('Charactergen') or 5
     local inside = actor.Parent and actor.Parent.Id == 'cell:ImperialDungeon01'
-    local answer = actor:GetAttribute('Audience') or 0
     local creating = actor:GetAttribute('RaceMenu') == true
 
     self:UpdateCreation(creating)
@@ -172,7 +171,7 @@ function Opening:Update(dt)
         self.Speaking = nil
         self:EndConversation()
     end
-    self.Answer = answer
+    self.Answer = actor:GetAttribute('DialogueInfo')
     local prompt = ''
     if actor.Parent and not creating then
         self:UpdateSpeech(actor, dt)

@@ -366,7 +366,7 @@ Run.PreRender:Connect(function(dt)
     local creation = opening.Creation
     if step == 0 and stage == 20 and elapsed > 1 then
         assert(not creation and not Services.UIService:IsInputCaptured())
-        assert(actor:GetAttribute('CharacterName') == 'Aelia' and actor:GetAttribute('Audience') == 1)
+        assert(actor:GetAttribute('CharacterName') == 'Aelia' and not actor:GetAttribute('DialogueSpeaker'))
         assert(Services.WorldService:GetObjectById(tostring(0x1fc41)).IsOpen and emperor.Position.Y > 2000)
         assert(actor:GetAttribute('Speechcraft') == 15 and actor:GetAttribute('HeavyArmor') == 15)
         local axes = actor:GetAttribute('FaceAxes')

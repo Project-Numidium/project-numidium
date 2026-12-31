@@ -226,9 +226,6 @@ function Lifecycle:Tick(delta, listener)
         if object then
             instance.Suspended = not object.IsValid or object:GetAttribute('Disabled') == true
         end
-        if self.Hold and self.Hold(instance) then
-            instance.Suspended = true
-        end
     end
     self:ExpirePlayback()
     self:Step(delta, listener)

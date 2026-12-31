@@ -315,6 +315,14 @@ Register(277, 'GetBaseActorValue', function(_, ref, index)
 end)
 Register(286, 'IsSneaking', Flag('Sneaking'))
 Register(287, 'IsRunning', Flag('Running'))
+Register(232, 'GetCombatTarget', function(_, ref) return Attribute(ref, 'CombatTarget') or 0 end)
+Register(354, 'IsEssential', function(vm, ref, base)
+    local record = if base then vm.Records:GetRecord(base.Id) else Base(ref)
+    if record then
+        local override = vm.Pages:Get('World', nil, 'OBEssential', record.RecordId)
+        return if override == nil then record.Essential else override
+    end
+end)
 Register(289, 'IsInCombat', Flag('InCombat'))
 Register(300, 'IsInInterior', function(_, ref)
     local cell = Cell(ref)

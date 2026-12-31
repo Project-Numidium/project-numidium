@@ -8,17 +8,8 @@ FallDamage.Connect(Simulation, Services.RecordService)
 
 local prison = 'ImperialDungeon01'
 local cellId = 'cell:' .. prison
-local emperorForm = 0x32a18
-local function Find(id)
-    return Simulation:ResolvePlacement(tostring(id))
-end
-
 local function Inside(actor)
     return actor and actor.Parent and actor.Parent.Id == cellId
-end
-
-local function Stage()
-    return clock:GetAttribute('Charactergen') or 5
 end
 
 local function SetStage(stage)
@@ -67,6 +58,7 @@ local function Apply(actor, profile)
 end
 
 local vm = Quests.Configure(context, Services, clock, Simulation, prison)
+vm.Vector3 = Vector3
 local quest, tutorial
 
 -- The game starts its character generation quest explicitly. Its GameMode
@@ -97,6 +89,10 @@ Players.PlayerRemoved:Connect(function()
 end)
 
 local function CloseDialogue(actor)
+    local session = conversations[actor.Id]
+    if session then
+        session.Speaker.Conversation = nil
+    end
     conversations[actor.Id] = nil
     actor:SetAttribute('DialogueSpeaker', nil, true)
 end
@@ -110,6 +106,9 @@ local function Present(actor, session, info)
         end
     end
 
+    Pages:Set('CharacterWorld', actor, 'OBConversations', session.Speaker.Id, {
+        Info = info.RecordId, Package = session.Package and session.Package.RecordId,
+    })
     session.Info = info
     session.Revision = (actor:GetAttribute('DialogueRevision') or 0) + 1
     conversations[actor.Id] = session
@@ -120,29 +119,23 @@ local function Present(actor, session, info)
     actor:SetAttribute('DialogueRevision', session.Revision, true)
 end
 
-local function BeginDialogue(speaker, actor, package)
-    if conversations[actor.Id] or not vm:CanTalk(actor, speaker) then
-        return false
-    end
-
-    local audience = quest and quest.Stage == 17 and speaker.Form == emperorForm
-    local previous = actor:GetAttribute('Audience') or 0
-    if audience and previous == 1 then
+local function BeginDialogue(speaker, actor, package, topic)
+    if conversations[actor.Id] or not vm:CanTalk(actor, speaker)
+        or (speaker.Conversation and speaker.Conversation.IsValid) then
         return false
     end
 
     local listener = vm.Player
     vm.Player = actor
-    local key = audience and Pages:Get('CharacterWorld', actor, 'OBDialogue', 'Response')
-    if audience and not key and previous ~= 0 then
-        key = string.format('oblivion.esm:0x%x', previous)
-    end
-
-    local info = if key then Services.RecordService:GetRecord(key) else vm:Greeting(speaker)
+    local saved = Pages:Get('CharacterWorld', actor, 'OBConversations', speaker.Id)
+    local resume = saved and saved.Package == (package and package.RecordId)
+    local info = if topic then vm:Response(vm.Records:GetRecord(topic.Id), speaker)
+        elseif resume then vm.Records:GetRecord(saved.Info) else vm:Greeting(speaker)
     if info then
+        speaker.Conversation = actor
         Pages:Set('CharacterWorld', actor, 'OBTalked', speaker.Id, true)
         vm.Dialogue = Pages:Get('CharacterWorld', actor, 'OBDialogue', info.QuestId) or {}
-        Present(actor, {Speaker = speaker, Audience = audience, Package = package, Variables = vm.Dialogue}, info)
+        Present(actor, {Speaker = speaker, Package = package, Variables = vm.Dialogue}, info)
         vm.Dialogue = nil
     end
     vm.Player = listener
@@ -170,10 +163,7 @@ local function Answer(actor, choice, revision)
         CloseDialogue(actor)
         vm.Dialogue = nil
         vm:Dispatch(speaker, vm.Event.Result, nil, info)
-        if session.Audience then
-            Pages:Set('CharacterWorld', actor, 'Oblivion', 'Audience', 1)
-            actor:SetAttribute('Audience', 1, true)
-        end
+        Pages:Set('CharacterWorld', actor, 'OBConversations', speaker.Id, nil)
         if session.Package then
             Packages.Finish(vm, speaker, session.Package)
         end
@@ -187,12 +177,6 @@ local function Answer(actor, choice, revision)
                     vm:Dispatch(speaker, vm.Event.Result, nil, info)
                     Pages:Set('CharacterWorld', actor, 'OBDialogue', info.QuestId, vm.Dialogue)
                 end
-                if session.Audience then
-                    local answer = tonumber(key:match(':0x(%x+)$'), 16)
-                    Pages:Set('CharacterWorld', actor, 'OBDialogue', 'Response', key)
-                    Pages:Set('CharacterWorld', actor, 'Oblivion', 'Audience', answer)
-                    actor:SetAttribute('Audience', answer, true)
-                end
                 break
             end
         end
@@ -202,26 +186,27 @@ local function Answer(actor, choice, revision)
     vm.Player = listener
 end
 
-Services.ActivationService.Activated:Connect(function(event)
-    if event.Action ~= 'Handled' then
-        return
-    end
-    local target = vm:Bind(tonumber(event.TargetId))
-    if not target then
-        return
+Services.ActivationService:RegisterScriptHandler(function(actorId, targetId)
+    local object = Services.WorldService:GetObjectById(targetId)
+    if not object or not object:GetAttribute('Scripted') or not object.Record or not object.Record.ScriptId then
+        return false
     end
     for _, player in Players:GetPlayers() do
-        local actor = player.Actor
-        if actor.Id == event.ActorId then
-            local source = {Form = 0x14, Id = vm.PlayerId, Object = actor}
-            if vm:Interact(target, source, vm.Event.OnActivate) then
-                if event.TargetType == 'NPC' then
-                    BeginDialogue(target, actor)
-                elseif event.TargetType == 'Door' and not target.Object:GetAttribute('Teleport') then
-                    target.Object.IsOpen = not target.Object.IsOpen
-                end
+        if player.Actor.Id == actorId then
+            local source = {Form = 0x14, Id = vm.PlayerId, Object = player.Actor}
+            return not vm:Interact(vm:Bind(tonumber(targetId), object), source, vm.Event.OnActivate)
+        end
+    end
+    return true
+end)
+
+Services.ActivationService.Activated:Connect(function(event)
+    if event.Action == 'Handled' and event.TargetType == 'NPC' then
+        for _, player in Players:GetPlayers() do
+            if player.Actor.Id == event.ActorId then
+                BeginDialogue(vm:Bind(tonumber(event.TargetId)), player.Actor)
+                return
             end
-            return
         end
     end
 end)
@@ -247,10 +232,6 @@ local function Initialize()
     local tutorialRecord = vm.Records:GetByEditorId('QUST', 'MQ01')
     quest = creationRecord and vm:Quest(creationRecord.RecordId)
     tutorial = tutorialRecord and vm:Quest(tutorialRecord.RecordId)
-    -- Retain the combat checkpoint until ambush events are available.
-    vm.Hold = function(instance)
-        return quest and quest.Stage == 20 and instance == quest
-    end
     vm.OnStage = function(owner, stage)
         if owner == tutorial then
             for _, participant in Players:GetPlayers() do
@@ -289,7 +270,6 @@ Players.PlayerAdded:Connect(function(player)
         StartCreation(actor)
     end
     actor:SetAttribute('DialogueSpeaker', nil, true)
-    actor:SetAttribute('Audience', Pages:Get('CharacterWorld', actor, 'Oblivion', 'Audience') or 0, true)
 end)
 
 Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
@@ -303,8 +283,8 @@ Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
         return
     end
     if not actor:GetAttribute('RaceMenu') then
-        if action == 'LineFinished' and quest and actor.Id == clock:GetAttribute('TauntListener') then
-            vm:Complete(tonumber(name))
+        if action == 'LineFinished' then
+            vm:Complete(tonumber(name), actor)
         end
         return
     end
@@ -328,9 +308,6 @@ Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
     actor:SetAttribute('RaceMenu', nil, true)
     actor:SetAttribute('PlayerControlsDisabled', nil, true)
     actor:SetAttribute('PlayerLookingDisabled', nil, true)
-    if not clock:GetAttribute('TauntListener') then
-        clock:SetAttribute('TauntListener', actor.Id)
-    end
     SyncTutorial(actor)
 end)
 
@@ -365,6 +342,19 @@ local function Walk(actor, marker, delta, point, radius, moving)
     end
 
     route.Wait += delta
+    route.Probe = (route.Probe or 0) - delta
+    if route.Probe <= 0 then
+        route.Probe = 0.25
+        local door, traveled = Packages.OpenDoor(vm, actor, point, Vector3)
+        if traveled then
+            routes[actor.Id] = nil
+            return false
+        end
+        route.Door = door
+    end
+    if route.Door and route.Door.IsValid and route.Door.IsMoving then
+        return false
+    end
 
     if (actor.Position - route.Position).Magnitude > 48 then
         route.Position = actor.Position
@@ -391,7 +381,18 @@ local function Walk(actor, marker, delta, point, radius, moving)
     }, actor:GetAttribute('Running'), actor:GetAttribute('Sneaking'), actor:GetAttribute('Stance') == 'Weapon',
         actor:GetAttribute('Swimming'))
     if speed > 0 then
-        Move(actor, point, delta, speed, false, speed, 3, 6, route.Pathgrid, restart)
+        local moved = Move(actor, point, delta, speed, false, speed, 3, 6, route.Pathgrid, restart)
+        -- A drop between two disconnected walkable surfaces may end an authored
+        -- path just above its goal. Walk off the edge only toward supported ground.
+        local drop = actor.Position.Z - point.Z
+        if moved == nil and distance < 512 and drop > 32 and drop < 256 then
+            local lift = Vector3.new(0, 0, 48)
+            local ground = actor.Parent.Physics:Raycast(point + lift, point - lift)
+            local angle = Simulation:TurnTowards(actor, point, delta, 180)
+            if ground and angle and angle < 0.25 then
+                Simulation:MoveRelative(actor, Vector3.new(0, speed, 0), delta)
+            end
+        end
     end
     return false
 end
@@ -403,18 +404,12 @@ return function(delta)
         local session = conversations[actor.Id]
         if session and (not vm:CanTalk(actor, session.Speaker)
             or (actor.Position - session.Speaker.Object.Position).Magnitude > 280
-            or (session.Audience and Stage() ~= 17)) then
+            or (session.Package and session.Speaker.Package ~= session.Package)) then
             CloseDialogue(actor)
         end
     end
     vm:Tick(delta)
-    local gate = Find(0x1fc44)
-    if gate and Stage() == 14 and vm:Read(quest, quest.Slots.speaker) == 0
-        and vm:Read(quest, quest.Slots.convtimer) <= 0 then
-        gate:SetAttribute('Locked', false, true)
-        gate:SetAttribute('LockLevel', 0, true)
-        gate.IsOpen = true
-    end
     Packages.Update(vm, Players, Walk, delta)
+    Combat.Update(vm, Walk, delta)
     vm:RefreshTargets()
 end
