@@ -11,10 +11,18 @@ namespace MWRender::Replica
     {
         std::string mLookup, mHeightSuffix, mLayerSuffix;
         Render::StrandMaterial mMaterial;
+        bool operator==(const StrandRule& other) const
+        {
+            return mLookup == other.mLookup && mHeightSuffix == other.mHeightSuffix
+                && mLayerSuffix == other.mLayerSuffix && mMaterial.mTransmission == other.mMaterial.mTransmission
+                && mMaterial.mHighlight == other.mMaterial.mHighlight && mMaterial.mWrap == other.mMaterial.mWrap
+                && mMaterial.mLayerStrength == other.mMaterial.mLayerStrength;
+        }
     };
 
     struct Socket
     {
+        bool operator==(const Socket&) const = default;
         std::string mRest;
         std::string mFixedBranch;
     };
@@ -22,6 +30,7 @@ namespace MWRender::Replica
     struct Outfit
     {
         const ActorRig* mRig = nullptr;
+        bool mEditable = false;
         int mWeaponType = -1;
         std::map<Path, Socket> mSockets;
         std::vector<Render::Attachment> mParts;
@@ -41,6 +50,7 @@ namespace MWRender::Replica
         std::string mParentBone;
         std::shared_ptr<const Render::Mesh> mMesh;
         Render::Surface mSurface;
+        std::shared_ptr<Render::MorphState> mEdit;
         bool mVariants = false;
         bool mUnlit = false;
         glm::mat4 mSocketBind{ 1.f };
@@ -67,6 +77,7 @@ namespace MWRender::Replica
             const LuaV2::Attributes& attributes, bool firstPerson, const Slots& slots);
         void applyStrands(Render::Surface& surface, const StrandRule& rule);
         bool restrictViewMesh(Part& part) const;
+        bool retain(Actor& actor, std::span<Instance> old, size_t index, const Outfit& outfit, bool faceChanged);
         void create(Actor& actor, const Outfit& outfit, std::string_view record);
 
     public:

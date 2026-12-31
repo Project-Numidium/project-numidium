@@ -29,6 +29,7 @@ namespace MWRender
     public:
         explicit VsgActors(vsg::ref_ptr<vsg::vec4Array> lights, Resource::ImageManager* assets = nullptr);
         ~VsgActors();
+        void enableMorphCompute();
         void sharePageResources(const VsgActors& source);
         void enablePaging(vsg::ref_ptr<vsg::Camera> camera, PFN_vkCmdDrawIndexedIndirectCountKHR drawCount);
         void gather(VsgBounce& field) const;

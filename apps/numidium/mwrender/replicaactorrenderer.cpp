@@ -30,6 +30,7 @@ namespace MWRender
         float mLower = 0;
         float mViewScale = 1;
         std::vector<std::string> mAppearanceKeys;
+        std::vector<std::string> mRebuildKeys;
         double mSnapDistance = 0;
         std::map<std::string, Actor> mActors;
 
@@ -67,14 +68,21 @@ namespace MWRender
         mImpl->mViewOffset = { offset[0], offset[1], offset[2] };
         mImpl->mLower = positive("ViewLower");
         mImpl->mViewScale = positive("ViewScale");
-        lua_rawgetfield(lua, -1, "AppearanceKeys");
-        for (int i = 1; i <= lua_objlen(lua, -1); ++i)
-        {
-            lua_rawgeti(lua, -1, i);
-            mImpl->mAppearanceKeys.emplace_back(checkString(lua, -1));
+        const auto keys = [&](const char* name, std::vector<std::string>& result) {
+            lua_rawgetfield(lua, -1, name);
+            if (!lua_isnil(lua, -1))
+            {
+                for (int i = 1; i <= lua_objlen(lua, -1); ++i)
+                {
+                    lua_rawgeti(lua, -1, i);
+                    result.emplace_back(checkString(lua, -1));
+                    lua_pop(lua, 1);
+                }
+            }
             lua_pop(lua, 1);
-        }
-        lua_pop(lua, 1);
+        };
+        keys("AppearanceKeys", mImpl->mAppearanceKeys);
+        keys("RebuildKeys", mImpl->mRebuildKeys);
         mImpl->mSnapDistance = positive("SnapDistance");
         mImpl->mUpdateDistance = positive("UpdateDistance");
         mImpl->mUpdateInterval = positive("UpdateInterval");
@@ -161,10 +169,12 @@ namespace MWRender
             const auto& slots = gear ? gear->mState.mSlots : empty;
             // Reusing an ID after despawn must not reuse the old actor's pose or outfit.
             const bool replaced = actor.mLifetime.lock() != node || actor.mRecord != state.mRecord;
-            if (added || replaced || actor.mFirstPerson != firstPerson || actor.mSlots != slots
+            const bool reset = replaced || actor.mFirstPerson != firstPerson || actor.mPreview != portrait
+                || std::any_of(view.mRebuildKeys.begin(), view.mRebuildKeys.end(), changed);
+            if (added || reset || actor.mSlots != slots
                 || std::any_of(view.mAppearanceKeys.begin(), view.mAppearanceKeys.end(), changed))
             {
-                if (!added)
+                if (!added && reset)
                 {
                     const float time = replaced ? 0.f : actor.mTime;
                     release(actor);
@@ -174,6 +184,7 @@ namespace MWRender
                 actor.mLifetime = node;
                 actor.mRecord = state.mRecord;
                 actor.mFirstPerson = firstPerson;
+                actor.mPreview = portrait;
                 actor.mSlots = slots;
                 actor.mAppearance = attributes;
                 auto record = std::string_view(state.mRecord);

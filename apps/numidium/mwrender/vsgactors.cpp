@@ -1,5 +1,7 @@
 #include "vsgactors.hpp"
 #include "vsgbounce.hpp"
+#include "vsgmorph.hpp"
+#include <components/sceneutil/workqueue.hpp>
 #include "vsgpages.hpp"
 #include "vsgviews.hpp"
 
@@ -123,6 +125,8 @@ namespace MWRender
             vsg::ref_ptr<vsg::MatrixTransform> mRoot;
             vsg::ref_ptr<vsg::mat4Array> mPalette;
             vsg::ref_ptr<vsg::vec3Array> mPositions;
+            std::unique_ptr<VsgMorph> mEdit;
+            vsg::ref_ptr<vsg::vec4Array> mStrandCore;
             vsg::ref_ptr<vsg::vec4Array> mAnimatedMaterial;
             vsg::ref_ptr<vsg::Draw> mSprites;
             vsg::ref_ptr<vsg::vec4Array> mParticles;
@@ -257,6 +261,9 @@ namespace MWRender
         vsg::ref_ptr<vsg::BindGraphicsPipeline> mPipelines[3], mParticlePipelines[2];
         vsg::ref_ptr<vsg::PipelineLayout> mParticleLayout;
         std::map<Render::TexturePtr, vsg::ref_ptr<vsg::ImageInfo>> mImages;
+        std::unique_ptr<SceneUtil::WorkQueue> mEdits;
+        vsg::ref_ptr<vsg::Group> mMorphs = vsg::Group::create();
+        bool mComputeMorphs = false;
         bool mChanged = false;
         std::uint64_t mStarField = 0;
         float mStarOpacity = 0;
@@ -359,12 +366,13 @@ namespace MWRender
         {
             const auto& strands = surface.mStrands;
             const auto& auxiliary = surface.mEnvironment ? surface.mEnvironment : surface.mGlow;
-            Images textures{ image(surface.mBase), image(surface.mNormal),
+            Images textures{ part.mEdit && part.mEdit->base() ? part.mEdit->base() : image(surface.mBase),
+                part.mEdit && part.mEdit->normal() ? part.mEdit->normal() : image(surface.mNormal),
                 image(strands ? strands->mLookup : auxiliary, true), image(strands ? strands->mDetail : part.mPacked) };
             // Transforms and vertex streams stay per draw. A palette (including grass and
             // billboard instances) or a mutable uniform makes the descriptor set private.
             vsg::ref_ptr<vsg::BindDescriptorSet>* cached = nullptr;
-            if (!part.mPalette && !part.mAnimatedMaterial && !surface.mEnvironmentFrames && !surface.mBaseFrames)
+            if (!part.mEdit && !part.mPalette && !part.mAnimatedMaterial && !surface.mEnvironmentFrames && !surface.mBaseFrames)
             {
                 MaterialBits bits;
                 static_assert(sizeof(bits) == 7 * sizeof(vsg::vec4));
@@ -550,6 +558,12 @@ namespace MWRender
             draw->assignIndices(indices);
             draw->indexCount = static_cast<uint32_t>(indices->size());
             draw->instanceCount = instances;
+            if (const auto& edit = path.back()->mEdit)
+            {
+                if (!mEdits)
+                    mEdits = std::make_unique<SceneUtil::WorkQueue>(1);
+                part.mEdit = std::make_unique<VsgMorph>(edit, *draw, surface.mBase, mComputeMorphs);
+            }
             auto material = vsg::vec4Array::create(7U, vsg::vec4{});
             const bool stars = path.front()->mId == mStarField;
             if (stars)
@@ -569,6 +583,11 @@ namespace MWRender
                 auto solid = surface;
                 solid.mBlend = false;
                 auto core = vsg::vec4Array::create(7U, vsg::vec4{});
+                if (part.mEdit)
+                {
+                    part.mStrandCore = core;
+                    core->properties.dataVariance = vsg::DYNAMIC_DATA;
+                }
                 updateMaterial(*core, solid, !geom.mColors.empty(), -1.f, part.mSurfaceFlags);
                 auto opaque = vsg::StateGroup::create();
                 opaque->add(mPipelines[0]);
@@ -580,7 +599,7 @@ namespace MWRender
             }
             updateMaterial(*material, surface, !geom.mColors.empty(), stars ? mStarOpacity : -1.f, part.mSurfaceFlags);
             const bool blend = surface.mBlend.value_or(false);
-            if (!mPaging && !splitStrands && surface.animated())
+            if (part.mEdit || (!mPaging && !splitStrands && surface.animated()))
             {
                 part.mAnimatedMaterial = material;
                 material->properties.dataVariance = vsg::DYNAMIC_DATA;
@@ -682,6 +701,12 @@ namespace MWRender
                 {
                     if (part.mBindings)
                         part.selectTexture(surface);
+                    if (part.mStrandCore)
+                    {
+                        auto solid = surface;
+                        solid.mBlend = false;
+                        updateMaterial(*part.mStrandCore, solid, !node.mMesh->mColors.empty(), -1.f, part.mSurfaceFlags);
+                    }
                     if (auto& data = part.mAnimatedMaterial)
                         updateMaterial(*data, surface, !node.mMesh->mColors.empty(),
                             path.front()->mId == mStarField ? mStarOpacity : -1.f, part.mSurfaceFlags);
@@ -709,6 +734,8 @@ namespace MWRender
             part.mMask = path.front()->mMask;
             part.mHands = hands;
             part.mCast = cast;
+            if (part.mEdit)
+                part.mEdit->update(node.mEdit, *mEdits);
             part.update(world, node.mDeformation.get());
         }
 
@@ -743,6 +770,13 @@ namespace MWRender
                     mChanged = true;
                 return true;
             });
+            if (mEdits && (mPlayerChanged || mChanged))
+            {
+                mMorphs->children.clear();
+                for (const auto& [key, part] : mParts)
+                    if (part.mEdit && part.mEdit->commands())
+                        mMorphs->addChild(part.mEdit->commands());
+            }
             if (mPlayerChanged)
             {
                 mPlayer->children.clear();
@@ -869,7 +903,12 @@ namespace MWRender
 
     vsg::ref_ptr<vsg::Group> VsgActors::compute() const
     {
-        return mImpl->mPages->compute();
+        return mImpl->mPages ? mImpl->mPages->compute() : mImpl->mMorphs;
+    }
+
+    void VsgActors::enableMorphCompute()
+    {
+        mImpl->mComputeMorphs = true;
     }
 
     bool VsgActors::update(const Render::Hierarchy& scene, Mode mode, std::uint64_t stars, float opacity)

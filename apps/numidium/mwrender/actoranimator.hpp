@@ -9,9 +9,11 @@
 namespace MWRender::Replica
 {
     using Slots = std::map<std::string, std::string>;
+    struct Outfit;
     struct Instance
     {
         size_t mNode;
+        size_t mAttachment = 0;
         bool mPoseOnly = false;
         size_t mRest = Render::NoParent;
         size_t mSocket = Render::NoParent;
@@ -21,10 +23,12 @@ namespace MWRender::Replica
 
     struct Actor
     {
+        std::shared_ptr<const Outfit> mOutfit;
         std::weak_ptr<LuaV2::Node> mLifetime;
         std::string mRecord;
         const ActorRig* mRig = nullptr;
         bool mFirstPerson = false;
+        bool mPreview = false;
         bool mAttached = false;
         bool mOverlayFinished = false;
         bool mMotionFinished = false;

@@ -207,6 +207,7 @@ if(BUILD_NUMIDIUM)
         mwrender/vsgscene.cpp mwrender/vsgscene.hpp mwrender/vsglighting.hpp
         mwrender/vsgtextures.cpp mwrender/vsgtextures.hpp
         mwrender/vsgbounce.cpp mwrender/vsgbounce.hpp
+        mwrender/vsgmorph.cpp mwrender/vsgmorph.hpp
         mwrender/vsgmodels.cpp mwrender/vsgmodels.hpp
         mwrender/vsgeffects.cpp mwrender/vsgeffects.hpp
         mwrender/vsgexterior.cpp mwrender/vsgexterior.hpp
@@ -226,7 +227,7 @@ if(BUILD_NUMIDIUM)
         "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/lightvolumes.glsl"
         "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/rain.glsl"
         "${CMAKE_SOURCE_DIR}/files/shaders/lib/water/fresnel.glsl")
-    foreach(shader particle.vert particle.frag clouds.frag composite.vert composite.frag visibility.comp bounce.comp terrain.vert terrain.frag atmosphere.vert atmosphere.frag actor.vert interior.vert interior.frag ui.vert ui.frag collision.vert collision.frag)
+    foreach(shader particle.vert particle.frag clouds.frag composite.vert composite.frag visibility.comp bounce.comp morph.comp terrain.vert terrain.frag atmosphere.vert atmosphere.frag actor.vert interior.vert interior.frag ui.vert ui.frag collision.vert collision.frag)
         string(REPLACE "." "_" symbol "${shader}")
         set(source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/${shader}")
         set(output "${CMAKE_CURRENT_BINARY_DIR}/${shader}.hpp")

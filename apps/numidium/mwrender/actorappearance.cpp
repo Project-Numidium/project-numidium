@@ -18,6 +18,7 @@
 #include <components/luav2/recordservice.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/vfs/manager.hpp>
+#include <cstdlib>
 #include <cstring>
 #include <glm/gtc/type_ptr.hpp>
 #include <limits>
@@ -311,13 +312,18 @@ namespace MWRender::Replica
 
         lua_pop(lua, 1);
     }
+
     void ActorAppearance::build(lua_State* lua, Actor& actor, const LuaV2::World& world, std::string_view id,
         std::string_view record, std::string_view ref, const LuaV2::Attributes& attributes)
     {
-        const auto outfit = describe(lua, world, record, ref, attributes, actor.mFirstPerson, actor.mSlots);
+        auto outfit = describe(lua, world, record, ref, attributes, actor.mFirstPerson, actor.mSlots);
+        outfit.mEditable = actor.mPreview;
         create(actor, outfit, record);
-        Log(Debug::Verbose) << "Actor outfit " << id << " record=" << record << " parts=" << outfit.mParts.size()
-                            << " scale=" << actor.mScale.x << "," << actor.mScale.z;
+        static const bool trace = std::getenv("NUMIDIUM_MORPH_PROFILE") != nullptr;
+        if (!actor.mOutfit || trace)
+            Log(Debug::Verbose) << "Actor outfit " << id << " record=" << record << " parts=" << outfit.mParts.size()
+                                << " scale=" << actor.mScale.x << "," << actor.mScale.z;
+        actor.mOutfit = std::make_shared<Outfit>(std::move(outfit));
     }
 
     Outfit ActorAppearance::describe(lua_State* lua, const LuaV2::World& world, std::string_view record,
@@ -604,22 +610,158 @@ namespace MWRender::Replica
         return true;
     }
 
+    namespace
+    {
+        // GPU-native BC4/5/7 images can be bound directly, but cannot be converted by unpackRgba.
+        // Keep their original sampler and rebuild just that attachment on a texture replacement.
+        bool editableImage(const Render::TexturePtr& texture)
+        {
+            using Format = Render::TextureFormat;
+            if (!texture)
+                return true;
+            const auto format = texture->mFormat;
+            return texture->mDepth == 1
+                && (format == Format::RGBA8 || format == Format::BC1 || format == Format::BC1Alpha
+                    || format == Format::BC2 || format == Format::BC3);
+        }
+    }
+
+    bool ActorAppearance::retain(
+        Actor& actor, std::span<Instance> old, size_t index, const Outfit& outfit, bool faceChanged)
+    {
+        const auto& prior = *actor.mOutfit;
+        const auto& attachment = outfit.mParts[index];
+        const Path path(attachment.mModel);
+        const bool head = !attachment.mJoint.empty();
+        const auto same = [&](const auto& a, const auto& b) {
+            const auto x = a.find(path), y = b.find(path);
+            return x == a.end() ? y == b.end() : y != b.end() && x->second == y->second;
+        };
+        if (!same(prior.mSockets, outfit.mSockets) || !same(prior.mSpecularTints, outfit.mSpecularTints)
+            || !same(prior.mStrands, outfit.mStrands) || (!head && prior.mReplacements != outfit.mReplacements)
+            || (head && faceChanged && !actor.mPreview))
+            return false;
+        if ((path == prior.mMorphModel || path == outfit.mMorphModel)
+            && (prior.mMorphModel != outfit.mMorphModel || prior.mMorphName != outfit.mMorphName))
+            return false;
+        const bool imageChanged = !same(prior.mTextures, outfit.mTextures);
+        const bool tintChanged = !same(prior.mTints, outfit.mTints);
+        if (tintChanged && (!actor.mPreview || !outfit.mTints.contains(path) || !prior.mTints.contains(path)))
+            return false;
+        if (imageChanged
+            && (!outfit.mTextures.contains(path) || !mResources.getVFS()->exists(outfit.mTextures.at(path))))
+            return false;
+
+        const auto found = std::ranges::find_if(old, [&](const Instance& link) {
+            if (link.mNode == Render::NoParent)
+                return false;
+            const auto& previous = prior.mParts[link.mAttachment];
+            return previous.mModel == attachment.mModel && previous.mJoint == attachment.mJoint
+                && previous.mOffset == attachment.mOffset;
+        });
+        if (found == old.end())
+            return false;
+        const auto source = found->mAttachment;
+        Render::TexturePtr base, normal;
+        if (imageChanged)
+        {
+            const auto& texture = outfit.mTextures.at(path);
+            const auto map = Nif::variantNormal(texture);
+            base = mResources.getImageManager()->getImage(texture);
+            if (map != texture && mResources.getVFS()->exists(map))
+                normal = mResources.getImageManager()->getImage(map);
+            if (!base || !editableImage(base) || !editableImage(normal))
+                return false;
+        }
+        // Validate every submesh before transferring any of them to the new outfit.
+        for (const auto& link : old)
+        {
+            if (link.mAttachment != source)
+                continue;
+            const auto& node = mParent.mNodes[link.mNode];
+            const auto& edit = node.mEdit;
+            if (!edit && head && faceChanged
+                && (!editableImage(node.mSurface->mBase) || !editableImage(node.mSurface->mNormal)))
+                return false;
+            if (imageChanged && edit
+                && (bool(normal) != bool(edit->mNormal)
+                    || (edit->mBase && (base->mWidth != edit->mBase->mWidth || base->mHeight != edit->mBase->mHeight))))
+                return false;
+            if ((tintChanged && !edit) || (imageChanged && (!edit || !edit->mBase || edit->mColor)))
+                return false;
+            if (edit
+                && ((edit->mShape && edit->mWeights.size() != outfit.mSymmetric.size() + outfit.mAsymmetric.size())
+                    || (edit->mColor && edit->mColorWeights.size() != outfit.mTextureWeights.size())))
+                return false;
+        }
+        for (auto& link : old)
+        {
+            if (link.mAttachment != source)
+                continue;
+            auto& node = mParent.mNodes[link.mNode];
+            if (imageChanged)
+            {
+                auto edit = std::make_shared<Render::MorphState>(*node.mEdit);
+                edit->mBase = base;
+                edit->mNormal = normal;
+                node.mEdit = edit;
+            }
+            if (faceChanged && head)
+                mFaceGen.update(node, path, prior, outfit);
+            if (const auto tint = outfit.mTints.find(path); tintChanged && tint != outfit.mTints.end())
+            {
+                auto& colors = *node.mSurface->mColors;
+                colors.mDiffuse = glm::vec4(tint->second, colors.mDiffuse.w);
+                colors.mAmbient = glm::vec4(tint->second, colors.mAmbient.w);
+            }
+            mParent.mNodes[actor.mRoot].mChildren.push_back({ link.mNode });
+            actor.mParts.push_back(std::move(link));
+            actor.mParts.back().mAttachment = index;
+            link.mNode = Render::NoParent;
+        }
+        return true;
+    }
+
     void ActorAppearance::create(Actor& actor, const Outfit& outfit, std::string_view record)
     {
-        actor.mRig = outfit.mRig ? outfit.mRig : &mBodyRig;
-        const auto& rig = *actor.mRig;
-        const auto& mBones = rig.mBones;
-        const auto& mJoints = rig.mJoints;
-        actor.mWeaponType = outfit.mWeaponType;
-        actor.mRoot = allocate();
-        mParent.mRoots.push_back(actor.mRoot);
-        actor.mWorld.resize(mJoints.size());
-        for (const auto& joint : mJoints)
-            actor.mLocal.push_back(joint.mBind);
-        actor.mScale = outfit.mScale;
-        for (const auto& attachment : outfit.mParts)
+        const auto* prior = actor.mOutfit.get();
+        const auto* rig = outfit.mRig ? outfit.mRig : &mBodyRig;
+        const auto& mBones = rig->mBones;
+        if (!prior)
         {
+            actor.mRoot = allocate();
+            mParent.mRoots.push_back(actor.mRoot);
+        }
+        if (actor.mRig != rig)
+        {
+            prior = nullptr;
+            actor.mRig = rig;
+            actor.mWorld.resize(rig->mJoints.size());
+            actor.mLocal.clear();
+            actor.mBlendFrom.clear();
+            actor.mAction.clear();
+            actor.mOverlay.clear();
+            for (const auto& joint : rig->mJoints)
+                actor.mLocal.push_back(joint.mBind);
+        }
+        actor.mWeaponType = outfit.mWeaponType;
+        actor.mScale = outfit.mScale;
+
+        // Match attachments by source and bind, independent of their order in the policy output.
+        // Preserve the scene ID (and the compiled draw) for every surviving mesh.
+        auto old = std::exchange(actor.mParts, {});
+        mParent.mNodes[actor.mRoot].mChildren.clear();
+        const bool faceChanged = prior
+            && (prior->mSymmetric != outfit.mSymmetric || prior->mAsymmetric != outfit.mAsymmetric
+                || prior->mTextureWeights != outfit.mTextureWeights || prior->mAge != outfit.mAge
+                || prior->mMorphAmount != outfit.mMorphAmount || prior->mAgeSuffix != outfit.mAgeSuffix);
+        for (size_t index = 0; index < outfit.mParts.size(); ++index)
+        {
+            const auto& attachment = outfit.mParts[index];
             Path path(attachment.mModel);
+            const bool head = !attachment.mJoint.empty();
+            if (prior && retain(actor, old, index, outfit, faceChanged))
+                continue;
             if (!mResources.getVFS()->exists(path))
             {
                 Log(Debug::Warning) << "Missing actor attachment " << path.value();
@@ -693,9 +835,23 @@ namespace MWRender::Replica
                         link.mRest = rest->second;
                     link.mPoseOnly = actor.mFirstPerson || link.mRest == Render::NoParent;
                 }
+                link.mAttachment = index;
                 link.mNode = allocate();
                 mParent.mNodes[actor.mRoot].mChildren.push_back({ link.mNode });
                 auto& node = mParent.mNodes[link.mNode];
+                if (outfit.mEditable && (!editableImage(part.mSurface.mBase) || !editableImage(part.mSurface.mNormal)))
+                    part.mEdit.reset();
+                else if (outfit.mEditable && head && outfit.mTextures.contains(path) && part.mSurface.mBase)
+                {
+                    if (!part.mEdit)
+                        part.mEdit = std::make_shared<Render::MorphState>();
+                    if (!part.mEdit->mColor)
+                    {
+                        part.mEdit->mBase = part.mSurface.mBase;
+                        part.mEdit->mNormal = part.mSurface.mNormal;
+                    }
+                }
+                node.mEdit = std::move(part.mEdit);
                 node.mMesh = std::move(part.mMesh);
                 node.mSurface = std::make_unique<Render::Surface>(std::move(part.mSurface));
                 node.mLocal = part.mBind;
@@ -716,5 +872,8 @@ namespace MWRender::Replica
                 }
             }
         }
+        for (const auto& link : old)
+            if (link.mNode != Render::NoParent)
+                release(link.mNode);
     }
 }

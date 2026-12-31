@@ -1,0 +1,101 @@
+#version 450
+
+// All draw buffers keep their identity. Evaluate only changed streams before any view draws them.
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) readonly buffer Source { uint source[]; };
+layout(std430, binding = 1) readonly buffer Coefficients { float gains[]; };
+layout(std430, binding = 2) readonly buffer Overlay { uint overlay[]; };
+layout(std430, binding = 3) buffer Result { uint result[]; };
+layout(push_constant) uniform Parameters
+{
+    uint stage;
+    uint count;
+    uint shapeModes;
+    uint stride;
+    uint offsets;
+    uint adjacency;
+    uint width;
+    uint height;
+    uint planeWidth;
+    uint planeHeight;
+    uint planes;
+    uint colors;
+    uint colorModes;
+} p;
+
+vec3 original(uint i)
+{
+    uint j = 3 * i;
+    return uintBitsToFloat(uvec3(source[j], source[j+1], source[j+2]));
+}
+
+vec3 position(uint i)
+{
+    uint j = 3 * i;
+    return uintBitsToFloat(uvec3(result[j], result[j+1], result[j+2]));
+}
+
+void storeVector(uint i, vec3 v)
+{
+    result[i*3] = floatBitsToUint(v.x);
+    result[i*3+1] = floatBitsToUint(v.y);
+    result[i*3+2] = floatBitsToUint(v.z);
+}
+
+int signedByte(uint i)
+{
+    return bitfieldExtract(int(source[p.planes + i/4]), int(i%4)*8, 8);
+}
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    if (p.stage == 0)
+    {
+        if (i >= p.count) return;
+        vec3 v = original(i);
+        for (uint k = 0; k < p.shapeModes; ++k)
+            v += original(p.offsets + k*p.stride + i) * gains[k];
+        storeVector(i, v + original(2*p.count + i) * gains[p.shapeModes]);
+    }
+    else if (p.stage == 1)
+    {
+        if (i >= p.count) return;
+        vec3 before = vec3(0), after = vec3(0);
+        for (uint j = source[p.adjacency+i]; j < source[p.adjacency+i+1]; j += 2)
+        {
+            uint b = source[j], c = source[j+1];
+            before += cross(original(b)-original(i), original(c)-original(i));
+            after += cross(position(b)-position(i), position(c)-position(i));
+        }
+        vec3 n = original(p.count+i);
+        if (length(before) > 1e-8 && length(after) > 1e-8)
+        {
+            vec3 a = normalize(before), b = normalize(after);
+            float cosine = dot(a,b);
+            if (cosine >= -0.9999)
+            {
+                vec3 axis = cross(a,b);
+                vec3 delta = cross(axis,n);
+                n += delta + cross(axis,delta)/(1.0+cosine);
+            }
+        }
+        storeVector(p.count + i,n);
+    }
+    else
+    {
+        if (i >= p.width*p.height) return;
+        uint x = i%p.width, y = i/p.width;
+        uint size = p.planeWidth*p.planeHeight;
+        uint k = (p.planeHeight-1-y*p.planeHeight/p.height)*p.planeWidth+x*p.planeWidth/p.width;
+        vec3 delta = vec3(0);
+        for (uint mode = 0; mode < p.colorModes; ++mode)
+        {
+            uint j = mode*size*3+k;
+            delta += vec3(signedByte(j+2*size),signedByte(j+size),signedByte(j))*gains[p.shapeModes+1+mode];
+        }
+        vec4 base = unpackUnorm4x8(source[p.colors+i]);
+        vec3 detail = unpackUnorm4x8(overlay[i]).rgb*255.0-vec3(66,65,66);
+        result[6*p.count+i] = packUnorm4x8(vec4(base.rgb+(delta+detail)/255.0,base.a));
+    }
+}

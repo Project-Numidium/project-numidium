@@ -23,6 +23,7 @@
 #include <vsg/app/Viewer.h>
 #include <vsg/app/WindowAdapter.h>
 #include <vsg/commands/Command.h>
+#include <vsg/commands/Commands.h>
 #include <vsg/core/Exception.h>
 #include <vsg/nodes/StateGroup.h>
 #include <vsg/nodes/VertexIndexDraw.h>
@@ -375,6 +376,13 @@ namespace MWRender
                 }
                 mTextures.clear();
             }
+            // VSG visits Commands as a Node, bypassing apply(Command&). Keep its descriptor
+            // bindings alive as a unit until the last submission using them has completed.
+            void apply(vsg::Commands& commands) override
+            {
+                mNodes.emplace_back(&commands);
+                commands.traverse(*this);
+            }
             void apply(vsg::Command& node) override { mNodes.emplace_back(&node); }
         };
 
@@ -477,8 +485,14 @@ namespace MWRender
                 {
                     auto branch = vsg::Group::create();
                     branch->addChild(change.mBranch);
-                    if (change.mCompute)
-                        branch->addChild(change.mCompute);
+                    // Compute runs in the upload graph, outside the filtered graphics views.
+                    if (change.mCompute && !change.mCompute->children.empty())
+                    {
+                        auto compute = mViewer->compileManager->compile(change.mCompute);
+                        if (!compute)
+                            throw std::runtime_error(compute.message);
+                        vsg::updateViewer(*mViewer, compute);
+                    }
                     const auto contains = [&](auto&& self, const vsg::Group& parent) -> bool {
                         for (const auto& child : parent.children)
                         {

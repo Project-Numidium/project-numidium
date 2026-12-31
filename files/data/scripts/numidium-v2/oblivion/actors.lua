@@ -216,7 +216,9 @@ return {
     ViewBones = {'Bip01 L UpperArm', 'Bip01 R UpperArm'},
     ViewOffset = {0, 3, -116},
     ViewScale = 0.42,
-    AppearanceKeys = {'Scale', 'Race', 'Sex', 'HairId', 'EyesId', 'HairColor', 'Length', 'Age', 'Shade',
+    -- A different body can require a new bind pose even when some model paths match.
+    RebuildKeys = {'Race', 'Sex'},
+    AppearanceKeys = {'Scale', 'HairId', 'EyesId', 'HairColor', 'Length', 'Age', 'Shade',
         'Flush', 'Chin', 'Nose', 'EyesHeight', 'FaceAxes', 'EquippedWeaponId'},
     ViewLower = 55,
     FaceControls = 'facegen/si.ctl',

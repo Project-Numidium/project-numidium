@@ -539,6 +539,11 @@ namespace MWRender
         if (!mImpl->mActors)
         {
             mImpl->mActors = std::make_unique<VsgActors>(mImpl->mLights, mImpl->mImages);
+            if (mImpl->mIndirect && !std::getenv("NUMIDIUM_CPU_MORPHS"))
+            {
+                mImpl->mActors->enableMorphCompute();
+                mImpl->mCompute->addChild(mImpl->mActors->compute());
+            }
             mImpl->mRoot->addChild(mImpl->mActors->root());
         }
         mImpl->mActorSource = std::move(actors);
@@ -796,7 +801,7 @@ namespace MWRender
         if (actors)
         {
             // The main view groups all actors. Auxiliary views reference the categories directly.
-            add(mImpl->mActors->root());
+            add(mImpl->mActors->root(), mImpl->mActors->compute());
             add(mImpl->mActors->characters());
             add(mImpl->mActors->objects());
         }
