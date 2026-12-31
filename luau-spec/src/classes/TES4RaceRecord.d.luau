@@ -8,6 +8,8 @@ declare extern type TES4RaceRecord extends Record with
     read MaleWeight: number
     read FemaleHeight: number
     read FemaleWeight: number
+    read MaleVoiceRaceId: string
+    read FemaleVoiceRaceId: string
     read MaleHairId: string
     read FemaleHairId: string
     read HairChoices: {string}

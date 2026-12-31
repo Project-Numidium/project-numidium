@@ -1,4 +1,5 @@
 #include "recordservice.hpp"
+#include <components/misc/strings/algorithm.hpp>
 #include "recorddraft.hpp"
 #include "inventory.hpp"
 #include "worldbindings.hpp"
@@ -10,6 +11,7 @@ namespace LuaV2::RecordService
     namespace
     {
         int getRecord(lua_State* lua);
+        int getByEditorId(lua_State* lua);
         int get(lua_State* lua);
         int getAll(lua_State* lua);
         int createRecord(lua_State* lua);
@@ -20,6 +22,8 @@ namespace LuaV2::RecordService
     {
         lua_pushlightuserdata(lua, &view);
         setFunction<getRecord>(lua, "GetRecord", 1);
+        lua_pushlightuserdata(lua, &view);
+        setFunction<getByEditorId>(lua, "GetByEditorId", 1);
         if (!view.world().authority())
             return;
         lua_pushlightuserdata(lua, &view);
@@ -52,6 +56,25 @@ namespace LuaV2::RecordService
         WorldBindings& bindings(lua_State* lua)
         {
             return *static_cast<WorldBindings*>(lua_touserdata(lua, lua_upvalueindex(1)));
+        }
+
+        int getByEditorId(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto& records = view.world().mRecords;
+            if (!records)
+                return 0;
+            const auto name = checkString(lua, 3);
+            for (const auto& [key, record] : records->collection(checkString(lua, 2)))
+            {
+                const auto it = record.mFields.find("EditorId");
+                if (it != record.mFields.end() && Misc::StringUtils::ciEqual(std::get<std::string>(it->second), name))
+                {
+                    view.push(lua, view.world().record(record));
+                    return 1;
+                }
+            }
+            return 0;
         }
 
         int getRecord(lua_State* lua)

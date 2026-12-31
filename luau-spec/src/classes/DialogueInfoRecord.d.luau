@@ -25,6 +25,9 @@ declare extern type DialogueInfoRecord extends Record with
     read ResponseEmotions: {number}?
     read ResponseIntensities: {number}?
     read ResponseNumbers: {number}?
-    --- TES4 CTDA operands. FormId resolves the first operand for race, identity and quest variable checks.
-    read TES4Conditions: {{Flags: number, FunctionId: number, Comparison: number, Parameter1: number, Parameter2: number, FormId: string?}}?
+    read ChoiceTopicIds: {string}?
+    read QuestId: string?
+    read Programs: {{Bytecode: string, Stage: number, Entry: number, Offset: number, Count: number?}}?
+    read Operands: {{Id: string?, Form: number?, Variable: number?}}?
+    read TES4Conditions: {{Entry: number, Flags: number, FunctionId: number, Comparison: number, Parameter1: number, Parameter2: number, FormId: string?}}?
 end

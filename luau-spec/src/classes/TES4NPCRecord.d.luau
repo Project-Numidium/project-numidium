@@ -1,4 +1,5 @@
 declare extern type TES4NPCRecord extends ActorRecord with
+    read PackageIds: {string}?
     read RaceId: string
     read Acrobatics: number
     read SpellIds: {string}
