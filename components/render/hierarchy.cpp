@@ -93,21 +93,22 @@ namespace Render
         return result;
     }
 
-    void adjustMorphNormals(Mesh& mesh, std::span<const glm::vec3> original)
+    static void rotateNormals(std::span<const unsigned> indices, std::span<const glm::vec3> original,
+        std::span<const glm::vec3> positions, std::span<glm::vec3> normals)
     {
-        const size_t count = mesh.mPositions.size();
-        if (original.size() != count || mesh.mNormals.size() != count)
+        const size_t count = positions.size();
+        if (original.size() != count || normals.size() != count)
             return;
         // Keep split seams and artist-authored smoothing. Rebuilding normals from the
         // final geometry alone loses both on thin, curved sheets.
         std::vector<glm::vec3> before(count, glm::vec3(0)), after(count, glm::vec3(0));
-        for (size_t i = 2; i < mesh.mIndices.size(); i += 3)
+        for (size_t i = 2; i < indices.size(); i += 3)
         {
-            const auto a = mesh.mIndices[i - 2], b = mesh.mIndices[i - 1], c = mesh.mIndices[i];
+            const auto a = indices[i - 2], b = indices[i - 1], c = indices[i];
             if (std::max({ a, b, c }) >= count)
                 continue;
             const auto face = [&](const auto& p) { return glm::cross(p[b] - p[a], p[c] - p[a]); };
-            const auto from = face(original), to = face(mesh.mPositions);
+            const auto from = face(original), to = face(positions);
             for (auto index : { a, b, c })
             {
                 before[index] += from;
@@ -124,10 +125,21 @@ namespace Render
             if (cosine < -.9999f)
                 continue;
             const auto axis = glm::cross(from, to);
-            auto& n = mesh.mNormals[i];
+            auto& n = normals[i];
             const auto delta = glm::cross(axis, n);
             n += delta + glm::cross(axis, delta) / (1.f + cosine);
         }
+    }
+
+    void adjustMorphNormals(Mesh& mesh, std::span<const glm::vec3> original)
+    {
+        rotateNormals(mesh.mIndices, original, mesh.mPositions, mesh.mNormals);
+    }
+
+    void Deformation::updateNormals(const Mesh& mesh)
+    {
+        mNormals = mesh.mNormals;
+        rotateNormals(mesh.mIndices, mesh.mPositions, mPositions, mNormals);
     }
 
     void Surface::inherit(const Surface& child)

@@ -125,7 +125,7 @@ namespace MWRender
 
             vsg::ref_ptr<vsg::MatrixTransform> mRoot;
             vsg::ref_ptr<vsg::mat4Array> mPalette;
-            vsg::ref_ptr<vsg::vec3Array> mPositions;
+            vsg::ref_ptr<vsg::vec3Array> mPositions, mNormals;
             std::unique_ptr<VsgMorph> mEdit;
             vsg::ref_ptr<vsg::vec4Array> mStrandCore;
             vsg::ref_ptr<vsg::vec4Array> mAnimatedMaterial;
@@ -160,11 +160,18 @@ namespace MWRender
                     if (changed)
                         mPalette->dirty();
                 }
-                if (mPositions && streams && streams->mPositions.size() == mPositions->size()
-                    && std::memcmp(mPositions->dataPointer(), streams->mPositions.data(), mPositions->dataSize()) != 0)
+                if (streams)
                 {
-                    std::memcpy(mPositions->dataPointer(), streams->mPositions.data(), mPositions->dataSize());
-                    mPositions->dirty();
+                    const auto upload = [](const auto& buffer, const auto& values) {
+                        if (buffer && values.size() == buffer->size()
+                            && std::memcmp(buffer->dataPointer(), values.data(), buffer->dataSize()) != 0)
+                        {
+                            std::memcpy(buffer->dataPointer(), values.data(), buffer->dataSize());
+                            buffer->dirty();
+                        }
+                    };
+                    upload(mPositions, streams->mPositions);
+                    upload(mNormals, streams->mNormals);
                 }
                 mRoot->matrix = matrix<vsg::dmat4>(world);
             }
@@ -552,7 +559,13 @@ namespace MWRender
             if (morph)
                 part.mPositions->properties.dataVariance = vsg::DYNAMIC_DATA;
             auto draw = vsg::VertexIndexDraw::create();
-            draw->assignArrays(vsg::DataList{ part.mPositions, stream<vsg::vec3Array>(geom.mNormals, count),
+            auto normals = stream<vsg::vec3Array>(geom.mNormals, count);
+            if (path.back()->mDeformation && !path.back()->mDeformation->mNormals.empty())
+            {
+                normals->properties.dataVariance = vsg::DYNAMIC_DATA;
+                part.mNormals = normals;
+            }
+            draw->assignArrays(vsg::DataList{ part.mPositions, normals,
                 stream<vsg::vec4Array>(geom.mColors, count, vsg::vec4(1, 1, 1, 1)),
                 stream<vsg::vec2Array>(geom.mUV, count), ranges });
             if (!morph)

@@ -18,13 +18,16 @@ namespace Render
         std::vector<glm::vec3> evaluate(std::span<const float> weights) const;
     };
 
+    TexturePtr blendDetail(TexturePtr low, TexturePtr high, float amount, bool normal);
+
     struct ColorBasis
     {
         unsigned mWidth = 0, mHeight = 0;
         std::vector<float> mScale;
         std::vector<std::int8_t> mPlanes;
-        Render::TexturePtr compose(
-            const Render::Texture& base, std::span<const float> weights, const Render::Texture* detail) const;
+        bool matches(const Texture& cache, std::span<const float> weights) const;
+        TexturePtr compose(const Texture& base, std::span<const float> weights, const Texture* detail,
+            const Texture* cache = nullptr) const;
     };
 
     // Immutable once handed to a scene. Revisions share all unchanged streams and source data.

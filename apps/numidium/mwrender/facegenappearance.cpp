@@ -6,6 +6,7 @@
 #include <components/resource/imagemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/vfs/manager.hpp>
+#include <algorithm>
 #include <cstdlib>
 
 namespace MWRender::Replica
@@ -50,7 +51,24 @@ namespace MWRender::Replica
             lua_pop(lua, 1);
             try
             {
-                result.mAge = mControls->apply(result.mSymmetric, result.mTextureWeights, sliders, age, gender);
+                StackGuard guard(lua);
+                const auto tone = mControls->apply(result.mSymmetric, result.mTextureWeights, sliders, age, gender);
+                const auto shape = mControls->mShapeAge.project(result.mSymmetric);
+                lua_rawgetfield(lua, -1, "AgeLayers");
+                if (lua_isfunction(lua, -1))
+                {
+                    lua_pushnumber(lua, age.value_or(shape));
+                    lua_pushnumber(lua, tone);
+                    pushString(lua, result.mAgeSuffix);
+                    call(lua, 3, 4);
+                    result.mAge = static_cast<float>(checkNumber(lua, -4));
+                    result.mDetailLow = checkString(lua, -3);
+                    result.mDetailHigh = checkString(lua, -2);
+                    result.mDetailBlend = std::clamp(static_cast<float>(checkNumber(lua, -1)), 0.f, 1.f);
+                    lua_pop(lua, 4);
+                }
+                else
+                    lua_pop(lua, 1);
             }
             catch (const std::exception& error)
             {
@@ -106,7 +124,7 @@ namespace MWRender::Replica
             edit->mNeutral = part.mMesh;
             edit->mShape = shape.mBasis;
             edit->mWeights = coefficients(outfit);
-            edit->mAdjustNormals = outfit.mStrands.contains(path);
+            edit->mAdjustNormals = path == outfit.mHeadReference || outfit.mStrands.contains(path);
             auto copy = std::make_shared<Render::Mesh>(*part.mMesh);
             Render::applyMorph(copy->mPositions, shape.mBasis->evaluate(edit->mWeights), 1.f);
             if (path == outfit.mMorphModel && vfs.exists(topology))
@@ -142,29 +160,28 @@ namespace MWRender::Replica
         }
     }
 
-    static int ageMap(float age)
-    {
-        return !std::isfinite(age) || age <= 0 ? 0
-                                               : static_cast<int>(std::round(std::clamp(age, 10.f, 60.f) / 10)) * 10;
-    }
-
     void FaceGenAppearance::detail(
         Render::MorphState& edit, const Path& texturePath, const Outfit& outfit, Render::TexturePtr normal)
     {
         edit.mNormal = std::move(normal);
         edit.mOverlay = {};
-        if (outfit.mAgeSuffix.empty() || !std::isfinite(outfit.mAge) || outfit.mAge <= 0)
+        if (outfit.mDetailLow.empty())
             return;
         const auto& vfs = *mResources.getVFS();
-        auto* images = mResources.getImageManager();
-        const int decade = ageMap(outfit.mAge);
-        const auto prefix = std::string(texturePath.value()).substr(0, texturePath.value().rfind('.'))
-            + outfit.mAgeSuffix + std::to_string(decade);
-        const Path diffuse(prefix + ".dds"), map(prefix + "_n.dds");
-        if (vfs.exists(diffuse))
-            edit.mOverlay = images->getImage(diffuse);
-        if (vfs.exists(map))
-            edit.mNormal = images->getImage(map);
+        const auto prefix = std::string(texturePath.value()).substr(0, texturePath.value().rfind('.'));
+        const auto layer = [&](const std::string& suffix, bool bump) -> Render::TexturePtr {
+            const Path path(prefix + suffix + (bump ? "_n.dds" : ".dds"));
+            return vfs.exists(path) ? mResources.getImageManager()->getImage(path) : nullptr;
+        };
+        const auto blend = [&](bool bump) {
+            auto low = layer(outfit.mDetailLow, bump);
+            if (outfit.mDetailLow == outfit.mDetailHigh)
+                return low;
+            return Render::blendDetail(low, layer(outfit.mDetailHigh, bump), outfit.mDetailBlend, bump);
+        };
+        edit.mOverlay = blend(false);
+        if (auto map = blend(true))
+            edit.mNormal = std::move(map);
     }
 
     void FaceGenAppearance::complexion(
@@ -186,7 +203,22 @@ namespace MWRender::Replica
             color.mBase = parts.front().mSurface.mBase;
             color.mColorWeights = outfit.mTextureWeights;
             detail(color, texturePath, outfit, parts.front().mSurface.mNormal);
-            auto mixed = basis->compose(*color.mBase, color.mColorWeights, color.mOverlay.get());
+            Render::TexturePtr cached;
+            if (const auto it = outfit.mFaceTextures.find(model);
+                !outfit.mEditable && it != outfit.mFaceTextures.end() && vfs.exists(it->second))
+            {
+                try
+                {
+                    auto candidate = mResources.getImageManager()->getImage(it->second);
+                    if (candidate && basis->matches(*candidate, color.mColorWeights))
+                        cached = std::move(candidate);
+                }
+                catch (const std::exception& error)
+                {
+                    Log(Debug::Warning) << "Ignoring face cache " << it->second.value() << ": " << error.what();
+                }
+            }
+            auto mixed = basis->compose(*color.mBase, color.mColorWeights, color.mOverlay.get(), cached.get());
             for (auto& part : parts)
             {
                 part.mSurface.mBase = mixed;
@@ -205,7 +237,8 @@ namespace MWRender::Replica
             }
             if (trace)
                 Log(Debug::Verbose) << "Actor texture " << sidecar.value() << " age=" << outfit.mAge
-                                    << " detail=" << bool(color.mOverlay);
+                                    << " detail=" << bool(color.mOverlay) << " layers=" << outfit.mDetailLow
+                                    << "/" << outfit.mDetailHigh << " cache=" << bool(cached);
         }
         catch (const std::exception& error)
         {
@@ -223,7 +256,8 @@ namespace MWRender::Replica
         const bool detailShape = old.mDetailShape && prior.mMorphAmount != outfit.mMorphAmount;
         const bool color = old.mColor && old.mColorWeights != outfit.mTextureWeights;
         const bool mapChanged
-            = old.mColor && (ageMap(prior.mAge) != ageMap(outfit.mAge) || prior.mAgeSuffix != outfit.mAgeSuffix);
+            = old.mColor && (prior.mDetailLow != outfit.mDetailLow || prior.mDetailHigh != outfit.mDetailHigh
+                || prior.mDetailBlend != outfit.mDetailBlend);
         if (!geometry && !detailShape && !color && !mapChanged)
             return;
         auto edit = std::make_shared<Render::MorphState>(old);

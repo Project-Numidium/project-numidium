@@ -466,6 +466,7 @@ namespace MWRender::Replica
             lua_pop(lua, 1);
         };
         textures("Textures", result.mTextures, [](std::string_view name) { return meshPath(name); });
+        textures("FaceTextures", result.mFaceTextures, [](std::string_view name) { return meshPath(name); });
         textures("Replacements", result.mReplacements,
             [&](std::string_view name) { return Misc::ResourceHelpers::correctTexturePath(Path(name), vfs); });
         const auto readTints = [&](const char* name, auto& output) {
@@ -508,6 +509,8 @@ namespace MWRender::Replica
         glm::mat4 offset(1.f);
         // Rigid attachments share the neutral face mesh's local coordinate system.
         const auto reference = string("HeadReference");
+        if (!reference.empty())
+            result.mHeadReference = meshPath(reference);
         const auto face = mResources.getNifFileManager()->get(
             !reference.empty() && mResources.getVFS()->exists(meshPath(reference)) ? meshPath(reference)
                                                                                    : faces.front());
@@ -791,6 +794,8 @@ namespace MWRender::Replica
             apply(actor.mEmotion, actor.mIntensity);
             for (size_t i = 0; i < mPhonemes.size(); ++i)
                 apply(mPhonemes[i], frame[i]);
+            if (!node.mDeformation->mNormals.empty())
+                node.mDeformation->updateNormals(*node.mMesh);
         }
     }
 
@@ -828,7 +833,8 @@ namespace MWRender::Replica
         const bool faceChanged = prior
             && (prior->mSymmetric != outfit.mSymmetric || prior->mAsymmetric != outfit.mAsymmetric
                 || prior->mTextureWeights != outfit.mTextureWeights || prior->mAge != outfit.mAge
-                || prior->mMorphAmount != outfit.mMorphAmount || prior->mAgeSuffix != outfit.mAgeSuffix);
+                || prior->mFaceTextures != outfit.mFaceTextures || prior->mMorphAmount != outfit.mMorphAmount
+                || prior->mAgeSuffix != outfit.mAgeSuffix);
         for (size_t index = 0; index < outfit.mParts.size(); ++index)
         {
             const auto& attachment = outfit.mParts[index];
@@ -968,6 +974,8 @@ namespace MWRender::Replica
                         if (!node.mDeformation)
                             node.mDeformation = std::make_unique<Render::Deformation>();
                         node.mDeformation->mPositions = node.mMesh->mPositions;
+                        if (path == outfit.mHeadReference)
+                            node.mDeformation->mNormals = node.mMesh->mNormals;
                     }
                 }
             }

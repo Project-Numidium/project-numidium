@@ -56,6 +56,23 @@ local function Wear(outfit, equipped, getRecord, female, firstPerson)
     return covered
 end
 
+-- Shape and tone can have different apparent ages. Keep the authored complexion
+-- coefficients intact and use the structural age for wrinkle relief.
+local function AgeLayers(shapeAge, textureAge, sex)
+    local age = if shapeAge > 0 then shapeAge else textureAge
+    local decade = math.clamp(age, 10, 60) / 10
+    local lower, upper = math.floor(decade), math.ceil(decade)
+    return age, sex .. tostring(lower * 10), sex .. tostring(upper * 10), decade - lower
+end
+
+local function FaceCache(recordId)
+    local plugin, form = recordId:match('^([^/\\:]+):0x(%x+)$')
+    if not plugin or #form > 8 then
+        return nil
+    end
+    return string.format('textures/faces/%s/%08x_', plugin, tonumber(form, 16))
+end
+
 local function Resolve(id, reference, getRecord, attributes, firstPerson, slots)
     local player = reference == 'Player'
     local npc = getRecord(id)
@@ -104,6 +121,8 @@ local function Resolve(id, reference, getRecord, attributes, firstPerson, slots)
         Symmetric = AddWeights(symmetric, npc.SymmetricShapeWeights),
         Asymmetric = AddWeights(asymmetric, npc.AsymmetricShapeWeights),
         TextureWeights = AddWeights(if femaleFace then race.FemaleTextureWeights else race.TextureWeights, npc.TextureWeights),
+        AgeLayers = AgeLayers,
+        FaceTextures = {},
         AgeSuffix = if female then 'f' else 'm',
         Controls = {},
     }
@@ -167,12 +186,16 @@ local function Resolve(id, reference, getRecord, attributes, firstPerson, slots)
     outfit.HeadReference = if head[1] then head[1].Model else nil
     if bit32.band(covered, 1) == 0 then
         local eyes = if profile then getRecord(profile.EyesId or '') or getRecord(race.EyeChoices[1] or '') else getRecord(npc.EyesId)
+        local cache = not player and FaceCache(npc.RecordId)
         local skipEar = if female then 2 else 3
 
         for index, part in head do
             if index ~= skipEar then
                 local texture = if index >= 8 and eyes then eyes.Texture else part.Texture
                 AddPart(outfit, outfit.Head, part.Model, texture)
+                if cache and index <= 3 and part.Model ~= '' then
+                    outfit.FaceTextures[part.Model] = cache .. (if index == 1 then '0.dds' else '1.dds')
+                end
             end
         end
     end

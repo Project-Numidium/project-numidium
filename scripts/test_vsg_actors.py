@@ -4,6 +4,7 @@ import argparse
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 
@@ -72,16 +73,33 @@ end)
 '''
 
 
-def check(binary, data, profile):
+def check(binary, data, profile, portrait=None):
     prepare(binary, data, profile, skip_menu=True, travel=True, renderer="vulkan")
-    finish_creation(profile)
     (profile / "data/actor.nscripts").write_text("SERVER: actor.v2.lua\n", encoding="utf-8")
-    (profile / "data/actor.v2.lua").write_text(SERVER, encoding="utf-8")
+    server = SERVER
+    if portrait:
+        # The trusted session policy is read relative to the executable. Isolate
+        # the narrower lens and actor placement from the shared installation.
+        root = profile / "bin"
+        root.mkdir()
+        for name in [binary.name, "numidium.cfg", "defaults.bin", "gamecontrollerdb.txt"]:
+            shutil.copy2(binary.parent / name, root / name)
+        shutil.copytree(profile / "resources", root / "resources")
+        policy = root / "resources/vfs/scripts/numidium-v2/oblivion/session.lua"
+        policy.write_text(policy.read_text(encoding="utf-8").replace(
+            "VerticalFieldOfView = 65", "VerticalFieldOfView = 11").replace(
+            "return character.EyeHeight, yaw, pitch", "return character.EyeHeight, yaw + 0.09, pitch"), encoding="utf-8")
+        server = server.replace("0x32a18", portrait)
+    finish_creation(profile)
+    (profile / "data/actor.v2.lua").write_text(server, encoding="utf-8")
     with (profile / "numidium.cfg").open("a", encoding="utf-8") as config:
         config.write("content=actor.nscripts\n")
     frames = ",".join(str(i) for i in range(30, 840, 24))
     env = {**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE", "NUMIDIUM_MORPH_PROFILE": "1",
            "NUMIDIUM_VSG_CAPTURE_WORLD_ONLY": "1", "NUMIDIUM_VSG_CAPTURE_FRAMES": frames}
+    if portrait:
+        env["PATH"] = str(binary.parent) + os.pathsep + env["PATH"]
+        binary = root / binary.name
     log = profile / "client.log"
     with log.open("w", encoding="utf-8") as output:
         result = subprocess.run([binary, "--replace=config", "--config", profile, "--skip-menu"],
@@ -106,18 +124,27 @@ def check(binary, data, profile):
             or not re.search(r"Actor outfit \d+ record=oblivion.esm:0x25200 parts=\d+ scale=0.95,1", text)):
         raise SystemExit(f"Skin, morph or attachment lifetime mismatch {counts}. See {log}")
 
-    def pixels(section):
+    if portrait:
+        if not re.search(r"headhuman.egt age=70\.2\d* detail=1 layers=m60/m60 cache=1", text):
+            raise SystemExit(f"Missing Emperor age detail or complexion cache. See {log}")
+        if not re.search(r"headhuman.egt age=23\.\d+ detail=1 layers=f20/f30", text):
+            raise SystemExit(f"Missing blended young adult complexion. See {log}")
+
+    def pixels(section, save=False):
         captures = re.findall(r"VSG captured UI frame (\d+)", section)
         if len(captures) < 2:
             raise SystemExit(f"Insufficient captures. See {log}")
         frame = captures[len(captures) // 2]
-        w, h, rgb = read_frame(profile / "userdata/screenshots" / f"vsg-ui-{frame}.bmp")
+        path = profile / "userdata/screenshots" / f"vsg-ui-{frame}.bmp"
+        if portrait and save:
+            shutil.copyfile(path, profile / "portrait.bmp")
+        w, h, rgb = read_frame(path)
         return [rgb(x, y) for y in range(h * 44 // 100, h * 79 // 100)
                 for x in range(w * 46 // 100, w * 65 // 100)]
 
     before, remaining = text.split("ACTOR_READY", 1)[1].split("HIDE_ACTOR", 1)
     during, after = remaining.split("SHOW_ACTOR", 1)
-    a, b, c = (pixels(section) for section in (before, during, after))
+    a, b, c = pixels(before), pixels(during), pixels(after, save=True)
 
     def difference(x, y):
         return max(abs(i - j) for i, j in zip(x, y))
@@ -132,9 +159,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--numidium", type=Path, required=True)
     parser.add_argument("--oblivion", type=Path, required=True)
+    parser.add_argument("--portraits", action="store_true", help="Capture the escort at a fixed narrow field of view")
     args = parser.parse_args()
     scratch = Path(__file__).resolve().parents[1] / "ai-tests"
     scratch.mkdir(exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="vsg-actors-", dir=scratch))
     print(folder, flush=True)
-    check(args.numidium.resolve(), args.oblivion.resolve(), folder)
+    if args.portraits:
+        for name, ref in [("renault", "0x32a15"), ("glenroy", "0x32a16"), ("uriel", "0x32a18")]:
+            target = folder / name
+            target.mkdir()
+            check(args.numidium.resolve(), args.oblivion.resolve(), target, ref)
+    else:
+        check(args.numidium.resolve(), args.oblivion.resolve(), folder)

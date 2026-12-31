@@ -1009,6 +1009,14 @@ namespace
         check(glm::length(mesh.mNormals[0] - glm::vec3(.6f, -.8f, 0)) < 1e-5f && mesh.mNormals[3] == smooth,
             "Bent hair lost authored smoothing or changed a degenerate normal");
 
+        Render::Deformation expression;
+        expression.mPositions = original;
+        expression.updateNormals(mesh);
+        check(glm::length(expression.mNormals[0] - smooth) < 1e-5f, "Expression normals did not follow the face");
+        expression.mPositions = mesh.mPositions;
+        expression.updateNormals(mesh);
+        check(expression.mNormals == mesh.mNormals, "Expression normals accumulated across frames");
+
         Render::Texture height, layer;
         height.mWidth = layer.mWidth = 2;
         height.mHeight = layer.mHeight = 1;

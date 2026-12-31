@@ -123,7 +123,7 @@ namespace
         data.replace(0, 8, "FREGT003");
         data[8] = 2;
         data[12] = data[16] = 1;
-        // Two bottom-up rows in each of three signed BGR planes.
+        // Two bottom-up rows in each of three signed RGB planes.
         data.append("\0\0\x80\x3f\x00\x03\x00\xfe\x00\x01", 10);
         std::istringstream stream(data);
         const auto basis = Nif::TextureBasis::read(stream);
@@ -132,8 +132,27 @@ namespace
         base.mPixels = { 254, 1, 20, 55 };
         const auto texture = basis.compose(base, std::array<float, 1>{ 2 }, nullptr);
         check(
-            texture->mPixels == std::vector<std::uint8_t>({ 255, 0, 26, 55, 254, 1, 20, 55 }) && base.mPixels[0] == 254,
+            texture->mPixels == std::vector<std::uint8_t>({ 255, 0, 22, 55, 254, 1, 20, 55 }) && base.mPixels[0] == 254,
             "EGT orientation, channels, clipping, alpha or shared skin changed");
+        auto cache = std::make_shared<Render::Texture>();
+        cache->mWidth = 1;
+        cache->mHeight = 2;
+        cache->mPixels = { 130, 125, 128, 127, 127, 127, 127, 127 };
+        const std::array<float, 1> gains{ 2 };
+        check(basis.matches(*cache, gains) && basis.compose(base, gains, nullptr, cache.get())->mPixels == texture->mPixels,
+            "Baked face did not reproduce procedural complexion");
+        check(!basis.matches(*cache, std::array<float, 1>{ -40 }), "Stale face cache accepted");
+        auto low = std::make_shared<Render::Texture>(base);
+        auto high = std::make_shared<Render::Texture>(base);
+        low->mPixels = { 128, 128, 255, 20 };
+        high->mPixels = { 255, 128, 128, 60 };
+        const auto blend = Render::blendDetail(low, high, .5f, true);
+        check(blend->mPixels[0] >= 217 && blend->mPixels[2] >= 217 && blend->mPixels[3] == 40,
+            "Normal blending lost unit length or gloss");
+        check(Render::blendDetail(low, high, .5f, false)->mPixels[0] == 192
+                && Render::blendDetail(low, nullptr, .5f, false) == low
+                && Render::blendDetail(low, high, 1.f, true) == high,
+            "Age detail interpolation lost an endpoint");
         std::istringstream truncated(data.substr(0, data.size() - 1));
         try
         {

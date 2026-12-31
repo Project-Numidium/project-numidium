@@ -34,11 +34,13 @@ namespace MWRender::Replica
         int mWeaponType = -1;
         std::map<Path, Socket> mSockets;
         std::vector<Render::Attachment> mParts;
-        std::map<Path, Path> mTextures, mReplacements;
+        std::map<Path, Path> mTextures, mReplacements, mFaceTextures;
         std::map<Path, StrandRule> mStrands;
         std::map<Path, glm::vec3> mTints, mSpecularTints;
         std::vector<float> mSymmetric, mAsymmetric, mTextureWeights;
-        std::string mAgeSuffix, mMorphName;
+        std::string mAgeSuffix, mMorphName, mDetailLow, mDetailHigh;
+        float mDetailBlend = 0;
+        Path mHeadReference;
         Path mMorphModel;
         float mAge = 0, mMorphAmount = 0;
         glm::dvec3 mScale{ 1. };

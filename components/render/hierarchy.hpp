@@ -85,7 +85,8 @@ namespace Render
     struct Deformation
     {
         std::vector<glm::mat4> mPose;
-        std::vector<glm::vec3> mPositions;
+        std::vector<glm::vec3> mPositions, mNormals;
+        void updateNormals(const Mesh& mesh);
         void morph(const Mesh& mesh, std::span<const float> weights);
     };
 
