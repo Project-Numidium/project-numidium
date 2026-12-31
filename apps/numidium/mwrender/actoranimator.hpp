@@ -1,0 +1,72 @@
+#ifndef NUMIDIUM_MWRENDER_ACTORANIMATOR_HPP
+#define NUMIDIUM_MWRENDER_ACTORANIMATOR_HPP
+
+#include "actorrig.hpp"
+#include <components/luav2/world.hpp>
+#include <components/render/actormotion.hpp>
+#include <components/render/hierarchy.hpp>
+
+namespace MWRender::Replica
+{
+    using Slots = std::map<std::string, std::string>;
+    struct Instance
+    {
+        size_t mNode;
+        bool mPoseOnly = false;
+        size_t mRest = Render::NoParent;
+        size_t mSocket = Render::NoParent;
+        glm::mat4 mOffset{ 1.f };
+        std::vector<size_t> mJoints;
+    };
+
+    struct Actor
+    {
+        std::weak_ptr<LuaV2::Node> mLifetime;
+        std::string mRecord;
+        const ActorRig* mRig = nullptr;
+        bool mFirstPerson = false;
+        bool mAttached = false;
+        bool mOverlayFinished = false;
+        bool mMotionFinished = false;
+        float mElapsed = 0;
+        double mDistance = 0;
+        double mRotation = 0;
+        double mForward = 0;
+        double mRight = 0;
+        Slots mSlots;
+        int mWeaponType = -1;
+        std::string mOverlay;
+        float mRaise = 0;
+        float mOverlayTime = 0;
+        size_t mRoot = Render::NoParent;
+        glm::dvec3 mScale{ 1. };
+        LuaV2::Attributes mAppearance;
+        Render::ActorMotion mMotion;
+        std::vector<glm::mat4> mBlendFrom;
+        std::string mAction;
+        double mSpeed = 0;
+        double mTurn = 0;
+        float mBlend = 1;
+        bool mDistanceDriven = false;
+        std::vector<glm::mat4> mLocal, mWorld;
+        std::vector<Instance> mParts;
+        float mTime = 0;
+    };
+
+    class ActorAnimator
+    {
+        Render::Hierarchy& mParent;
+        LuaUtil::Binding::RegistryRef mOnKey;
+        LuaUtil::Binding::RegistryRef mSelectPose;
+        LuaUtil::Binding::RegistryRef mSelectMotion;
+        float mBlendSeconds = 0;
+
+    public:
+        ActorAnimator(lua_State* lua, Render::Hierarchy& parent, float blendSeconds);
+        void pose(lua_State* lua, Actor& actor, const Render::ActorMotion::Step& step, float dt, bool running,
+            std::string_view stance, bool blocking, bool sneaking = false, bool grounded = true, double vertical = 0,
+            double depth = 0);
+    };
+}
+
+#endif

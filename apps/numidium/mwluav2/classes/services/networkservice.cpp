@@ -10,7 +10,7 @@
 #include "../../bindingcontext.hpp"
 #include "../../client.hpp"
 #include "../../networkview.hpp"
-#include "../../sceneview.hpp"
+#include "../../replicaworldview.hpp"
 #include "worldsaves.hpp"
 
 #include <components/debug/debuglog.hpp>
@@ -71,7 +71,7 @@ namespace LuaV2
         WorldSaves mSaves{ mSession };
         std::unique_ptr<NetworkView> mView;
         SceneUtil::FrameLoop* mViewer = nullptr;
-        std::unique_ptr<SceneView> mScene;
+        std::unique_ptr<ReplicaWorldView> mScene;
         bool hasView() const { return mView || mScene; }
         bool mPlaying = false;
         bool mPaused = false;
@@ -691,7 +691,7 @@ namespace LuaV2
             {
                 if (usesReplicaScene())
                 {
-                    mImpl->mScene = std::make_unique<SceneView>(*mImpl->mViewer, session, client, ++mImpl->mSessionId);
+                    mImpl->mScene = std::make_unique<ReplicaWorldView>(*mImpl->mViewer, session, client, ++mImpl->mSessionId);
                     state.prepareReplicaSession();
                 }
                 else

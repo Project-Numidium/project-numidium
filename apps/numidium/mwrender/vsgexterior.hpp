@@ -1,7 +1,7 @@
 #ifndef NUMIDIUM_MWRENDER_VSGEXTERIOR_HPP
 #define NUMIDIUM_MWRENDER_VSGEXTERIOR_HPP
 
-#include "interiorscene.hpp"
+#include "worldpresenter.hpp"
 
 #include <array>
 #include <vsg/app/Camera.h>

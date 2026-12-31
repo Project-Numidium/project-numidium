@@ -1,7 +1,7 @@
 #ifndef NUMIDIUM_MWRENDER_VSGSCENE_HPP
 #define NUMIDIUM_MWRENDER_VSGSCENE_HPP
 
-#include "interiorscene.hpp"
+#include "worldpresenter.hpp"
 
 #include <future>
 #include <memory>
@@ -21,7 +21,7 @@ namespace MWRender
     struct SceneGraphs;
     struct VsgOptions;
 
-    class VsgScene final : public InteriorLayer
+    class VsgScene final : public WorldLayer
     {
         struct Impl;
         std::unique_ptr<Impl> mImpl;

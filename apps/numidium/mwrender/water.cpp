@@ -11,7 +11,7 @@
 #include <components/resource/resourcesystem.hpp>
 #include <components/settings/values.hpp>
 
-#include "interiorscene.hpp"
+#include "worldpresenter.hpp"
 #include "ripplesimulation.hpp"
 
 namespace MWRender

@@ -9,6 +9,7 @@ set(NUMIDIUM_RESOURCES
 )
 
 set(NUMIDIUM_HEADERS
+    mwrender/worldpresenter.hpp
     doc.hpp
     engine.hpp
     options.hpp
@@ -18,7 +19,8 @@ set(NUMIDIUM_HEADERS
 source_group(apps/numidium FILES main.cpp androidmain.cpp ${NUMIDIUM_SOURCES} ${NUMIDIUM_HEADERS} ${NUMIDIUM_RESOURCES})
 
 add_numidium_dir (mwrender
-    actors objects renderingmanager worldscene interiorscene interioractors animation rotatecontroller sky skyutil npcanimation esm4npcanimation vismask
+    actors objects renderingmanager worldscene interiorscene replicaactorrenderer
+    actorrig actoranimator actorappearance facegenappearance animation rotatecontroller sky skyutil npcanimation esm4npcanimation vismask
     creatureanimation effectmanager renderinginterface pathgrid rendermode weaponanimation screenshotmanager
     atlas maprenderer globalmap characterpreview camera localmap water terrainstorage ripplesimulation
     renderbin actoranimation landmanager navmesh actorspaths recastmesh fogmanager objectpaging groundcover
@@ -119,7 +121,7 @@ add_numidium_dir (mwbase
 # Main executable
 
 add_numidium_dir (mwluav2
-    actorpresentation bindings bindingcontext client contentpreparation inventoryadapter networkview sceneview
+    actorpresentation bindings bindingcontext client contentpreparation inventoryadapter networkview replicaworldview
     )
 
 add_numidium_dir (mwluav2/classes/services

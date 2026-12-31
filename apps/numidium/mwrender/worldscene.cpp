@@ -38,7 +38,7 @@ namespace MWRender
         bool mActor = false;
     };
 
-    WorldScene::WorldScene(InteriorPresenter& presenter, Resource::ResourceSystem& resources)
+    WorldScene::WorldScene(WorldPresenter& presenter, Resource::ResourceSystem& resources)
         : mPresenter(presenter)
         , mResources(resources)
         , mActorSource(std::make_shared<SceneUtil::PlacementSource>())
@@ -185,11 +185,11 @@ namespace MWRender
             if (mLayer)
                 mLayer->updateGrid(mResources, cell, room, suffix);
             else
-                mLayer = mPresenter.prepareInterior(mResources, cell, room, suffix);
+                mLayer = mPresenter.prepareWorld(mResources, cell, room, suffix);
             for (const auto& [key, entry] : mEntries)
                 entry->mConverted = mLayer && mCells.contains(entry->mCell) && mLayer->hasModel(entry->mId);
             if (mLayer)
-                mPresenter.showInterior(mLayer);
+                mPresenter.showWorld(mLayer);
         }
         if (!mLayer)
             return;

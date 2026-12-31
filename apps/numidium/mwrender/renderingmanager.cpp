@@ -140,7 +140,7 @@ namespace MWRender
         mPathgrid = std::make_unique<Pathgrid>(mDebugOverlay);
 
         mObjects = std::make_unique<Objects>(mResourceSystem, unrefQueue);
-        if (auto* presenter = dynamic_cast<InteriorPresenter*>(mViewer->presenter()))
+        if (auto* presenter = dynamic_cast<WorldPresenter*>(mViewer->presenter()))
             mObjects->setWorldScene(std::make_unique<WorldScene>(*presenter, *mResourceSystem));
 
         mEffectManager = std::make_unique<EffectManager>(mResourceSystem);
@@ -558,7 +558,7 @@ namespace MWRender
                 isUnderwater ? fogUnderwaterEnd : fogEnd, mPlayerNode, std::move(exterior), mViewer->getCullMask());
         }
         {
-            if (auto* presenter = dynamic_cast<InteriorPresenter*>(mViewer->presenter()))
+            if (auto* presenter = dynamic_cast<WorldPresenter*>(mViewer->presenter()))
             {
                 std::vector<SceneUtil::PlacementPtr> effects;
                 mEffectManager->appendRoots(effects);

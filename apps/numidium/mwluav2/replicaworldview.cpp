@@ -1,4 +1,5 @@
-#include "sceneview.hpp"
+#include "replicaworldview.hpp"
+#include <components/luav2/replicacell.hpp>
 #include "classes/services/cameraservice.hpp"
 #include <components/misc/rotation.hpp>
 #include <components/misc/vector.hpp>
@@ -9,7 +10,7 @@
 #include "../mwbase/inputmanager.hpp"
 #include "../mwbase/soundmanager.hpp"
 #include "../mwbase/windowmanager.hpp"
-#include "../mwrender/interioractors.hpp"
+#include "../mwrender/replicaactorrenderer.hpp"
 #include "../mwrender/interiorscene.hpp"
 #include "../mwworld/ptr.hpp"
 #include "client.hpp"
@@ -69,7 +70,7 @@ namespace LuaV2
         };
     }
 
-    struct SceneView::Impl
+    struct ReplicaWorldView::Impl
     {
         Network::Session& mSession;
         unsigned mId;
@@ -79,7 +80,6 @@ namespace LuaV2
         MovementService mRules;
         std::unique_ptr<Physics::Scene> mQueries;
         std::unique_ptr<MWRender::InteriorScene> mScene;
-        std::unique_ptr<MWRender::InteriorActors> mActors;
         std::vector<Emitter> mEmitters;
         std::map<std::uint32_t, Placement> mPlacements;
         Presentation mPresentation;
@@ -284,16 +284,17 @@ namespace LuaV2
             }
         }
 
-        void syncPlacements()
+        void syncPlacements(MWRender::ReplicaActorRenderer* actors)
         {
             syncEmitters();
             const auto dt = std::exchange(mElapsed, 0.f);
-            if (mActors)
+            if (actors)
                 mRuntime.withState([&](lua_State* lua) {
                     const auto eye = glm::dvec3(mFeet.mX, mFeet.mY, mFeet.mZ + mEyes) + mOrbitOffset;
                     const auto camera
                         = glm::rotate(glm::translate(glm::dmat4(1.), eye), -double(mYaw), glm::dvec3(0, 0, 1));
-                    mActors->update(lua, *mReplica, mCell, mActor, dt, 1. / Network::replicationHz,
+                    const LuaV2::ReplicaCell cells[]{ { *mReplica, mCell } };
+                    actors->update(lua, *mReplica, cells, mActor, dt, 1. / Network::replicationHz,
                         glm::rotate(camera, -double(mPitch), glm::dvec3(1, 0, 0)),
                         { mFeet.mX, mFeet.mY, mFeet.mZ }, mYaw, mMovement, mDistance > 0,
                         mInput.mGrounded, mVerticalVelocity);
@@ -379,10 +380,17 @@ namespace LuaV2
         }
     };
 
-    SceneView::SceneView(SceneUtil::FrameLoop& viewer, Network::Session& session, Client& client, unsigned id)
-        : mImpl(std::make_unique<Impl>(session, id, client.runtime()))
+    ReplicaWorldView::ReplicaWorldView(SceneUtil::FrameLoop& viewer, Network::Session& session, Client& client, unsigned id)
     {
-        auto& view = *mImpl;
+        mImpl = loadInterior(viewer, session, client, id);
+        mImpl->syncPlacements(mActors.get());
+    }
+
+    std::unique_ptr<ReplicaWorldView::Impl> ReplicaWorldView::loadInterior(
+        SceneUtil::FrameLoop& viewer, Network::Session& session, Client& client, unsigned id)
+    {
+        auto next = std::make_unique<Impl>(session, id, client.runtime());
+        auto& view = *next;
         const auto& actor = view.actor();
         view.mCell = actor.mParent;
         const auto cell = view.mReplica->find(view.mCell);
@@ -428,23 +436,24 @@ namespace LuaV2
             view.mPlacements.try_emplace(light.mId).first->second.mInitial = pose(light.mPosition);
         view.loadEmitters(content, *resources.getVFS());
         view.resize(viewer);
-        auto* presenter = dynamic_cast<MWRender::InteriorPresenter*>(viewer.presenter());
+        auto* presenter = dynamic_cast<MWRender::WorldPresenter*>(viewer.presenter());
         if (!presenter)
-            throw std::runtime_error("No interior presenter available");
+            throw std::runtime_error("No world presenter available");
         view.mScene = std::make_unique<MWRender::InteriorScene>(
             *presenter, resources, content, interior, view.mPresentation.mNormalMapPattern);
         const auto& policy = sessionRules(view.mReplica->mRecords)->mActorModels;
-        if (!policy.empty())
+        if (!mActors && !policy.empty())
             client.runtime().withState([&](lua_State* lua) {
-                view.mActors
-                    = std::make_unique<MWRender::InteriorActors>(lua, policy, resources, view.mScene->actorRoot());
+                mActors = std::make_unique<MWRender::ReplicaActorRenderer>(lua, policy, resources);
             });
-        view.syncPlacements();
+        if (mActors)
+            view.mScene->setActors(mActors->source());
+        return next;
     }
 
-    SceneView::~SceneView() = default;
+    ReplicaWorldView::~ReplicaWorldView() = default;
 
-    void SceneView::beginGameplay(Client& client)
+    void ReplicaWorldView::beginGameplay(Client& client)
     {
         auto& view = *mImpl;
         view.mScene->attach();
@@ -459,7 +468,7 @@ namespace LuaV2
                             << view.mFeet.mZ + view.mEyes << " yaw " << view.mInput.mYaw;
     }
 
-    void SceneView::advance(Client& client, float dt, std::span<const int> presses, Misc::Vec2f look)
+    void ReplicaWorldView::advance(Client& client, float dt, std::span<const int> presses, Misc::Vec2f look)
     {
         auto& view = *mImpl;
         if (view.waiting() || view.arrived())
@@ -543,7 +552,7 @@ namespace LuaV2
         }
     }
 
-    void SceneView::present(SceneUtil::FrameLoop& viewer, Client& client)
+    void ReplicaWorldView::present(SceneUtil::FrameLoop& viewer, Client& client)
     {
         if (mImpl->waiting())
             return;
@@ -554,8 +563,7 @@ namespace LuaV2
             else
             {
                 // Prepare off-screen. Detach the old camera before attaching the destination.
-                SceneView next(viewer, mImpl->mSession, client, mImpl->mId);
-                mImpl = std::move(next.mImpl);
+                mImpl = loadInterior(viewer, mImpl->mSession, client, mImpl->mId);
                 mImpl->mScene->attach();
             }
         }
@@ -563,7 +571,7 @@ namespace LuaV2
         draw(client);
     }
 
-    void SceneView::draw(Client& client)
+    void ReplicaWorldView::draw(Client& client)
     {
         auto& view = *mImpl;
         const auto& actor = view.actor();
@@ -585,7 +593,7 @@ namespace LuaV2
         }
         view.camera();
         // Camera-relative actors must use the same pose as this frame's view.
-        view.syncPlacements();
+        view.syncPlacements(mActors.get());
         view.mScene->drawCollision(*view.mQueries);
         const auto& feet = view.mFeet;
         const auto offset = glm::vec3(view.mOrbitOffset);
@@ -607,7 +615,7 @@ namespace LuaV2
         MWBase::Environment::get().getSoundManager()->setListenerPosDir(eyes, forward, up, false);
     }
 
-    std::optional<Physics::Hit> SceneView::cast(const Physics::Query& query) const
+    std::optional<Physics::Hit> ReplicaWorldView::cast(const Physics::Query& query) const
     {
         if (mImpl->waiting() || mImpl->arrived())
             return {};

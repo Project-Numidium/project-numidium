@@ -444,7 +444,7 @@ namespace MWRender
         };
 
         class ClientPresenter final : public MyGUIPlatform::UiPresenter,
-                                      public InteriorPresenter,
+                                      public WorldPresenter,
                                       public SceneCapture,
                                       public MapCapture
         {
@@ -666,7 +666,7 @@ namespace MWRender
                     mViewer->deviceWaitIdle();
             }
 
-            std::shared_ptr<InteriorLayer> prepareInterior(Resource::ResourceSystem& resources,
+            std::shared_ptr<WorldLayer> prepareWorld(Resource::ResourceSystem& resources,
                 const EsmLoader::CellContent& cell, const EsmLoader::Interior& interior,
                 std::string_view suffix) override
             {
@@ -693,7 +693,7 @@ namespace MWRender
                     scene->setEffects(std::move(effects));
             }
 
-            void showInterior(const std::shared_ptr<InteriorLayer>& layer) override
+            void showWorld(const std::shared_ptr<WorldLayer>& layer) override
             {
                 mActive = std::dynamic_pointer_cast<VsgScene>(layer);
             }

@@ -3,7 +3,6 @@
 #include <components/debug/debuglog.hpp>
 #include <components/esmloader/interior.hpp>
 #include <components/esmloader/worldcontent.hpp>
-#include <components/render/hierarchy.hpp>
 
 #include <stdexcept>
 
@@ -11,28 +10,21 @@ namespace MWRender
 {
     struct InteriorScene::Impl
     {
-        struct Actors final : Render::SceneSource
-        {
-            Render::Hierarchy mScene;
-            const Render::Hierarchy& sample(Render::FrameTime) override { return mScene; }
-        };
-
-        InteriorPresenter& mPresenter;
-        std::shared_ptr<Actors> mActors;
-        std::shared_ptr<InteriorLayer> mLayer;
+        WorldPresenter& mPresenter;
+        std::shared_ptr<WorldLayer> mLayer;
         bool mAttached = false;
 
-        explicit Impl(InteriorPresenter& presenter)
+        explicit Impl(WorldPresenter& presenter)
             : mPresenter(presenter)
         {
         }
     };
 
-    InteriorScene::InteriorScene(InteriorPresenter& presenter, Resource::ResourceSystem& resources,
+    InteriorScene::InteriorScene(WorldPresenter& presenter, Resource::ResourceSystem& resources,
         const EsmLoader::CellContent& cell, const EsmLoader::Interior& interior, std::string_view normalMapPattern)
         : mImpl(std::make_unique<Impl>(presenter))
     {
-        mImpl->mLayer = mImpl->mPresenter.prepareInterior(resources, cell, interior, normalMapPattern);
+        mImpl->mLayer = mImpl->mPresenter.prepareWorld(resources, cell, interior, normalMapPattern);
         if (!mImpl->mLayer)
             throw std::runtime_error("Failed to prepare interior scene");
         Log(Debug::Info) << "Prepared interior " << cell.mCellName << " with " << cell.mPlacements.size()
@@ -44,21 +36,16 @@ namespace MWRender
         mImpl->mLayer->drawCollision(scene);
     }
 
-    Render::Hierarchy& InteriorScene::actorRoot()
+    void InteriorScene::setActors(std::shared_ptr<Render::SceneSource> actors)
     {
-        if (!mImpl->mActors)
-        {
-            mImpl->mActors = std::make_shared<Impl::Actors>();
-            mImpl->mLayer->setActors(mImpl->mActors);
-        }
-        return mImpl->mActors->mScene;
+        mImpl->mLayer->setActors(std::move(actors));
     }
 
     void InteriorScene::attach()
     {
         if (mImpl->mAttached)
             throw std::logic_error("Interior scene already attached");
-        mImpl->mPresenter.showInterior(mImpl->mLayer);
+        mImpl->mPresenter.showWorld(mImpl->mLayer);
         mImpl->mAttached = true;
     }
 

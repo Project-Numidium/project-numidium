@@ -2,7 +2,7 @@
 #define NUMIDIUM_MWRENDER_WORLDSCENE_HPP
 
 #include "../mwworld/ptr.hpp"
-#include "interiorscene.hpp"
+#include "worldpresenter.hpp"
 #include <components/misc/vector.hpp>
 
 #include <map>
@@ -21,17 +21,17 @@ namespace MWRender
     class WorldScene
     {
         struct Entry;
-        InteriorPresenter& mPresenter;
+        WorldPresenter& mPresenter;
         Resource::ResourceSystem& mResources;
         std::set<const MWWorld::CellStore*> mCells;
         std::map<const MWWorld::LiveCellRefBase*, std::unique_ptr<Entry>> mEntries;
-        std::shared_ptr<InteriorLayer> mLayer;
+        std::shared_ptr<WorldLayer> mLayer;
         std::shared_ptr<SceneUtil::PlacementSource> mActorSource;
         std::uint32_t mNextId = 0;
         bool mDirty = false;
 
     public:
-        WorldScene(InteriorPresenter& presenter, Resource::ResourceSystem& resources);
+        WorldScene(WorldPresenter& presenter, Resource::ResourceSystem& resources);
         ~WorldScene();
         void addCell(const MWWorld::CellStore* cell);
         void removeCell(const MWWorld::CellStore* cell);

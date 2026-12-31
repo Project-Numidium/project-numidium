@@ -18,7 +18,7 @@
 #include "../mwbase/environment.hpp"
 #include "../mwbase/world.hpp"
 #include "../mwphysics/raycasting.hpp"
-#include "../mwrender/interiorscene.hpp"
+#include "../mwrender/worldpresenter.hpp"
 #include "../mwrender/renderingmanager.hpp"
 #include "../mwrender/texturereport.hpp"
 #include "../mwworld/cellstore.hpp"
@@ -176,7 +176,7 @@ namespace LuaV2
         , mRuntime(Role::Client, std::make_shared<Bundle>())
         , mUi(&vfs)
     {
-        if (auto* scene = dynamic_cast<MWRender::InteriorPresenter*>(&presenter))
+        if (auto* scene = dynamic_cast<MWRender::WorldPresenter*>(&presenter))
         {
             mLightingProfile = &scene->mLightingProfile;
             mShaders = std::make_unique<ShaderService>(vfs, content, scene->mEffectsChain, scene->mEffectMetrics);

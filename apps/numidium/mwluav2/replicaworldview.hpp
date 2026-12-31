@@ -1,5 +1,5 @@
-#ifndef NUMIDIUM_MWLUAV2_SCENEVIEW_HPP
-#define NUMIDIUM_MWLUAV2_SCENEVIEW_HPP
+#ifndef NUMIDIUM_MWLUAV2_REPLICAWORLDVIEW_HPP
+#define NUMIDIUM_MWLUAV2_REPLICAWORLDVIEW_HPP
 
 #include <components/misc/vector.hpp>
 #include <components/physics/query.hpp>
@@ -7,6 +7,10 @@
 #include <optional>
 #include <span>
 
+namespace MWRender
+{
+    class ReplicaActorRenderer;
+}
 namespace SceneUtil
 {
     class FrameLoop;
@@ -21,11 +25,11 @@ namespace LuaV2
     class Client;
 
     // Render the assigned cell directly from the session replica without native actor adapters.
-    class SceneView
+    class ReplicaWorldView
     {
     public:
-        SceneView(SceneUtil::FrameLoop& viewer, Network::Session& session, Client& client, unsigned id);
-        ~SceneView();
+        ReplicaWorldView(SceneUtil::FrameLoop& viewer, Network::Session& session, Client& client, unsigned id);
+        ~ReplicaWorldView();
         void beginGameplay(Client& client);
         void advance(Client& client, float dt, std::span<const int> presses, Misc::Vec2f look);
         void present(SceneUtil::FrameLoop& viewer, Client& client);
@@ -34,6 +38,10 @@ namespace LuaV2
     private:
         void draw(Client& client);
         struct Impl;
+        std::unique_ptr<Impl> loadInterior(
+            SceneUtil::FrameLoop& viewer, Network::Session& session, Client& client, unsigned id);
+        // Rigs, mesh templates and actor poses belong to the session and survive a scene replacement.
+        std::unique_ptr<MWRender::ReplicaActorRenderer> mActors;
         std::unique_ptr<Impl> mImpl;
     };
 }

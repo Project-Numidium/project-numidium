@@ -23,7 +23,7 @@
 #include "../mwworld/weather.hpp"
 
 #include "animblendcontroller.hpp"
-#include "interiorscene.hpp"
+#include "worldpresenter.hpp"
 #include "vismask.hpp"
 
 namespace MWRender
