@@ -1,4 +1,10 @@
 declare extern type TES4NPCRecord extends ActorRecord with
+    read ClassId: string?
+    read Level: number?
+    read LevelOffset: boolean?
+    read MinLevel: number?
+    read MaxLevel: number?
+    read Factions: {{Id: string, Rank: number}}?
     read Armorer: number
     read Athletics: number
     read Blade: number

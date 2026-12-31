@@ -24,6 +24,9 @@ namespace LuaV2::RecordService
         setFunction<getRecord>(lua, "GetRecord", 1);
         lua_pushlightuserdata(lua, &view);
         setFunction<getByEditorId>(lua, "GetByEditorId", 1);
+        lua_pushlightuserdata(lua, &view);
+        lua_pushnil(lua);
+        setFunction<getAll>(lua, "GetAll", 2);
         if (!view.world().authority())
             return;
         lua_pushlightuserdata(lua, &view);
@@ -95,7 +98,7 @@ namespace LuaV2::RecordService
         int getAll(lua_State* lua)
         {
             auto& view = bindings(lua);
-            const auto group = checkString(lua, lua_upvalueindex(2));
+            const auto group = checkString(lua, lua_isnil(lua, lua_upvalueindex(2)) ? 2 : lua_upvalueindex(2));
             const auto& world = view.world();
             lua_newtable(lua);
             int index = 0;

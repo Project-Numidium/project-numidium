@@ -113,6 +113,17 @@ namespace
                 service:RegisterCommand(0x1020, handler)
                 assert(not pcall(service.RegisterCommand, service, 0x1020, handler))
                 assert(not pcall(service.RegisterCommand, service, 0x100, handler))
+                local enumCalls = 0
+                for _, op in {0x100e, 0x1013, 0x1046, 0x1083, 0x1115} do
+                    service:RegisterCommand(op, function(owner, args)
+                        assert(owner.Id == 'test' and #args == 1 and args[1] == 1)
+                        enumCalls += 1
+                        return 1
+                    end)
+                    local raw = instruction(op, word(1) .. word(1))
+                    vm.Decode(raw, refs)[1].Run(session, {Id = 'test'}, refs)
+                end
+                assert(enumCalls == 5)
                 local storage = {}
                 session.Pages = {
                     Get = function(_, scope, _, page, id)

@@ -1,3 +1,4 @@
+#include "functions.hpp"
 #include "runtime.hpp"
 #include <components/debug/debuglog.hpp>
 #include <components/lua/binding.hpp>
@@ -123,8 +124,7 @@ namespace OBScript
                 const int count = bytes.empty() ? 0 : read(bytes);
                 for (int i = 1; i <= count; ++i)
                 {
-                    // PlayGroup's first operand is an enum rather than a tagged integer.
-                    if (instruction.mOp == 0x1013 && i == 1)
+                    if (i == 1 && signature(instruction.mOp - 0x1000).mLeadingEnum)
                         lua_pushnumber(lua, read(bytes));
                     else
                         switch (const auto tag = read<unsigned char>(bytes))

@@ -1,3 +1,5 @@
+#include <array>
+#include <bit>
 #include <cstring>
 #include "tes4index.hpp"
 
@@ -29,6 +31,7 @@
 #include <components/esm4/loadweap.hpp>
 #include <components/esm4/readerutils.hpp>
 #include <components/esm4/script.hpp>
+#include <components/obscript/functions.hpp>
 #include <components/esm4/soundparams.hpp>
 #include <components/files/conversion.hpp>
 #include <components/files/openfile.hpp>
@@ -266,6 +269,15 @@ namespace EsmLoader
                             { "Count", double(static_cast<int32_t>(item.count)) } });
                 }
             }
+            if constexpr (std::is_same_v<T, Npc> || std::is_same_v<T, Creature>)
+            {
+                for (const auto& membership : value.mFactions)
+                {
+                    const auto form = ESM::FormId::fromUint32(membership.faction);
+                    if (form.mIndex && size_t(form.mContentFile) < index.mNames.size())
+                        record.mRows["Factions"].push_back({ { "Id", index.key(form) }, { "Rank", double(membership.rank) } });
+                }
+            }
             if constexpr (std::is_same_v<T, Npc> || std::is_same_v<T, Race>)
             {
                 const auto reference = [&](ESM::FormId form) {
@@ -283,6 +295,11 @@ namespace EsmLoader
                 if constexpr (std::is_same_v<T, Npc>)
                 {
                     record.mFields["RaceId"] = reference(value.mRace);
+                    record.mFields["ClassId"] = reference(value.mClass);
+                    record.mFields["Level"] = double(value.mBaseConfig.tes4.levelOrOffset);
+                    record.mFields["LevelOffset"] = bool(value.mBaseConfig.tes4.flags & Npc::TES4_PCLevelOffset);
+                    record.mFields["MinLevel"] = double(value.mBaseConfig.tes4.calcMin);
+                    record.mFields["MaxLevel"] = double(value.mBaseConfig.tes4.calcMax);
                     auto& spells = record.mArrays["SpellIds"];
                     for (auto spell : value.mSpell)
                         spells.emplace_back(reference(spell));
@@ -473,7 +490,7 @@ namespace EsmLoader
             };
             int stage = -1;
             unsigned variable = 0;
-            unsigned entry = 0;
+            unsigned entry = 0, target = 0;
             LuaV2::Attributes* program = nullptr;
             unsigned char number = 0;
             int emotion = 0, intensity = 0;
@@ -519,6 +536,7 @@ namespace EsmLoader
                 else if (tag == ESM::fourCC("QSDT"))
                 {
                     ++entry;
+                    record.mRows["StageEntries"].push_back({ { "Stage", double(stage) }, { "Entry", double(entry) } });
                     program = nullptr;
                     reader.skipSubRecordData();
                 }
@@ -569,6 +587,13 @@ namespace EsmLoader
                     record.mFields["QuestFlags"] = double(data[0]);
                     record.mFields["Priority"] = double(data[1]);
                 }
+                else if (tag == ESM::fourCC("PKDT") && size == 4)
+                {
+                    std::array<std::uint16_t, 2> data{};
+                    reader.get(data);
+                    record.mFields["PackageFlags"] = double(data[0]);
+                    record.mFields["PackageType"] = double(data[1] & 255);
+                }
                 else if (tag == ESM::fourCC("PKDT") && size == 8)
                 {
                     std::array<std::uint32_t, 2> data{};
@@ -612,27 +637,83 @@ namespace EsmLoader
                     std::memcpy(&emotion, data.data(), 4);
                     std::memcpy(&intensity, data.data() + 4, 4);
                 }
-                else if (reader.subRecordHeader().typeId == ESM::fourCC("CTDA")
-                    && reader.subRecordHeader().dataSize == 24)
+                else if (tag == ESM::fourCC("QSTA") && type.mCollection == "QUST" && size == 8)
                 {
-                    TargetCondition condition{};
-                    reader.get(&condition, 24);
-                    auto& row = record.mRows["TES4Conditions"].emplace_back();
-                    row["Entry"] = double(entry);
-                    row["Flags"] = double(condition.condition & 0xff);
-                    row["FunctionId"] = double(condition.functionIndex);
-                    row["Comparison"] = double(condition.comparison);
-                    row["Parameter1"] = double(condition.param1);
-                    row["Parameter2"] = double(condition.param2);
-                    // Resolve form operands through the plugin load order.
-                    if (condition.functionIndex == 58 || condition.functionIndex == 59 || condition.functionIndex == 69
-                        || condition.functionIndex == 72 || condition.functionIndex == 79)
+                    ESM::FormId form;
+                    reader.getFormId(form);
+                    std::uint32_t flags;
+                    reader.get(flags);
+                    ++target;
+                    program = nullptr;
+                    record.mRows["Targets"].push_back({ { "Id", formKey(form) }, { "Form", double(form.toUint32()) },
+                        { "Flags", double(flags & 0xff) } });
+                }
+                else if (tag == ESM::fourCC("PSDT") && size == 8 && type.mCollection == "PACK")
+                {
+                    for (const char* field : { "Month", "Weekday", "Date", "Hour" })
                     {
-                        auto form = ESM::FormId::fromUint32(condition.param1);
-                        reader.adjustFormId(form);
-                        if (!form.isZeroOrUnset() && form.mContentFile < index.mNames.size())
-                            row["FormId"] = index.key(form);
+                        std::int8_t part;
+                        reader.get(part);
+                        record.mFields[field] = double(part);
                     }
+                    std::int32_t hours;
+                    reader.get(hours);
+                    record.mFields["Duration"] = double(hours);
+                }
+                else if (tag == ESM::fourCC("MODL") && type.mCollection == "IDLE")
+                {
+                    std::string model;
+                    reader.getZString(model);
+                    record.mFields["Motion"] = std::move(model);
+                }
+                else if (tag == ESM::fourCC("ANAM") && type.mCollection == "IDLE" && size == 1)
+                {
+                    std::uint8_t group;
+                    reader.get(group);
+                    record.mFields["Group"] = double(group);
+                }
+                else if (tag == ESM::fourCC("DATA") && type.mCollection == "IDLE" && size == 8)
+                {
+                    for (const char* field : { "ParentId", "PreviousId" })
+                    {
+                        ESM::FormId form;
+                        reader.getFormId(form);
+                        record.mFields[field] = formKey(form);
+                    }
+                }
+                else if (tag == ESM::fourCC("FLTV") && type.mCollection == "GLOB" && size == 4)
+                {
+                    float value;
+                    reader.get(value);
+                    record.mFields["Value"] = double(value);
+                }
+                else if ((tag == ESM::fourCC("CTDA") || tag == ESM::fourCC("CTDT")) && (size == 20 || size == 24))
+                {
+                    std::array<std::uint32_t, 6> words{};
+                    reader.get(words.data(), size);
+                    auto& row = record.mRows["TES4Conditions"].emplace_back();
+                    row["Entry"] = double(target ? 0 : entry);
+                    row["Target"] = double(target);
+                    row["Flags"] = double(words[0] & 0xff);
+                    row["FunctionId"] = double(words[2]);
+                    row["Parameter1"] = double(words[3]);
+                    row["Parameter2"] = double(words[4]);
+                    const auto operand = [&](const std::string& field, std::uint32_t raw) {
+                        auto form = ESM::FormId::fromUint32(raw);
+                        if (raw != 0)
+                            reader.adjustFormId(form);
+                        row[field] = double(form.toUint32());
+                        row[field + "Id"] = formKey(form);
+                    };
+                    if (words[0] & CTF_UseGlobal)
+                        operand("Global", words[1]);
+                    else
+                        row["Comparison"] = double(std::bit_cast<float>(words[1]));
+                    const auto mask = OBScript::signature(words[2]).mFormOperands;
+                    if (mask & 1)
+                        operand("Form", words[3]);
+                    if (mask & 2)
+                        operand("SecondForm", words[4]);
                 }
                 else
                     reader.skipSubRecordData();
@@ -785,6 +866,24 @@ namespace EsmLoader
                 case REC_QUST:
                 {
                     static constexpr LuaV2::RecordType type{ "QUST", "TES4QuestRecord", &LuaV2::recordBase };
+                    readProgramRecord(reader, index, records, type);
+                    break;
+                }
+                case REC_IDLE:
+                {
+                    static constexpr LuaV2::RecordType type{ "IDLE", "TES4IdleRecord", &LuaV2::recordBase };
+                    readProgramRecord(reader, index, records, type);
+                    break;
+                }
+                case REC_GLOB:
+                {
+                    static constexpr LuaV2::RecordType type{ "GLOB", "TES4GlobalRecord", &LuaV2::recordBase };
+                    readProgramRecord(reader, index, records, type);
+                    break;
+                }
+                case REC_CLAS:
+                {
+                    static constexpr LuaV2::RecordType type{ "CLAS", "TES4ClassRecord", &LuaV2::recordBase };
                     readProgramRecord(reader, index, records, type);
                     break;
                 }
@@ -1061,6 +1160,10 @@ namespace EsmLoader
                 cell.mEditorId = key;
             else
                 index->mCells.insert_or_assign(Misc::StringUtils::lowerCase(cell.mEditorId), id);
+            static constexpr LuaV2::RecordType type{ "CELL", "TES4InteriorCellRecord", &LuaV2::recordBase };
+            LuaV2::RecordDefinition definition{ &type, key };
+            definition.mFields["EditorId"] = cell.mEditorId;
+            records->insert(std::move(definition));
             std::ranges::sort(cell.mChildren, [&](ESM::FormId a, ESM::FormId b) {
                 if (a.mContentFile != b.mContentFile)
                     return index->mNames[a.mContentFile] < index->mNames[b.mContentFile];

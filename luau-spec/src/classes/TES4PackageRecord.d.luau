@@ -1,4 +1,9 @@
 declare extern type TES4PackageRecord extends Record with
+    read Month: number?
+    read Weekday: number?
+    read Date: number?
+    read Hour: number?
+    read Duration: number?
     read PackageType: number
     read PackageFlags: number
     read LocationType: number?
@@ -9,5 +14,5 @@ declare extern type TES4PackageRecord extends Record with
     read TargetRadius: number?
     read TargetId: string?
     read TargetForm: number?
-    read TES4Conditions: {{Entry: number, Flags: number, FunctionId: number, Comparison: number, Parameter1: number, Parameter2: number, FormId: string?}}?
+    read TES4Conditions: {TES4Condition}?
 end
