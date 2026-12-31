@@ -78,6 +78,9 @@ local function CheckTaunts()
     local nord = Services.RecordService:GetByEditorId('RACE', 'Nord')
     assert(nord.ArmorerBonus == 5)
     local Appearance = require('scripts.numidium-v2.oblivion.appearance')
+    local Queries = (function()
+        -- INSERT_QUERIES
+    end)()
     local Matches = (function()
         -- INSERT_CONDITIONS
     end)()
@@ -147,6 +150,69 @@ local function CheckTaunts()
     assert(changed.Info.RecordId == 'later' and not changed.Heard)
     local greeting = Services.RecordService:GetByEditorId('DIAL', 'GREETING')
     assert(table.find(greeting.QuestIds, quest.Id))
+    local Packages = (function()
+        -- INSERT_PACKAGES
+    end)()
+    local date = {Month = 1, Day = 1, DaysPassed = 2, Hour = 1}
+    local calendar = {GetAttribute = function(_, key) return date[key] end}
+    local schedule = {Month = 11, Date = 31, Hour = 22, Duration = 4}
+    assert(Packages.Scheduled(calendar, schedule))
+    date.Hour = 2
+    assert(not Packages.Scheduled(calendar, schedule))
+    local records = Services.RecordService
+    assert(records:GetRecord('oblivion.esm:0x2c81c').PackageType == 6)
+    assert(#records:GetAll('IDLE') > 0)
+    local legacy = records:GetRecord('oblivion.esm:0x2930d')
+    assert(legacy.TES4Conditions[2].FunctionId == 67 and legacy.TES4Conditions[2].Form == 164010)
+    assert(#records:GetRecord('oblivion.esm:0x293b6').TES4Conditions == 3)
+    local found = false
+    for _, record in records:GetAll('QUST') do
+        for _, row in record.TES4Conditions or {} do
+            if row.Target > 0 then
+                assert(row.Entry == 0 and record.Targets[row.Target].Id)
+                found = true
+            elseif row.Entry > 0 then
+                assert(record.StageEntries[row.Entry].Entry == row.Entry)
+            end
+        end
+    end
+    assert(found)
+    local warnings = 0
+    test.Warn = function() warnings += 1 end
+    local rows = {
+        {Entry = 0, Flags = 1, FunctionId = 999, Comparison = 0},
+        {Entry = 0, Flags = 4, FunctionId = 58, GlobalId = 'minimum', FormId = quest.Id},
+        {Entry = 0, Target = 1, Flags = 0, FunctionId = 58, FormId = quest.Id, Comparison = 1},
+    }
+    data.minimum = {Value = 3}
+    test.Pages = {Get = function() return nil end}
+    assert(test:Matches({TES4Conditions = rows}, speaker) and warnings == 1)
+    assert(not test:Matches({TES4Conditions = rows}, speaker, 0, 1))
+    rows[1].Flags = 0
+    assert(not test:Matches({TES4Conditions = rows}, speaker))
+    local member = {Record = {Factions = {{Id = 'a', Rank = 1}, {Id = 'b', Rank = 3}}}}
+    assert(Queries[73].Run(test, member, {Id = 'b'}) == 3)
+    assert(not Queries[71].Run(test, member, {Id = 'c'}))
+    local PickIdle = (function()
+        -- INSERT_IDLES
+    end)()
+    local tree = {
+        {RecordId = 'b', ParentId = 'root', PreviousId = 'z', Motion = 'characters/_male/b.kf'},
+        {RecordId = 'z', ParentId = 'root', Motion = 'characters/_male/z.kf'},
+        {RecordId = 'root', Motion = 'characters/_male/idleanims'},
+    }
+    local attrs = {}
+    local object = {
+        Record = {Model = 'Characters/_Male/Skeleton.nif'},
+        GetAttribute = function(_, name) return attrs[name] end,
+        SetAttribute = function(_, name, value) attrs[name] = value end,
+    }
+    test.Records.GetAll = function() return tree end
+    PickIdle(test, {Object = object})
+    assert(attrs.IdleMotion == 'characters/_male/z.kf' and attrs.IdleRequest == 1)
+    tree[3].TES4Conditions = rows
+    PickIdle(test, {Object = object})
+    assert(attrs.IdleMotion == nil)
     print('DIALOGUE_CONDITIONS_PASSED')
 end
 '''
@@ -501,7 +567,10 @@ def run(binary, data, renderer="vulkan"):
     (scripts / "world_ui.v2.lua").write_bytes(
         (binary.parent / "resources/vfs/scripts/numidium-v2/world_ui.v2.lua").read_bytes())
     conditions = scripts / "oblivion/obscript/conditions.lua"
-    check = TAUNTS.replace("-- INSERT_CONDITIONS", conditions.read_text(encoding="utf-8")) + CHECK
+    queries = conditions.with_name("queries.lua").read_text(encoding="utf-8")
+    check = TAUNTS.replace("-- INSERT_QUERIES", queries).replace("-- INSERT_CONDITIONS", conditions.read_text(encoding="utf-8")) + CHECK
+    check = check.replace("-- INSERT_IDLES", conditions.with_name("idles.lua").read_text(encoding="utf-8"))
+    check = check.replace("-- INSERT_PACKAGES", conditions.with_name("packages.lua").read_text(encoding="utf-8"))
     dialogue = scripts / "oblivion/obscript/dialogue.lua"
     check = check.replace("-- INSERT_DIALOGUE", dialogue.read_text(encoding="utf-8"))
     hud = scripts / "oblivion/startup.lua"

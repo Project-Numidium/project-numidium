@@ -1381,6 +1381,15 @@ namespace
         check(stage() == 10 && start == emperor->mState.mPosition, "Blocked escort teleported");
         graph->mNavigation = navigation;
         advance(17);
+        // The greeting package approaches the listener after the stage change.
+        const auto& dialogue = actor->mState.mAttributes;
+        for (int tick = 0; tick < 10 * physicsHz && !dialogue.contains("DialogueSpeaker"); ++tick)
+        {
+            scripts.step(movementSeconds);
+            session.stepKinematics(movementSeconds);
+        }
+        check(dialogue.contains("DialogueSpeaker") && std::get<double>(dialogue.at("DialogueSpeaker")) == 0x32a18,
+            "The Emperor did not initiate dialogue");
         const auto gate = graph->find(std::to_string(0x1fc44));
         check(gate->mState.mOpen && !gate->mState.mMotion, "Escort did not open the gate");
         check(emperor->mState.mAttributes.at("Running") == LuaV2::Value(false), "Escort should default to walking");
@@ -1392,11 +1401,23 @@ namespace
         graph->deliver({ "Oblivion.Opening", { "Create", "Lars", "Nord", "Male" }, guestSender });
         scripts.dispatchWorldEvents();
         check(stage() == 17, "Late arrival reset the quest");
-        send({ "Answer", "Finish" });
-        check(stage() == 17, "Skipped the Emperor's dialogue");
-        for (const auto* answer : { "oblivion.esm:0x2ad10", "oblivion.esm:0x2ad0f", "oblivion.esm:0x2ad0e",
-                 "oblivion.esm:0x2ad0d", "Finish" })
-            send({ "Answer", std::string(answer) });
+        const auto revision = [&] { return std::get<double>(dialogue.at("DialogueRevision")); };
+        const double initialRevision = revision();
+        send({ "Answer", "Finish", initialRevision });
+        check(stage() == 17 && dialogue.contains("DialogueSpeaker"), "Skipped the Emperor's dialogue");
+        for (int i = 0; i < 4; ++i)
+        {
+            const auto choices = std::get<std::string>(dialogue.at("DialogueChoices"));
+            check(!choices.empty(), "Missing Emperor dialogue topic");
+            const auto choice = choices.substr(0, choices.find('|'));
+            const auto current = revision();
+            send({ "Answer", choice, current - 1 });
+            check(revision() == current, "Accepted a stale dialogue revision");
+            send({ "Answer", choice, current });
+            check(revision() > current, "Displayed topic did not advance the conversation");
+        }
+        check(std::get<std::string>(dialogue.at("DialogueChoices")).empty(), "Unexpected additional dialogue");
+        send({ "Answer", "Finish", revision() });
         advance(18);
         advance(20);
         const auto& messages = graph->mReplication.mOutgoing;
