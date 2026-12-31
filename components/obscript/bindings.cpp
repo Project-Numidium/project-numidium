@@ -40,7 +40,7 @@ namespace OBScript
             lua_setfield(lua, -2, name);
         }
         lua_newtable(lua);
-        for (int code : { -1, 0, 1, 2, 16, 20, 24 })
+        for (int code : { -1, 0, 1, 2, 8, 10, 16, 20, 24, 25 })
         {
             lua_pushinteger(lua, code);
             lua_setfield(lua, -2, eventName(code));

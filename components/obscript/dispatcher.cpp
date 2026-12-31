@@ -14,6 +14,9 @@ namespace OBScript
             case 0: return "GameMode";
             case 1: return "MenuMode";
             case 2: return "OnActivate";
+            case 8: return "OnHit";
+            case 10: return "OnDeath";
+            case 25: return "OnStartCombat";
             case 16: return "OnPackageDone";
             case 20: return "OnPackageChange";
             case 24: return "OnTrigger";

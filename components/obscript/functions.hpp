@@ -21,12 +21,15 @@ namespace OBScript
             case ESM4::FUN_GetBaseActorValue:
             case ESM4::FUN_GetIsSex:
             case ESM4::FUN_GetPCIsSex:
+            case 15: // SetActorValue
+            case 270: // ForceActorValue
             case 19: // PlayGroup
                 return { 0, true };
             case ESM4::FUN_GetFactionRankDifference:
             case ESM4::FUN_GetInCellParam:
             case ESM4::FUN_IsCellOwner:
                 return { 3 };
+            case ESM4::FUN_IsEssential:
             case ESM4::FUN_GetDistance:
             case ESM4::FUN_GetLineOfSight:
             case ESM4::FUN_GetIsInSameCell:

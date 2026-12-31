@@ -87,6 +87,7 @@ namespace
                 local menu = instruction(0x10, word(1) .. word(0) .. word(0) .. word(1) .. 'n' .. word(1002) .. word(0))
                 local filtered = vm.Decode(menu .. assign .. instruction(0x11, ''), {})[1]
                 assert(filtered.Event == session.Event.MenuMode and filtered.Filter == 1002)
+                assert(session.Event.OnHit == 8 and session.Event.OnDeath == 10 and session.Event.OnStartCombat == 25)
                 local block = vm.Decode(code, refs)[1]
                 assert(block.Event == 16 and block.Filter == 'package')
                 local context = {Write = function(_, owner, slot, value) owner[slot] = value end}
@@ -117,7 +118,7 @@ namespace
                 assert(not pcall(service.RegisterCommand, service, 0x1020, handler))
                 assert(not pcall(service.RegisterCommand, service, 0x100, handler))
                 local enumCalls = 0
-                for _, op in {0x100e, 0x1013, 0x1046, 0x1083, 0x1115} do
+                for _, op in {0x100e, 0x100f, 0x1013, 0x1046, 0x1083, 0x110e, 0x1115} do
                     service:RegisterCommand(op, function(owner, args)
                         assert(owner.Id == 'test' and #args == 1 and args[1] == 1)
                         enumCalls += 1
@@ -126,7 +127,10 @@ namespace
                     local raw = instruction(op, word(1) .. word(1))
                     vm.Decode(raw, refs)[1].Run(session, {Id = 'test'}, refs)
                 end
-                assert(enumCalls == 5)
+                assert(enumCalls == 7)
+                local refValue = instruction(0x15, 's' .. word(4) .. expression(' Z' .. word(1)))
+                vm.Decode(refValue, refs)[1].Run(context, b, {{Id = 'npc', Form = 0x1234}})
+                assert(b[4] == 0x1234)
                 local storage = {}
                 session.Pages = {
                     Get = function(_, scope, _, page, id)

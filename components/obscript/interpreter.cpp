@@ -175,6 +175,16 @@ namespace OBScript
                         stack.push_back(local(receiver, read(bytes)));
                         receiver = 0;
                     }
+                    else if (tag == 'Z')
+                    {
+                        // Reference-valued expressions use a local SCRO slot. Resolve
+                        // before comparing against a GetCombatTarget result.
+                        bytes.remove_prefix(1);
+                        StackGuard guard(lua);
+                        reference(read(bytes));
+                        lua_getfield(lua, -1, "Form");
+                        stack.push_back(checkNumber(lua, -1));
+                    }
                     else if (tag == 'G')
                     {
                         // A global expression operand indexes the same SCRO table

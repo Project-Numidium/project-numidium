@@ -39,9 +39,7 @@ namespace OBScript
                 const int event = lua_tointeger(lua, field(lua, block, "Event"));
                 if (!eventName(event))
                 {
-                    const char* label = event == 8 ? "OnHit" : event == 10 ? "OnDeath"
-                        : event == 25 ? "OnStartCombat" : "<unknown>";
-                    report(lua, std::format("unsupported event {} ({})", label, event), record);
+                    report(lua, std::format("unsupported event <unknown> ({})", event), record);
                     continue;
                 }
                 lua_pushvalue(lua, refs);

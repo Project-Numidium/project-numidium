@@ -28,6 +28,8 @@ declare extern type TES4NPCRecord extends ActorRecord with
     read Speechcraft: number
     read Speed: number
     read Strength: number
+    read Essential: boolean
+    read BaseHealth: number
     read PackageIds: {string}?
     read RaceId: string
     read SpellIds: {string}

@@ -21,6 +21,7 @@
 #include <components/esm4/loadgmst.hpp>
 #include <components/esm4/loadhair.hpp>
 #include <components/esm4/loadingr.hpp>
+#include <components/esm4/loadkeym.hpp>
 #include <components/esm4/loadligh.hpp>
 #include <components/esm4/loadmisc.hpp>
 #include <components/esm4/loadnpc.hpp>
@@ -203,6 +204,9 @@ namespace EsmLoader
             {
                 record.mFields["Icon"] = value.mIcon;
                 record.mFields["WeaponType"] = double(value.mData.type);
+                record.mFields["BaseDamage"] = double(value.mData.damage);
+                record.mFields["AttackSpeed"] = double(value.mData.speed);
+                record.mFields["Reach"] = double(value.mData.reach);
             }
             if constexpr (std::is_same_v<T, Armor> || std::is_same_v<T, Clothing>)
             {
@@ -260,6 +264,11 @@ namespace EsmLoader
                     record.mFields["Speed"] = double(value.mData.attribs.speed);
                     record.mFields["Strength"] = double(value.mData.attribs.strength);
                 }
+                record.mFields["Essential"] = bool(value.mBaseConfig.tes4.flags & Npc::TES4_Essential);
+                if constexpr (std::is_same_v<T, Npc>)
+                    record.mFields["BaseHealth"] = double(value.mData.mHealth);
+                else
+                    record.mFields["BaseHealth"] = double(value.mData.health);
                 auto& contents = record.mRows["Contents"];
                 for (const auto& item : value.mInventory)
                 {
@@ -941,6 +950,9 @@ namespace EsmLoader
                 case REC_DOOR:
                     readBase<Door>(reader, index, records);
                     break;
+                case REC_KEYM:
+                    readBase<Key>(reader, index, records, LuaV2::itemRecord);
+                    break;
                 case REC_LIGH:
                     readBase<Light>(reader, index, records);
                     break;
@@ -990,7 +1002,6 @@ namespace EsmLoader
                 case REC_BOOK:
                 case REC_FLOR:
                 case REC_GRAS:
-                case REC_KEYM:
                 case REC_LVLC:
                 case REC_LVLI:
                 case REC_LVLN:
