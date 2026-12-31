@@ -79,7 +79,19 @@ namespace LuaV2
         {
             world.mDynamics = loadDynamics(lua, *rules);
             rules->pushFunction(lua, "Movement");
-            call(lua, 0, 2);
+            // The server and prediction both have the resolved content catalog.
+            lua_newtable(lua);
+            for (const auto& [id, record] : world.mRecords->collection("GameSettings"))
+            {
+                const auto it = record.mFields.find("Value");
+                if (it != record.mFields.end() && std::holds_alternative<double>(it->second))
+                {
+                    lua_pushnumber(lua, std::get<double>(it->second));
+                    lua_setfield(lua, -2, id.c_str());
+                }
+            }
+            lua_setreadonly(lua, -1, true);
+            call(lua, 1, 2);
         }
         else
         {
@@ -458,7 +470,17 @@ namespace LuaV2
                 }
                 lua_pushboolean(lua, motion.mIsOnGround);
                 lua_pushboolean(lua, motion.mIsOnSlope);
-                call(lua, 6, 6);
+                // A planar query without collision has no airborne momentum.
+                // During prediction use the replayed pose, in local input axes.
+                const bool momentum = cast && sessionRules(mWorld->mRecords);
+                if (momentum)
+                {
+                    const float c = std::cos(movement.mYaw);
+                    const float s = std::sin(movement.mYaw);
+                    lua_pushnumber(lua, c * inertia.mX - s * inertia.mY);
+                    lua_pushnumber(lua, s * inertia.mX + c * inertia.mY);
+                }
+                call(lua, momentum ? 8 : 6, 6);
                 local.set(static_cast<float>(checkNumber(lua, -6)), static_cast<float>(checkNumber(lua, -5)),
                     static_cast<float>(checkNumber(lua, -4)));
                 motion.mFlying = checkBoolean(lua, -3);

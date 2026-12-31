@@ -14,6 +14,7 @@
 #include <components/esm4/loaddoor.hpp>
 #include <components/esm4/loadeyes.hpp>
 #include <components/esm4/loadfurn.hpp>
+#include <components/esm4/loadgmst.hpp>
 #include <components/esm4/loadhair.hpp>
 #include <components/esm4/loadingr.hpp>
 #include <components/esm4/loadligh.hpp>
@@ -165,6 +166,7 @@ namespace EsmLoader
                     record.mFields["HairId"] = reference(value.mHair);
                     record.mFields["EyesId"] = reference(value.mEyes);
                     record.mFields["IsFemale"] = bool(value.mBaseConfig.tes4.flags & Npc::TES4_Female);
+                    record.mFields["Acrobatics"] = double(value.mData.mSkills.mAcrobatics);
                     record.mFields["Flags"] = double(value.mBaseConfig.tes4.flags);
                     record.mFields["HairLength"] = std::isfinite(value.mHairLength) ? double(value.mHairLength) : 0.;
                     const auto& rgb = value.mHairColour;
@@ -174,6 +176,8 @@ namespace EsmLoader
                 {
                     const auto scale = [](float f) { return std::isfinite(f) && f > 0 ? double(f) : 1.; };
                     record.mFields["Description"] = value.mDesc;
+                    const auto bonus = value.mSkillBonus.find(Race::Skill_Acrobatics);
+                    record.mFields["AcrobaticsBonus"] = bonus == value.mSkillBonus.end() ? 0. : double(bonus->second);
                     const auto attributes = [&](const char* key, const AttributeValues& values) {
                         record.mArrays[key] = { double(values.strength), double(values.intelligence),
                             double(values.willpower), double(values.agility), double(values.speed),
@@ -466,6 +470,34 @@ namespace EsmLoader
             const auto& header = reader.hdr().record;
             switch (header.typeId)
             {
+                case REC_GMST:
+                {
+                    // Settings override by editor ID, including definitions without a master FormID.
+                    static constexpr LuaV2::RecordType type{ "GameSettings", "GameSettingRecord", &LuaV2::recordBase };
+                    reader.getRecordData();
+                    GameSetting setting{};
+                    setting.load(reader);
+                    if (setting.mEditorId.empty())
+                        break;
+                    if (setting.mFlags & Rec_Deleted)
+                    {
+                        records.erase(type, setting.mEditorId);
+                        break;
+                    }
+                    LuaV2::RecordDefinition record{ &type, setting.mEditorId };
+                    std::visit([&](const auto& value) {
+                        using T = std::decay_t<decltype(value)>;
+                        if constexpr (std::is_arithmetic_v<T>)
+                        {
+                            if (std::isfinite(double(value)))
+                                record.mFields["Value"] = double(value);
+                        }
+                        else if constexpr (std::is_same_v<T, std::string>)
+                            record.mFields["Value"] = value;
+                    }, setting.mData);
+                    records.insert(std::move(record));
+                    break;
+                }
                 case REC_INFO:
                     readResponses(reader, index, records);
                     break;

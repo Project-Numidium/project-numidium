@@ -3,7 +3,11 @@
 return {
     TES4 = {
         Session = {'oblivion/session.lua'},
-        Simulation = {'Appearance', 'oblivion/appearance.lua', 'oblivion/opening.lua'},
+        Simulation = {
+            'Appearance', 'oblivion/appearance.lua',
+            'FallDamage', 'oblivion/fall_damage.lua',
+            'oblivion/opening.lua',
+        },
         Inventory = {'oblivion/equipment.lua'},
         Actors = {
             'Appearance', 'oblivion/appearance.lua',

@@ -149,8 +149,12 @@ namespace
         const auto cell
             = record("CELL", 1, sub("EDID", std::string("Room") + '\0') + sub("DATA", bytes(std::uint8_t(1))));
         const auto parent = [](unsigned flags) { return sub("XESP", bytes(12u) + bytes(flags)); };
+        const auto jumpHeight = [](std::string id, float value) {
+            return group("GMST", 0, record("GMST", 5, sub("EDID", id + '\0') + sub("DATA", bytes(value))));
+        };
         std::ofstream(base, std::ios::binary)
             << header()
+            << jumpHeight("fJumpHeightMin", 64)
             << group("STAT", 0, record("STAT", 2, model("first.nif")) + record("STAT", 3, model("MarkerX.nif")))
             << group("DOOR", 0, record("DOOR", 4, model("door.nif")))
             << group("CELL", 0,
@@ -161,6 +165,7 @@ namespace
         std::ofstream(other, std::ios::binary) << header() << group("STAT", 0, record("STAT", 2, model("other.nif")));
         std::ofstream(patch, std::ios::binary)
             << header(true)
+            << jumpHeight("fJumpheightMin", 90)
             << group("STAT", 0, record("STAT", 2, model("winner.nif")) + record("STAT", 0x01000002, model("patch.nif")))
             << group("CELL", 0,
                    children(placement(10, 2, sub("XSCL", bytes(1.25f))) + record("REFR", 11, {}, ESM4::Rec_Deleted)
@@ -178,6 +183,12 @@ namespace
         check(statics.at("other.esm:0x2").mModel == "other.nif", "Independent master");
         check(statics.at("base.esm:0x2").mModel == "winner.nif", "Base override");
         const auto manifest = Network::Content::prepare({ other, base, patch });
+        for (const auto* catalog : { b.mRecords.get(), manifest.mScripts->mRecords.get() })
+        {
+            const auto& settings = catalog->collection("GameSettings");
+            check(settings.size() == 1 && std::get<double>(settings.at("fjumpheightmin").mFields.at("Value")) == 90,
+                "Client and server must resolve the same case-insensitive GMST override");
+        }
         check(manifest.mScripts->mRecords->collection("STAT").at("base.esm:0x2").mModel == "winner.nif",
             "Client catalog override");
         check(b.mPlacements.size() == 3 && b.mPlacements.front().mScale == 1.25f, "Placement override");
@@ -1125,6 +1136,53 @@ namespace
         }
     }
 
+    void testJump(Network::WorldSession session)
+    {
+        using namespace Network;
+        session.startObjects();
+        SessionScripts scripts(session);
+        session.prepareSpawn(scripts.movement());
+        const auto* player = session.createCharacter(AccountId::generate(), "Jumper");
+        const auto id = player->mActor.mId;
+        session.addPlayer(*player);
+        finishCreation(session, scripts, id);
+        const auto graph = session.graph();
+        const auto actor = graph->find("actor:" + std::to_string(id));
+        const auto stat = [&](const char* key) { return std::get<double>(actor->mState.mAttributes.at(key)); };
+        const double health = stat("Health");
+        check(stat("Acrobatics") == 5, "Incorrect Imperial Acrobatics");
+        const auto& settings = graph->mRecords->collection("GameSettings");
+        check(std::get<double>(settings.at("fjumpheightmax").mFields.at("Value")) == 164, "Missing jump GMST");
+        const auto start = actor->mState.mPosition;
+        double height = 0;
+        unsigned tick = 0;
+        for (; tick < 120; ++tick)
+        {
+            const auto pose = session.stepPlayer(id, MovementIntent{ tick + 1, { .mJump = tick == 0 || tick == 5 } },
+                scripts.movement(), movementSeconds);
+            check(pose.has_value(), "Jump step rejected");
+            scripts.step(movementSeconds);
+            height = std::max(height, double(pose->mZ - start.mZ));
+            if (pose->mGrounded)
+                break;
+        }
+        std::cout << "Jump apex " << height << " duration " << (tick + 1) * movementSeconds << '\n';
+        check(std::abs(height - 69.) < 2 && tick < 120, "Incorrect jump height, midair relaunch or missing landing");
+        check(stat("Health") == health, "Level jump inflicted fall damage");
+
+        // Multiple accepted substeps in one simulation tick must each contribute their own time.
+        const auto drop = [&](float dt) {
+            for (int i = 0; i < 5; ++i)
+                graph->mAirborneSteps.push_back({ actor, actor->mState.mTravelSequence, -20.f, dt, i == 0, i == 4, false });
+            scripts.step(movementSeconds);
+        };
+        drop(.03f);
+        check(stat("Health") == health, "Fall under time threshold inflicted damage");
+        drop(.1f);
+        const double damage = (.5 - .2) * 80 * (1.25 - .01 * 5 / 100);
+        check(std::abs(health - stat("Health") - damage) < .001, "Fall time or Acrobatics scaling was lost");
+    }
+
     void testOpening(Network::WorldSession session)
     {
         using namespace Network;
@@ -1672,6 +1730,7 @@ namespace
         compare(world, client);
         check(world.mEntry && world.mEntry->rot[2] == marker->mYaw && world.mPlayerRecord == "record:oblivion.esm:0x7",
             "Incorrect stock player start");
+        testJump(session);
         testOpening(session);
         testPassage(session);
         verifyPrison(session, Network::Content::loadWorld(config, &vfs), { dir / "prison", config });

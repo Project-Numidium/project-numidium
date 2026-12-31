@@ -1,4 +1,5 @@
 declare extern type TES4RaceRecord extends Record with
+    read AcrobaticsBonus: number
     read Description: string
     --- Strength, Intelligence, Willpower, Agility, Speed, Endurance, Personality and Luck in TES4 order.
     read MaleAttributes: {number}

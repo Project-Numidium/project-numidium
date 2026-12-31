@@ -19703,10 +19703,22 @@
           }
         },
         {
-          "name": "SpellIds",
+          "name": "Acrobatics",
           "source": {
             "file": "src/classes/TES4NPCRecord.d.luau",
             "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "SpellIds",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 4
           },
           "readOnly": true,
           "type": {
@@ -19721,7 +19733,7 @@
           "name": "HairId",
           "source": {
             "file": "src/classes/TES4NPCRecord.d.luau",
-            "line": 4
+            "line": 5
           },
           "readOnly": true,
           "type": {
@@ -19733,7 +19745,7 @@
           "name": "EyesId",
           "source": {
             "file": "src/classes/TES4NPCRecord.d.luau",
-            "line": 5
+            "line": 6
           },
           "readOnly": true,
           "type": {
@@ -19745,7 +19757,7 @@
           "name": "IsFemale",
           "source": {
             "file": "src/classes/TES4NPCRecord.d.luau",
-            "line": 6
+            "line": 7
           },
           "readOnly": true,
           "type": {
@@ -19757,7 +19769,7 @@
           "name": "HairLength",
           "source": {
             "file": "src/classes/TES4NPCRecord.d.luau",
-            "line": 7
+            "line": 8
           },
           "readOnly": true,
           "type": {
@@ -19769,7 +19781,7 @@
           "name": "HairColor",
           "source": {
             "file": "src/classes/TES4NPCRecord.d.luau",
-            "line": 8
+            "line": 9
           },
           "readOnly": true,
           "type": {
@@ -19781,7 +19793,7 @@
           "name": "TextureWeights",
           "source": {
             "file": "src/classes/TES4NPCRecord.d.luau",
-            "line": 9
+            "line": 10
           },
           "readOnly": true,
           "type": {
@@ -19807,10 +19819,22 @@
       "extends": "Record",
       "properties": [
         {
-          "name": "Description",
+          "name": "AcrobaticsBonus",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Description",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 3
           },
           "readOnly": true,
           "type": {
@@ -19822,7 +19846,7 @@
           "name": "MaleAttributes",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 4
+            "line": 5
           },
           "description": "Strength, Intelligence, Willpower, Agility, Speed, Endurance, Personality and Luck in TES4 order.",
           "readOnly": true,
@@ -19838,7 +19862,7 @@
           "name": "FemaleAttributes",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 5
+            "line": 6
           },
           "readOnly": true,
           "type": {
@@ -19853,7 +19877,7 @@
           "name": "MaleHeight",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 6
+            "line": 7
           },
           "readOnly": true,
           "type": {
@@ -19865,7 +19889,7 @@
           "name": "MaleWeight",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 7
+            "line": 8
           },
           "readOnly": true,
           "type": {
@@ -19877,7 +19901,7 @@
           "name": "FemaleHeight",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 8
+            "line": 9
           },
           "readOnly": true,
           "type": {
@@ -19889,7 +19913,7 @@
           "name": "FemaleWeight",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 9
+            "line": 10
           },
           "readOnly": true,
           "type": {
@@ -19901,7 +19925,7 @@
           "name": "MaleHairId",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 10
+            "line": 11
           },
           "readOnly": true,
           "type": {
@@ -19913,7 +19937,7 @@
           "name": "FemaleHairId",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 11
+            "line": 12
           },
           "readOnly": true,
           "type": {
@@ -19923,21 +19947,6 @@
         },
         {
           "name": "HairChoices",
-          "source": {
-            "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 12
-          },
-          "readOnly": true,
-          "type": {
-            "kind": "Array",
-            "element": {
-              "kind": "Primitive",
-              "name": "string"
-            }
-          }
-        },
-        {
-          "name": "EyeChoices",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 13
@@ -19952,7 +19961,7 @@
           }
         },
         {
-          "name": "HeadParts",
+          "name": "EyeChoices",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 14
@@ -19961,13 +19970,13 @@
           "type": {
             "kind": "Array",
             "element": {
-              "kind": "Reference",
-              "name": "TES4BodyPart"
+              "kind": "Primitive",
+              "name": "string"
             }
           }
         },
         {
-          "name": "FemaleHeadParts",
+          "name": "HeadParts",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 15
@@ -19982,7 +19991,7 @@
           }
         },
         {
-          "name": "MaleBodyParts",
+          "name": "FemaleHeadParts",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 16
@@ -19997,7 +20006,7 @@
           }
         },
         {
-          "name": "FemaleBodyParts",
+          "name": "MaleBodyParts",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 17
@@ -20012,7 +20021,7 @@
           }
         },
         {
-          "name": "SymmetricShapeWeights",
+          "name": "FemaleBodyParts",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 18
@@ -20021,13 +20030,13 @@
           "type": {
             "kind": "Array",
             "element": {
-              "kind": "Primitive",
-              "name": "number"
+              "kind": "Reference",
+              "name": "TES4BodyPart"
             }
           }
         },
         {
-          "name": "AsymmetricShapeWeights",
+          "name": "SymmetricShapeWeights",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 19
@@ -20042,7 +20051,7 @@
           }
         },
         {
-          "name": "TextureWeights",
+          "name": "AsymmetricShapeWeights",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 20
@@ -20057,7 +20066,7 @@
           }
         },
         {
-          "name": "FemaleSymmetricShapeWeights",
+          "name": "TextureWeights",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 21
@@ -20072,7 +20081,7 @@
           }
         },
         {
-          "name": "FemaleAsymmetricShapeWeights",
+          "name": "FemaleSymmetricShapeWeights",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 22
@@ -20087,10 +20096,25 @@
           }
         },
         {
-          "name": "FemaleTextureWeights",
+          "name": "FemaleAsymmetricShapeWeights",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 23
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "FemaleTextureWeights",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 24
           },
           "readOnly": true,
           "type": {
@@ -35296,9 +35320,9 @@
           "name": "AirborneStep",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 45
+            "line": 46
           },
-          "description": "SERVER. Accepted airborne motion including takeoff and landing. Actor, signed vertical displacement\n(excluding placement and collision recovery), grounded before, grounded after, upward launch.\nSliding along a steep surface retains ground contact.",
+          "description": "SERVER. Accepted airborne motion including takeoff and landing. Actor, signed vertical displacement\n(excluding placement and collision recovery), grounded before, grounded after, upward launch,\nand the accepted physics step duration in seconds (independent of render and server tick rates).\nSliding along a steep surface retains ground contact.",
           "type": {
             "kind": "Optional",
             "value": {
@@ -35324,6 +35348,10 @@
                 {
                   "kind": "Primitive",
                   "name": "boolean"
+                },
+                {
+                  "kind": "Primitive",
+                  "name": "number"
                 }
               ]
             }

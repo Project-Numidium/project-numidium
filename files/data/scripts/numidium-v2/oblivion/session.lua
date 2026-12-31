@@ -72,15 +72,36 @@ function Session.Presentation()
     return presentation, CameraPose
 end
 
-local function Velocity(input, _seconds, _position, _actor, grounded, onSlope)
-    local speed = if input.Sneak then 55 elseif input.Run then 220 else 110
-    local scale = speed / math.max(1, math.sqrt(input.Right ^ 2 + input.Forward ^ 2))
-    local jump = if input.Jump and grounded and not onSlope then 240 else 0
+function Session.Movement(settings)
+    -- The HUD also queries character dimensions before a world is available.
+    settings = settings or {}
+    local minimum = math.max(0, settings.fjumpheightmin or 64)
+    local maximum = math.max(minimum, settings.fjumpheightmax or 164)
+    local moveBase = settings.fjumpmovebase or 0
+    local moveMult = settings.fjumpmovemult or 0.3
 
-    return input.Right * scale, input.Forward * scale, jump, false, nil, nil
-end
+    local function Velocity(input, seconds, _position, actor, grounded, onSlope, lateral, forward)
+        local speed = if input.Sneak then 55 elseif input.Run then 220 else 110
+        local scale = speed / math.max(1, math.sqrt(input.Right ^ 2 + input.Forward ^ 2))
+        local x, y = input.Right * scale, input.Forward * scale
+        local jump = 0
 
-function Session.Movement()
+        if grounded and input.Jump and not onSlope then
+            local skill = math.clamp(actor.Acrobatics or 0, 0, 255)
+            local height = minimum + (maximum - minimum) * skill / 100
+            -- The character solver advances position before subtracting gravity.
+            -- Offset the launch by half a step to keep the apex near the GMST height.
+            jump = math.max(0, math.sqrt(2 * character.Gravity * height) - character.Gravity * seconds / 2)
+        elseif not grounded and lateral ~= nil then
+            -- Inertia already carries the launch velocity. Steer relative to it.
+            local control = math.clamp(moveBase + moveMult, 0, 1)
+            x = (x - lateral) * control
+            y = (y - forward) * control
+        end
+
+        return x, y, jump, false, nil, nil
+    end
+
     return character, Velocity
 end
 

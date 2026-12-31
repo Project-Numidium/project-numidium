@@ -5,6 +5,7 @@ local Players = Services.PlayerService
 local Pages = Services.PersistenceService
 local Request = Services.ReplicationService:CreateEvent('Oblivion.Opening')
 local QuestChanged = Services.ReplicationService:CreateEvent('Oblivion.QuestChanged')
+FallDamage.Connect(Simulation, Services.RecordService)
 
 -- Journal entries belong to this character in this world. Only server scripts advance them.
 local function SetQuestStage(player, id, stage, completed)
@@ -69,11 +70,13 @@ local function InitializeLoadout(actor, profile)
         end
     end
 
-    if actor:GetAttribute('SelectedSpellId') == nil then
-        local player = Services.RecordService:GetRecord('oblivion.esm:0x7')
-        if player and player.SpellIds then
-            actor:SetAttribute('SelectedSpellId', player.SpellIds[1] or '', true)
-        end
+    local player = actor.Record
+    if actor:GetAttribute('Acrobatics') == nil then
+        local base = if player then player.Acrobatics else 5
+        actor:SetAttribute('Acrobatics', base + (if race then race.AcrobaticsBonus else 0), true)
+    end
+    if actor:GetAttribute('SelectedSpellId') == nil and player and player.SpellIds then
+        actor:SetAttribute('SelectedSpellId', player.SpellIds[1] or '', true)
     end
 end
 

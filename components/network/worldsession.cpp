@@ -1481,7 +1481,7 @@ namespace Network
         actor.mGrounded = mHasPhysics && delta->mGrounded;
         if (object && mHasPhysics && mObjects->mSimulate && (delta->mLaunched || !previous.mGrounded || !actor.mGrounded))
             mObjects->mAirborneSteps.push_back({ object, actor.mTravelSequence, delta->mVerticalDelta,
-                previous.mGrounded, actor.mGrounded, delta->mLaunched });
+                static_cast<float>(seconds), previous.mGrounded, actor.mGrounded, delta->mLaunched });
         actor.mMovementSequence = received;
         const auto advance = [](std::int32_t& position, double distance, double& fraction) {
             const double step = distance + fraction;

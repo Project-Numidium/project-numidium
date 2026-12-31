@@ -323,6 +323,7 @@ namespace LuaV2
             ObjectPtr mActor;
             std::uint32_t mTravelSequence;
             float mVerticalDelta;
+            float mSeconds;
             bool mWasGrounded;
             bool mGrounded;
             bool mLaunched;

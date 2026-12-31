@@ -334,7 +334,8 @@ namespace LuaV2
                         lua_pushboolean(state, step.mWasGrounded);
                         lua_pushboolean(state, step.mGrounded);
                         lua_pushboolean(state, step.mLaunched);
-                        return 5;
+                        lua_pushnumber(state, step.mSeconds);
+                        return 6;
                     });
                 }
                 auto markers = std::exchange(world.mAnimationMarkers, {});
@@ -976,7 +977,7 @@ namespace LuaV2
             const bool grounded = motion.mIsOnGround;
             if (launched || !state.mGrounded || !grounded)
                 world.mAirborneSteps.push_back({ object, state.mTravelSequence, motion.mPosition.z() - startHeight,
-                    state.mGrounded, grounded, launched });
+                    dt, state.mGrounded, grounded, launched });
             const Point feet{ motion.mPosition.x(), motion.mPosition.y(), motion.mPosition.z() };
             const Point inertia{ motion.mInertia.x(), motion.mInertia.y(), motion.mInertia.z() };
             world.updateActorMotion(object, feet, yaw, inertia, recovery, grounded);

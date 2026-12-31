@@ -2034,6 +2034,7 @@ end
 -- src/classes/TES4NPCRecord.d.luau
 declare extern type TES4NPCRecord extends ActorRecord with
     read RaceId: string
+    read Acrobatics: number
     read SpellIds: {string}
     read HairId: string
     read EyesId: string
@@ -2045,6 +2046,7 @@ end
 
 -- src/classes/TES4RaceRecord.d.luau
 declare extern type TES4RaceRecord extends Record with
+    read AcrobaticsBonus: number
     read Description: string
     --- Strength, Intelligence, Willpower, Agility, Speed, Endurance, Personality and Luck in TES4 order.
     read MaleAttributes: {number}
@@ -3456,9 +3458,10 @@ export type SimulationService = {
     PlayAnimation: (self: SimulationService, actor: Actor, name: string, duration: number, marker: number?, priority: number?) -> boolean,
     AnimationMarker: Signal<string>,
     --- SERVER. Accepted airborne motion including takeoff and landing. Actor, signed vertical displacement
-    --- (excluding placement and collision recovery), grounded before, grounded after, upward launch.
+    --- (excluding placement and collision recovery), grounded before, grounded after, upward launch,
+    --- and the accepted physics step duration in seconds (independent of render and server tick rates).
     --- Sliding along a steep surface retains ground contact.
-    AirborneStep: Signal<Actor, number, boolean, boolean, boolean>?,
+    AirborneStep: Signal<Actor, number, boolean, boolean, boolean, number>?,
 }
 
 -- src/classes/services/SoundService.d.luau

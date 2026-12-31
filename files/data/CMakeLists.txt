@@ -444,7 +444,7 @@ set(BUILTIN_DATA_FILES
 file(GLOB SESSION_POLICIES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
     "scripts/numidium-v2/session_registry.lua" "scripts/numidium-v2/*/opening.lua"
     "scripts/numidium-v2/*/actors.lua" "scripts/numidium-v2/*/equipment.lua"
-    "scripts/numidium-v2/*/animation_controller.lua")
+    "scripts/numidium-v2/*/animation_controller.lua" "scripts/numidium-v2/*/fall_damage.lua")
 foreach (f IN LISTS SESSION_POLICIES)
     if (NOT f IN_LIST BUILTIN_DATA_FILES)
         copy_resource_file("${CMAKE_CURRENT_SOURCE_DIR}/${f}" "${NUMIDIUM_RESOURCES_ROOT}" "resources/vfs/${f}")

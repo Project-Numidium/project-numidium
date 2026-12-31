@@ -40,7 +40,8 @@ export type SimulationService = {
     PlayAnimation: (self: SimulationService, actor: Actor, name: string, duration: number, marker: number?, priority: number?) -> boolean,
     AnimationMarker: Signal<string>,
     --- SERVER. Accepted airborne motion including takeoff and landing. Actor, signed vertical displacement
-    --- (excluding placement and collision recovery), grounded before, grounded after, upward launch.
+    --- (excluding placement and collision recovery), grounded before, grounded after, upward launch,
+    --- and the accepted physics step duration in seconds (independent of render and server tick rates).
     --- Sliding along a steep surface retains ground contact.
-    AirborneStep: Signal<Actor, number, boolean, boolean, boolean>?,
+    AirborneStep: Signal<Actor, number, boolean, boolean, boolean, number>?,
 }
