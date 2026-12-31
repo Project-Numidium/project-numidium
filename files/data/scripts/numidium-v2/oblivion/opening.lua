@@ -131,6 +131,29 @@ local function Answer(actor, choice)
     end
 end
 
+-- CharGenMain's result scripts advance convCount. The designated listener reports
+-- actual stream completion. Stock recording lengths bound stalls after disconnects.
+local lengths = {2.06, 0.91, 3.00, 3.94, 3.34, 2.61, 3.03, 8.33, 3.92, 2.19, 1.70, 4.18, 1.59, 3.08}
+
+local function Cue(index)
+    clock:SetAttribute('ConvCount', index, true)
+    clock:SetAttribute('ConvStarted', clock:GetAttribute('Seconds') or 0)
+    clock:SetAttribute('ConvEnded', nil)
+end
+
+local function Finished(index, now)
+    local elapsed = now - (clock:GetAttribute('ConvStarted') or now)
+    local duration = lengths[index + 1]
+
+    -- Renote interrupts Glenroy, but his audio continues on his own channel.
+    if index == 9 then
+        return elapsed >= duration - 0.4
+    end
+
+    local ended = clock:GetAttribute('ConvEnded') or (now - elapsed + duration + 0.6)
+    return now >= ended + (if index == 5 then 2.5 else 0)
+end
+
 Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
     local actor = player.Actor
 
@@ -140,6 +163,14 @@ Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
     if actor:GetAttribute('CharacterName') then
         if action == 'TauntsFinished' and Stage() == 6 and actor.Id == clock:GetAttribute('TauntListener') then
             SetStage(9)
+        elseif action == 'LineFinished' and actor.Id == clock:GetAttribute('TauntListener') then
+            local index = clock:GetAttribute('ConvCount')
+            local now = clock:GetAttribute('Seconds') or 0
+
+            if index and lengths[index + 1] and name == tostring(index) and not clock:GetAttribute('ConvEnded')
+                and now - (clock:GetAttribute('ConvStarted') or now) >= lengths[index + 1] * 0.5 then
+                clock:SetAttribute('ConvEnded', now)
+            end
         elseif action == 'Answer' then
             Answer(actor, name)
         end
@@ -216,18 +247,29 @@ local function Walk(actor, marker, delta, speed)
     return false
 end
 
-local function Escort(group, delta, speed)
+-- Independent package starts and walking rates. Marker A for Baurus is gated by
+-- CGRenoteToMarkerA.OnPackageDone, so he stays behind to secure the stairs.
+local packages = {
+    A = {Glenroy = {0, 111}, Renote = {0.65, 100}, Emperor = {1.35, 92}},
+    B = {Glenroy = {0, 115}, Renote = {0.5, 108}, Emperor = {1.1, 95}},
+    C = {Renote = {0, 165}, Glenroy = {0.8, 159}, Emperor = {1.4, 148}, Baurus = {2.1, 158}},
+}
+
+local function Escort(group, delta, elapsed)
     local ready = true
-    for role, id in cast do
-        local actor = Find(id)
-        if actor and (group ~= 'B' or role ~= 'Baurus') then
-            local marker = 'CGMarker' .. group .. role
-            if not Walk(actor, marker, delta, speed) then
-                ready = false
-            end
+    local captainReady = false
+
+    for role, package in packages[group] do
+        local actor = Find(cast[role])
+        local arrived = not actor or (elapsed >= package[1]
+            and Walk(actor, 'CGMarker' .. group .. role, delta, package[2]))
+
+        if role == 'Renote' then
+            captainReady = arrived
         end
+        ready = ready and arrived
     end
-    return ready
+    return ready, captainReady
 end
 
 local function Nearest(origin)
@@ -264,18 +306,55 @@ local function Update(delta, stage)
         if elapsed >= 44 then
             SetStage(9)
         end
-    elseif stage == 9 and elapsed >= 6 then
-        SetStage(10)
-    elseif stage == 10 then
-        if Escort('A', delta, 150) then
+    elseif stage >= 9 and stage <= 13 then
+        local now = clock:GetAttribute('Seconds')
+        local count = clock:GetAttribute('ConvCount')
+
+        if stage == 9 then
+            if not count and elapsed >= 2 then
+                Cue(0)
+            elseif count == 0 and Finished(0, now) then
+                Cue(1)
+            elseif count == 1 and Finished(1, now) then
+                SetStage(10)
+                Cue(2)
+            end
+            return
+        end
+
+        -- Older snapshots can resume at a package boundary without a conversation counter.
+        if not count then
+            Cue(if stage == 10 then 2 elseif stage == 12 then 8 else 12)
+            return
+        end
+
+        if not clock:GetAttribute('DescentStarted') then
+            clock:SetAttribute('DescentStarted', now)
+        end
+        local ready, captain = Escort('A', delta, now - (clock:GetAttribute('DescentStarted') or now))
+        if stage == 10 and captain then
             SetStage(12)
         end
-    elseif stage == 12 and elapsed >= 9 then
-        SetStage(13)
-    elseif stage == 13 then
-        local _, distance = Nearest(gate.Position)
-        if elapsed >= 3 and distance > 200 then
-            SetStage(14)
+        if stage >= 12 then
+            local baurus = Find(cast.Baurus)
+            if baurus and not Walk(baurus, 'CGMarkerABaurus', delta, 144) then
+                ready = false
+            end
+        end
+        if count < 11 and Finished(count, now) and (count ~= 7 or stage >= 12) then
+            Cue(count + 1)
+        elseif stage == 12 and count == 11 and Finished(count, now) then
+            SetStage(13)
+        elseif stage == 13 then
+            local _, distance = Nearest(gate.Position)
+            if count == 11 and elapsed >= 4 and ready then
+                Cue(12)
+            elseif count == 12 and Finished(count, now) then
+                Cue(13)
+            elseif count == 13 and Finished(count, now) and distance > 200 then
+                Cue(nil)
+                SetStage(14)
+            end
         end
     elseif stage == 14 then
         gate:SetAttribute('Locked', false, true)
@@ -285,10 +364,10 @@ local function Update(delta, stage)
             SetStage(15)
         end
     elseif stage == 15 then
-        if Escort('B', delta, 112) then
+        if Escort('B', delta, elapsed) then
             SetStage(16)
         end
-    elseif stage == 16 and elapsed >= 3 then
+    elseif stage == 16 and elapsed >= 3.2 then
         SetStage(17)
     elseif stage == 17 then
         local actor = Nearest(emperor.Position)
@@ -304,7 +383,7 @@ local function Update(delta, stage)
             end
         end
     elseif stage == 19 then
-        if Escort('C', delta, 165) then
+        if Escort('C', delta, elapsed) then
             SetStage(20)
         end
     end

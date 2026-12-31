@@ -23,13 +23,13 @@ Run.EngineReady:Connect(function()
     Run.WorldEntered:Connect(function() playing = 0 end)
     Run.PreRender:Connect(function(dt)
         elapsed += dt
-        if elapsed > 200 then
+        if elapsed > 240 then
             Services.MenuService.Quit()
         elseif playing then
             playing += dt
             if world and playing > 3 then
                 Services.MenuService.Quit()
-            elseif not world and playing > 163 then
+            elseif not world and playing > 196 then
                 playing = nil
                 local request = assert(saves:SaveSnapshot('Audience', 'Manual'))
                 request.Completed:Connect(function(status)
@@ -66,6 +66,9 @@ local step = 0
 local lastPosition
 local walked = 0
 local heard = {}
+local nextLine, lastLine = 0, nil
+local baurusStart, captainStart
+local overlap = false
 local lastVoice
 local function CheckTaunts(opening)
     local branches = {
@@ -103,7 +106,31 @@ Run.PreRender:Connect(function(dt)
         print('SCENE_GATE', stage)
         previous = stage
     end
+    local channels = hud.Opening.Speech.Channels
+    if channels[0x1fc43] and channels[0x32a15] then
+        overlap = true
+    end
+    if stage == 10 then
+        local baurus = Services.WorldService:GetObjectById(tostring(0x32a17))
+        local captain = Services.WorldService:GetObjectById(tostring(0x32a15))
+        baurusStart = baurusStart or baurus.Position
+        captainStart = captainStart or captain.Position
+        assert((baurus.Position - baurusStart).Magnitude < 30, 'Baurus left the stairs early')
+    elseif stage == 12 and captainStart then
+        local captain = Services.WorldService:GetObjectById(tostring(0x32a15))
+        assert((captain.Position - captainStart).Magnitude > 500, 'Captain never descended')
+        captainStart = nil
+    end
     local current = hud.Opening.Speaking
+    if current and current ~= lastLine and current.Path:find('chargenmain') and nextLine < 14 then
+        lastLine = current
+        print('STAIR_LINE', nextLine, current.Speaker, current.Path, current.Audio, elapsed)
+        assert(current.Path:find(string.format('%08x_1.mp3', 0x32b03 + nextLine), 1, true))
+        if nextLine == 4 then
+            assert(current.Expression == 'Sad' and current.Strength == 0.8)
+        end
+        nextLine += 1
+    end
     if current and current ~= lastVoice and string.find(current.Path, 'chargentaunt2') then
         lastVoice = current
         local expected = ({'0003334e','0003334f','00033350','0004f235'})[#heard + 1]
@@ -287,7 +314,8 @@ Run.PreRender:Connect(function(dt)
         notice.Continue:FireActivated()
         step = if step == 5.2 then 5.3 else 5.5
     elseif step == 5.5 and stage == 17 and opening.Action == 'Talk' then
-        assert(#heard == 4)
+        assert(#heard == 4 and nextLine == 14 and overlap, 'Missing independent speech')
+        print('STAIR_DIALOGUE_COMPLETE')
         assert(actor:GetAttribute('Race') == 'Imperial' and actor:GetAttribute('Sex') == 'Female')
         assert(actor:GetAttribute('CharacterName') == 'Aelia')
         assert(opening:Activate())
@@ -305,6 +333,18 @@ Run.PreRender:Connect(function(dt)
     end
 end)
 '''
+
+
+def check_speech(text, log):
+    if 'STAIR_DIALOGUE_COMPLETE' not in text or ('  Renderer: OpenAL' in text
+            and len(re.findall(r"STAIR_LINE[^\n]+\ttrue\t", text)) != 14):
+        raise SystemExit(f"Missing staircase dialogue. See {log}")
+    tracks = re.findall(r"Actor speech .*chargenmain_(\w+)_1.lip frames=([1-9]\d*) meshes=([1-9]\d*) gaze=(\d)", text)
+    ids = [key for key, _, _, _ in tracks]
+    if ids[:14] != [f"{i:08x}" for i in range(0x32b03, 0x32b11)]:
+        raise SystemExit(f"Missing facial tracks {ids}. See {log}")
+    if any(gaze != '1' for _, _, _, gaze in tracks[1:13]) or 'expression=Sad strength=0.8' not in text:
+        raise SystemExit(f"Missing conversation target or emotion. See {log}")
 
 
 def check_taunt_timing(text):
@@ -336,10 +376,11 @@ def run(binary, data, renderer="vulkan"):
         with log.open("w", encoding="utf-8") as output:
             result = subprocess.run([binary, "--replace=config", "--config", profile],
                                     cwd=profile, env={**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE", "NUMIDIUM_MORPH_PROFILE": "1"},
-                                    stdout=output, stderr=subprocess.STDOUT, timeout=230)
+                                    stdout=output, stderr=subprocess.STDOUT, timeout=270)
         text = log.read_text(encoding="utf-8", errors="replace")
         if name == "client":
             check_taunt_timing(text)
+            check_speech(text, log)
         if name == "client" and len(re.findall(r"Actor outfit actor:\d+ ", text)) < 20:
             raise SystemExit(f"Missing character previews. See {log}")
         if renderer == "vulkan":
