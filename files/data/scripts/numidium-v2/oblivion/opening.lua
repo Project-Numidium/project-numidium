@@ -71,12 +71,7 @@ local function InitializeLoadout(actor, profile)
     end
 
     local player = actor.Record
-    for _, skill in {'Acrobatics', 'Athletics', 'LightArmor', 'HeavyArmor'} do
-        if actor:GetAttribute(skill) == nil then
-            local base = if player then player[skill] else 5
-            actor:SetAttribute(skill, base + (if race then race[skill .. 'Bonus'] else 0), true)
-        end
-    end
+    Skills.InitializePlayer(actor, race)
     if actor:GetAttribute('SelectedSpellId') == nil and player and player.SpellIds then
         actor:SetAttribute('SelectedSpellId', player.SpellIds[1] or '', true)
     end
@@ -284,9 +279,7 @@ local function Walk(actor, marker, delta, target, radius)
     local speed = movementSpeed({
         Creature = creature,
         Speed = actor:GetAttribute('Speed') or record.Speed,
-        Athletics = actor:GetAttribute('Athletics') or (not creature and record.Athletics),
-        HeavyArmor = actor:GetAttribute('HeavyArmor') or (not creature and record.HeavyArmor),
-        LightArmor = actor:GetAttribute('LightArmor') or (not creature and record.LightArmor),
+        SkillSource = actor,
         Equipment = actor.Equipment and actor.Equipment:GetRecords(),
         Encumbrance = actor:GetAttribute('Encumbrance'),
     }, actor:GetAttribute('Running'), actor:GetAttribute('Sneaking'), actor:GetAttribute('Stance') == 'Weapon',

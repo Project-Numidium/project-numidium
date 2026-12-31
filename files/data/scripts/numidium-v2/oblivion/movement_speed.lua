@@ -1,11 +1,6 @@
 -- Oblivion movement formulas. Values absent from the effective GMST catalog
 -- use the executable defaults documented by UESP.
 local MovementSpeed = {}
-local ranks = {'Novice', 'Apprentice', 'Journeyman', 'Expert', 'Master'}
-
-function MovementSpeed.Rank(skill)
-    return ranks[1 + math.clamp(math.floor(skill / 25), 0, 4)]
-end
 
 function MovementSpeed.Create(settings)
     local function Setting(name, default)
@@ -29,16 +24,16 @@ function MovementSpeed.Create(settings)
     local swimWalkSkill = Setting('fMoveSwimWalkAthleticsMult', 0.02)
     local swimRunBase = Setting('fMoveSwimRunBase', 0.5)
     local swimRunSkill = Setting('fMoveSwimRunAthleticsMult', 0.1)
-    local lightExpert = Setting('fPerkLightArmorExpertSpeedMult', 0)
-    local heavyExpert = Setting('fPerkHeavyArmorExpertSpeedMult', 0.5)
-    local heavyMaster = Setting('fPerkHeavyArmorMasterSpeedMult', 0)
+    local heavyWeight = HeavyArmor.CreateMovementWeightMultiplier(Setting)
+    local lightWeight = LightArmor.CreateMovementWeightMultiplier(Setting)
 
     return function(actor, running, sneaking, drawn, swimming)
         if (actor.Encumbrance or 0) > 1 then
             return 0
         end
-        local heavy = MovementSpeed.Rank(actor.HeavyArmor or 0)
-        local light = MovementSpeed.Rank(actor.LightArmor or 0)
+        local source = actor.SkillSource or actor
+        local heavy = heavyWeight(source)
+        local light = lightWeight(source)
         local weight = 0
         local weapon = actor.Creature
         for slot, item in actor.Equipment or {} do
@@ -49,11 +44,7 @@ function MovementSpeed.Create(settings)
             if item.WeaponType ~= nil then
                 weapon = true
             elseif item.Armor then
-                if item.HeavyArmor then
-                    amount *= if heavy == 'Master' then heavyMaster elseif heavy == 'Expert' then heavyExpert else 1
-                elseif light == 'Expert' or light == 'Master' then
-                    amount *= lightExpert
-                end
+                amount *= if item.HeavyArmor then heavy else light
             elseif item.Slots == nil then
                 continue
             end
@@ -67,7 +58,7 @@ function MovementSpeed.Create(settings)
         local minimum = if actor.Creature then creatureMin else walkMin
         local maximum = if actor.Creature then creatureMax else walkMax
         local base = minimum + (maximum - minimum) * (actor.Speed or 40) / 100
-        local athletics = (actor.Athletics or 5) / 100
+        local athletics = Skills.GetLevel(source, 'Athletics') / 100
         local rate = 1
         if swimming then
             rate = if running then swimRunBase + swimRunSkill * athletics else swimWalkBase + swimWalkSkill * athletics

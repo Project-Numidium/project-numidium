@@ -1,8 +1,25 @@
 declare extern type TES4RaceRecord extends Record with
+    read ArmorerBonus: number
     read AthleticsBonus: number
+    read BladeBonus: number
+    read BlockBonus: number
+    read BluntBonus: number
+    read HandToHandBonus: number
     read HeavyArmorBonus: number
-    read LightArmorBonus: number
+    read AlchemyBonus: number
+    read AlterationBonus: number
+    read ConjurationBonus: number
+    read DestructionBonus: number
+    read IllusionBonus: number
+    read MysticismBonus: number
+    read RestorationBonus: number
     read AcrobaticsBonus: number
+    read LightArmorBonus: number
+    read MarksmanBonus: number
+    read MercantileBonus: number
+    read SecurityBonus: number
+    read SneakBonus: number
+    read SpeechcraftBonus: number
     read Description: string
     --- Strength, Intelligence, Willpower, Agility, Speed, Endurance, Personality and Luck in TES4 order.
     read MaleAttributes: {number}

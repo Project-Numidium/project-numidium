@@ -10069,7 +10069,7 @@
           }
         },
         {
-          "name": "ResponseNumbers",
+          "name": "ResponseEmotions",
           "source": {
             "file": "src/classes/DialogueInfoRecord.d.luau",
             "line": 25
@@ -10088,12 +10088,80 @@
           }
         },
         {
-          "name": "TES4Conditions",
+          "name": "ResponseIntensities",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 26
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          }
+        },
+        {
+          "name": "ResponseNumbers",
           "source": {
             "file": "src/classes/DialogueInfoRecord.d.luau",
             "line": 27
           },
-          "description": "TES4 CTDA operands. FormId resolves the first operand for race, identity and quest variable checks.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          }
+        },
+        {
+          "name": "ChoiceTopicIds",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 28
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          }
+        },
+        {
+          "name": "QuestId",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 29
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "Programs",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 30
+          },
           "readOnly": true,
           "type": {
             "kind": "Optional",
@@ -10102,6 +10170,119 @@
               "element": {
                 "kind": "Table",
                 "fields": [
+                  {
+                    "name": "Bytecode",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  },
+                  {
+                    "name": "Stage",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Entry",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Offset",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Count",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "number"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "Operands",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 31
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "Id",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "string"
+                      }
+                    }
+                  },
+                  {
+                    "name": "Form",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "number"
+                      }
+                    }
+                  },
+                  {
+                    "name": "Variable",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "number"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "TES4Conditions",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 32
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "Entry",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
                   {
                     "name": "Flags",
                     "type": {
@@ -19464,7 +19645,7 @@
       "extends": "ActorRecord",
       "properties": [
         {
-          "name": "BaseScale",
+          "name": "Speed",
           "source": {
             "file": "src/classes/TES4CreatureRecord.d.luau",
             "line": 2
@@ -19476,10 +19657,52 @@
           }
         },
         {
-          "name": "Parts",
+          "name": "Strength",
           "source": {
             "file": "src/classes/TES4CreatureRecord.d.luau",
             "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "PackageIds",
+          "source": {
+            "file": "src/classes/TES4CreatureRecord.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          }
+        },
+        {
+          "name": "BaseScale",
+          "source": {
+            "file": "src/classes/TES4CreatureRecord.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Parts",
+          "source": {
+            "file": "src/classes/TES4CreatureRecord.d.luau",
+            "line": 6
           },
           "readOnly": true,
           "type": {
@@ -19691,7 +19914,7 @@
       "extends": "ActorRecord",
       "properties": [
         {
-          "name": "RaceId",
+          "name": "Armorer",
           "source": {
             "file": "src/classes/TES4NPCRecord.d.luau",
             "line": 2
@@ -19699,11 +19922,11 @@
           "readOnly": true,
           "type": {
             "kind": "Primitive",
-            "name": "string"
+            "name": "number"
           }
         },
         {
-          "name": "Acrobatics",
+          "name": "Athletics",
           "source": {
             "file": "src/classes/TES4NPCRecord.d.luau",
             "line": 3
@@ -19715,10 +19938,292 @@
           }
         },
         {
-          "name": "SpellIds",
+          "name": "Blade",
           "source": {
             "file": "src/classes/TES4NPCRecord.d.luau",
             "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Block",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Blunt",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "HandToHand",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "HeavyArmor",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Alchemy",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 9
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Alteration",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 10
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Conjuration",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 11
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Destruction",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 12
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Illusion",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 13
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Mysticism",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 14
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Restoration",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 15
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Acrobatics",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 16
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "LightArmor",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 17
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Marksman",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 18
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Mercantile",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 19
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Security",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 20
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Sneak",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 21
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Speechcraft",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 22
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Speed",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 23
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Strength",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 24
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "PackageIds",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 25
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          }
+        },
+        {
+          "name": "RaceId",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 26
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "SpellIds",
+          "source": {
+            "file": "src/classes/TES4NPCRecord.d.luau",
+            "line": 27
           },
           "readOnly": true,
           "type": {
@@ -19733,7 +20238,7 @@
           "name": "HairId",
           "source": {
             "file": "src/classes/TES4NPCRecord.d.luau",
-            "line": 5
+            "line": 28
           },
           "readOnly": true,
           "type": {
@@ -19745,7 +20250,7 @@
           "name": "EyesId",
           "source": {
             "file": "src/classes/TES4NPCRecord.d.luau",
-            "line": 6
+            "line": 29
           },
           "readOnly": true,
           "type": {
@@ -19757,7 +20262,7 @@
           "name": "IsFemale",
           "source": {
             "file": "src/classes/TES4NPCRecord.d.luau",
-            "line": 7
+            "line": 30
           },
           "readOnly": true,
           "type": {
@@ -19769,7 +20274,7 @@
           "name": "HairLength",
           "source": {
             "file": "src/classes/TES4NPCRecord.d.luau",
-            "line": 8
+            "line": 31
           },
           "readOnly": true,
           "type": {
@@ -19781,7 +20286,7 @@
           "name": "HairColor",
           "source": {
             "file": "src/classes/TES4NPCRecord.d.luau",
-            "line": 9
+            "line": 32
           },
           "readOnly": true,
           "type": {
@@ -19793,7 +20298,7 @@
           "name": "TextureWeights",
           "source": {
             "file": "src/classes/TES4NPCRecord.d.luau",
-            "line": 10
+            "line": 33
           },
           "readOnly": true,
           "type": {
@@ -19814,12 +20319,447 @@
       }
     },
     {
+      "name": "TES4PackageRecord",
+      "kind": "Class",
+      "extends": "Record",
+      "properties": [
+        {
+          "name": "PackageType",
+          "source": {
+            "file": "src/classes/TES4PackageRecord.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "PackageFlags",
+          "source": {
+            "file": "src/classes/TES4PackageRecord.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "LocationType",
+          "source": {
+            "file": "src/classes/TES4PackageRecord.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "LocationRadius",
+          "source": {
+            "file": "src/classes/TES4PackageRecord.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "LocationId",
+          "source": {
+            "file": "src/classes/TES4PackageRecord.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "LocationForm",
+          "source": {
+            "file": "src/classes/TES4PackageRecord.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "TargetType",
+          "source": {
+            "file": "src/classes/TES4PackageRecord.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "TargetRadius",
+          "source": {
+            "file": "src/classes/TES4PackageRecord.d.luau",
+            "line": 9
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "TargetId",
+          "source": {
+            "file": "src/classes/TES4PackageRecord.d.luau",
+            "line": 10
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "TargetForm",
+          "source": {
+            "file": "src/classes/TES4PackageRecord.d.luau",
+            "line": 11
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "TES4Conditions",
+          "source": {
+            "file": "src/classes/TES4PackageRecord.d.luau",
+            "line": 12
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "Entry",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Flags",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "FunctionId",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Comparison",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Parameter1",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Parameter2",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "FormId",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/TES4PackageRecord.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "TES4QuestRecord",
+      "kind": "Class",
+      "extends": "Record",
+      "properties": [
+        {
+          "name": "ScriptId",
+          "source": {
+            "file": "src/classes/TES4QuestRecord.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "Programs",
+          "source": {
+            "file": "src/classes/TES4QuestRecord.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "Bytecode",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  },
+                  {
+                    "name": "Stage",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Entry",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Offset",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Count",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "number"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "Operands",
+          "source": {
+            "file": "src/classes/TES4QuestRecord.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "Id",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "string"
+                      }
+                    }
+                  },
+                  {
+                    "name": "Form",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "number"
+                      }
+                    }
+                  },
+                  {
+                    "name": "Variable",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "number"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "TES4Conditions",
+          "source": {
+            "file": "src/classes/TES4QuestRecord.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "Entry",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Flags",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "FunctionId",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Comparison",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Parameter1",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Parameter2",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "FormId",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/TES4QuestRecord.d.luau",
+        "line": 1
+      }
+    },
+    {
       "name": "TES4RaceRecord",
       "kind": "Class",
       "extends": "Record",
       "properties": [
         {
-          "name": "AcrobaticsBonus",
+          "name": "ArmorerBonus",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 2
@@ -19831,10 +20771,250 @@
           }
         },
         {
-          "name": "Description",
+          "name": "AthleticsBonus",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
             "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "BladeBonus",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "BlockBonus",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "BluntBonus",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "HandToHandBonus",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "HeavyArmorBonus",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "AlchemyBonus",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 9
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "AlterationBonus",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 10
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "ConjurationBonus",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 11
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "DestructionBonus",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 12
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "IllusionBonus",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 13
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "MysticismBonus",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 14
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "RestorationBonus",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 15
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "AcrobaticsBonus",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 16
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "LightArmorBonus",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 17
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "MarksmanBonus",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 18
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "MercantileBonus",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 19
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "SecurityBonus",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 20
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "SneakBonus",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 21
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "SpeechcraftBonus",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 22
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Description",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 23
           },
           "readOnly": true,
           "type": {
@@ -19846,7 +21026,7 @@
           "name": "MaleAttributes",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 5
+            "line": 25
           },
           "description": "Strength, Intelligence, Willpower, Agility, Speed, Endurance, Personality and Luck in TES4 order.",
           "readOnly": true,
@@ -19862,7 +21042,7 @@
           "name": "FemaleAttributes",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 6
+            "line": 26
           },
           "readOnly": true,
           "type": {
@@ -19877,7 +21057,7 @@
           "name": "MaleHeight",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 7
+            "line": 27
           },
           "readOnly": true,
           "type": {
@@ -19889,7 +21069,7 @@
           "name": "MaleWeight",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 8
+            "line": 28
           },
           "readOnly": true,
           "type": {
@@ -19901,7 +21081,7 @@
           "name": "FemaleHeight",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 9
+            "line": 29
           },
           "readOnly": true,
           "type": {
@@ -19913,7 +21093,7 @@
           "name": "FemaleWeight",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 10
+            "line": 30
           },
           "readOnly": true,
           "type": {
@@ -19922,10 +21102,34 @@
           }
         },
         {
+          "name": "MaleVoiceRaceId",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 31
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "FemaleVoiceRaceId",
+          "source": {
+            "file": "src/classes/TES4RaceRecord.d.luau",
+            "line": 32
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
           "name": "MaleHairId",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 11
+            "line": 33
           },
           "readOnly": true,
           "type": {
@@ -19937,7 +21141,7 @@
           "name": "FemaleHairId",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 12
+            "line": 34
           },
           "readOnly": true,
           "type": {
@@ -19949,7 +21153,7 @@
           "name": "HairChoices",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 13
+            "line": 35
           },
           "readOnly": true,
           "type": {
@@ -19964,7 +21168,7 @@
           "name": "EyeChoices",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 14
+            "line": 36
           },
           "readOnly": true,
           "type": {
@@ -19979,7 +21183,7 @@
           "name": "HeadParts",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 15
+            "line": 37
           },
           "readOnly": true,
           "type": {
@@ -19994,7 +21198,7 @@
           "name": "FemaleHeadParts",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 16
+            "line": 38
           },
           "readOnly": true,
           "type": {
@@ -20009,7 +21213,7 @@
           "name": "MaleBodyParts",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 17
+            "line": 39
           },
           "readOnly": true,
           "type": {
@@ -20024,7 +21228,7 @@
           "name": "FemaleBodyParts",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 18
+            "line": 40
           },
           "readOnly": true,
           "type": {
@@ -20039,7 +21243,7 @@
           "name": "SymmetricShapeWeights",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 19
+            "line": 41
           },
           "readOnly": true,
           "type": {
@@ -20054,7 +21258,7 @@
           "name": "AsymmetricShapeWeights",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 20
+            "line": 42
           },
           "readOnly": true,
           "type": {
@@ -20069,7 +21273,7 @@
           "name": "TextureWeights",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 21
+            "line": 43
           },
           "readOnly": true,
           "type": {
@@ -20084,7 +21288,7 @@
           "name": "FemaleSymmetricShapeWeights",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 22
+            "line": 44
           },
           "readOnly": true,
           "type": {
@@ -20099,7 +21303,7 @@
           "name": "FemaleAsymmetricShapeWeights",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 23
+            "line": 45
           },
           "readOnly": true,
           "type": {
@@ -20114,7 +21318,7 @@
           "name": "FemaleTextureWeights",
           "source": {
             "file": "src/classes/TES4RaceRecord.d.luau",
-            "line": 24
+            "line": 46
           },
           "readOnly": true,
           "type": {
@@ -20222,6 +21426,351 @@
       "events": [],
       "source": {
         "file": "src/classes/TES4RegionSound.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "TES4ScriptRecord",
+      "kind": "Class",
+      "extends": "Record",
+      "properties": [
+        {
+          "name": "Programs",
+          "source": {
+            "file": "src/classes/TES4ScriptRecord.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "Bytecode",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  },
+                  {
+                    "name": "Stage",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Entry",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Offset",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Count",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "number"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "Operands",
+          "source": {
+            "file": "src/classes/TES4ScriptRecord.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "Id",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "string"
+                      }
+                    }
+                  },
+                  {
+                    "name": "Form",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "number"
+                      }
+                    }
+                  },
+                  {
+                    "name": "Variable",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "number"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "Variables",
+          "source": {
+            "file": "src/classes/TES4ScriptRecord.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "Index",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Name",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/TES4ScriptRecord.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "TES4SkillRecord",
+      "kind": "Class",
+      "extends": "Record",
+      "properties": [
+        {
+          "name": "SkillIndex",
+          "source": {
+            "file": "src/classes/TES4SkillRecord.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "SkillName",
+          "source": {
+            "file": "src/classes/TES4SkillRecord.d.luau",
+            "line": 4
+          },
+          "description": "Stable skill key shared with NPC and race records.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "ActorValue",
+          "source": {
+            "file": "src/classes/TES4SkillRecord.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "GoverningAttribute",
+          "source": {
+            "file": "src/classes/TES4SkillRecord.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Specialization",
+          "source": {
+            "file": "src/classes/TES4SkillRecord.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "UseValue1",
+          "source": {
+            "file": "src/classes/TES4SkillRecord.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "UseValue2",
+          "source": {
+            "file": "src/classes/TES4SkillRecord.d.luau",
+            "line": 9
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Icon",
+          "source": {
+            "file": "src/classes/TES4SkillRecord.d.luau",
+            "line": 10
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "Description",
+          "source": {
+            "file": "src/classes/TES4SkillRecord.d.luau",
+            "line": 11
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "ApprenticeMessage",
+          "source": {
+            "file": "src/classes/TES4SkillRecord.d.luau",
+            "line": 12
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "JourneymanMessage",
+          "source": {
+            "file": "src/classes/TES4SkillRecord.d.luau",
+            "line": 13
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "ExpertMessage",
+          "source": {
+            "file": "src/classes/TES4SkillRecord.d.luau",
+            "line": 14
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "MasterMessage",
+          "source": {
+            "file": "src/classes/TES4SkillRecord.d.luau",
+            "line": 15
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/TES4SkillRecord.d.luau",
         "line": 1
       }
     },
@@ -20400,19 +21949,22 @@
       "extends": "ItemRecord",
       "properties": [
         {
-          "name": "MaleModel",
+          "name": "HeavyArmor",
           "source": {
             "file": "src/classes/TES4WearableRecord.d.luau",
             "line": 2
           },
           "readOnly": true,
           "type": {
-            "kind": "Primitive",
-            "name": "string"
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
           }
         },
         {
-          "name": "FemaleModel",
+          "name": "MaleModel",
           "source": {
             "file": "src/classes/TES4WearableRecord.d.luau",
             "line": 3
@@ -20424,7 +21976,7 @@
           }
         },
         {
-          "name": "MaleWorldModel",
+          "name": "FemaleModel",
           "source": {
             "file": "src/classes/TES4WearableRecord.d.luau",
             "line": 4
@@ -20436,7 +21988,7 @@
           }
         },
         {
-          "name": "FemaleWorldModel",
+          "name": "MaleWorldModel",
           "source": {
             "file": "src/classes/TES4WearableRecord.d.luau",
             "line": 5
@@ -20448,10 +22000,22 @@
           }
         },
         {
-          "name": "Armor",
+          "name": "FemaleWorldModel",
           "source": {
             "file": "src/classes/TES4WearableRecord.d.luau",
             "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Armor",
+          "source": {
+            "file": "src/classes/TES4WearableRecord.d.luau",
+            "line": 7
           },
           "readOnly": true,
           "type": {
@@ -20463,7 +22027,7 @@
           "name": "Slots",
           "source": {
             "file": "src/classes/TES4WearableRecord.d.luau",
-            "line": 7
+            "line": 8
           },
           "readOnly": true,
           "type": {
@@ -22243,7 +23807,7 @@
           "name": "BlendMask",
           "source": {
             "file": "src/classes/services/AnimationService.d.luau",
-            "line": 4
+            "line": 8
           },
           "description": "Combine individual body regions with bit32.bor. UpperBody includes the torso and both arms.",
           "type": {
@@ -22297,10 +23861,129 @@
       ],
       "methods": [
         {
+          "name": "GetSequenceEvents",
+          "source": {
+            "file": "src/classes/services/AnimationService.d.luau",
+            "line": 4
+          },
+          "description": "Text keys in seconds relative to the beginning of the placed model's named clip.",
+          "parameters": [
+            {
+              "name": "targetId",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "sequence",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Array",
+                "element": {
+                  "kind": "Table",
+                  "fields": [
+                    {
+                      "name": "Time",
+                      "type": {
+                        "kind": "Primitive",
+                        "name": "number"
+                      }
+                    },
+                    {
+                      "name": "Text",
+                      "type": {
+                        "kind": "Primitive",
+                        "name": "string"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "SetFacePose",
+          "source": {
+            "file": "src/classes/services/AnimationService.d.luau",
+            "line": 6
+          },
+          "description": "Replica scenes only. Pass just the actor to release its local gaze and speech pose.",
+          "parameters": [
+            {
+              "name": "actor",
+              "type": {
+                "kind": "Reference",
+                "name": "Object"
+              }
+            },
+            {
+              "name": "target",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Reference",
+                  "name": "Vector3"
+                }
+              }
+            },
+            {
+              "name": "lipPath",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "string"
+                }
+              }
+            },
+            {
+              "name": "seconds",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              }
+            },
+            {
+              "name": "expression",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "string"
+                }
+              }
+            },
+            {
+              "name": "strength",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
           "name": "GetAnimators",
           "source": {
             "file": "src/classes/services/AnimationService.d.luau",
-            "line": 5
+            "line": 9
           },
           "parameters": [],
           "returns": [
@@ -30898,6 +32581,131 @@
       "description": "Available to menu scripts in builds with networking enabled.\nHost and Join require the current single-player game to be closed."
     },
     {
+      "name": "OBScriptReference",
+      "kind": "Service",
+      "exported": true,
+      "properties": [
+        {
+          "name": "Id",
+          "source": {
+            "file": "src/classes/services/OBScriptService.d.luau",
+            "line": 1
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Form",
+          "source": {
+            "file": "src/classes/services/OBScriptService.d.luau",
+            "line": 1
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/services/OBScriptService.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "OBScriptOperand",
+      "kind": "Service",
+      "exported": true,
+      "type": {
+        "kind": "Union",
+        "types": [
+          {
+            "kind": "Reference",
+            "name": "OBScriptReference"
+          },
+          {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        ]
+      },
+      "source": {
+        "file": "src/classes/services/OBScriptService.d.luau",
+        "line": 2
+      }
+    },
+    {
+      "name": "OBScriptService",
+      "kind": "Service",
+      "exported": true,
+      "properties": [],
+      "methods": [
+        {
+          "name": "RegisterCommand",
+          "source": {
+            "file": "src/classes/services/OBScriptService.d.luau",
+            "line": 7
+          },
+          "parameters": [
+            {
+              "name": "opcode",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "handler",
+              "type": {
+                "kind": "Function",
+                "parameters": [
+                  {
+                    "type": {
+                      "kind": "Reference",
+                      "name": "OBScriptReference"
+                    }
+                  },
+                  {
+                    "type": {
+                      "kind": "Array",
+                      "element": {
+                        "kind": "Reference",
+                        "name": "OBScriptOperand"
+                      }
+                    }
+                  }
+                ],
+                "returns": [
+                  {
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "returns": []
+        }
+      ],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/services/OBScriptService.d.luau",
+        "line": 6
+      },
+      "description": "Server only. Register a unique command by its full 16-bit opcode.\nReturn a number for functions, or nil for commands without a result."
+    },
+    {
       "name": "PerformanceSnapshot",
       "kind": "Service",
       "exported": true,
@@ -32543,7 +34351,7 @@
           "name": "CreateRecord",
           "source": {
             "file": "src/classes/services/RecordService.d.luau",
-            "line": 6
+            "line": 8
           },
           "description": "SERVER only. Clone a carryable item under a new world-local ID.",
           "type": {
@@ -32593,7 +34401,7 @@
           "name": "UpdateRecord",
           "source": {
             "file": "src/classes/services/RecordService.d.luau",
-            "line": 8
+            "line": 10
           },
           "description": "SERVER only. Update a CreateRecord clone and its existing stacks. Collection drafts publish immutable records.",
           "type": {
@@ -32639,6 +34447,39 @@
           "parameters": [
             {
               "name": "recordId",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "Record"
+              }
+            }
+          ]
+        },
+        {
+          "name": "GetByEditorId",
+          "source": {
+            "file": "src/classes/services/RecordService.d.luau",
+            "line": 6
+          },
+          "description": "Find a content record within a four-character collection by case-insensitive editor ID.",
+          "parameters": [
+            {
+              "name": "collection",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "editorId",
               "type": {
                 "kind": "Primitive",
                 "name": "string"
@@ -36374,6 +38215,107 @@
               "name": "boolean"
             }
           ]
+        },
+        {
+          "name": "PlaySpeech",
+          "source": {
+            "file": "src/classes/services/SoundService.d.luau",
+            "line": 15
+          },
+          "description": "Start spatial voice audio, replacing only the specified channel.",
+          "parameters": [
+            {
+              "name": "channel",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "path",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "position",
+              "type": {
+                "kind": "Reference",
+                "name": "Vector3"
+              }
+            },
+            {
+              "name": "minDistance",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "maxDistance",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "UpdateSpeech",
+          "source": {
+            "file": "src/classes/services/SoundService.d.luau",
+            "line": 17
+          },
+          "description": "Move a voice and return its playback time in seconds, or nil after playback.",
+          "parameters": [
+            {
+              "name": "channel",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "position",
+              "type": {
+                "kind": "Reference",
+                "name": "Vector3"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ]
+        },
+        {
+          "name": "StopSpeech",
+          "source": {
+            "file": "src/classes/services/SoundService.d.luau",
+            "line": 18
+          },
+          "parameters": [
+            {
+              "name": "channel",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": []
         }
       ],
       "functions": [
@@ -36477,7 +38419,7 @@
           "name": "PlayMusic",
           "source": {
             "file": "src/classes/services/SoundService.d.luau",
-            "line": 14
+            "line": 19
           },
           "parameters": [
             {
@@ -36494,7 +38436,7 @@
           "name": "IsMusicPlaying",
           "source": {
             "file": "src/classes/services/SoundService.d.luau",
-            "line": 15
+            "line": 20
           },
           "parameters": [],
           "returns": [
@@ -42596,10 +44538,24 @@
           }
         },
         {
-          "name": "TimeService",
+          "name": "OBScriptService",
           "source": {
             "file": "src/Services.d.luau",
             "line": 15
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "OBScriptService"
+            }
+          }
+        },
+        {
+          "name": "TimeService",
+          "source": {
+            "file": "src/Services.d.luau",
+            "line": 16
           },
           "type": {
             "kind": "Optional",
@@ -42613,7 +44569,7 @@
           "name": "WeatherService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 16
+            "line": 17
           },
           "type": {
             "kind": "Optional",
@@ -42627,7 +44583,7 @@
           "name": "CombatService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 17
+            "line": 18
           },
           "type": {
             "kind": "Optional",
@@ -42641,7 +44597,7 @@
           "name": "CommandService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 18
+            "line": 19
           },
           "type": {
             "kind": "Optional",
@@ -42655,7 +44611,7 @@
           "name": "AnimationService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 19
+            "line": 20
           },
           "type": {
             "kind": "Optional",
@@ -42669,7 +44625,7 @@
           "name": "SimulationService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 20
+            "line": 21
           },
           "type": {
             "kind": "Optional",
@@ -42683,7 +44639,7 @@
           "name": "InteractionService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 21
+            "line": 22
           },
           "type": {
             "kind": "Optional",
@@ -42697,7 +44653,7 @@
           "name": "InventoryService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 22
+            "line": 23
           },
           "type": {
             "kind": "Optional",
@@ -42711,7 +44667,7 @@
           "name": "InteractionViewService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 23
+            "line": 24
           },
           "type": {
             "kind": "Optional",
@@ -42725,7 +44681,7 @@
           "name": "MapService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 24
+            "line": 25
           },
           "type": {
             "kind": "Optional",
@@ -42739,7 +44695,7 @@
           "name": "InventoryViewService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 25
+            "line": 26
           },
           "type": {
             "kind": "Optional",
@@ -42753,7 +44709,7 @@
           "name": "MorrowindCharacterService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 26
+            "line": 27
           },
           "type": {
             "kind": "Optional",
@@ -42767,7 +44723,7 @@
           "name": "RenderTextureService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 27
+            "line": 28
           },
           "type": {
             "kind": "Optional",
@@ -42781,7 +44737,7 @@
           "name": "WorldService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 28
+            "line": 29
           },
           "type": {
             "kind": "Optional",
@@ -42795,7 +44751,7 @@
           "name": "RecordService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 29
+            "line": 30
           },
           "type": {
             "kind": "Optional",
@@ -42809,7 +44765,7 @@
           "name": "PlayerService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 30
+            "line": 31
           },
           "type": {
             "kind": "Optional",
@@ -42823,7 +44779,7 @@
           "name": "RunService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 31
+            "line": 32
           },
           "type": {
             "kind": "Reference",
@@ -42834,7 +44790,7 @@
           "name": "LoadingService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 33
+            "line": 34
           },
           "description": "Only available to application CLIENT scripts.",
           "type": {
@@ -42849,7 +44805,7 @@
           "name": "ContentService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 34
+            "line": 35
           },
           "type": {
             "kind": "Reference",
@@ -42860,7 +44816,7 @@
           "name": "VFSService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 35
+            "line": 36
           },
           "type": {
             "kind": "Reference",
@@ -42871,7 +44827,7 @@
           "name": "L10NService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 37
+            "line": 38
           },
           "description": "CLIENT scripts can read fallback strings before RunService.ContentLoaded.",
           "type": {
@@ -42886,7 +44842,7 @@
           "name": "FontService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 38
+            "line": 39
           },
           "type": {
             "kind": "Reference",
@@ -42897,7 +44853,7 @@
           "name": "SettingsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 39
+            "line": 40
           },
           "type": {
             "kind": "Reference",
@@ -42908,7 +44864,7 @@
           "name": "SaveService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 40
+            "line": 41
           },
           "type": {
             "kind": "Optional",
@@ -42922,7 +44878,7 @@
           "name": "UserInputService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 41
+            "line": 42
           },
           "type": {
             "kind": "Reference",
@@ -42933,7 +44889,7 @@
           "name": "InputActionService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 42
+            "line": 43
           },
           "type": {
             "kind": "Reference",
@@ -42944,7 +44900,7 @@
           "name": "PlayerControlService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 44
+            "line": 45
           },
           "description": "Bundled CLIENT input controllers.",
           "type": {
@@ -42959,7 +44915,7 @@
           "name": "CameraService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 45
+            "line": 46
           },
           "type": {
             "kind": "Optional",
@@ -42973,7 +44929,7 @@
           "name": "MovementService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 47
+            "line": 48
           },
           "description": "Available to admitted world clients and servers.",
           "type": {
@@ -42988,7 +44944,7 @@
           "name": "PhysicsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 49
+            "line": 50
           },
           "description": "CLIENT and SERVER worlds with collision geometry.",
           "type": {
@@ -43003,7 +44959,7 @@
           "name": "ProjectileService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 50
+            "line": 51
           },
           "type": {
             "kind": "Optional",
@@ -43017,7 +44973,7 @@
           "name": "ScriptSettingsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 51
+            "line": 52
           },
           "type": {
             "kind": "Optional",
@@ -43031,7 +44987,7 @@
           "name": "CursorService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 52
+            "line": 53
           },
           "type": {
             "kind": "Reference",
@@ -43042,7 +44998,7 @@
           "name": "DisplayService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 53
+            "line": 54
           },
           "type": {
             "kind": "Reference",
@@ -43053,7 +45009,7 @@
           "name": "RenderService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 54
+            "line": 55
           },
           "type": {
             "kind": "Optional",
@@ -43067,7 +45023,7 @@
           "name": "LightingService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 56
+            "line": 57
           },
           "description": "CLIENT. Available in an admitted world with a scene presenter.",
           "type": {
@@ -43082,7 +45038,7 @@
           "name": "ShaderService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 57
+            "line": 58
           },
           "type": {
             "kind": "Optional",
@@ -43096,7 +45052,7 @@
           "name": "SoundService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 59
+            "line": 60
           },
           "description": "Available to application scripts after RunService.ContentLoaded.",
           "type": {

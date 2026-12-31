@@ -43,7 +43,7 @@ function FallDamage.Connect(simulation, records)
             return
         end
 
-        local skill = math.clamp(actor:GetAttribute('Acrobatics') or 0, 0, 255)
+        local skill = math.clamp(Skills.GetLevel(actor, 'Acrobatics'), 0, 255)
         local base = timeBase + timeMult * (fall.Seconds - minimumTime)
         local damage = math.max(0, base) * math.max(0, skillBase + skillMult * skill / 100)
 

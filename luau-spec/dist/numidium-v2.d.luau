@@ -1014,9 +1014,14 @@ declare extern type DialogueInfoRecord extends Record with
     --- Localized response fragments in playback order for multi-response records.
     read Responses: {string}?
     --- TES4 voice file suffixes in response order.
+    read ResponseEmotions: {number}?
+    read ResponseIntensities: {number}?
     read ResponseNumbers: {number}?
-    --- TES4 CTDA operands. FormId resolves the first operand for race, identity and quest variable checks.
-    read TES4Conditions: {{Flags: number, FunctionId: number, Comparison: number, Parameter1: number, Parameter2: number, FormId: string?}}?
+    read ChoiceTopicIds: {string}?
+    read QuestId: string?
+    read Programs: {{Bytecode: string, Stage: number, Entry: number, Offset: number, Count: number?}}?
+    read Operands: {{Id: string?, Form: number?, Variable: number?}}?
+    read TES4Conditions: {{Entry: number, Flags: number, FunctionId: number, Comparison: number, Parameter1: number, Parameter2: number, FormId: string?}}?
 end
 
 -- src/classes/DialogueRecord.d.luau
@@ -2004,6 +2009,9 @@ export type TES4BodyPart = {
 
 -- src/classes/TES4CreatureRecord.d.luau
 declare extern type TES4CreatureRecord extends ActorRecord with
+    read Speed: number
+    read Strength: number
+    read PackageIds: {string}?
     read BaseScale: number
     read Parts: {string}
 end
@@ -2033,8 +2041,31 @@ end
 
 -- src/classes/TES4NPCRecord.d.luau
 declare extern type TES4NPCRecord extends ActorRecord with
-    read RaceId: string
+    read Armorer: number
+    read Athletics: number
+    read Blade: number
+    read Block: number
+    read Blunt: number
+    read HandToHand: number
+    read HeavyArmor: number
+    read Alchemy: number
+    read Alteration: number
+    read Conjuration: number
+    read Destruction: number
+    read Illusion: number
+    read Mysticism: number
+    read Restoration: number
     read Acrobatics: number
+    read LightArmor: number
+    read Marksman: number
+    read Mercantile: number
+    read Security: number
+    read Sneak: number
+    read Speechcraft: number
+    read Speed: number
+    read Strength: number
+    read PackageIds: {string}?
+    read RaceId: string
     read SpellIds: {string}
     read HairId: string
     read EyesId: string
@@ -2044,9 +2075,52 @@ declare extern type TES4NPCRecord extends ActorRecord with
     read TextureWeights: {number}
 end
 
+-- src/classes/TES4PackageRecord.d.luau
+declare extern type TES4PackageRecord extends Record with
+    read PackageType: number
+    read PackageFlags: number
+    read LocationType: number?
+    read LocationRadius: number?
+    read LocationId: string?
+    read LocationForm: number?
+    read TargetType: number?
+    read TargetRadius: number?
+    read TargetId: string?
+    read TargetForm: number?
+    read TES4Conditions: {{Entry: number, Flags: number, FunctionId: number, Comparison: number, Parameter1: number, Parameter2: number, FormId: string?}}?
+end
+
+-- src/classes/TES4QuestRecord.d.luau
+declare extern type TES4QuestRecord extends Record with
+    read ScriptId: string?
+    read Programs: {{Bytecode: string, Stage: number, Entry: number, Offset: number, Count: number?}}?
+    read Operands: {{Id: string?, Form: number?, Variable: number?}}?
+    read TES4Conditions: {{Entry: number, Flags: number, FunctionId: number, Comparison: number, Parameter1: number, Parameter2: number, FormId: string?}}?
+end
+
 -- src/classes/TES4RaceRecord.d.luau
 declare extern type TES4RaceRecord extends Record with
+    read ArmorerBonus: number
+    read AthleticsBonus: number
+    read BladeBonus: number
+    read BlockBonus: number
+    read BluntBonus: number
+    read HandToHandBonus: number
+    read HeavyArmorBonus: number
+    read AlchemyBonus: number
+    read AlterationBonus: number
+    read ConjurationBonus: number
+    read DestructionBonus: number
+    read IllusionBonus: number
+    read MysticismBonus: number
+    read RestorationBonus: number
     read AcrobaticsBonus: number
+    read LightArmorBonus: number
+    read MarksmanBonus: number
+    read MercantileBonus: number
+    read SecurityBonus: number
+    read SneakBonus: number
+    read SpeechcraftBonus: number
     read Description: string
     --- Strength, Intelligence, Willpower, Agility, Speed, Endurance, Personality and Luck in TES4 order.
     read MaleAttributes: {number}
@@ -2055,6 +2129,8 @@ declare extern type TES4RaceRecord extends Record with
     read MaleWeight: number
     read FemaleHeight: number
     read FemaleWeight: number
+    read MaleVoiceRaceId: string
+    read FemaleVoiceRaceId: string
     read MaleHairId: string
     read FemaleHairId: string
     read HairChoices: {string}
@@ -2084,6 +2160,31 @@ export type TES4RegionSound = {
     Chance: number,
 }
 
+-- src/classes/TES4ScriptRecord.d.luau
+declare extern type TES4ScriptRecord extends Record with
+    read Programs: {{Bytecode: string, Stage: number, Entry: number, Offset: number, Count: number?}}?
+    read Operands: {{Id: string?, Form: number?, Variable: number?}}?
+    read Variables: {{Index: number, Name: string}}?
+end
+
+-- src/classes/TES4SkillRecord.d.luau
+declare extern type TES4SkillRecord extends Record with
+    read SkillIndex: number
+    --- Stable skill key shared with NPC and race records.
+    read SkillName: string?
+    read ActorValue: number
+    read GoverningAttribute: number
+    read Specialization: number
+    read UseValue1: number
+    read UseValue2: number
+    read Icon: string?
+    read Description: string?
+    read ApprenticeMessage: string?
+    read JourneymanMessage: string?
+    read ExpertMessage: string?
+    read MasterMessage: string?
+end
+
 -- src/classes/TES4SoundRecord.d.luau
 declare extern type TES4SoundRecord extends Record with
     read File: string
@@ -2108,6 +2209,7 @@ end
 
 -- src/classes/TES4WearableRecord.d.luau
 declare extern type TES4WearableRecord extends ItemRecord with
+    read HeavyArmor: boolean?
     read MaleModel: string
     read FemaleModel: string
     read MaleWorldModel: string
@@ -2287,6 +2389,10 @@ export type ActivationService = {
 -- src/classes/services/AnimationService.d.luau
 --- CLIENT world presentation. Includes only actors with a loaded model.
 export type AnimationService = {
+    --- Text keys in seconds relative to the beginning of the placed model's named clip.
+    GetSequenceEvents: (self: AnimationService, targetId: string, sequence: string) -> {{Time: number, Text: string}}?,
+    --- Replica scenes only. Pass just the actor to release its local gaze and speech pose.
+    SetFacePose: (self: AnimationService, actor: Object, target: Vector3?, lipPath: string?, seconds: number?, expression: string?, strength: number?) -> (),
     --- Combine individual body regions with bit32.bor. UpperBody includes the torso and both arms.
     BlendMask: { LowerBody: number, Torso: number, LeftArm: number, RightArm: number, UpperBody: number, All: number },
     GetAnimators: (self: AnimationService) -> { Animator },
@@ -3018,6 +3124,17 @@ export type NetworkService = {
     Disconnected: Signal<string>,
 }
 
+-- src/classes/services/OBScriptService.d.luau
+export type OBScriptReference = {Id: string, Form: number?}
+export type OBScriptOperand = OBScriptReference | number
+
+--- Server only. Register a unique command by its full 16-bit opcode.
+--- Return a number for functions, or nil for commands without a result.
+export type OBScriptService = {
+    RegisterCommand: (self: OBScriptService, opcode: number,
+        handler: (OBScriptReference, {OBScriptOperand}) -> number?) -> (),
+}
+
 -- src/classes/services/PerformanceService.d.luau
 --- Frozen client statistics. Durations are milliseconds. Optional fields are absent
 --- when disabled, unsupported or awaiting a completed sample.
@@ -3151,6 +3268,8 @@ export type RecordService = {
     --- Looks up effective content without loading a cell. World objects take priority.
     --- Use the game collection to disambiguate other duplicate IDs.
     GetRecord: (self: RecordService, recordId: string) -> Record?,
+    --- Find a content record within a four-character collection by case-insensitive editor ID.
+    GetByEditorId: (self: RecordService, collection: string, editorId: string) -> Record?,
     --- SERVER only. Clone a carryable item under a new world-local ID.
     CreateRecord: ((self: RecordService, recordId: string, source: ItemRecord, fields: ItemRecordOverrides) -> ItemRecord)?,
     --- SERVER only. Update a CreateRecord clone and its existing stacks. Collection drafts publish immutable records.
@@ -3478,6 +3597,11 @@ export type SoundService = {
     --- Stop a speaker's voice, or the local narration when the speaker is omitted.
     StopVoice: (speaker: Actor?) -> (),
     IsVoiceDone: (speaker: Actor?) -> boolean,
+    --- Start spatial voice audio, replacing only the specified channel.
+    PlaySpeech: (self: SoundService, channel: string, path: string, position: Vector3, minDistance: number, maxDistance: number) -> boolean,
+    --- Move a voice and return its playback time in seconds, or nil after playback.
+    UpdateSpeech: (self: SoundService, channel: string, position: Vector3) -> number?,
+    StopSpeech: (self: SoundService, channel: string) -> (),
     PlayMusic: (path: string) -> (),
     IsMusicPlaying: () -> boolean,
 }
@@ -3943,6 +4067,7 @@ export type Services = {
     PersistenceService: PersistenceService?,
     ReplicationService: ReplicationService?,
     MWScriptService: MWScriptService?,
+    OBScriptService: OBScriptService?,
     TimeService: TimeService?,
     WeatherService: WeatherService?,
     CombatService: CombatService?,

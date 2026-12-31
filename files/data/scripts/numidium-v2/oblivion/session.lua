@@ -1,5 +1,6 @@
 -- Shared by world preparation, authoritative simulation and client prediction.
 local Session = {
+    Skills = Skills,
     ActivationReach = 192,
     StartingCell = 'ImperialDungeon01',
 }
@@ -94,7 +95,7 @@ function Session.Movement(settings)
         if swimming or (actor.Encumbrance or 0) > 1 then
             return x, y, 0, false, swimLevel, nil
         elseif grounded and input.Jump and not onSlope then
-            local skill = math.clamp(actor.Acrobatics or 0, 0, 255)
+            local skill = math.clamp(Skills.GetLevel(actor, 'Acrobatics'), 0, 255)
             local height = minimum + (maximum - minimum) * skill / 100
             -- The character solver advances position before subtracting gravity.
             -- Offset the launch by half a step to keep the apex near the GMST height.

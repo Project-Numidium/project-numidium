@@ -72,6 +72,11 @@ end)
 # Exercise the installed condition evaluator with all 20 race and sex combinations.
 TAUNTS = '''
 local function CheckTaunts()
+    local skill = Services.RecordService:GetByEditorId('SKIL', 'SkillSpeechcraft')
+    assert(skill and skill:IsA('TES4SkillRecord') and skill.SkillName == 'Speechcraft')
+    assert(skill.SkillIndex == 32 and #skill.MasterMessage > 0)
+    local nord = Services.RecordService:GetByEditorId('RACE', 'Nord')
+    assert(nord.ArmorerBonus == 5)
     local Appearance = require('scripts.numidium-v2.oblivion.appearance')
     local Matches = (function()
         -- INSERT_CONDITIONS
@@ -194,6 +199,7 @@ Run.PreRender:Connect(function(dt)
         assert(not creation and not Services.UIService:IsInputCaptured())
         assert(actor:GetAttribute('CharacterName') == 'Aelia' and actor:GetAttribute('Audience') == 1)
         assert(Services.WorldService:GetObjectById(tostring(0x1fc41)).IsOpen and emperor.Position.Y > 2000)
+        assert(actor:GetAttribute('Speechcraft') == 15 and actor:GetAttribute('HeavyArmor') == 15)
         local axes = actor:GetAttribute('FaceAxes')
         -- The nose bridge and beard tone changes must both survive SQLite restoration.
         assert(axes and string.byte(axes, 40) == 90 and string.byte(axes, 53) == 82)

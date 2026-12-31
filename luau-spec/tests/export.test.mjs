@@ -160,7 +160,9 @@ test('nested tables, generic packs and multiple returns remain structured', () =
 
 test('TES4 appearance, region and sound records retain their base classes and typed fields', () => {
     for (const [record, base, fields] of [
-        ['TES4NPCRecord', 'ActorRecord', ['RaceId', 'HairId', 'EyesId', 'HairColor', 'IsFemale']],
+        ['TES4SkillRecord', 'Record', ['SkillIndex', 'SkillName', 'GoverningAttribute', 'Specialization',
+            'UseValue1', 'UseValue2', 'ApprenticeMessage', 'JourneymanMessage', 'ExpertMessage', 'MasterMessage']],
+        ['TES4NPCRecord', 'ActorRecord', ['Armorer', 'Speechcraft', 'RaceId', 'HairId', 'EyesId', 'HairColor', 'IsFemale']],
         ['TES4RaceRecord', 'Record', ['Description', 'HeadParts', 'FemaleBodyParts', 'SymmetricShapeWeights', 'FemaleTextureWeights']],
         ['TES4WearableRecord', 'ItemRecord', ['Slots', 'Armor', 'MaleModel', 'FemaleModel']],
         ['TES4HairRecord', 'Record', ['Texture', 'Flags']],

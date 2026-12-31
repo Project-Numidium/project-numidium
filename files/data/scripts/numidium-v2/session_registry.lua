@@ -1,11 +1,24 @@
 -- Trusted modules shared by the client and dedicated server. Dependencies are
 -- private to their entry point, including when no world scripts are installed.
+local function WithMovement(modules)
+    local dependencies = {
+        'Mastery', 'oblivion/skills/mastery.lua',
+        'Skills', 'oblivion/skills/skills.lua',
+        'HeavyArmor', 'oblivion/skills/perks/heavy_armor.lua',
+        'LightArmor', 'oblivion/skills/perks/light_armor.lua',
+        'MovementSpeed', 'oblivion/movement_speed.lua',
+    }
+    for _, module in modules do
+        table.insert(dependencies, module)
+    end
+    return dependencies
+end
+
 return {
     TES4 = {
         ScriptRuntime = 'OBScript',
-        Session = {'MovementSpeed', 'oblivion/movement_speed.lua', 'oblivion/session.lua'},
-        Simulation = {
-            'MovementSpeed', 'oblivion/movement_speed.lua',
+        Session = WithMovement({'oblivion/session.lua'}),
+        Simulation = WithMovement({
             'Appearance', 'oblivion/appearance.lua',
             'FallDamage', 'oblivion/fall_damage.lua',
             'RegisterCommands', 'oblivion/obscript/commands.lua',
@@ -14,7 +27,7 @@ return {
             'Quests', 'oblivion/obscript/quests.lua',
             'Packages', 'oblivion/obscript/packages.lua',
             'oblivion/opening.lua',
-        },
+        }),
         Inventory = {'oblivion/equipment.lua'},
         Actors = {
             'Appearance', 'oblivion/appearance.lua',

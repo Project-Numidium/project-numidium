@@ -215,6 +215,15 @@ end
 local players = Numidium.Services.PlayerService
 local world = Numidium.Services.WorldService
 local records = Numidium.Services.RecordService
+if records then
+    local record = records:GetByEditorId("SKIL", "SkillAthletics")
+    if record and record:IsA("TES4SkillRecord") then
+        local skill = record :: TES4SkillRecord
+        local message: string? = skill.ExpertMessage
+        local usage: number = skill.UseValue1
+        print(skill.SkillName, message, usage)
+    end
+end
 if players and world and records then
     for _, player in players:GetPlayers() do
         local actor = player.Actor

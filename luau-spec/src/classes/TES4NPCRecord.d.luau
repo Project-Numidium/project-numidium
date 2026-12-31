@@ -1,12 +1,29 @@
 declare extern type TES4NPCRecord extends ActorRecord with
+    read Armorer: number
+    read Athletics: number
+    read Blade: number
+    read Block: number
+    read Blunt: number
+    read HandToHand: number
+    read HeavyArmor: number
+    read Alchemy: number
+    read Alteration: number
+    read Conjuration: number
+    read Destruction: number
+    read Illusion: number
+    read Mysticism: number
+    read Restoration: number
+    read Acrobatics: number
+    read LightArmor: number
+    read Marksman: number
+    read Mercantile: number
+    read Security: number
+    read Sneak: number
+    read Speechcraft: number
     read Speed: number
     read Strength: number
-    read Athletics: number
-    read HeavyArmor: number
-    read LightArmor: number
     read PackageIds: {string}?
     read RaceId: string
-    read Acrobatics: number
     read SpellIds: {string}
     read HairId: string
     read EyesId: string

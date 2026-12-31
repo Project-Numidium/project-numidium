@@ -42,6 +42,117 @@ namespace EsmLoader
     {
         using namespace ESM4;
 
+        struct SkillField
+        {
+            const char* mName;
+            Race::SkillIndex mIndex;
+            std::uint8_t Npc::SkillValues::*mValue;
+        };
+
+        constexpr SkillField skills[] = {
+            { "Armorer", Race::Skill_Armorer, &Npc::SkillValues::mArmorer },
+            { "Athletics", Race::Skill_Athletics, &Npc::SkillValues::mAthletics },
+            { "Blade", Race::Skill_Blade, &Npc::SkillValues::mBlade },
+            { "Block", Race::Skill_Block, &Npc::SkillValues::mBlock },
+            { "Blunt", Race::Skill_Blunt, &Npc::SkillValues::mBlunt },
+            { "HandToHand", Race::Skill_HandToHand, &Npc::SkillValues::mHandToHand },
+            { "HeavyArmor", Race::Skill_HeavyArmor, &Npc::SkillValues::mHeavyArmor },
+            { "Alchemy", Race::Skill_Alchemy, &Npc::SkillValues::mAlchemy },
+            { "Alteration", Race::Skill_Alteration, &Npc::SkillValues::mAlteration },
+            { "Conjuration", Race::Skill_Conjuration, &Npc::SkillValues::mConjuration },
+            { "Destruction", Race::Skill_Destruction, &Npc::SkillValues::mDestruction },
+            { "Illusion", Race::Skill_Illusion, &Npc::SkillValues::mIllusion },
+            { "Mysticism", Race::Skill_Mysticism, &Npc::SkillValues::mMysticism },
+            { "Restoration", Race::Skill_Restoration, &Npc::SkillValues::mRestoration },
+            { "Acrobatics", Race::Skill_Acrobatics, &Npc::SkillValues::mAcrobatics },
+            { "LightArmor", Race::Skill_LightArmor, &Npc::SkillValues::mLightArmor },
+            { "Marksman", Race::Skill_Marksman, &Npc::SkillValues::mMarksman },
+            { "Mercantile", Race::Skill_Mercantile, &Npc::SkillValues::mMercantile },
+            { "Security", Race::Skill_Security, &Npc::SkillValues::mSecurity },
+            { "Sneak", Race::Skill_Sneak, &Npc::SkillValues::mSneak },
+            { "Speechcraft", Race::Skill_Speechcraft, &Npc::SkillValues::mSpeechcraft },
+        };
+
+        void readSkill(Reader& reader, const Tes4Index& index, LuaV2::RecordCatalog& records)
+        {
+            static constexpr LuaV2::RecordType type{ "SKIL", "TES4SkillRecord", &LuaV2::recordBase };
+            const auto id = index.key(reader.getFormIdFromHeader());
+            if (reader.hdr().record.flags & Rec_Deleted)
+            {
+                records.erase(type, id);
+                reader.skipRecordData();
+                return;
+            }
+            reader.getRecordData();
+            LuaV2::RecordDefinition record{ &type, id };
+            const auto text = [&](const char* field) {
+                std::string value;
+                reader.getZString(value);
+                record.mFields[field] = std::move(value);
+            };
+            while (reader.getSubRecordHeader())
+            {
+                const auto& sub = reader.subRecordHeader();
+                switch (sub.typeId)
+                {
+                    case ESM::fourCC("EDID"):
+                        text("EditorId");
+                        break;
+                    case ESM::fourCC("ICON"):
+                        text("Icon");
+                        break;
+                    case ESM::fourCC("DESC"):
+                        text("Description");
+                        break;
+                    case ESM::fourCC("ANAM"):
+                        text("ApprenticeMessage");
+                        break;
+                    case ESM::fourCC("JNAM"):
+                        text("JourneymanMessage");
+                        break;
+                    case ESM::fourCC("ENAM"):
+                        text("ExpertMessage");
+                        break;
+                    case ESM::fourCC("MNAM"):
+                        text("MasterMessage");
+                        break;
+                    case ESM::fourCC("INDX"):
+                    {
+                        if (sub.dataSize != 4)
+                            throw std::runtime_error("Invalid SKIL index in " + id);
+                        std::uint32_t skill;
+                        reader.get(skill);
+                        record.mFields["SkillIndex"] = double(skill);
+                        for (const auto& field : skills)
+                            if (static_cast<std::uint32_t>(field.mIndex) == skill)
+                                record.mFields["SkillName"] = std::string(field.mName);
+                        break;
+                    }
+                    case ESM::fourCC("DATA"):
+                    {
+                        if (sub.dataSize != 20)
+                            throw std::runtime_error("Invalid SKIL data in " + id);
+                        std::uint32_t actorValue, attribute, specialization;
+                        float first, second;
+                        reader.get(actorValue);
+                        reader.get(attribute);
+                        reader.get(specialization);
+                        reader.get(first);
+                        reader.get(second);
+                        record.mFields["ActorValue"] = double(actorValue);
+                        record.mFields["GoverningAttribute"] = double(attribute);
+                        record.mFields["Specialization"] = double(specialization);
+                        record.mFields["UseValue1"] = double(first);
+                        record.mFields["UseValue2"] = double(second);
+                        break;
+                    }
+                    default:
+                        reader.skipSubRecordData();
+                }
+            }
+            records.insert(std::move(record));
+        }
+
         template <class T>
         void readBase(Reader& reader, const Tes4Index& index, LuaV2::RecordCatalog& records,
             const LuaV2::RecordType& parent = LuaV2::worldObjectRecord)
@@ -179,10 +290,8 @@ namespace EsmLoader
                     record.mFields["IsFemale"] = bool(value.mBaseConfig.tes4.flags & Npc::TES4_Female);
                     record.mFields["Speed"] = double(value.mData.mAttribs.speed);
                     record.mFields["Strength"] = double(value.mData.mAttribs.strength);
-                    record.mFields["Athletics"] = double(value.mData.mSkills.mAthletics);
-                    record.mFields["HeavyArmor"] = double(value.mData.mSkills.mHeavyArmor);
-                    record.mFields["LightArmor"] = double(value.mData.mSkills.mLightArmor);
-                    record.mFields["Acrobatics"] = double(value.mData.mSkills.mAcrobatics);
+                    for (const auto& skill : skills)
+                        record.mFields[skill.mName] = double(value.mData.mSkills.*skill.mValue);
                     record.mFields["Flags"] = double(value.mBaseConfig.tes4.flags);
                     record.mFields["HairLength"] = std::isfinite(value.mHairLength) ? double(value.mHairLength) : 0.;
                     const auto& rgb = value.mHairColour;
@@ -194,14 +303,12 @@ namespace EsmLoader
                     record.mFields["Description"] = value.mDesc;
                     record.mFields["MaleVoiceRaceId"] = reference(value.mVNAM[0]);
                     record.mFields["FemaleVoiceRaceId"] = reference(value.mVNAM[1]);
-                    const auto bonus = [&](Race::SkillIndex skill) {
-                        const auto it = value.mSkillBonus.find(skill);
-                        return it == value.mSkillBonus.end() ? 0. : double(it->second);
-                    };
-                    record.mFields["AcrobaticsBonus"] = bonus(Race::Skill_Acrobatics);
-                    record.mFields["AthleticsBonus"] = bonus(Race::Skill_Athletics);
-                    record.mFields["HeavyArmorBonus"] = bonus(Race::Skill_HeavyArmor);
-                    record.mFields["LightArmorBonus"] = bonus(Race::Skill_LightArmor);
+                    for (const auto& skill : skills)
+                    {
+                        const auto bonus = value.mSkillBonus.find(skill.mIndex);
+                        record.mFields[std::string(skill.mName) + "Bonus"]
+                            = bonus == value.mSkillBonus.end() ? 0. : double(bonus->second);
+                    }
                     const auto attributes = [&](const char* key, const AttributeValues& values) {
                         record.mArrays[key] = { double(values.strength), double(values.intelligence),
                             double(values.willpower), double(values.agility), double(values.speed),
@@ -604,6 +711,9 @@ namespace EsmLoader
             const auto& header = reader.hdr().record;
             switch (header.typeId)
             {
+                case ESM::fourCC("SKIL"):
+                    readSkill(reader, index, records);
+                    break;
                 case REC_GMST:
                 {
                     // Settings override by editor ID, including definitions without a master FormID.

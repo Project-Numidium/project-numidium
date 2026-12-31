@@ -156,8 +156,14 @@ namespace
         const auto jumpHeight = [](std::string id, float value) {
             return group("GMST", 0, record("GMST", 5, sub("EDID", id + '\0') + sub("DATA", bytes(value))));
         };
+        const auto skill = [](unsigned id, unsigned index, const std::string& message) {
+            return record("SKIL", id,
+                sub("INDX", bytes(index)) + sub("MNAM", message + '\0')
+                    + sub("DATA", bytes(index) + bytes(0u) + bytes(0u) + bytes(1.f) + bytes(2.f)));
+        };
         std::ofstream(base, std::ios::binary)
             << header()
+            << group("SKIL", 0, skill(6, 14, "Old") + skill(7, 16, "Deleted"))
             << jumpHeight("fJumpHeightMin", 64)
             << group("STAT", 0, record("STAT", 2, model("first.nif")) + record("STAT", 3, model("MarkerX.nif")))
             << group("DOOR", 0, record("DOOR", 4, model("door.nif")))
@@ -170,6 +176,7 @@ namespace
         std::ofstream(patch, std::ios::binary)
             << header(true)
             << jumpHeight("fJumpheightMin", 90)
+            << group("SKIL", 0, skill(6, 14, "Updated") + record("SKIL", 7, {}, ESM4::Rec_Deleted))
             << group("STAT", 0, record("STAT", 2, model("winner.nif")) + record("STAT", 0x01000002, model("patch.nif")))
             << group("CELL", 0,
                    children(placement(10, 2, sub("XSCL", bytes(1.25f))) + record("REFR", 11, {}, ESM4::Rec_Deleted)
@@ -189,6 +196,11 @@ namespace
         const auto manifest = Network::Content::prepare({ other, base, patch });
         for (const auto* catalog : { b.mRecords.get(), manifest.mScripts->mRecords.get() })
         {
+            const auto& skills = catalog->collection("SKIL");
+            const auto& blade = skills.at("base.esm:0x6").mFields;
+            check(skills.size() == 1 && std::get<std::string>(blade.at("SkillName")) == "Blade"
+                    && std::get<std::string>(blade.at("MasterMessage")) == "Updated",
+                "Client and server must honor skill overrides and deletions");
             const auto& settings = catalog->collection("GameSettings");
             check(settings.size() == 1 && std::get<double>(settings.at("fjumpheightmin").mFields.at("Value")) == 90,
                 "Client and server must resolve the same case-insensitive GMST override");
@@ -1157,7 +1169,21 @@ namespace
         runtime.withState([](lua_State* lua) {
             using namespace LuaUtil::Binding;
             loadText(lua, R"(
-                local movement = ...
+                local session = ...
+                local movement, skills = session.Movement, session.Skills
+                local mastery = skills.Mastery
+                assert(#skills.Names == 21)
+                for index, rank in {mastery.Novice, mastery.Apprentice, mastery.Journeyman, mastery.Expert, mastery.Master} do
+                    local minimum = (index - 1) * 25
+                    assert(mastery.GetRank(minimum) == rank and mastery.GetRank(minimum + 24) == rank)
+                end
+                assert(mastery.GetRank(-1) == mastery.Novice and mastery.GetRank(150) == mastery.Master)
+                local boosted = {Blade = 74, BladeModifier = 10}
+                assert(skills.GetLevel(boosted, 'Blade') == 84)
+                assert(skills.GetBaseLevel({Record = {Blade = 45}}, 'Blade') == 45)
+                assert(skills.GetLevel({Blade = 5, BladeModifier = -10}, 'Blade') == 0)
+                assert(not skills.HasRank(boosted, 'Blade', mastery.Expert))
+                assert(mastery.GetMessage({ExpertMessage = 'test'}, mastery.Expert) == 'test')
                 local function speed(actor, run, sneak, drawn, settings)
                     local _, velocity = movement(settings or {})
                     local input = {Forward = 1, Right = 0, Run = run, Sneak = sneak,
@@ -1183,6 +1209,9 @@ namespace
                 near(speed(actor), 121 * (1 - 0.3 * 80.5 / 150))
                 actor.HeavyArmor, actor.LightArmor = 75, 75
                 near(speed(actor), 121 * (1 - 0.3 * 30.5 / 150))
+                near(speed(actor, false, false, false,
+                    {fperkheavyarmorexpertspeedmult = 0.25, fperklightarmorexpertspeedmult = 0.5}),
+                    121 * (1 - 0.3 * 25.5 / 150))
                 actor.HeavyArmor = 100
                 actor.Equipment.Hand = {WeaponType = 0, Weight = 10}
                 near(speed(actor), 121 * (1 - 0.4 * 10.5 / 150))
@@ -1196,7 +1225,9 @@ namespace
                     {fmovecharwalkmin = 50, fmovecharwalkmax = 150, fmoverunmult = 2,
                         fmoverunathleticsmult = 2}), 250)
             )", "movement-formulas");
-            LuaV2::sessionRulesFor(ESM::GameFormat::TES4)->pushFunction(lua, "Movement");
+            const auto* rules = LuaV2::sessionRulesFor(ESM::GameFormat::TES4);
+            loadText(lua, rules->mSource, rules->mPath.c_str());
+            call(lua, 0, 1);
             call(lua, 1, 0);
         });
     }
@@ -1304,6 +1335,7 @@ namespace
             "Unfinished character could move or turn");
         send({ "Create", "Aelia", "Imperial", "Female" });
         check(stage() == 6, "Character creation failed");
+        check(actor->mState.mAttributes.at("Speechcraft") == LuaV2::Value(15.), "Missing Imperial Speechcraft bonus");
         const auto pack = graph->find("inventory:" + actor->mState.mId);
         const double strength = std::get<double>(actor->mState.mAttributes.at("Strength"));
         check(pack && pack->mState.mCapacity == strength * 5, "Character strength did not set capacity");
@@ -1782,6 +1814,25 @@ namespace
         VFS::registerArchives(&vfs, files, config.mArchives, true, {}, &encoder.getStatelessEncoder());
 
         const auto& records = *session.scripts()->mRecords;
+        const auto& skills = records.collection("SKIL");
+        check(skills.size() == 21, "Missing Oblivion skills");
+        const auto& playerRecord = records.collection("NPC_").at("oblivion.esm:0x7");
+        for (const auto& [id, skill] : skills)
+        {
+            const auto& fields = skill.mFields;
+            const auto& name = std::get<std::string>(fields.at("SkillName"));
+            check(skill.mType->isA("TES4SkillRecord") && fields.at("SkillIndex") == fields.at("ActorValue")
+                    && fields.at("EditorId") == LuaV2::Value("Skill" + name) && playerRecord.mFields.contains(name),
+                "Inconsistent skill keys for " + id);
+            for (const auto* key : { "Description", "Icon", "ApprenticeMessage", "JourneymanMessage",
+                     "ExpertMessage", "MasterMessage" })
+                check(!std::get<std::string>(fields.at(key)).empty(), "Missing skill text for " + id);
+            if (name == "Athletics")
+                check(fields.at("GoverningAttribute") == LuaV2::Value(4.) && fields.at("Specialization") == LuaV2::Value(0.)
+                        && std::abs(std::get<double>(fields.at("UseValue1")) - .03) < .0001
+                        && std::abs(std::get<double>(fields.at("UseValue2")) - .04) < .0001,
+                    "Incorrect Athletics data");
+        }
         const auto& data = *world.mTes4;
         testActorAssets(vfs, records);
         check(world.mRecords == session.scripts()->mRecords, "Server catalog was reloaded");
