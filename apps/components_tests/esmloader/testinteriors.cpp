@@ -874,10 +874,29 @@ namespace
         return trace;
     }
 
+    // These tests stage the first player away from the prison start. Override the authored
+    // MoveTo destination as well as the initial roster pose.
+    void stageStart(WorldContent& content, const Network::WorldPosition& pose)
+    {
+        auto cell = std::make_shared<Tes4Cell>(*content.mTes4);
+        for (auto& item : cell->mReferences)
+            if (item.mReference.mEditorId == "CGPlayerStartMarker")
+            {
+                auto& point = item.mReference.mPos.pos;
+                point[0] = static_cast<float>(pose.mX);
+                point[1] = static_cast<float>(pose.mY);
+                point[2] = static_cast<float>(pose.mZ);
+                content.mTes4 = std::move(cell);
+                return;
+            }
+        throw std::runtime_error("Missing player start marker");
+    }
+
     Network::WorldSession stairStart(const Network::WorldSession& session)
     {
         auto content = std::make_shared<WorldContent>(*session.worldContent());
         content->mEntry = ESM::Position{ { -486, 450, 186 }, {} };
+        stageStart(*content, { -486, 450, 186, "cell:ImperialDungeon01" });
         return Network::WorldSession(session.fingerprint(), session.door(), {}, session.scripts(), {}, content);
     }
 
@@ -985,6 +1004,7 @@ namespace
         WorldIdentity identity;
         identity.mCharacters[account].push_back({ character, "Escort" });
         identity.mPositions[character] = { 894, 130, -126, "cell:ImperialDungeon01" };
+        stageStart(*content, identity.mPositions.at(character));
         WorldSession world(session.fingerprint(), session.door(), std::move(identity), session.scripts(), {}, content);
         withConnection(
             transport, std::move(world), clientContent, false, {},
@@ -1032,6 +1052,7 @@ namespace
         WorldIdentity identity;
         identity.mCharacters[account].push_back({ character, "Traveler" });
         identity.mPositions[character] = { 3, 3741, -826, "cell:ImperialDungeon01" };
+        stageStart(*content, identity.mPositions.at(character));
         const auto spectator = AccountId::generate();
         WorldSession world(session.fingerprint(), session.door(), std::move(identity), session.scripts(),
             session.saveFingerprint(), content);
@@ -1341,7 +1362,12 @@ namespace
                 && actor->mState.mPosition.mZ <= initial.mZ && actor->mState.mRotation.mZ == facing.mZ,
             "Unfinished character could move or turn");
         send({ "Create", "Aelia", "Imperial", "Female" });
-        check(stage() == 6, "Character creation failed");
+        check(stage() == 5 && !actor->mState.mAttributes.contains("RaceMenu"), "Skipped tutorial delay");
+        for (int tick = 0; tick < physicsHz; ++tick)
+            scripts.step(movementSeconds);
+        check(stage() == 5, "Tutorial timer fired early");
+        advance(6);
+        transitions.clear();
         check(actor->mState.mAttributes.at("Speechcraft") == LuaV2::Value(15.), "Missing Imperial Speechcraft bonus");
         const auto pack = graph->find("inventory:" + actor->mState.mId);
         const double strength = std::get<double>(actor->mState.mAttributes.at("Strength"));
@@ -1396,6 +1422,24 @@ namespace
         }
         check(stage() == 10 && start == emperor->mState.mPosition, "Blocked escort teleported");
         graph->mNavigation = navigation;
+        advance(13);
+        for (int tick = 0; tick < physicsHz; ++tick)
+            scripts.step(movementSeconds);
+        check(stage() == 13, "Player outside the trigger advanced the scene");
+        const auto trigger = graph->find(std::to_string(0x97a3b));
+        check(trigger && session.worldContent()->mTriggers, "Missing authored trigger volume");
+        for (unsigned seq = 16; seq < 180 && stage() == 13; ++seq)
+        {
+            const auto& feet = actor->mState.mPosition;
+            const float yaw = std::atan2(810.f - feet.mX, -45.f - feet.mY);
+            session.stepPlayer(player->mActor.mId,
+                MovementIntent{ seq, { .mForward = 1, .mRun = true, .mYaw = yaw, .mHasFacing = true } },
+                scripts.movement(), movementSeconds);
+            scripts.step(movementSeconds);
+        }
+        check(stage() == 14 && trigger->mState.mAttributes.contains("Disabled"),
+            "Player did not trip and disable the authored sensor");
+        transitions.push_back(14);
         advance(17);
         // The greeting package approaches the listener after the stage change.
         const auto& dialogue = actor->mState.mAttributes;
@@ -1450,7 +1494,13 @@ namespace
         }) == 1, "Baurus did not address the player exactly once at the passage");
         const auto wall = graph->find(std::to_string(0x1fc41));
         check(wall->mState.mOpen && !wall->mState.mMotion, "Passage did not finish opening");
-        check(graph->find(std::to_string(0x32a18))->mState.mPosition.mY > 2000, "Emperor missed the ambush room");
+        // The leader's package advances the quest. The followers still have to walk the remaining distance.
+        for (int tick = 0; tick < 30 * physicsHz && emperor->mState.mPosition.mY <= 2000; ++tick)
+        {
+            scripts.step(movementSeconds);
+            session.stepKinematics(movementSeconds);
+        }
+        check(emperor->mState.mPosition.mY > 2000, "Emperor missed the ambush room");
         check(!graph->mCast({ { 690, 60, 0 }, { 690, 305, 0 } }), "An invisible wall blocked the opening");
         // Follow the passage on foot with ordinary movement inputs for both players.
         for (const auto* source : { player, guest })

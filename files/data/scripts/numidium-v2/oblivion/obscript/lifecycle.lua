@@ -2,6 +2,76 @@
 -- elapsed time and dispatch. These rules decide what can run in this world.
 local Lifecycle = {}
 local defaultQuestDelay = 5
+local raceMenu = 1036
+
+function Lifecycle:SetControls(disabled)
+    local actor = self.Player
+    local blocked = disabled or actor:GetAttribute('RaceMenu')
+    actor:SetAttribute('PlayerControlsDisabled', blocked or nil, true)
+    actor:SetAttribute('PlayerLookingDisabled', blocked or nil, true)
+end
+
+function Lifecycle:ShowRaceMenu(actor)
+    actor:SetAttribute('RaceMenu', true, true)
+    actor:SetAttribute('PlayerControlsDisabled', true, true)
+    actor:SetAttribute('PlayerLookingDisabled', true, true)
+end
+
+local function Handles(ref, event, filter)
+    for _, block in ref.Code or {} do
+        if block.Event == event and (not filter or not block.Filter or block.Filter == filter) then
+            return true
+        end
+    end
+    return false
+end
+
+-- Menu scripts use the menu owner's context. Other players may still be
+-- advancing the shared world, so never substitute a menu tick for their tick.
+function Lifecycle:MenuTick(actor, menu, delta)
+    local previous, elapsed = self.Player, self.Delta
+    self.Player, self.Delta, self.Menu = actor, delta, menu
+    for _, instance in self.Instances do
+        if not instance.Suspended and Handles(instance, self.Event.MenuMode) then
+            self:Dispatch(instance, self.Event.MenuMode, menu)
+        end
+    end
+    self.Player, self.Delta, self.Menu = previous, elapsed, nil
+end
+
+function Lifecycle:Interact(target, source, event)
+    if not Handles(target, event, source.Id) then
+        return true
+    end
+    local action, owner, standard, listener = self.Action, self.ActionTarget, self.DefaultAction, self.Player
+    self.Action, self.ActionTarget, self.DefaultAction = source.Form, target, false
+    if source.Form == 0x14 then
+        self.Player = source.Object
+    end
+    self:Dispatch(target, event, source.Id)
+    local result = self.DefaultAction
+    self.Action, self.ActionTarget, self.DefaultAction, self.Player = action, owner, standard, listener
+    return result
+end
+
+function Lifecycle:Triggers()
+    for _, ref in self.Sensors or {} do
+        if not ref.Suspended and not ref.Object:GetAttribute('Disabled') then
+            for _, actor in self.Simulation:GetActorsInTrigger(ref.Object) do
+                local form = tonumber(actor.Id)
+                local source = if form then self:Resolve(form)
+                    elseif actor:GetAttribute('CharacterName') then {Id = self.PlayerId, Form = 0x14, Object = actor}
+                    else nil
+                if source then
+                    self:Interact(ref, source, self.Event.OnTrigger)
+                    if ref.Object:GetAttribute('Disabled') then
+                        break
+                    end
+                end
+            end
+        end
+    end
+end
 
 function Lifecycle:IsRunning(record)
     local quest = self.Quests[record.RecordId]
@@ -80,6 +150,7 @@ end
 function Lifecycle:ScanCells(players)
     local visited, active = {}, {}
     self.Active = {}
+    self.Sensors = {}
     for _, participant in players do
         local player = participant.Actor
         local cell = player.Parent
@@ -100,6 +171,9 @@ function Lifecycle:ScanCells(players)
             local ref = if scripted then self:Bind(form) else self:Resolve(form)
             if ref then
                 active[ref] = true
+                if Handles(ref, self.Event.OnTrigger) then
+                    table.insert(self.Sensors, ref)
+                end
                 if actor then
                     self:ObserveActor(ref)
                     table.insert(self.Active, ref)
@@ -123,9 +197,14 @@ end
 
 function Lifecycle:Tick(delta, listener)
     local players = self.Players:GetPlayers()
+    for _, participant in players do
+        if participant.Actor:GetAttribute('RaceMenu') then
+            self:MenuTick(participant.Actor, raceMenu, delta)
+        end
+    end
     if not listener then
         for _, participant in players do
-            if participant.Actor:GetAttribute('CharacterName') then
+            if participant.Actor:GetAttribute('CharacterName') and not participant.Actor:GetAttribute('RaceMenu') then
                 listener = participant.Actor
                 break
             end
@@ -153,6 +232,7 @@ function Lifecycle:Tick(delta, listener)
     end
     self:ExpirePlayback()
     self:Step(delta, listener)
+    self:Triggers()
 end
 
 return Lifecycle

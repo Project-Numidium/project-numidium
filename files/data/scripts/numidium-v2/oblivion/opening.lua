@@ -66,22 +66,24 @@ local function Apply(actor, profile)
     end
 end
 
-Players.PlayerAdded:Connect(function(player)
-    local actor = player.Actor
-    local profile = Pages:Get('Character', actor, 'Profile', 'Identity')
-
-    if profile then
-        Apply(actor, profile)
-    elseif Inside(actor) then
-        actor:SetAttribute('PlayerControlsDisabled', true, true)
-        actor:SetAttribute('PlayerLookingDisabled', true, true)
-    end
-    actor:SetAttribute('DialogueSpeaker', nil, true)
-    actor:SetAttribute('Audience', Pages:Get('CharacterWorld', actor, 'Oblivion', 'Audience') or 0, true)
-end)
-
 local vm = Quests.Configure(context, Services, clock, Simulation, prison)
-local quest, escorts
+local quest, tutorial
+
+-- The game starts its character generation quest explicitly. Its GameMode
+-- block chooses the first stage and its result requests the character menu.
+local function StartCreation(actor)
+    local previous = vm.Player
+    vm.Player = actor
+    if quest and not quest.Stage then
+        vm:SetRunning(quest, true)
+        vm.Delta = 0
+        vm:Dispatch(quest, vm.Event.GameMode)
+    else
+        -- A new participant needs a private menu without replaying world scripts.
+        vm:ShowRaceMenu(actor)
+    end
+    vm.Player = previous
+end
 
 -- The server owns the speaker and response. Only a topic and the revision
 -- displayed to this listener can be submitted by a client.
@@ -173,8 +175,7 @@ local function Answer(actor, choice, revision)
             actor:SetAttribute('Audience', 1, true)
         end
         if session.Package then
-            vm.Pages:Set('World', nil, 'OBPackages', speaker.Id, session.Package.RecordId)
-            vm:Dispatch(speaker, vm.Event.OnPackageDone, session.Package.RecordId)
+            Packages.Finish(vm, speaker, session.Package)
         end
     else
         for _, option in choices do
@@ -202,36 +203,66 @@ local function Answer(actor, choice, revision)
 end
 
 Services.ActivationService.Activated:Connect(function(event)
-    if event.TargetType ~= 'NPC' or event.Action ~= 'Handled' then
+    if event.Action ~= 'Handled' then
+        return
+    end
+    local target = vm:Bind(tonumber(event.TargetId))
+    if not target then
         return
     end
     for _, player in Players:GetPlayers() do
-        if player.Actor.Id == event.ActorId then
-            BeginDialogue(vm:Bind(tonumber(event.TargetId)), player.Actor)
+        local actor = player.Actor
+        if actor.Id == event.ActorId then
+            local source = {Form = 0x14, Id = vm.PlayerId, Object = actor}
+            if vm:Interact(target, source, vm.Event.OnActivate) then
+                if event.TargetType == 'NPC' then
+                    BeginDialogue(target, actor)
+                elseif event.TargetType == 'Door' and not target.Object:GetAttribute('Teleport') then
+                    target.Object.IsOpen = not target.Object.IsOpen
+                end
+            end
             return
         end
     end
 end)
 
 local Speech = Services.ReplicationService:CreateEvent('Oblivion.Speech')
-local managed = {[0x1fc43] = true}
-local function Initialize(cell)
-    quest = vm:Quest(Services.RecordService:GetByEditorId('QUST', 'Charactergen').RecordId)
-    -- Until the race menu runs through stage 5, the existing creation
-    -- handoff skips its quest-delay assignment.
-    quest.Interval = 0
+local function SyncTutorial(actor)
+    if not tutorial or not tutorial.Stage then
+        return
+    end
+    local previous = vm.Player
+    vm.Player = actor
+    for _, row in tutorial.Record.StageEntries do
+        if row.Text and tutorial.Done[tostring(row.Stage)] then
+            local entries = vm:Entries(tutorial.Record, row.Stage, tutorial)
+            vm:Journal(actor, tutorial.Record, row.Stage, entries, false)
+        end
+    end
+    vm.Player = previous
+end
+
+local function Initialize()
+    local creationRecord = vm.Records:GetByEditorId('QUST', 'Charactergen')
+    local tutorialRecord = vm.Records:GetByEditorId('QUST', 'MQ01')
+    quest = creationRecord and vm:Quest(creationRecord.RecordId)
+    tutorial = tutorialRecord and vm:Quest(tutorialRecord.RecordId)
+    -- Retain the combat checkpoint until ambush events are available.
     vm.Hold = function(instance)
-        return quest.Stage == 20 and (instance == quest or managed[instance.Form])
+        return quest and quest.Stage == 20 and instance == quest
     end
     vm.OnStage = function(owner, stage)
+        if owner == tutorial then
+            for _, participant in Players:GetPlayers() do
+                local actor = participant.Actor
+                if actor ~= vm.Player and actor:GetAttribute('CharacterName') then
+                    SyncTutorial(actor)
+                end
+            end
+        end
         if owner == quest then
             SetStage(stage)
         end
-    end
-    -- Keep an arrival fragment from replacing the conversation counter mid-exchange.
-    vm.DeferCompletion = function()
-        -- At the current opening checkpoint allow travel but defer the ambush fragments.
-        return quest.Stage == 20 or (quest.Stage == 10 and vm:Read(quest, quest.Slots.speaker) ~= 0)
     end
     vm.OnSpeech = function(speaker, target, topic, info)
         local serial = (clock:GetAttribute('SpeechSerial') or 0) + 1
@@ -243,12 +274,23 @@ local function Initialize(cell)
         Speech:FireAllClients(speaker.Form, if target then target.Form else 0, topic.RecordId, info.RecordId, serial)
         return duration, serial
     end
-    vm:Bind(0x1fc43)
-    escorts = vm:BindQuestActors(cell, quest)
-    for _, ref in escorts do
-        managed[ref.Form] = true
-    end
 end
+
+Players.PlayerAdded:Connect(function(player)
+    local actor = player.Actor
+    local profile = Pages:Get('Character', actor, 'Profile', 'Identity')
+
+    if not quest then
+        Initialize()
+    end
+    if profile then
+        Apply(actor, profile)
+    elseif Inside(actor) then
+        StartCreation(actor)
+    end
+    actor:SetAttribute('DialogueSpeaker', nil, true)
+    actor:SetAttribute('Audience', Pages:Get('CharacterWorld', actor, 'Oblivion', 'Audience') or 0, true)
+end)
 
 Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
     local actor = player.Actor
@@ -257,10 +299,10 @@ Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
         Answer(actor, name, race)
         return
     end
-    if not Inside(actor) or type(name) ~= 'string' then
+    if type(name) ~= 'string' then
         return
     end
-    if actor:GetAttribute('CharacterName') then
+    if not actor:GetAttribute('RaceMenu') then
         if action == 'LineFinished' and quest and actor.Id == clock:GetAttribute('TauntListener') then
             vm:Complete(tonumber(name))
         end
@@ -283,22 +325,13 @@ Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
     local profile = {Name = name, Race = race, Sex = sex, Appearance = appearance}
     Pages:Set('Character', actor, 'Profile', 'Identity', profile)
     Apply(actor, profile)
+    actor:SetAttribute('RaceMenu', nil, true)
     actor:SetAttribute('PlayerControlsDisabled', nil, true)
     actor:SetAttribute('PlayerLookingDisabled', nil, true)
-    -- Phase 4 replaces this menu handoff with the MQ01 timer. A late join
-    -- receives the same journal entry without replaying shared stage scripts.
-    local tutorial = vm.Records:GetByEditorId('QUST', 'MQ01')
-    if tutorial then
-        local previous = vm.Player
-        vm.Player = actor
-        local entries = vm:Entries(tutorial, 10, {Object = actor, Form = 0x14, Id = 'player'})
-        vm:Journal(actor, tutorial, 10, entries, false)
-        vm.Player = previous
-    end
-    if Stage() == 5 then
+    if not clock:GetAttribute('TauntListener') then
         clock:SetAttribute('TauntListener', actor.Id)
-        SetStage(6)
     end
+    SyncTutorial(actor)
 end)
 
 -- Follow authored paths first. If progress stops, discard stale corners and retry
@@ -310,8 +343,7 @@ local movementSpeed = MovementSpeed.Create(setmetatable({}, {
     end,
 }))
 local routes = {}
-local function Walk(actor, marker, delta, target, radius)
-    local point = target or Simulation:GetMarkerPlacement(actor.Parent.Id:sub(6), marker)
+local function Walk(actor, marker, delta, point, radius, moving)
 
     if not point then
         return false
@@ -328,7 +360,7 @@ local function Walk(actor, marker, delta, target, radius)
     local restart = not route or route.Marker ~= marker
 
     if restart then
-        route = {Marker = marker, Position = actor.Position, Wait = 0, Pathgrid = true}
+        route = {Marker = marker, Position = actor.Position, Wait = 0, Pathgrid = not moving}
         routes[actor.Id] = route
     end
 
@@ -364,80 +396,6 @@ local function Walk(actor, marker, delta, target, radius)
     return false
 end
 
-local function Nearest(origin)
-    local closest, distance = nil, math.huge
-    for _, player in Players:GetPlayers() do
-        local actor = player.Actor
-        if Inside(actor) and actor:GetAttribute('CharacterName') then
-            local range = (actor.Position - origin).Magnitude
-            if range < distance then
-                closest = actor
-                distance = range
-            end
-        end
-    end
-    return closest, distance
-end
-
-local function Update(delta, stage)
-    local gate = Find(0x1fc44)
-    local emperor = Find(emperorForm)
-    local player = gate and Nearest(gate.Position)
-    if not player or not emperor then
-        vm:Tick(delta)
-        return
-    end
-
-    if not quest then
-        Initialize(gate.Parent)
-    end
-    vm.Player = player
-    if quest.Stage ~= stage then
-        vm:SetStage(quest, stage)
-    end
-    vm:Tick(delta, player)
-    if Stage() ~= stage then
-        return
-    end
-
-    if stage == 6 then
-        local dreth = Find(0x1fc43)
-        if dreth then
-            Walk(dreth, 'CGValenDrethTauntMarker', delta)
-        end
-        return
-    end
-    if stage == 13 and (player.Position - gate.Position).Magnitude > 200 then
-        local trigger = vm:Bind(0x97a3b)
-        if trigger then
-            vm:Dispatch(trigger, vm.Event.OnTrigger, 'oblivion.esm:0x14')
-        end
-    elseif stage == 14 then
-        if vm:Read(quest, quest.Slots.speaker) ~= 0 or vm:Read(quest, quest.Slots.convtimer) > 0 then
-            return
-        end
-        gate:SetAttribute('Locked', false, true)
-        gate:SetAttribute('LockLevel', 0, true)
-        gate.IsOpen = true
-        if gate.IsMoving then
-            return
-        end
-    end
-
-    if stage < 10 or stage == 13 or stage == 16 then
-        return
-    end
-    for _, ref in escorts do
-        local package = Packages.Select(vm, ref, quest)
-        if package and (stage ~= 17 or Packages.IsGreeting(package)) then
-            Packages.Advance(vm, ref, package, Walk, delta)
-            if Stage() ~= stage then
-                break
-            end
-        end
-    end
-end
-
 return function(delta)
     Advance(delta)
     for _, participant in Players:GetPlayers() do
@@ -449,13 +407,14 @@ return function(delta)
             CloseDialogue(actor)
         end
     end
-    local stage = Stage()
-    -- The leader can reach the ambush room before the rear guard has cleared the doorway.
-    if stage > 5 and stage <= 20 then
-        Update(delta, stage)
-    else
-        vm:Tick(delta)
+    vm:Tick(delta)
+    local gate = Find(0x1fc44)
+    if gate and Stage() == 14 and vm:Read(quest, quest.Slots.speaker) == 0
+        and vm:Read(quest, quest.Slots.convtimer) <= 0 then
+        gate:SetAttribute('Locked', false, true)
+        gate:SetAttribute('LockLevel', 0, true)
+        gate.IsOpen = true
     end
-    Packages.Update(vm, Players, Walk, delta, managed)
+    Packages.Update(vm, Players, Walk, delta)
     vm:RefreshTargets()
 end

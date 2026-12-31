@@ -16,24 +16,25 @@ Keep SCDA decoding, execution, event dispatch and tick scheduling in C++. TES4 c
 10. Delete the opening director, hardcoded prompts, travel shortcuts and stage limits.
 11. Verify stage 22 and beyond, save restoration, multiplayer and plugin overrides.
 
-## Progress after batch 1
+## Progress after batch 2
 
-Phases 1â€“3 implemented. Resume with phase 4. The active-cell scan and startup quest discovery live in oblivion/obscript/lifecycle.lua. The C++ scheduler consumes per-instance intervals, pauses inactive owners and passes elapsed simulation time to handlers. The default quest interval is five seconds, overridden by fQuestDelayTime. Discovery begins with the first created character. Before moving it earlier, hook up the menu commands and test new game, late join and restore separately.
+Phases 1–6 implemented for the opening. Resume with phase 7. Keep the installed-master regressions below when changing package timing.
 
-Quest stages, stage history and running/completion state use world pages. Journal history is per character in the current world. The menu still requests MQ01 stage 10 directly for each new character. Its message, conditions, substitution tokens and icon now come from the quest record. The opening temporarily ticks Charactergen every frame because the stage 5 delay assignment is bypassed. The stage 20 hold now applies to the managed encounter only.
+- Phases 1–3. The active-cell scan and startup quest discovery live in oblivion/obscript/lifecycle.lua. The C++ scheduler tracks owner intervals and elapsed simulation time. Quest stages and history use world pages. Journals are per character.
+- Phase 4. opening.lua still boots Charactergen for a new world. Its GameMode and stage 5 result drive creation. MQ01Script advances the tutorial through stages 5 and 10 after the menu closes. Late joiners use their own creation state and receive achieved journal entries without rewinding the world. MenuMode supports numeric filters and the race menu. Other menu IDs and general message box answers still need integration.
+- Phase 5. Server scripts query separate nonblocking NIF sensor geometry via SimulationService:GetActorsInTrigger. Lifecycle dispatches OnTrigger for overlapping actors and OnActivate with the interacting reference. Exercise the real stage 13 trigger by walking into it.
+- Phase 6. packages.lua evaluates current package conditions, navigates to markers or actors, follows moving targets, waits for followers and dispatches activation and completion. Shared speech timers defer arrival during exchanges. Dreth and the escort use their package lists. Coverage is for active cells, with cross-cell door travel still pending.
 
-The installed master has an extra EndIf in MGMageConversationFollowScript (0x6bdad). Its GameMode block is isolated on failure. Do not special-case this script. StartupQuest now runs and calls StopQuest, but AddTopic and Enable still need handlers. Recheck initialization in a fresh world once those are available.
+The installed master has an extra EndIf in MGMageConversationFollowScript (0x6bdad). Keep failures isolated. Check unresolved GetDistance queries for dormant references and revisit StartupQuest when AddTopic and Enable are available.
 
-## Baseline and removal checklist
+## Remaining removal checklist
 
-- opening.lua and session.lua select ImperialDungeon01, CGPlayerStartMarker, MQ01 and Charactergen. The character creation UI currently starts from a missing name. Phase 4 owns the handoff.
-- ValenDrethScript gates speech on tutorial completion and distance. Remove explicit 0x1fc43 movement to CGValenDrethTauntMarker in phase 6.
-- Stage 13 substitutes distance from 0x1fc44 for trigger 0x97a3b. Stage 14 explicitly unlocks the gate. Replace in phases 5 and 7.
-- opening.lua reserves the escort, reads speaker and convtimer, defers package results at 10 and 20 and limits packages at 13, 16 and 17. packages.lua looks ahead one stage. Replace in phase 6.
+- opening.lua and session.lua still select ImperialDungeon01, CGPlayerStartMarker, MQ01 and Charactergen. Remove the remaining startup assumptions in phase 10.
+- Stage 14 explicitly unlocks the gate. Replace in phase 7. The Charactergen stage 20 hold remains until the ambush works.
 - Emperor 0x32a18 and Audience persistence are special cases for stage 17. Keep server revision checks and private dialogue state in phase 8.
 - session.lua links 0x4e90d to 0x1fc41 for ten seconds and special-cases tunnel 0x248b2. Replace in phase 7.
 - ui/opening.lua checks coordinates to announce arrival. CharGenQuest checks two marker distances for stage 22. Remove the checkpoint after combat events work.
-- Outstanding commands include Autosave, DisablePlayerControls, EnablePlayerControls and SetEssential. Events include OnHit, OnDeath and OnStartCombat.
+- Outstanding commands include Autosave and SetEssential. Events include OnHit, OnDeath and OnStartCombat.
 
 ## Verification
 

@@ -25,7 +25,14 @@ Run.EngineReady:Connect(function()
             return
         end
         walk += state.DeltaTime
-        if walk <= 0.22 then
+        -- After the taunts, walk back across the authored sensor and wait
+        -- there for the guards. This is the application's input scope.
+        if walk > 60 and walk <= 62.1 then
+            Services.PlayerControlService:RequestMovement({
+                Forward = 1, Right = 0, Run = false, Sneak = false, Jump = false,
+                Yaw = math.pi / 2, Pitch = 0,
+            })
+        elseif walk <= 0.22 then
             Services.PlayerControlService:RequestMovement({
                 Forward = 1, Right = 0, Run = false, Sneak = false, Jump = false,
                 Yaw = -math.pi / 2, Pitch = 0,
@@ -311,7 +318,7 @@ Run.PreRender:Connect(function(dt)
         lastPosition = emperor.Position
     end
     if previous ~= stage then
-        print('OPENING_STAGE', stage, elapsed, walked, emperor and emperor.Position)
+        print('OPENING_STAGE', stage, elapsed, walked, emperor and emperor.Position, actor.Position)
         print('SCENE_GATE', stage)
         previous = stage
     end
@@ -510,7 +517,7 @@ Run.PreRender:Connect(function(dt)
         creation.Alert.Confirm:FireActivated()
         assert(creation.Capture and Services.UIService:IsInputCaptured())
         step = 5
-    elseif step == 5 and actor:GetAttribute('CharacterName') then
+    elseif step == 5 and actor:GetAttribute('CharacterName') and opening.Notice.Capture then
         local notice = opening.Notice
         assert(not creation.Capture and notice.Capture and Services.UIService:IsInputCaptured())
         assert(notice.Title.Text == 'Quest added' and notice.Name.Text == 'Tutorial')
@@ -583,7 +590,7 @@ Run.PreRender:Connect(function(dt)
                 topic:UpdateState()
             end
         end
-    elseif stage == 20 and step == 6 then
+    elseif stage == 20 and step == 6 and emperor.Position.Y > 2000 then
         local wall = Services.WorldService:GetObjectById(tostring(0x1fc41))
         assert(not menu.Capture and not menu.Pause and not menu.Root.Visible)
         assert(wall.IsOpen and not wall.IsMoving)

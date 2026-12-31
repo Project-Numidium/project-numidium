@@ -1,5 +1,14 @@
 -- Numeric encodings are confined to the format's command table.
 local Opcode = table.freeze({
+    Activate = 0x100d,
+    GetButtonPressed = 0x101f,
+    Enable = 0x1021,
+    EnablePlayerControls = 0x1060,
+    DisablePlayerControls = 0x1061,
+    MoveTo = 0x109e,
+    ShowRaceMenu = 0x10da,
+    SetInCharGen = 0x10e7,
+    SetIgnoreFriendlyHits = 0x1151,
     PlayGroup = 0x1013,
     Disable = 0x1022,
     Say = 0x1033,
@@ -59,6 +68,63 @@ return function(service, context)
         end)
     end
 
+    Register('GetButtonPressed', function()
+        local button = context.Button
+        context.Button = nil
+        return button or -1
+    end)
+    Register('SetInCharGen', function(_, args)
+        context.Clock:SetAttribute('InCharGen', args[1] ~= 0, true)
+        if args[1] ~= 0 and not context.Player:GetAttribute('CharacterName') then
+            context:ShowRaceMenu(context.Player)
+        end
+    end)
+    Register('ShowRaceMenu', function()
+        context:ShowRaceMenu(context.Player)
+    end)
+    Register('EnablePlayerControls', function() context:SetControls(false) end)
+    Register('DisablePlayerControls', function() context:SetControls(true) end)
+    Register('Activate', function(owner)
+        if context.ActionTarget and owner.Form == context.ActionTarget.Form then
+            context.DefaultAction = true
+        end
+    end)
+    Placement('Enable', function(ref) ref.Object:SetAttribute('Disabled', nil, true) end)
+    Register('SetIgnoreFriendlyHits', function(owner, args)
+        -- A startup fragment can address an actor before its cell is active.
+        local enabled = args[1] ~= 0
+        local ref = context:Resolve(owner.Form)
+        if ref then
+            ref.Object:SetAttribute('IgnoreFriendlyHits', enabled, true)
+        end
+        context.Pages:Set('World', nil, 'OBFriendlyHits', owner.Id, enabled)
+    end)
+    Placement('MoveTo', function(ref, target)
+        local object = ref.Object
+        local cell = object.Parent.Id:sub(6)
+        local position, yaw = context.Simulation:GetMarkerPlacement(cell, target.Id)
+        position = position or context:Position(target)
+        if not position then
+            context:Warn('unresolved MoveTo destination ' .. target.Id)
+            return
+        end
+        -- Spawn preparation may already have placed the actor at the marker.
+        -- Avoid an extra travel revision for the rounded network pose.
+        if (object.Position - position).Magnitude < 1 then
+            return
+        end
+        if ref.Form == 0x14 then
+            for _, player in context.Players:GetPlayers() do
+                if player.Actor == object then
+                    context.Simulation:TeleportPlayer(player, cell, position, yaw)
+                    return
+                end
+            end
+        else
+            context.Simulation:RelocateActor(object, position)
+        end
+    end)
+
     Register('IsActionRef', function(_, args)
         return if context.Action == args[1].Form then 1 else 0
     end)
@@ -71,7 +137,7 @@ return function(service, context)
     Placement('Look', function(ref, target) ref.Object:SetAttribute('LookTarget', target.Form, true) end)
     Placement('StopLook', function(ref) ref.Object:SetAttribute('LookTarget', nil, true) end)
     Placement('PickIdle', function(ref) context:PickIdle(ref) end)
-    Placement('EvaluatePackage', function(ref) ref.PackageStage = nil end)
+    Placement('EvaluatePackage', function(ref) ref.ReevaluateAt = nil end)
     Placement('Disable', function(ref) ref.Object:SetAttribute('Disabled', true, true) end)
     Placement('SetOpenState', function(ref, state) ref.Object.IsOpen = state ~= 0 end)
     Placement('Lock', function(ref, level)

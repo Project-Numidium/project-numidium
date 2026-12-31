@@ -158,7 +158,7 @@ function Opening:Update(dt)
     local stage = clock and clock:GetAttribute('Charactergen') or 5
     local inside = actor.Parent and actor.Parent.Id == 'cell:ImperialDungeon01'
     local answer = actor:GetAttribute('Audience') or 0
-    local creating = inside and not actor:GetAttribute('CharacterName')
+    local creating = actor:GetAttribute('RaceMenu') == true
 
     self:UpdateCreation(creating)
     self.Notice:Update()

@@ -148,6 +148,9 @@ local function DecideActivation(request)
             return 'Standard', 'Open'
         end
 
+        if reference ~= prisonSwitch and target:GetAttribute('Scripted') then
+            return 'Handled'
+        end
         return 'Reject', 'Progression'
     end
 
@@ -160,7 +163,10 @@ local function DecideActivation(request)
     end
 
     if target:GetAttribute('Scripted') then
-        if reference ~= tunnelDoor or target:GetAttribute('TravelActorId') ~= request.ActorId then
+        if reference ~= tunnelDoor then
+            return 'Handled'
+        end
+        if target:GetAttribute('TravelActorId') ~= request.ActorId then
             return 'Reject', 'Progression'
         end
     end

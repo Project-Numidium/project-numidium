@@ -125,6 +125,8 @@ Register(14, 'GetActorValue', function(_, ref, index)
     if name and ref.Object then
         if index >= 12 then
             return Skills.GetLevel(ref.Object, name)
+        elseif name == 'Encumbrance' and ref.Object.Inventory then
+            return ref.Object.Inventory.TotalWeight
         end
         return Attribute(ref, name) or (Base(ref) and Base(ref)[name])
     end
@@ -135,6 +137,9 @@ Register(32, 'GetIsInSameCell', function(vm, ref, other)
     return cell and Cell(ref) and Cell(ref) == cell
 end)
 Register(35, 'GetDisabled', Flag('Disabled'))
+Register(36, 'GetMenuMode', function(vm, _, menu)
+    return vm.Menu ~= nil and (not menu or menu == 0 or menu == vm.Menu)
+end)
 Register(42, 'SameFaction', function(vm, ref, other)
     local target = vm:Resolve(other.Form)
     local record = Base(ref)
@@ -302,6 +307,8 @@ Register(277, 'GetBaseActorValue', function(_, ref, index)
     if name and ref.Object then
         if index >= 12 then
             return Skills.GetBaseLevel(ref.Object, name)
+        elseif name == 'Encumbrance' and ref.Object.Inventory then
+            return ref.Object.Inventory.Capacity
         end
         return Attribute(ref, 'Max' .. name) or (Base(ref) and Base(ref)[name])
     end

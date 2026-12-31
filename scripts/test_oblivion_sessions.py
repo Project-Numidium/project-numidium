@@ -333,7 +333,8 @@ Run.EngineReady:Connect(function()
                 Submit(if guest then 'Traveler' else 'Keeper')
             end
             stage = 'Entering'
-        elseif stage == 'Play' and elapsed > (if guest and joins == 1 then 2.5 else 1) then
+        -- Allow MQ01Script's tutorial delay to elapse before opening the host menu.
+        elseif stage == 'Play' and elapsed > (if not guest then 4 elseif joins == 1 then 2.5 else 1) then
             assert(#network:GetSessionInfo().Players == (if guest then 2 else 1))
             pause:Open()
             assert(pause.Capture and not pause.Buttons.Save.Root.Visible)

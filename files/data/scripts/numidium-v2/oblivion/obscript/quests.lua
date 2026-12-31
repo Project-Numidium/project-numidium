@@ -2,6 +2,7 @@ local Quests = {}
 local playerForm = 0x14
 
 function Quests.Configure(context, services, clock, simulation, cell)
+    context.PlayerId = 'oblivion.esm:0x14'
     context.Records = services.RecordService
     context.Pages = services.PersistenceService
     context.Clock = clock
@@ -60,6 +61,10 @@ function Quests:ObserveActor(ref)
     end
     ref.Watching = true
     local object = ref.Object
+    local friendly = self.Pages:Get('World', nil, 'OBFriendlyHits', ref.Id)
+    if friendly ~= nil then
+        object:SetAttribute('IgnoreFriendlyHits', friendly, true)
+    end
     object:GetAttributeChangedSignal('Dead'):Connect(function()
         if object:GetAttribute('Dead') and object.Record then
             local key = object.Record.RecordId
@@ -133,36 +138,6 @@ function Quests:Bind(form)
         self:Attach(ref, ref.Object.Record)
     end
     return ref
-end
-
--- Find the active cast through the placed NPCs and their package conditions.
--- No role, race, voice or actor FormID is needed to run the attached scripts.
-function Quests:BindQuestActors(cell, quest)
-    local actors = {}
-    for _, object in cell:GetChildren() do
-        if not tonumber(object.Id) or not object:IsA('Actor') then
-            continue
-        end
-        local record = object.Record
-        if not record then
-            continue
-        end
-        for _, key in record.PackageIds or {} do
-            local package = self.Records:GetRecord(key)
-            local matches = false
-            for _, condition in (package and package.TES4Conditions or {}) do
-                if condition.FormId == quest.Id then
-                    matches = true
-                    break
-                end
-            end
-            if matches then
-                table.insert(actors, self:Bind(tonumber(object.Id)))
-                break
-            end
-        end
-    end
-    return actors
 end
 
 -- Entry conditions are evaluated in authored order, once per attempt.
@@ -252,6 +227,7 @@ function Quests:SetStage(quest, stage)
     if quest.Stage then
         quest.Done[tostring(quest.Stage)] = true
     end
+    self.PackageRevision = (self.PackageRevision or 0) + 1
     quest.Stage = stage
     quest.Done[key] = true
     self.Pages:Set('World', nil, 'OBStageHistory', quest.Id, quest.Done)

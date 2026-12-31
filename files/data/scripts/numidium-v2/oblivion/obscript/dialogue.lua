@@ -108,11 +108,34 @@ function Dialogue:Say(owner, target, topic)
 
     local duration, serial = self.OnSpeech(speaker, target, dialogue, info)
     local playback = {Duration = duration, Started = self.Clock:GetAttribute('Seconds'), Speaker = speaker}
+    playback.Listener = target and target.Form
     self.Playback[serial] = playback
     self.Assignment = playback
     -- Apply the INFO result after the calling block has assigned Say's duration.
     table.insert(self.Results, {Owner = speaker, Info = info})
     return duration
+end
+
+-- A travel fragment can replace the variables driving an exchange. Let
+-- the current speakers finish before reporting arrival. Other actors and
+-- movement continue independently, including during unrelated dialogue.
+function Dialogue:InExchange(actor)
+    local now = self.Clock:GetAttribute('Seconds')
+    local exchange = actor.Exchange
+    if not exchange then
+        return false
+    end
+    -- INFO fragments can extend the script timer past the audio clip.
+    -- Keep its slot through the hand-off to the next GameMode callback.
+    if now <= exchange.Expires and self:Read(exchange.Owner, exchange.Slot) > 0 then
+        exchange.LastActive = now
+        return true
+    end
+    if now - exchange.LastActive <= 0.15 then
+        return true
+    end
+    actor.Exchange = nil
+    return false
 end
 
 -- Completion is only a timing hint. The listener can shorten a pending timer
@@ -140,6 +163,16 @@ function Dialogue:TrackSpeech(ref, index, value)
             if playback.Owner and playback.Owner.Id == ref.Id and playback.Slot == index then
                 self.Playback[serial] = nil
             end
+        end
+        local playback = self.Assignment
+        local exchange = {
+            Owner = ref, Slot = index, LastActive = playback.Started,
+            Expires = playback.Started + playback.Duration + 5,
+        }
+        playback.Speaker.Exchange = exchange
+        local listener = playback.Listener and self.References[playback.Listener]
+        if listener then
+            listener.Exchange = exchange
         end
         self.Assignment.Owner = ref
         self.Assignment.Slot = index
