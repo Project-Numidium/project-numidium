@@ -6,8 +6,8 @@ local TextButton = require('scripts.numidium-v2.ui.components.text_button')
 local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
 local Artwork = require('scripts.numidium-v2.oblivion.ui.components.artwork')
 
-local floating = table.freeze({Padding = 40, Height = 64, Baseline = 6, Draw = Artwork.Selection})
-local choice = table.freeze({Padding = 20, Height = 54, Baseline = 4, Draw = Artwork.Focus})
+local floating = table.freeze({Padding = 40, Height = 64, Draw = Artwork.Selection})
+local choice = table.freeze({Padding = 20, Height = 54, Draw = Artwork.Focus})
 local Button = {}
 
 local function UpdateAppearance(button)
@@ -45,7 +45,7 @@ local function Resize(button, textSize, scale, style, fixedWidth, fixedHeight)
 
     button.Label.TextSize = textSize
     button.Label.Size = LayoutVector.new(1, 0, 1, 0)
-    button.Label.Position = LayoutVector.new(0, 0, 0, -math.round(style.Baseline * scale))
+    button.Label.Position = LayoutVector.new(0, 0, 0, 0)
     button.Highlight.Position = LayoutVector.new(0, 0, 0, math.round(3 * scale))
     button.Root.Size = LayoutVector.new(0, width, 0, height)
 
@@ -99,9 +99,8 @@ function Button.ResizeLong(button, textSize, scale)
     Artwork.Region(button.Art, Theme.LongButtonHover, scale, 0, 0, width, height)
     button.Label.TextSize = textSize
     -- Only the first 37 of 44 source rows are inside the button's outline.
-    -- Center the line there, then account for Kingthings' low glyphs at this text size.
     button.Label.Size = LayoutVector.new(1, 0, 0, math.round(37 * scale))
-    button.Label.Position = LayoutVector.new(0, 0, 0, -math.round(textSize / 5))
+    button.Label.Position = LayoutVector.new(0, 0, 0, 0)
     button.Root.Size = LayoutVector.new(0, width, 0, height)
 end
 

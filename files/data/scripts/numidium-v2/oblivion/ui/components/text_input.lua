@@ -54,7 +54,7 @@ function TextInput:Resize(width, scale)
     self.Background.Root.Position = LayoutVector.new(0, 0, 0, math.round(3 * scale))
 
     self.Entry.TextSize = self.TextSize
-    Artwork.Place(self.Entry, (width - self.TextWidth) / 2, 0, self.TextWidth, 60 * scale)
+    Artwork.Place(self.Entry, (width - self.TextWidth) / 2, 3 * scale, self.TextWidth, 64 * scale)
     self:UpdateAppearance()
 end
 

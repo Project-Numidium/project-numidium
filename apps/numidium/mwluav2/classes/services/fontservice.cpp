@@ -32,8 +32,10 @@ namespace LuaV2
             const auto name = checkString(state, -1);
             lua_rawgetfield(state, 2, "Source");
             const auto source = checkString(state, -1);
+            lua_rawgetfield(state, 2, "BaselineOffset");
+            const float baselineOffset = lua_isnil(state, -1) ? 0.f : static_cast<float>(checkNumber(state, -1));
             auto& windows = static_cast<MWGui::WindowManager&>(*MWBase::Environment::get().getWindowManager());
-            windows.getFontLoader().registerFont(name, source);
+            windows.getFontLoader().registerFont(name, source, baselineOffset);
             pushString(state, name);
             return 1;
         }

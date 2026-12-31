@@ -144,7 +144,7 @@ function Dialogue:Resize(width, height)
         local width = math.min(listWidth, extent.X + Pixels(6)) + 2 * inset
         TopicButton.ResizeTopic(button, size, scale, width, row)
         Artwork.Place(button.Root, 0, y, width, row)
-        Artwork.Place(button.Label, inset, -Pixels(3), width - 2 * inset, row)
+        Artwork.Place(button.Label, inset, 0, width - 2 * inset, row)
         self.Bounds[index] = {Top = y, Bottom = y + row}
         y += row
     end

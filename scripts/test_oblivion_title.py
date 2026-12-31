@@ -108,6 +108,15 @@ Services.RunService.EngineReady:Connect(function()
         end
 
         if not credits then
+            local fonts = Services.FontService
+            local regular = {Name = 'Oblivion.Regular', Source = 'fonts/kingthings_regular.fnt', BaselineOffset = -6/28}
+            assert(fonts:RegisterFont(regular) == fonts.DefaultFont)
+            for _, offset in {0, math.huge, -2, 0/0} do
+                regular.BaselineOffset = offset
+                assert(not pcall(function() fonts:RegisterFont(regular) end))
+            end
+            local small = {Name = 'Oblivion.Small', Source = 'fonts/tahoma_bold_small.fnt'}
+            assert(fonts:RegisterFont(small) == 'Oblivion.Small')
             assert(Theme.Sounds.Accept == 'sound/fx/ui/menu/ui_menu_ok.wav')
             assert(Theme.Sounds.Cancel == 'sound/fx/ui/menu/ui_menu_cancel.wav')
             assert(title.MusicButton.ClickSound == Theme.Sounds.Accept)

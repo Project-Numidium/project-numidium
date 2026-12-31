@@ -270,14 +270,19 @@ namespace Gui
             loadFont(scrollFontId, "DemonicLetters");
     }
 
-    void FontLoader::registerFont(std::string_view name, std::string_view source)
+    void FontLoader::registerFont(std::string_view name, std::string_view source, float baselineOffset)
     {
         const VFS::Path::Normalized path(source);
         const auto file = path.value();
         if (name.empty() || name == "Default" || name.find_first_not_of(
                 "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") != std::string_view::npos)
             throw std::invalid_argument("Expected a font name containing letters, digits, dots, underscores or dashes");
-        if (auto it = mRegisteredFonts.find(name); it != mRegisteredFonts.end() && it->second == file)
+        if (!std::isfinite(baselineOffset) || std::abs(baselineOffset) > 1.f)
+            throw std::invalid_argument("BaselineOffset must be between -1 and 1");
+        if (baselineOffset != 0.f && !file.ends_with(".fnt"))
+            throw std::invalid_argument("BaselineOffset requires a bitmap font");
+        if (auto it = mRegisteredFonts.find(name); it != mRegisteredFonts.end() && it->second.mSource == file
+            && it->second.mBaselineOffset == baselineOffset)
             return;
         auto& resources = MyGUI::ResourceManager::getInstance();
         if (resources.isExist(name) || resources.isExist(std::format("Journalbook {}", name)))
@@ -287,12 +292,12 @@ namespace Gui
             throw std::invalid_argument("Expected a .fnt or .nfont resource under fonts/");
         const auto stream = mVFS->get(path);
         if (file.ends_with(".fnt"))
-            loadBitmapFont({ name }, path, *stream);
+            loadBitmapFont({ name }, path, *stream, baselineOffset);
         else
             loadTrueTypeFont({ name }, path, *stream);
         if (!resources.isExist(name))
             throw std::runtime_error(std::format("Could not register font {}", name));
-        mRegisteredFonts.emplace(name, file);
+        mRegisteredFonts.emplace(name, Registration{ std::string(file), baselineOffset });
     }
 
     void FontLoader::loadFont(FontId fontId, std::string_view fileName)
@@ -432,7 +437,8 @@ namespace Gui
         float mAscent;
     } GlyphInfo;
 
-    void FontLoader::loadBitmapFont(FontId fontId, const VFS::Path::Normalized& path, std::istream& stream)
+    void FontLoader::loadBitmapFont(
+        FontId fontId, const VFS::Path::Normalized& path, std::istream& stream, float baselineOffset)
     {
         Log(Debug::Info) << "Loading bitmap font file " << path;
 
@@ -673,7 +679,7 @@ namespace Gui
             if (advance == 0.f && data[i].mWidth != 0.f)
                 advance = std::numeric_limits<float>::min();
             const std::string bearing = MyGUI::utility::toString(data[i].mKerningLeft) + ' '
-                + MyGUI::utility::toString((fontSize - data[i].mAscent));
+                + MyGUI::utility::toString(fontSize - data[i].mAscent + baselineOffset * fontSize);
             const MyGUI::IntSize size(static_cast<int>(data[i].mWidth), static_cast<int>(data[i].mHeight));
 
             MyGUI::xml::ElementPtr code = codes->createChild("Code");

@@ -31,7 +31,7 @@ namespace Gui
         /// @param exportFonts export the converted fonts (Images and XML with glyph metrics) to files?
         FontLoader(ToUTF8::FromType encoding, const VFS::Manager* vfs, float scalingFactor, bool exportFonts);
 
-        void registerFont(std::string_view name, std::string_view source);
+        void registerFont(std::string_view name, std::string_view source, float baselineOffset = 0.f);
         void overrideLineHeight(MyGUI::xml::ElementPtr node, std::string_view file, MyGUI::Version version);
 
         static std::string_view getFontForFace(std::string_view face);
@@ -46,12 +46,18 @@ namespace Gui
         const VFS::Manager* mVFS;
         float mScalingFactor;
         bool mExportFonts;
-        std::map<std::string, std::string, std::less<>> mRegisteredFonts;
+        struct Registration
+        {
+            std::string mSource;
+            float mBaselineOffset;
+        };
+        std::map<std::string, Registration, std::less<>> mRegisteredFonts;
 
         void loadFonts();
         void loadFont(FontId fontId, std::string_view fontName);
 
-        void loadBitmapFont(FontId fontId, const VFS::Path::Normalized& path, std::istream& stream);
+        void loadBitmapFont(FontId fontId, const VFS::Path::Normalized& path, std::istream& stream,
+            float baselineOffset = 0.f);
         void loadTrueTypeFont(FontId fontId, const VFS::Path::Normalized& path, std::istream& stream);
 
         FontLoader(const FontLoader&);

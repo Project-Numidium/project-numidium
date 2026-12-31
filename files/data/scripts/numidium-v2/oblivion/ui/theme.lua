@@ -86,19 +86,20 @@ local Theme = {
     Version = Colors:FromHex('#d39c5b'),
 }
 
-local function RegisterFont(name, file)
+local function RegisterFont(name, file, baselineOffset)
     local path = 'fonts/' .. file .. '.fnt'
 
     if not Services.VFSService.FileExists(path) then
         return Fonts.DefaultFont
     end
 
-    return Fonts:RegisterFont({Name = 'Oblivion.' .. name, Source = path})
+    return Fonts:RegisterFont({Name = 'Oblivion.' .. name, Source = path, BaselineOffset = baselineOffset})
 end
 
 function Theme.Initialize()
-    Fonts.DefaultFont = RegisterFont('Regular', 'kingthings_regular')
-    RegisterFont('Shadowed', 'kingthings_shadowed')
+    -- Center the Kingthings capitals in the line box at every UI scale.
+    Fonts.DefaultFont = RegisterFont('Regular', 'kingthings_regular', -6 / 28)
+    RegisterFont('Shadowed', 'kingthings_shadowed', -7.5 / 35)
     smallFont = RegisterFont('Small', 'tahoma_bold_small')
     RegisterFont('Daedric', 'daedric_font')
     RegisterFont('Handwritten', 'handwritten')
