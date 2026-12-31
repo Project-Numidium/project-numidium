@@ -187,6 +187,8 @@ local Services = Numidium.Services
 local Run = Services.RunService
 local entered, sampled, leaving, left = false, false, false, false
 local remaining = 30
+-- Count the same playable time as the pose controller. Loading and creation only consume the watchdog.
+local inputTime = 0
 
 Run.WorldEntered:Connect(function()
     assert(Services.LoadingService.SkipMenu)
@@ -204,6 +206,7 @@ Run.EngineReady:Connect(function()
         end
         assert(not Services.UIService:IsInputCaptured())
         sampled = true
+        inputTime += state.DeltaTime
     end)
 end)
 Run.PreRender:Connect(function(dt)
@@ -212,7 +215,7 @@ Run.PreRender:Connect(function(dt)
         assert(Services.UIService:IsInputCaptured())
         print('SKIP_MENU_PASSED')
         Services.MenuService.Quit()
-    elseif sampled and not leaving and remaining <= 30 - minimumTime then
+    elseif sampled and not leaving and inputTime >= minimumTime then
         leaving = true
         Services.NetworkService:Disconnect()
     end
