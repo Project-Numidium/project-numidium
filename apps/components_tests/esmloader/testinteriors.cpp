@@ -1269,6 +1269,9 @@ namespace
             "Player movement flags were not published");
         session.stepPlayer(player->mActor.mId, MovementIntent{ 3, {} }, scripts.movement(), movementSeconds);
         check(actor->mState.mAttributes.at("Blocking") == LuaV2::Value(false), "Block stayed active after release");
+        // ValenDrethScript waits until the player approaches his marker.
+        for (unsigned seq = 4; seq < 16; ++seq)
+            session.stepPlayer(player->mActor.mId, MovementIntent{ seq, approach }, scripts.movement(), movementSeconds);
         advance(10);
         // Simulate missing navigation for longer than the old teleport timeout.
         const auto navigation = graph->mNavigation;
@@ -1296,10 +1299,18 @@ namespace
         check(stage() == 17, "Late arrival reset the quest");
         send({ "Answer", "Finish" });
         check(stage() == 17, "Skipped the Emperor's dialogue");
-        for (const auto* answer : { "Identity", "Events", "Prison", "Goodbye", "Finish" })
+        for (const auto* answer : { "oblivion.esm:0x2ad10", "oblivion.esm:0x2ad0f", "oblivion.esm:0x2ad0e",
+                 "oblivion.esm:0x2ad0d", "Finish" })
             send({ "Answer", std::string(answer) });
-        check(stage() == 18, "Failed to complete the Emperor's dialogue");
+        advance(18);
         advance(20);
+        const auto& messages = graph->mReplication.mOutgoing;
+        check(std::ranges::count_if(messages, [](const auto& message) {
+            return message.mName == "Oblivion.Speech" && message.mArguments.size() >= 4
+                && std::get<double>(message.mArguments[0]) == 0x32a17
+                && std::get<double>(message.mArguments[1]) == 0x14
+                && std::get<std::string>(message.mArguments[3]) == "oblivion.esm:0x32b13";
+        }) == 1, "Baurus did not address the player exactly once at the passage");
         const auto wall = graph->find(std::to_string(0x1fc41));
         check(wall->mState.mOpen && !wall->mState.mMotion, "Passage did not finish opening");
         check(graph->find(std::to_string(0x32a18))->mState.mPosition.mY > 2000, "Emperor missed the ambush room");

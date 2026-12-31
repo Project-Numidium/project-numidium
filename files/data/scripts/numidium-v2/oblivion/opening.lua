@@ -1,6 +1,6 @@
 -- Charactergen, through the Blades' arrival in the first ambush room.
 -- Server actions use the authenticated sender. Never accept a stage or a target from a client.
-local Advance, clock, Simulation, Services, Vector3, Move = ...
+local Advance, clock, Simulation, Services, Vector3, Move, context = ...
 local Players = Services.PlayerService
 local Pages = Services.PersistenceService
 local Request = Services.ReplicationService:CreateEvent('Oblivion.Opening')
@@ -16,9 +16,12 @@ local function SetQuestStage(player, id, stage, completed)
         return
     end
 
+    -- Stages can branch or be skipped. GetStageDone checks membership, not order.
+    local done = if previous then previous.Done or {[tostring(previous.Stage)] = true} else {}
+    done[tostring(stage)] = true
     local status = if completed then 'completed' elseif previous then 'updated' else 'added'
     local entry = {
-        Stage = stage, Completed = completed == true,
+        Stage = stage, Done = done, Completed = completed == true,
         Day = clock:GetAttribute('Day'), Month = clock:GetAttribute('Month'), Year = clock:GetAttribute('Year'),
     }
 
@@ -28,12 +31,7 @@ end
 
 local prison = 'ImperialDungeon01'
 local cellId = 'cell:' .. prison
-local cast = {
-    Renote = 0x32a15,
-    Glenroy = 0x32a16,
-    Baurus = 0x32a17,
-    Emperor = 0x32a18,
-}
+local emperorForm = 0x32a18
 local function Find(id)
     return Simulation:ResolvePlacement(tostring(id))
 end
@@ -48,7 +46,6 @@ end
 
 local function SetStage(stage)
     clock:SetAttribute('Charactergen', stage, true)
-    clock:SetAttribute('StageStarted', clock:GetAttribute('Seconds') or 0)
 end
 
 local function InitializeLoadout(actor, profile)
@@ -105,53 +102,85 @@ Players.PlayerAdded:Connect(function(player)
     actor:SetAttribute('Audience', Pages:Get('CharacterWorld', actor, 'Oblivion', 'Audience') or 0, true)
 end)
 
-local responses = {
-    [0] = {Events = 0x53261, Identity = 0x2ad13, Prison = 0x2ad14},
-    [0x53261] = {Identity = 0x2ad13, Prison = 0x2ad14},
-    [0x2ad13] = {Events = 0x53261, Prison = 0x2ad14},
-    [0x2ad14] = {Goodbye = 0x2ad1b},
-    [0x2ad1b] = {Finish = 1},
-}
+local vm = Quests.Configure(context, Services, clock, Simulation, prison)
+local quest, escorts
+local greeting = 'oblivion.esm:0x2ad84'
 
-local function Answer(actor, choice)
-    local emperor = Find(cast.Emperor)
-    if Stage() ~= 17 or not emperor or (actor.Position - emperor.Position).Magnitude > 280 then
+local function Audience(actor, choice)
+    local speaker = vm:Resolve(emperorForm)
+    local previous = actor:GetAttribute('Audience') or 0
+    if previous == 1 then
+        return
+    end
+    local key = actor:GetAttribute('AudienceInfo') or Pages:Get('CharacterWorld', actor, 'OBDialogue', 'Response')
+        or (if previous == 0 then greeting
+        else string.format('oblivion.esm:0x%x', previous))
+    local info = Services.RecordService:GetRecord(key)
+    if not info or not speaker then
         return
     end
 
-    local options = responses[actor:GetAttribute('Audience') or 0]
-    local answer = options and options[choice]
-
-    if answer then
-        Pages:Set('CharacterWorld', actor, 'Oblivion', 'Audience', answer)
-        actor:SetAttribute('Audience', answer, true)
-        if answer == 1 then
-            SetStage(18)
+    -- Dialogue branches are private until the closing INFO resumes the shared quest.
+    vm.Dialogue = Pages:Get('CharacterWorld', actor, 'OBDialogue', quest.Id) or {}
+    local choices = vm:Choices(info, speaker)
+    local answer = previous
+    if choice == 'Finish' and #choices == 0 and not info.ChoiceTopicIds then
+        vm.Dialogue = nil
+        vm:Dispatch(speaker, vm.Event.Result, nil, info)
+        answer = 1
+    elseif choice then
+        for _, option in choices do
+            if option.Topic.RecordId == choice then
+                info = option.Info
+                key = info.RecordId
+                answer = tonumber(key:match(':0x(%x+)$'), 16)
+                if info.ChoiceTopicIds then
+                    vm:Dispatch(speaker, vm.Event.Result, nil, info)
+                    Pages:Set('CharacterWorld', actor, 'OBDialogue', quest.Id, vm.Dialogue)
+                end
+                choices = vm:Choices(info, speaker)
+                break
+            end
         end
     end
-end
-
--- CharGenMain's result scripts advance convCount. The designated listener reports
--- actual stream completion. Stock recording lengths bound stalls after disconnects.
-local lengths = {2.06, 0.91, 3.00, 3.94, 3.34, 2.61, 3.03, 8.33, 3.92, 2.19, 1.70, 4.18, 1.59, 3.08}
-
-local function Cue(index)
-    clock:SetAttribute('ConvCount', index, true)
-    clock:SetAttribute('ConvStarted', clock:GetAttribute('Seconds') or 0)
-    clock:SetAttribute('ConvEnded', nil)
-end
-
-local function Finished(index, now)
-    local elapsed = now - (clock:GetAttribute('ConvStarted') or now)
-    local duration = lengths[index + 1]
-
-    -- Renote interrupts Glenroy, but his audio continues on his own channel.
-    if index == 9 then
-        return elapsed >= duration - 0.4
+    vm.Dialogue = nil
+    local links = {}
+    for _, option in choices do
+        table.insert(links, option.Topic.RecordId)
     end
+    actor:SetAttribute('AudienceInfo', key, true)
+    actor:SetAttribute('AudienceChoices', table.concat(links, '|'), true)
+    if answer ~= previous then
+        Pages:Set('CharacterWorld', actor, 'OBDialogue', 'Response', key)
+        Pages:Set('CharacterWorld', actor, 'Oblivion', 'Audience', answer)
+        actor:SetAttribute('Audience', answer, true)
+    end
+end
 
-    local ended = clock:GetAttribute('ConvEnded') or (now - elapsed + duration + 0.6)
-    return now >= ended + (if index == 5 then 2.5 else 0)
+local Speech = Services.ReplicationService:CreateEvent('Oblivion.Speech')
+local function Initialize(cell)
+    quest = vm:Quest(Services.RecordService:GetByEditorId('QUST', 'Charactergen').RecordId)
+    vm.OnStage = function(owner, stage)
+        if owner == quest then
+            SetStage(stage)
+        end
+    end
+    -- Keep an arrival fragment from replacing the conversation counter mid-exchange.
+    vm.DeferCompletion = function()
+        return quest.Stage == 10 and vm:Read(quest, quest.Slots.speaker) ~= 0
+    end
+    vm.OnSpeech = function(speaker, target, topic, info)
+        local serial = (clock:GetAttribute('SpeechSerial') or 0) + 1
+        local duration = 0
+        for _, text in info.Responses do
+            duration += math.clamp(#text / 10 + 1.2, 1, 22)
+        end
+        clock:SetAttribute('SpeechSerial', serial)
+        Speech:FireAllClients(speaker.Form, if target then target.Form else 0, topic.RecordId, info.RecordId, serial)
+        return duration, serial
+    end
+    vm:Bind(0x1fc43)
+    escorts = vm:BindQuestActors(cell, quest)
 end
 
 Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
@@ -161,18 +190,13 @@ Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
         return
     end
     if actor:GetAttribute('CharacterName') then
-        if action == 'TauntsFinished' and Stage() == 6 and actor.Id == clock:GetAttribute('TauntListener') then
-            SetStage(9)
-        elseif action == 'LineFinished' and actor.Id == clock:GetAttribute('TauntListener') then
-            local index = clock:GetAttribute('ConvCount')
-            local now = clock:GetAttribute('Seconds') or 0
-
-            if index and lengths[index + 1] and name == tostring(index) and not clock:GetAttribute('ConvEnded')
-                and now - (clock:GetAttribute('ConvStarted') or now) >= lengths[index + 1] * 0.5 then
-                clock:SetAttribute('ConvEnded', now)
+        if action == 'LineFinished' and quest and actor.Id == clock:GetAttribute('TauntListener') then
+            vm:Complete(tonumber(name))
+        elseif action == 'Answer' and quest and Stage() == 17 then
+            local emperor = Find(emperorForm)
+            if emperor and (actor.Position - emperor.Position).Magnitude <= 280 then
+                Audience(actor, name)
             end
-        elseif action == 'Answer' then
-            Answer(actor, name)
         end
         return
     end
@@ -205,8 +229,8 @@ end)
 -- Follow authored paths first. If progress stops, discard stale corners and retry
 -- against the live navigation mesh. A blocked actor must never skip a locked gate.
 local routes = {}
-local function Walk(actor, marker, delta, speed)
-    local point = Simulation:GetMarkerPlacement(prison, marker)
+local function Walk(actor, marker, delta, speed, target, radius)
+    local point = target or Simulation:GetMarkerPlacement(prison, marker)
 
     if not point then
         return false
@@ -214,7 +238,7 @@ local function Walk(actor, marker, delta, speed)
 
     local distance = (actor.Position - point).Magnitude
 
-    if distance < 46 then
+    if distance < (radius or 46) then
         routes[actor.Id] = nil
         return true
     end
@@ -247,31 +271,6 @@ local function Walk(actor, marker, delta, speed)
     return false
 end
 
--- Independent package starts and walking rates. Marker A for Baurus is gated by
--- CGRenoteToMarkerA.OnPackageDone, so he stays behind to secure the stairs.
-local packages = {
-    A = {Glenroy = {0, 111}, Renote = {0.65, 100}, Emperor = {1.35, 92}},
-    B = {Glenroy = {0, 115}, Renote = {0.5, 108}, Emperor = {1.1, 95}},
-    C = {Renote = {0, 165}, Glenroy = {0.8, 159}, Emperor = {1.4, 148}, Baurus = {2.1, 158}},
-}
-
-local function Escort(group, delta, elapsed)
-    local ready = true
-    local captainReady = false
-
-    for role, package in packages[group] do
-        local actor = Find(cast[role])
-        local arrived = not actor or (elapsed >= package[1]
-            and Walk(actor, 'CGMarker' .. group .. role, delta, package[2]))
-
-        if role == 'Renote' then
-            captainReady = arrived
-        end
-        ready = ready and arrived
-    end
-    return ready, captainReady
-end
-
 local function Nearest(origin)
     local closest, distance = nil, math.huge
     for _, player in Players:GetPlayers() do
@@ -289,102 +288,69 @@ end
 
 local function Update(delta, stage)
     local gate = Find(0x1fc44)
-    local switch = Find(0x4e90d)
-    local emperor = Find(cast.Emperor)
-    if not gate or not switch or not emperor or not Nearest(gate.Position) then
+    local emperor = Find(emperorForm)
+    local player = gate and Nearest(gate.Position)
+    if not player or not emperor then
         return
     end
 
-    local elapsed = clock:GetAttribute('Seconds') - (clock:GetAttribute('StageStarted') or 0)
+    if not quest then
+        Initialize(gate.Parent)
+    end
+    vm.Player = player
+    if quest.Stage ~= stage then
+        vm:SetStage(quest, stage)
+    end
+    vm:ExpirePlayback()
+    vm:Step(delta, player)
+    if Stage() ~= stage then
+        return
+    end
+
     if stage == 6 then
         local dreth = Find(0x1fc43)
         if dreth then
             Walk(dreth, 'CGValenDrethTauntMarker', delta, 95)
         end
-        -- A headless session or departed listener cannot acknowledge playback.
-        -- The longest stock three-line sequence runs just under 39 seconds.
-        if elapsed >= 44 then
-            SetStage(9)
-        end
-    elseif stage >= 9 and stage <= 13 then
-        local now = clock:GetAttribute('Seconds')
-        local count = clock:GetAttribute('ConvCount')
-
-        if stage == 9 then
-            if not count and elapsed >= 2 then
-                Cue(0)
-            elseif count == 0 and Finished(0, now) then
-                Cue(1)
-            elseif count == 1 and Finished(1, now) then
-                SetStage(10)
-                Cue(2)
-            end
-            return
-        end
-
-        -- Older snapshots can resume at a package boundary without a conversation counter.
-        if not count then
-            Cue(if stage == 10 then 2 elseif stage == 12 then 8 else 12)
-            return
-        end
-
-        if not clock:GetAttribute('DescentStarted') then
-            clock:SetAttribute('DescentStarted', now)
-        end
-        local ready, captain = Escort('A', delta, now - (clock:GetAttribute('DescentStarted') or now))
-        if stage == 10 and captain then
-            SetStage(12)
-        end
-        if stage >= 12 then
-            local baurus = Find(cast.Baurus)
-            if baurus and not Walk(baurus, 'CGMarkerABaurus', delta, 144) then
-                ready = false
-            end
-        end
-        if count < 11 and Finished(count, now) and (count ~= 7 or stage >= 12) then
-            Cue(count + 1)
-        elseif stage == 12 and count == 11 and Finished(count, now) then
-            SetStage(13)
-        elseif stage == 13 then
-            local _, distance = Nearest(gate.Position)
-            if count == 11 and elapsed >= 4 and ready then
-                Cue(12)
-            elseif count == 12 and Finished(count, now) then
-                Cue(13)
-            elseif count == 13 and Finished(count, now) and distance > 200 then
-                Cue(nil)
-                SetStage(14)
-            end
+        return
+    end
+    if stage == 13 and (player.Position - gate.Position).Magnitude > 200 then
+        local trigger = vm:Bind(0x97a3b)
+        if trigger then
+            vm:Dispatch(trigger, vm.Event.OnTrigger, 'oblivion.esm:0x14')
         end
     elseif stage == 14 then
+        if vm:Read(quest, quest.Slots.speaker) ~= 0 or vm:Read(quest, quest.Slots.convtimer) > 0 then
+            return
+        end
         gate:SetAttribute('Locked', false, true)
         gate:SetAttribute('LockLevel', 0, true)
         gate.IsOpen = true
-        if not gate.IsMoving then
-            SetStage(15)
+        if gate.IsMoving then
+            return
         end
-    elseif stage == 15 then
-        if Escort('B', delta, elapsed) then
-            SetStage(16)
-        end
-    elseif stage == 16 and elapsed >= 3.2 then
-        SetStage(17)
     elseif stage == 17 then
-        local actor = Nearest(emperor.Position)
-        Simulation:TurnTowards(emperor, actor.Position, delta, 90)
-    elseif stage == 18 then
-        local captain = Find(cast.Renote)
-        if captain and Walk(captain, 'CGMarkerBRenote', delta, 96)
-            and (captain.Position - switch.Position).Magnitude <= 192 then
-            if not switch.IsOpen and not switch.IsMoving then
-                switch.IsOpen = true
-            elseif switch.IsOpen and not switch.IsMoving then
-                SetStage(19)
+        for _, participant in Players:GetPlayers() do
+            local actor = participant.Actor
+            if Inside(actor) and not actor:GetAttribute('AudienceInfo') then
+                Audience(actor)
             end
         end
-    elseif stage == 19 then
-        if Escort('C', delta, elapsed) then
-            SetStage(20)
+        Simulation:TurnTowards(emperor, player.Position, delta, 90)
+        return
+    end
+
+    if stage < 10 or stage == 13 or stage == 16 then
+        return
+    end
+    for _, ref in escorts do
+        local package = Packages.Select(vm, ref, quest)
+        if package then
+            local speed = if stage == 19 then 158 else 104
+            Packages.Advance(vm, ref, package, Walk, delta, speed)
+            if Stage() ~= stage then
+                break
+            end
         end
     end
 end

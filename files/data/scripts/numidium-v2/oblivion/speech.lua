@@ -40,8 +40,30 @@ function Speech:Clear()
     table.clear(self.Watching)
 end
 
+function Speech:Say(speaker, target, topicId, infoId, finished)
+    local records = Services.RecordService
+    local topic = records:GetRecord(topicId)
+    local info = records:GetRecord(infoId)
+    local quest = info and info.QuestId and records:GetRecord(info.QuestId)
+    local npc = speaker.Record
+    local race = npc and npc.RaceId and records:GetRecord(npc.RaceId)
+
+    if not topic or not quest or not race then
+        return
+    end
+    local voiceId = if npc.IsFemale then race.FemaleVoiceRaceId else race.MaleVoiceRaceId
+    if voiceId and voiceId ~= '' then
+        race = records:GetRecord(voiceId) or race
+    end
+    local sex = if npc.IsFemale then 'f' else 'm'
+    local prefix = string.lower(race.Name .. '/' .. sex .. '/' .. quest.EditorId .. '_' .. topic.EditorId)
+    self:Enqueue(tonumber(speaker.Id), target, infoId, prefix, finished)
+end
+
 function Speech:Enqueue(id, target, infoId, prefix, finished)
-    local info = Services.RecordService:GetRecord(string.format('oblivion.esm:0x%x', infoId))
+    local key = if type(infoId) == 'number' then string.format('oblivion.esm:0x%x', infoId) else infoId
+    local plugin, hex = key:match('^(.+):0x(%x+)$')
+    local info = Services.RecordService:GetRecord(key)
     if not info or not info.Responses then
         return
     end
@@ -52,7 +74,7 @@ function Speech:Enqueue(id, target, infoId, prefix, finished)
         local number = if info.ResponseNumbers then info.ResponseNumbers[index] else index
         local emotion = info.ResponseEmotions and info.ResponseEmotions[index]
         local strength = info.ResponseIntensities and info.ResponseIntensities[index]
-        local path = string.format('voice/oblivion.esm/%s_%08x_%d', prefix, infoId, number)
+        local path = string.format('voice/%s/%s_%08x_%d', plugin, prefix, tonumber(hex, 16), number)
 
         table.insert(channel.Queue, {
             Text = text, Path = path .. '.mp3', Lip = 'sound/' .. path .. '.lip',

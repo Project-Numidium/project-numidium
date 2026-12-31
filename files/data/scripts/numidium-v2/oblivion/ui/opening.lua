@@ -6,118 +6,10 @@ local Choices = require('scripts.numidium-v2.oblivion.ui.components.choices')
 local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
 local CharacterCreation = require('scripts.numidium-v2.oblivion.ui.character_creation')
 local QuestNotice = require('scripts.numidium-v2.oblivion.ui.quest_notice')
-local Appearance = require('scripts.numidium-v2.oblivion.appearance')
 local Opening = {}
 Opening.__index = Opening
 
-local dreth, captain, glenroy, baurus, emperorId = 0x1fc43, 0x32a15, 0x32a16, 0x32a17, 0x32a18
-local speakers = {
-    ['oblivion.esm:0x2349f'] = captain,
-    ['oblivion.esm:0x23f2a'] = baurus,
-    ['oblivion.esm:0x23f2b'] = glenroy,
-    ['oblivion.esm:0x23f2e'] = emperorId,
-}
-local folders = {[captain] = 'imperial/f', [baurus] = 'redguard/m'}
-local targets = {
-    [1] = captain, [2] = captain, [3] = emperorId, [4] = captain,
-    [5] = emperorId, [6] = captain, [7] = emperorId, [8] = glenroy,
-    [9] = captain, [10] = glenroy, [12] = captain,
-}
-
--- GetQuestVariable(Charactergen, convCount) and GetIsID select this topic's INFOs.
-local function Conversation()
-    local topic = Services.RecordService:GetRecord('oblivion.esm:0x32b02')
-    local result = {}
-
-    for _, key in (topic and topic.InfoIds or {}) do
-        local info = Services.RecordService:GetRecord(key)
-        local index, speaker
-
-        for _, condition in (info and info.TES4Conditions or {}) do
-            if condition.FunctionId == 79 and condition.FormId == 'oblivion.esm:0x2466e'
-                and condition.Parameter2 == 1 and condition.Flags == 0 then
-                index = condition.Comparison
-            elseif condition.FunctionId == 72 and condition.Flags == 0 and condition.Comparison == 1 then
-                speaker = speakers[condition.FormId]
-            else
-                speaker = nil
-                break
-            end
-        end
-
-        local id = key:match('^oblivion%.esm:0x(%x+)$')
-        if index and speaker and id then
-            result[index] = {Speaker = speaker, Id = tonumber(id, 16)}
-        end
-    end
-    return result
-end
-
-local voices = {
-    [0x4f12b] = 'imperial/m/charactergen_chargenvoice',
-    [0x24de7] = 'imperial/m/charactergen_chargenvoice',
-    [0x32b11] = 'imperial/m/charactergen_chargenvoice',
-    [0x2ad84] = 'imperial/m/charactergen_greeting',
-    [0x53261] = 'imperial/m/charactergen_cgemperor01',
-    [0x2ad13] = 'imperial/m/charactergen_cgemperor02',
-    [0x2ad14] = 'imperial/m/charactergen_cgemperor03',
-    [0x2ad1b] = 'imperial/m/charactergen_cgemperor04',
-    [0x32b12] = 'imperial/f/charactergen_chargenmain',
-}
-local lines = {
-    [15] = {0x24de7},
-    [16] = {0x32b11},
-    [19] = {0x32b12},
-}
-
--- CharGenTaunt2 uses equality tests on the speaker, the target and Charactergen.tauntCount.
--- Reject unfamiliar conditions instead of letting them become unconditional lines.
-local function TauntIndex(conditions, raceId, sex)
-    local index
-    for _, condition in conditions do
-        local fn = condition.FunctionId
-        local flags = condition.Flags
-
-        if fn == 79 and flags == 0 and condition.FormId == 'oblivion.esm:0x2466e' and condition.Parameter2 == 6 then
-            index = condition.Comparison + 1
-        elseif condition.Comparison ~= 1 then
-            return nil
-        elseif fn == 69 and flags == 2 then
-            if condition.FormId ~= raceId then
-                return nil
-            end
-        elseif fn == 70 and flags == 2 then
-            if condition.Parameter1 ~= sex then
-                return nil
-            end
-        elseif fn ~= 72 or flags ~= 0 or condition.FormId ~= 'oblivion.esm:0x25200' then
-            return nil
-        end
-    end
-    return index
-end
-
-function Opening.Taunts(race, sex)
-    local topic = Services.RecordService:GetRecord('oblivion.esm:0x32adf')
-    local raceId = Appearance.RaceId(race)
-    local result = {}
-
-    for _, key in (topic and topic.InfoIds or {}) do
-        local info = Services.RecordService:GetRecord(key)
-        local index = info and TauntIndex(info.TES4Conditions or {}, raceId, if sex == 'Female' then 1 else 0)
-        local id = string.match(key, '^oblivion%.esm:0x(%x+)$')
-
-        if index and id then
-            result[index] = tonumber(id, 16)
-        end
-    end
-    return result
-end
-
-local function Responses(id)
-    local record = Services.RecordService:GetRecord(string.format('oblivion.esm:0x%x', id))
-    return if record and record.Responses then record.Responses else {}, record and record.ResponseNumbers
-end
+local emperorId = 0x32a18
 
 function Opening.new()
     local self = setmetatable({}, Opening)
@@ -139,6 +31,22 @@ function Opening.new()
     self.Caption.Position = LayoutVector.new(0.1, 0, 0.68, 0)
     self.Caption.Parent = self.Root
     self.Speech = Speech.new()
+    self.ActorConnection = Services.WorldService.ObjectAdded:Connect(function(other)
+        if self.Actors and other:IsA('Actor') and tonumber(other.Id) then
+            self.Actors[tonumber(other.Id)] = other
+        end
+    end)
+    local speech = Services.ReplicationService:GetEvent('Oblivion.Speech')
+    self.SpeechConnection = speech.OnClientEvent:Connect(function(form, target, topic, info, serial)
+        local player = Services.PlayerService.LocalPlayer.Actor
+        local speaker = Services.WorldService:GetObjectById(tostring(form))
+        if speaker and player and speaker.Parent == player.Parent then
+            local listener = if target == 0x14 then player.Id elseif target ~= 0 then target else nil
+            self.Speech:Say(speaker, listener, topic, info, function()
+                self.Request:FireServer('LineFinished', tostring(serial))
+            end)
+        end
+    end)
     return self
 end
 
@@ -156,59 +64,26 @@ function Opening:UpdateCreation(required)
     end
 end
 
-function Opening:Speak(ids)
-    self.Speech:Stop(emperorId)
-    self:Enqueue(ids)
-end
-
-function Opening:Enqueue(ids, voice)
-    local player = Services.PlayerService.LocalPlayer.Actor
-    for _, id in ids do
-        local speaker = if voice then dreth elseif id == 0x32b12 then captain
-            elseif id == 0x24de7 or id == 0x4f12b then glenroy else emperorId
-        local target = if id == 0x32b12 then nil else player.Id
-
-        self.Speech:Enqueue(speaker, target, id, voice or voices[id])
-    end
-end
-
-function Opening:UpdateSpeech(actor, clock, stage, dt)
-    local count = clock and clock:GetAttribute('ConvCount')
-    if count ~= self.Count then
-        self.Count = count
-        self.Main = self.Main or Conversation()
-        local cue = self.Main[count]
-
-        if cue then
-            local prefix = (folders[cue.Speaker] or 'imperial/m') .. '/charactergen_chargenmain'
-            local target = if count == 11 then actor.Id else targets[count]
-
-            self.Speech:Enqueue(cue.Speaker, target, cue.Id, prefix, function()
-                self.Request:FireServer('LineFinished', tostring(count))
-            end)
+function Opening:UpdateSpeech(actor, dt)
+    if self.SpeechCell ~= actor.Parent then
+        self.SpeechCell = actor.Parent
+        self.Actors = {}
+        for _, other in self.SpeechCell:GetChildren() do
+            if other:IsA('Actor') and tonumber(other.Id) then
+                self.Actors[tonumber(other.Id)] = other
+            end
         end
     end
-
     local looking = {}
-    if stage >= 12 and stage <= 17 then
-        looking[emperorId] = actor.Id
-    end
-    if stage == 13 then
-        looking[captain] = actor.Id
-        looking[glenroy] = actor.Id
-        local gate = Services.WorldService:GetObjectById(tostring(0x1fc44))
-
-        if not self.Warned and gate and (gate.Position - actor.Position).Magnitude <= 200 then
-            self.Warned = true
-            self:Enqueue({0x4f12b})
+    for id, other in self.Actors do
+        if not other.IsValid then
+            self.Actors[id] = nil
+        elseif other.Parent == self.SpeechCell then
+            local target = other:GetAttribute('LookTarget')
+            looking[id] = if target == 0x14 then actor.Id else target
         end
     end
-
     self.Speaking, self.Subtitles = self.Speech:Update(dt, looking)
-    if self.AwaitingTaunts and not self.Speech.Channels[dreth] then
-        self.AwaitingTaunts = nil
-        self.Request:FireServer('TauntsFinished', '')
-    end
 end
 
 function Opening:Converse(answer)
@@ -219,23 +94,26 @@ function Opening:Converse(answer)
             self.Pending = answer
         end})
     end
-    if answer == 0x2ad1b then
-        Topic('Farewell.', 'Finish')
-    elseif answer == 0x2ad14 then
-        Topic('I understand.', 'Goodbye')
-    else
-        if answer ~= 0x53261 then
-            Topic("What's going on?", 'Events')
-        end
-        if answer ~= 0x2ad13 then
-            Topic('Who are you?', 'Identity')
-        end
-        Topic('Why am I in prison?', 'Prison')
+    local actor = Services.PlayerService.LocalPlayer.Actor
+    local emperor = Services.WorldService:GetObjectById(tostring(emperorId))
+    local key = actor:GetAttribute('AudienceInfo')
+    local info = key and Services.RecordService:GetRecord(key)
+    if not emperor or not info then
+        return
     end
-    local line = if answer == 0 then 0x2ad84 else answer
+    for id in string.gmatch(actor:GetAttribute('AudienceChoices') or '', '[^|]+') do
+        local topic = Services.RecordService:GetRecord(id)
+        if topic then
+            Topic(topic.Name, id)
+        end
+    end
+    if not info.ChoiceTopicIds then
+        Topic('Farewell.', 'Finish')
+    end
     self.Talking = true
-    self:Speak({line})
-    self.Menu:Show('Uriel Septim', items, nil, nil, table.concat((Responses(line)), ' '))
+    self.Speech:Stop(emperorId)
+    self.Speech:Say(emperor, actor.Id, info.TopicId, key)
+    self.Menu:Show(emperor.Name, items, nil, nil, table.concat(info.Responses, ' '))
 end
 
 function Opening:Activate()
@@ -273,10 +151,9 @@ function Opening:Update(dt)
     end
     if self.Inside and not inside then
         self.Speech:Clear()
+        self.SpeechCell, self.Actors = nil, nil
         self.Speaking = nil
-        self.Count = nil
         self.Stage = nil
-        self.AwaitingTaunts = nil
         self.Menu:Close()
         self.Pending = nil
         self.Talking = nil
@@ -288,24 +165,6 @@ function Opening:Update(dt)
 
     if not creating and stage ~= self.Stage then
         self.Stage = stage
-        if inside and (stage == 6 or stage == 9) then
-            local taunts = Opening.Taunts(actor:GetAttribute('Race'), actor:GetAttribute('Sex'))
-            local voice = 'high elf/m/charactergen_chargentaunt2'
-
-            if stage == 6 then
-                self.AwaitingTaunts = true
-                for index = 1, 3 do
-                    if taunts[index] then
-                        self:Enqueue({taunts[index]}, voice)
-                    end
-                end
-            else
-                self.AwaitingTaunts = nil
-                self:Enqueue({taunts[4]}, voice)
-            end
-        elseif inside and lines[stage] then
-            self:Enqueue(lines[stage])
-        end
         if stage ~= 17 then
             self.Pending = nil
             if self.Talking then
@@ -315,12 +174,12 @@ function Opening:Update(dt)
         end
     end
     if inside and not creating then
-        self:UpdateSpeech(actor, clock, stage, dt)
+        self:UpdateSpeech(actor, dt)
         if stage == 13 then
             prompt = 'Stand back from the cell door.'
         elseif stage == 17 then
             local emperor = Services.WorldService:GetObjectById(tostring(0x32a18))
-            if emperor and (actor.Position - emperor.Position).Magnitude <= 280 then
+            if emperor and actor:GetAttribute('AudienceInfo') and (actor.Position - emperor.Position).Magnitude <= 280 then
                 self.Action = 'Talk'
                 prompt = 'Activate to speak with Uriel Septim'
                 if self.Pending and answer ~= self.Pending and answer ~= 1 and not Services.UIService:IsInputCaptured() then
@@ -369,6 +228,8 @@ function Opening:Mount()
             self.Creation:Close()
         end
         self.QuestConnection:Disconnect()
+        self.SpeechConnection:Disconnect()
+        self.ActorConnection:Disconnect()
         self.Notice:Close()
         self.Root:Destroy()
     end)

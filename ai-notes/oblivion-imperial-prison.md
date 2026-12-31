@@ -198,18 +198,32 @@ A live mid-motion join and persistence through restart belong to phase 7. When i
 
 ## Phase 8 — Build the scripted opening
 
-The checkpoint is the first ambush chamber in ImperialDungeon01, before combat. After the intro ends or is skipped, a new character starts on the character sheet with the cell door behind the portrait. Enter a name, choose sex and race, and confirm. The server enables movement, looking and activation after it accepts the profile. Returning characters with a saved profile skip the sheet. Stand clear of the door. Approach Uriel and press Activate when prompted. Ask about prison and finish the audience. Follow the party through the sliding wall and down the stairs. The wall remains open so late joiners can follow.
+The checkpoint is the first ambush chamber in ImperialDungeon01, before combat. After the intro ends or is skipped, a new character starts on the character sheet with the cell door behind the portrait. Enter a name, choose sex and race, and confirm. The server enables movement, looking and activation after it accepts the profile. Returning characters with a saved profile skip the sheet. Take a few steps toward Dreth to satisfy his distance check. Stand clear of the door. Approach Uriel and press Activate when prompted. Ask about prison and finish the audience. Follow the party through the sliding wall and down the stairs. The wall remains open so late joiners can follow.
 
 ### Installed records and Luau ownership
 
 | Stage | Evidence in Oblivion.esm | Implemented behavior |
 | --- | --- | --- |
-| 5–9 | Charactergen (QUST 0002466E), Valen Dreth (ACHR 0001FC43), CharGenTaunt2 | The first accepted character starts the taunt. Each player has a separate profile. |
+| 5–9 | Charactergen (QUST 0002466E), Valen Dreth (ACHR 0001FC43), CharGenTaunt2 | The tutorial journal and player distance enable Dreth’s script. Each player has a separate profile. |
 | 10–15 | ACHR 00032A15–18, PACK 00032AE8–EB and 00032B14–19, CharGenMain and CharGenVoice | Renault, Glenroy, Baurus and Uriel follow the cell PGRD to authored markers. The door opens after all created players in the cell stand back. |
 | 16–17 | CGEmperorScript, GREETING INFO 0002AD84 and CGEmperor01–04 | The server checks the sender, cell, proximity and current response. It stores each player's audience separately. The first completed conversation advances the party. |
-| 18–20 | CGPrisonSecretWallSwitchSCRIPT (SCPT 0004E90E), linked ACTI pair, CGMarkerC destinations and wait packages 0001513C–3E | The captain starts the mechanism. The party waits for motion to finish, then walks to the chamber. A blocked actor can recover to a validated destination after five seconds without progress. |
+| 18–20 | CGPrisonSecretWallSwitchSCRIPT (SCPT 0004E90E), linked ACTI pair, CGMarkerC destinations and wait packages 0001513C–3E | The captain starts the mechanism. The party waits for motion to finish, then walks to the chamber. A blocked actor retries navigation without teleporting. |
 
-[Server Luau](../files/data/scripts/numidium-v2/oblivion/opening.lua) implements this subset of the quest, packages and conditions. Joining or returning restores the player's profile and dialogue cursor without restarting the world. Scenario changes participate in live session matching while old saves can initialize the new pages lazily. The [client](../files/data/scripts/numidium-v2/oblivion/ui/opening.lua) chooses prompts, topics, subtitles and voice paths. The [actor policy](../files/data/scripts/numidium-v2/oblivion/actors.lua) selects stock meshes, materials and KF clips. C++ loads placed actors, pathgrids and ordered INFO fragments, binds skins, samples animation and exposes mechanism state. No TES4 bytecode interpreter is involved.
+### TES4 script execution and ownership
+
+1. The [record reader](../components/esmloader/tes4index.cpp) indexes SCPT, QUST, PACK and dialogue fragments. SCDA bytes keep their local SCRO and SCRV operand ranges. Record keys use the effective plugin load order.
+2. The [C++ interpreter](../components/obscript/interpreter.cpp) decodes event blocks and executes bounded expressions, assignments, calls, returns and conditional branches. It runs inside a trusted server call. The format and opcode layout differ from MWScript. Neither clients nor saves supply executable code.
+3. The [native runtime](../components/obscript/runtime.cpp) binds instances and caches code per record. Its scheduler dispatches events and isolates a failing block to its instance. Native persistence stores locals by owner. [Quest policy](../files/data/scripts/numidium-v2/oblivion/obscript/quests.lua) tracks completed stages.
+4. The [command table](../files/data/scripts/numidium-v2/oblivion/obscript/commands.lua) registers world operations through the server-only [OBScriptService](../luau-spec/src/classes/services/OBScriptService.d.luau). The native dispatcher routes calls and deduplicates warnings. Unrecognized predicates cannot select either branch. Unsupported action commands can still leave a script incomplete.
+5. The [package evaluator](../files/data/scripts/numidium-v2/oblivion/obscript/packages.lua) selects applicable PKID entries, resolves targets and dispatches package and activation events. Movement uses the pathgrid and navigation mesh. Follow and arrival handling are approximations.
+6. The server evaluates INFO conditions, sends the selected line and runs result fragments. The [client](../files/data/scripts/numidium-v2/oblivion/speech.lua) maintains per-speaker playback, lip tracks, expressions and gaze. Playback acknowledgement can shorten an estimated timer within bounds.
+7. The server validates the audience against linked topics and stores private dialogue variables per character and world. Completing the conversation resumes the shared quest. The client displays the supplied links and sends back a topic key.
+8. [Door animation](../components/esmloader/cellcollision.cpp) uses authored Open and Close clips, independent part poses, durations and text keys. Jolt and the replicated scene share normalized progress. Untracked doors keep the existing swing fallback.
+9. The [opening coordinator](../files/data/scripts/numidium-v2/oblivion/opening.lua) runs this subset through stage 20. It still selects the quest, initial greeting and several placed references, approximates the stand-back trigger by distance, and coordinates gate access and escort timing. The switch and moving wall retain an explicit link in session policy.
+
+For playtesting, filter the authority log for `SERVER OBScript`. Warnings include the source record and, where applicable, the owner, event, quest stage, entry, function name and numeric opcode. A repeated issue is reported once per source and execution context in a simulation. Event warnings at load time identify unsupported handlers. Command warnings indicate code that actually ran. A failed condition can also mean its referenced quest is outside the active simulation.
+
+Test from a new game. Older snapshots from the hand-scripted sequence lack the original scripts’ local values. Extending coverage requires general cell event registration, trigger geometry, package schedules and more commands and conditions. Avoid adding per-dialogue line queues or duplicating a script in Luau.
 
 ## Character creation references
 
@@ -294,9 +308,7 @@ Run `scripts/test_oblivion_opening.py` against the stock archives to exercise th
 - Phase 10 uses the default landscape layer for missing base records and skips missing overlays and overlays that repeat the base.
 - Phase 11 uses the animation tests for synthetic FaceGen, region and terrain cases. Run the actor, dynamic collision, interior, travel, opening and paging scripts against clean game data. For Oblivion, use the stock master, archives and videos without loose replacers. A mod that depends on a native script extender can leave a diagnostic texture at the stock head path.
 
-Valen Dreth uses the CharGenTaunt2 topic (00032ADF). The client reads its INFO records, matches the speaker, target race and sex, and uses the Charactergen quest variable at index 6 to order the three taunts and shared warning. The opening script handles these equality conditions specifically. It skips unsupported conditions. Response numbers come from TRDT. Scripted stage changes enqueue speech so they cannot interrupt a playing line. The first listener acknowledges the third taunt to start stage 9. After 44 seconds the server can advance without that listener, including in a headless test. Stage 9 allows six seconds for the stock guards warning.
-
-Lip sync, later birthsign and class choices, and general SCPT and PACK evaluation remain open.
+The opening test checks the CharGenTaunt2 conditions across 20 race and sex combinations, overlapping speech on the stairs, facial tracks and Baurus addressing the player exactly once at the passage. The native Luau runtime tests exercise invalid and truncated SCDA, event filters, assignment and unknown predicates without installed game data.
 
 Use [test_oblivion_opening.py](../scripts/test_oblivion_opening.py) with the same --numidium and --data arguments as the scene test. It operates the production controls in disposable resources, saves through SaveService and reopens the snapshot in a second process. The installed-data [interior test](../apps/components_tests/esmloader/testinteriors.cpp) exercises invalid requests, a guest joining during the audience, movement and SQLite restoration.
 

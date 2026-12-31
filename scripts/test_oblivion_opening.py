@@ -18,6 +18,20 @@ Run.EngineReady:Connect(function()
     local title = Game.StartTitle()
     local saves = Services.SaveService
     local world = saves:GetWorlds()[1]
+    -- Walk into the distance condition authored in ValenDrethScript.
+    local walk = 0
+    Services.PlayerControlService.InputStep:Connect(function(state)
+        if world or not state.Enabled or Services.UIService:IsInputCaptured() then
+            return
+        end
+        walk += state.DeltaTime
+        if walk <= 0.22 then
+            Services.PlayerControlService:RequestMovement({
+                Forward = 1, Right = 0, Run = false, Sneak = false, Jump = false,
+                Yaw = -math.pi / 2, Pitch = 0,
+            })
+        end
+    end)
     local started = false
     local elapsed, playing = 0, nil
     Run.WorldEntered:Connect(function() playing = 0 end)
@@ -55,6 +69,50 @@ Run.EngineReady:Connect(function()
 end)
 '''
 
+# Exercise the installed condition evaluator with all 20 race and sex combinations.
+TAUNTS = '''
+local function CheckTaunts()
+    local Appearance = require('scripts.numidium-v2.oblivion.appearance')
+    local Matches = (function()
+        -- INSERT_CONDITIONS
+    end)()
+    local topic = Services.RecordService:GetRecord('oblivion.esm:0x32adf')
+    local speaker = {Record = Services.RecordService:GetRecord('oblivion.esm:0x25200')}
+    local quest = {Id = 'oblivion.esm:0x2466e', Slots = {tauntcount = 6}}
+    local test = {Matches = Matches, Quests = {}, Warn = function(_, message) error(message) end}
+    test.Quests[quest.Id] = quest
+    local count
+    function test:Read(ref, slot)
+        assert(ref == quest and slot == quest.Slots.tauntcount)
+        return count
+    end
+    local branches = {
+        Argonian = {0x33339}, Breton = {0x33352, 0x33353}, ['Dark Elf'] = {0x33357, 0x3335b},
+        ['High Elf'] = {0x33365, 0x33366}, Imperial = {0x3334e}, Khajiit = {0x3333d},
+        Nord = {0x33341, 0x33345}, Orc = {0x3336a, 0x3336b}, Redguard = {0x33349, 0x3334a},
+        ['Wood Elf'] = {0x3335f, 0x33360},
+    }
+    for race, starts in branches do
+        for index, sex in {'Male', 'Female'} do
+            test.Player = {GetAttribute = function(_, key) return if key == 'Sex' then sex else race end}
+            local taunts = {}
+            for i = 1, 4 do
+                count = i - 1
+                for _, id in topic.InfoIds do
+                    if test:Matches(Services.RecordService:GetRecord(id), speaker) then
+                        taunts[i] = tonumber(id:match(':0x(%x+)$'), 16)
+                        break
+                    end
+                end
+            end
+            assert(taunts[1] == (starts[index] or starts[1]) and taunts[2] and taunts[3] and taunts[4] == 0x4f235,
+                'Incorrect taunts for ' .. race .. ' ' .. sex .. ' ' .. tostring(taunts[1]))
+        end
+    end
+    print('DRETH_BRANCHES', 20)
+end
+'''
+
 # Observe the actual HUD instance only in the isolated test resources.
 CHECK = '''
 local Run = Services.RunService
@@ -70,22 +128,6 @@ local nextLine, lastLine = 0, nil
 local baurusStart, captainStart
 local overlap = false
 local lastVoice
-local function CheckTaunts(opening)
-    local branches = {
-        Argonian = {0x33339}, Breton = {0x33352, 0x33353}, ['Dark Elf'] = {0x33357, 0x3335b},
-        ['High Elf'] = {0x33365, 0x33366}, Imperial = {0x3334e}, Khajiit = {0x3333d},
-        Nord = {0x33341, 0x33345}, Orc = {0x3336a, 0x3336b}, Redguard = {0x33349, 0x3334a},
-        ['Wood Elf'] = {0x3335f, 0x33360},
-    }
-    for race, starts in branches do
-        for index, sex in {'Male', 'Female'} do
-            local taunts = opening.Taunts(race, sex)
-            assert(taunts[1] == (starts[index] or starts[1]) and taunts[2] and taunts[3] and taunts[4] == 0x4f235,
-                'Incorrect taunts for ' .. race .. ' ' .. sex .. ' ' .. tostring(taunts[1]))
-        end
-    end
-    print('DRETH_BRANCHES', 20)
-end
 Run.PreRender:Connect(function(dt)
     elapsed += dt
     local actor = Services.PlayerService.LocalPlayer.Actor
@@ -115,9 +157,12 @@ Run.PreRender:Connect(function(dt)
         local captain = Services.WorldService:GetObjectById(tostring(0x32a15))
         baurusStart = baurusStart or baurus.Position
         captainStart = captainStart or captain.Position
-        assert((baurus.Position - baurusStart).Magnitude < 30, 'Baurus left the stairs early')
+        -- CGBaurusToMarker9 takes him partway down the stairs, above the cell.
+        assert(baurus.Position.Z > 175, 'Baurus skipped the stair landing')
     elseif stage == 12 and captainStart then
         local captain = Services.WorldService:GetObjectById(tostring(0x32a15))
+        local baurus = Services.WorldService:GetObjectById(tostring(0x32a17))
+        assert((baurus.Position - baurusStart).Magnitude > 400, 'Baurus never went to the landing')
         assert((captain.Position - captainStart).Magnitude > 500, 'Captain never descended')
         captainStart = nil
     end
@@ -163,7 +208,7 @@ Run.PreRender:Connect(function(dt)
         assert(actor:GetAttribute('PlayerControlsDisabled') and actor:GetAttribute('PlayerLookingDisabled'))
         local light = {Color = Numidium.Vector3.new(1, 1, -1), Offset = Numidium.Vector3.new(0, 0, 0), Radius = 50}
         assert(not pcall(function() Services.CameraService:SetActorPreview({}, 0, 0, 0, 0, light) end))
-        CheckTaunts(opening)
+        CheckTaunts()
         local date = Services.TimeService:GetTime()
         assert(date.Day == 27 and date.Month == 8 and date.Year == 433 and math.floor(date.Hour) == 1)
         creation:BeginOrbit({DeviceId = 1, LocalX = 0})
@@ -323,7 +368,7 @@ Run.PreRender:Connect(function(dt)
     elseif step == 6 and menu.Root.Visible then
         print('SCENE_MARKER', opening.Answer)
         assert(#menu.Description.Text > 0)
-        menu.Buttons[if opening.Answer == 0x53261 then 2 else 1]:FireActivated()
+        menu.Buttons[1]:FireActivated()
     elseif stage == 20 and step == 6 then
         local wall = Services.WorldService:GetObjectById(tostring(0x1fc41))
         assert(wall.IsOpen and not wall.IsMoving)
@@ -343,6 +388,8 @@ def check_speech(text, log):
     ids = [key for key, _, _, _ in tracks]
     if ids[:14] != [f"{i:08x}" for i in range(0x32b03, 0x32b11)]:
         raise SystemExit(f"Missing facial tracks {ids}. See {log}")
+    if text.count("Actor speech sound/voice/oblivion.esm/redguard/m/charactergen_chargenvoice_00032b13_1.lip") != 1:
+        raise SystemExit(f"Missing or repeated passage dialogue. See {log}")
     if any(gaze != '1' for _, _, _, gaze in tracks[1:13]) or 'expression=Sad strength=0.8' not in text:
         raise SystemExit(f"Missing conversation target or emotion. See {log}")
 
@@ -367,10 +414,15 @@ def run(binary, data, renderer="vulkan"):
     (scripts / "startup.v2.lua").write_text(STARTUP, encoding="utf-8")
     (scripts / "world_ui.v2.lua").write_bytes(
         (binary.parent / "resources/vfs/scripts/numidium-v2/world_ui.v2.lua").read_bytes())
+    conditions = scripts / "oblivion/obscript/conditions.lua"
+    check = TAUNTS.replace("-- INSERT_CONDITIONS", conditions.read_text(encoding="utf-8")) + CHECK
     hud = scripts / "oblivion/startup.lua"
-    hud.write_text(hud.read_text(encoding="utf-8").replace("    hud:Mount()", "    hud:Mount()\n" + CHECK),
+    # The scene test's HUD assertions assume its own locked-gate approach and camera sweep.
+    original = binary.parent / "resources/vfs/scripts/numidium-v2/oblivion/startup.lua"
+    source = original.read_text(encoding="utf-8").replace("if Loading.SkipMenu then", "if true then")
+    hud.write_text(source.replace("    hud:Mount()", "    hud:Mount()\n" + check),
                    encoding="utf-8")
-    for name, markers in [('client', ('PREVIEW\t19', 'OPENING_COMPLETE', 'OPENING_SAVE\tSaved')),
+    for name, markers in [('client', ('PREVIEW\t19', 'DRETH_BRANCHES\t20', 'OPENING_COMPLETE', 'OPENING_SAVE\tSaved')),
                           ('restore', ('OPENING_RESTORED',))]:
         log = profile / f"{name}.log"
         with log.open("w", encoding="utf-8") as output:
@@ -387,6 +439,7 @@ def run(binary, data, renderer="vulkan"):
             if name == "client":
                 markers += ("Strand material textures/characters/hair/grey.dds lookup=1 height=1 layer=1",)
             markers += ("VSG client scene: live interior", "VSG placement 130113 bound 2 shapes to 2 rigid poses",
+                        "VSG placement 130116 bound 4 shapes to 2 rigid poses",
                         "VSG actor parts:")
             if "VSG legacy depth" in text or not re.search(r"VSG actor parts: [1-9]\d* skins, [1-9]\d* rigid", text):
                 raise SystemExit(f"Missing native actor skins or attachments. See {log}")
