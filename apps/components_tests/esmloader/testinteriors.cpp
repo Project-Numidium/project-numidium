@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <set>
 #include <components/esm4/common.hpp>
 #include <components/esmloader/interior.hpp>
 #include <components/esmloader/recordloader.hpp>
@@ -1300,6 +1301,8 @@ namespace
             graph->deliver({ "Oblivion.Opening", std::move(args), sender });
             scripts.dispatchWorldEvents();
         };
+        std::vector<int> transitions;
+        std::map<int, std::set<std::string>> packages;
         const auto advance = [&](int target) {
             int previous = stage();
             std::map<int, LuaV2::Point> positions;
@@ -1309,7 +1312,10 @@ namespace
                 session.stepKinematics(movementSeconds);
                 for (int id : { 0x1fc43, 0x32a15, 0x32a16, 0x32a17, 0x32a18 })
                 {
-                    const auto p = graph->find(std::to_string(id))->mState.mPosition;
+                    const auto node = graph->find(std::to_string(id));
+                    const auto p = node->mState.mPosition;
+                    if (const auto it = node->mPrivate.find("CurrentPackageId"); it != node->mPrivate.end())
+                        packages[id].insert(std::get<std::string>(it->second));
                     auto& old = positions[id];
                     const auto change = std::hypot(p.mX - old.mX, p.mY - old.mY);
                     check(!tick || change < 24, "Escort skipped a section of the route: " + std::to_string(id));
@@ -1318,6 +1324,7 @@ namespace
                 if (stage() != previous)
                 {
                     previous = stage();
+                    transitions.push_back(previous);
                     std::cout << "Charactergen " << previous << " at " << tick << std::endl;
                 }
             }
@@ -1368,6 +1375,15 @@ namespace
         for (unsigned seq = 4; seq < 16; ++seq)
             session.stepPlayer(player->mActor.mId, MovementIntent{ seq, approachOnFoot }, scripts.movement(), movementSeconds);
         advance(10);
+        // StartupQuest has no prison-specific binding. Its own GameMode block
+        // stops the quest, which must survive a checkpoint without restarting.
+        const auto verifyStopped = [](const auto& pages) {
+            const auto it = pages.find("OBQuestState/oblivion.esm:0x255df");
+            check(it != pages.end(), "StartupQuest did not execute StopQuest");
+            const auto& state = std::get<Persistence::Value::Map>(it->second.mData);
+            check(!std::get<bool>(state.at("Running").mData), "StartupQuest restarted");
+        };
+        verifyStopped(graph->mWorldPages);
         // Simulate missing navigation for longer than the old teleport timeout.
         const auto navigation = graph->mNavigation;
         graph->mNavigation = {};
@@ -1420,6 +1436,11 @@ namespace
         send({ "Answer", "Finish", revision() });
         advance(18);
         advance(20);
+        check(transitions == std::vector<int>{ 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20 },
+            "Unexpected Charactergen stage transitions");
+        check(packages[0x32a16].contains("oblivion.esm:0x32b16"), "Missing Glenroy approach package");
+        check(packages[0x32a18].contains("oblivion.esm:0x2c2f0"), "Missing Emperor greeting package");
+        check(packages[0x32a15].contains("oblivion.esm:0x4d84d"), "Missing Renote switch package");
         const auto& messages = graph->mReplication.mOutgoing;
         check(std::ranges::count_if(messages, [](const auto& message) {
             return message.mName == "Oblivion.Speech" && message.mArguments.size() >= 4
@@ -1499,8 +1520,16 @@ namespace
             check(std::get<std::string>(fields.at("CharacterName")) == (source == player ? "Aelia" : "Lars")
                     && std::get<double>(fields.at("Audience")) == (source == player ? 1 : 0),
                 "Restored characters shared a name or dialogue");
+            const auto& pages = restored.graph()->find("actor:" + std::to_string(saved->mActor.mId))->pages().mLocal;
+            const auto& journal = std::get<Persistence::Value::Map>(pages.at("Quests/MQ01").mData);
+            const auto& history = std::get<Persistence::Value::Array>(journal.at("History").mData);
+            check(history.size() == 1, "Missing or duplicated tutorial journal entry");
+            const auto& entry = std::get<Persistence::Value::Map>(history.front().mData);
+            check(std::get<std::string>(entry.at("Text").mData).find("&sUActnForward;") != std::string::npos,
+                "Expected authored keyboard tutorial text");
         }
         resumed.step(movementSeconds);
+        verifyStopped(restored.graph()->mWorldPages);
         check(std::get<double>(restored.graph()->find("simulation")->mState.mAttributes.at("Charactergen")) == 20
                 && restored.graph()->find(wall->mState.mId)->mState.mOpen
                 && restored.graph()->find(std::to_string(0x32a18))->mState.mPosition.mY > 2000,

@@ -213,6 +213,68 @@ local function CheckTaunts()
     tree[3].TES4Conditions = rows
     PickIdle(test, {Object = object})
     assert(attrs.IdleMotion == nil)
+    local Lifecycle = (function()
+        -- INSERT_LIFECYCLE
+    end)()
+    local Quests = (function()
+        -- INSERT_QUESTS
+    end)()
+    local storage, notices, fragments = {}, {}, {}
+    local actor = {SetAttribute = function() end}
+    local owner = {Actor = actor}
+    local sample = {
+        RecordId = 'sample', EditorId = 'sample', QuestFlags = 1, Priority = 5,
+        IsA = function(_, name) return name == 'TES4QuestRecord' end,
+        StageEntries = {
+            {Stage = 10, Entry = 1, Flags = 0, Text = 'First'},
+            {Stage = 10, Entry = 2, Flags = 0, Text = 'Excluded'},
+            {Stage = 20, Entry = 3, Flags = 1, Text = 'Last'},
+        },
+        TES4Conditions = {{Entry = 2, Flags = 0, FunctionId = 309, Comparison = 1}},
+    }
+    local function Session()
+        local vm = setmetatable({
+            Player = actor, Quests = {}, Matches = Matches, Clock = calendar,
+            Players = {GetPlayers = function() return {owner} end},
+            Records = {
+                GetAll = function() return table.freeze({sample}) end,
+                GetRecord = function() return sample end,
+            },
+            Pages = {
+                Get = function(_, _, _, page, key) return storage[page .. key] end,
+                Set = function(_, _, _, page, key, value) storage[page .. key] = value end,
+            },
+            Attach = function(_, ref, record) ref.Record = record return ref end,
+            Dispatch = function(_, _, _, _, _, _, index) table.insert(fragments, index) end,
+            Event = {Result = -1},
+            QuestChanged = {FireClient = function(_, player, _, _, status)
+                assert(player == owner)
+                table.insert(notices, status)
+            end},
+        }, {__index = Quests})
+        for key, method in Lifecycle do
+            vm[key] = method
+        end
+        vm:StartWorld()
+        return vm
+    end
+    local vm = Session()
+    local started = vm.Quests.sample
+    assert(started and started.Running)
+    vm:SetStage(started, 10)
+    vm:SetStage(started, 10)
+    assert(#fragments == 1 and fragments[1] == 1 and notices[1] == 'added')
+    vm:SetStage(started, 20)
+    assert(started.Completed and notices[2] == 'completed' and fragments[2] == 3)
+    assert(#storage.Questssample.History == 2 and storage.Questssample.History[2].Text == 'Last')
+    vm:SetRunning(started, false)
+    vm = Session()
+    assert(not vm:IsRunning(sample) and not vm.Quests.sample)
+    local restored = vm:Quest('sample')
+    assert(restored.Stage == 20 and restored.Done['10'] and restored.Completed and restored.Suspended)
+    vm:SetRunning(restored, true)
+    assert(vm:IsRunning(sample) and not restored.Suspended)
+    print('QUEST_LIFECYCLE_PASSED')
     print('DIALOGUE_CONDITIONS_PASSED')
 end
 '''
@@ -454,6 +516,7 @@ Run.PreRender:Connect(function(dt)
         assert(notice.Title.Text == 'Quest added' and notice.Name.Text == 'Tutorial')
         assert(notice.Date.Text == '27th of Last Seed, 3E433')
         assert(notice.Pause and string.find(notice.Body.Text, 'To move forward'))
+        assert(not string.find(notice.Body.Text, '&sUActn') and string.find(notice.Body.Text, 'push W'))
         notice:Enqueue('MQ01', 10, 'updated', 28, 8, 433)
         notice:Enqueue('MQ01', 10, 'completed', 29, 8, 433)
         sample = clock:GetAttribute('Seconds')
@@ -569,6 +632,8 @@ def run(binary, data, renderer="vulkan"):
     conditions = scripts / "oblivion/obscript/conditions.lua"
     queries = conditions.with_name("queries.lua").read_text(encoding="utf-8")
     check = TAUNTS.replace("-- INSERT_QUERIES", queries).replace("-- INSERT_CONDITIONS", conditions.read_text(encoding="utf-8")) + CHECK
+    for module in ("lifecycle", "quests"):
+        check = check.replace(f"-- INSERT_{module.upper()}", conditions.with_name(f"{module}.lua").read_text(encoding="utf-8"))
     check = check.replace("-- INSERT_IDLES", conditions.with_name("idles.lua").read_text(encoding="utf-8"))
     check = check.replace("-- INSERT_PACKAGES", conditions.with_name("packages.lua").read_text(encoding="utf-8"))
     dialogue = scripts / "oblivion/obscript/dialogue.lua"
@@ -579,7 +644,7 @@ def run(binary, data, renderer="vulkan"):
     source = original.read_text(encoding="utf-8").replace("if Loading.SkipMenu then", "if true then")
     hud.write_text(source.replace("    hud:Mount()", "    hud:Mount()\n" + check),
                    encoding="utf-8")
-    for name, markers in [('client', ('PREVIEW\t19', 'DRETH_BRANCHES\t20', 'DIALOGUE_CONDITIONS_PASSED', 'OPENING_COMPLETE', 'OPENING_SAVE\tSaved')),
+    for name, markers in [('client', ('PREVIEW\t19', 'DRETH_BRANCHES\t20', 'DIALOGUE_CONDITIONS_PASSED', 'QUEST_LIFECYCLE_PASSED', 'OPENING_COMPLETE', 'OPENING_SAVE\tSaved')),
                           ('restore', ('OPENING_RESTORED',))]:
         log = profile / f"{name}.log"
         with log.open("w", encoding="utf-8") as output:
