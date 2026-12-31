@@ -4,42 +4,7 @@ local Advance, clock, Simulation, Services, Vector3, Move, context = ...
 local Players = Services.PlayerService
 local Pages = Services.PersistenceService
 local Request = Services.ReplicationService:CreateEvent('Oblivion.Opening')
-local QuestChanged = Services.ReplicationService:CreateEvent('Oblivion.QuestChanged')
 FallDamage.Connect(Simulation, Services.RecordService)
-
--- Journal entries belong to this character in this world. Only server scripts advance them.
-local vm
-local function SetQuestStage(player, id, stage, completed)
-    local actor = player.Actor
-    local previous = Pages:Get('CharacterWorld', actor, 'Quests', id)
-
-    if previous and (previous.Completed or (previous.Stage == stage and not completed)) then
-        return
-    end
-
-    -- Stages can branch or be skipped. GetStageDone checks membership, not order.
-    local done = if previous then previous.Done or {[tostring(previous.Stage)] = true} else {}
-    done[tostring(stage)] = true
-    local status = if completed then 'completed' elseif previous then 'updated' else 'added'
-    local entry = {
-        Stage = stage, Done = done, Completed = completed == true,
-        Day = clock:GetAttribute('Day'), Month = clock:GetAttribute('Month'), Year = clock:GetAttribute('Year'),
-    }
-
-    Pages:Set('CharacterWorld', actor, 'Quests', id, entry)
-    if vm.Journals then
-        vm.Journals[actor] = nil
-    end
-    local record = Services.RecordService:GetByEditorId('QUST', id)
-    if record then
-        if completed then
-            actor:SetAttribute('QuestTargets:' .. record.RecordId, nil, true)
-        else
-            vm:UpdateTargets(actor, record)
-        end
-    end
-    QuestChanged:FireClient(player, id, stage, status, entry.Day, entry.Month, entry.Year)
-end
 
 local prison = 'ImperialDungeon01'
 local cellId = 'cell:' .. prison
@@ -115,7 +80,7 @@ Players.PlayerAdded:Connect(function(player)
     actor:SetAttribute('Audience', Pages:Get('CharacterWorld', actor, 'Oblivion', 'Audience') or 0, true)
 end)
 
-vm = Quests.Configure(context, Services, clock, Simulation, prison)
+local vm = Quests.Configure(context, Services, clock, Simulation, prison)
 local quest, escorts
 
 -- The server owns the speaker and response. Only a topic and the revision
@@ -252,6 +217,12 @@ local Speech = Services.ReplicationService:CreateEvent('Oblivion.Speech')
 local managed = {[0x1fc43] = true}
 local function Initialize(cell)
     quest = vm:Quest(Services.RecordService:GetByEditorId('QUST', 'Charactergen').RecordId)
+    -- Until the race menu runs through stage 5, the existing creation
+    -- handoff skips its quest-delay assignment.
+    quest.Interval = 0
+    vm.Hold = function(instance)
+        return quest.Stage == 20 and (instance == quest or managed[instance.Form])
+    end
     vm.OnStage = function(owner, stage)
         if owner == quest then
             SetStage(stage)
@@ -314,7 +285,16 @@ Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
     Apply(actor, profile)
     actor:SetAttribute('PlayerControlsDisabled', nil, true)
     actor:SetAttribute('PlayerLookingDisabled', nil, true)
-    SetQuestStage(player, 'MQ01', 10, false)
+    -- Phase 4 replaces this menu handoff with the MQ01 timer. A late join
+    -- receives the same journal entry without replaying shared stage scripts.
+    local tutorial = vm.Records:GetByEditorId('QUST', 'MQ01')
+    if tutorial then
+        local previous = vm.Player
+        vm.Player = actor
+        local entries = vm:Entries(tutorial, 10, {Object = actor, Form = 0x14, Id = 'player'})
+        vm:Journal(actor, tutorial, 10, entries, false)
+        vm.Player = previous
+    end
     if Stage() == 5 then
         clock:SetAttribute('TauntListener', actor.Id)
         SetStage(6)
@@ -404,6 +384,7 @@ local function Update(delta, stage)
     local emperor = Find(emperorForm)
     local player = gate and Nearest(gate.Position)
     if not player or not emperor then
+        vm:Tick(delta)
         return
     end
 
@@ -414,10 +395,7 @@ local function Update(delta, stage)
     if quest.Stage ~= stage then
         vm:SetStage(quest, stage)
     end
-    vm:ExpirePlayback()
-    if stage < 20 then
-        vm:Step(delta, player)
-    end
+    vm:Tick(delta, player)
     if Stage() ~= stage then
         return
     end
@@ -475,6 +453,8 @@ return function(delta)
     -- The leader can reach the ambush room before the rear guard has cleared the doorway.
     if stage > 5 and stage <= 20 then
         Update(delta, stage)
+    else
+        vm:Tick(delta)
     end
     Packages.Update(vm, Players, Walk, delta, managed)
     vm:RefreshTargets()

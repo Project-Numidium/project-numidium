@@ -26,6 +26,7 @@ return {
             'Matches', 'oblivion/obscript/conditions.lua',
             'Dialogue', 'oblivion/obscript/dialogue.lua',
             'PickIdle', 'oblivion/obscript/idles.lua',
+            'Lifecycle', 'oblivion/obscript/lifecycle.lua',
             'Quests', 'oblivion/obscript/quests.lua',
             'Packages', 'oblivion/obscript/packages.lua',
             'oblivion/opening.lua',

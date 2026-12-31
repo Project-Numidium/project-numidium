@@ -4,6 +4,8 @@ local Opcode = table.freeze({
     Disable = 0x1022,
     Say = 0x1033,
     SayTo = 0x1034,
+    StartQuest = 0x1036,
+    StopQuest = 0x1037,
     SetStage = 0x1039,
     Look = 0x105c,
     StopLook = 0x105d,
@@ -61,6 +63,8 @@ return function(service, context)
         return if context.Action == args[1].Form then 1 else 0
     end)
 
+    Quest('StartQuest', function(quest) context:SetRunning(quest, true) end)
+    Quest('StopQuest', function(quest) context:SetRunning(quest, false) end)
     Quest('SetStage', function(quest, stage) context:SetStage(quest, stage) end)
     Register('Say', function(owner, args) return context:Say(owner, nil, args[1]) end)
     Register('SayTo', function(owner, args) return context:Say(owner, args[1], args[2]) end)

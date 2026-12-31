@@ -8,7 +8,12 @@ function Quests.Configure(context, services, clock, simulation, cell)
     context.Players = services.PlayerService
     context.Simulation = simulation
     context.Cell = cell
+    context.QuestChanged = services.ReplicationService:CreateEvent('Oblivion.QuestChanged')
+    context.Active = {}
     context.Playback = {}
+    for name, fn in Lifecycle do
+        context[name] = fn
+    end
     context.Quests = {}
     context.References = {}
     context.Matches = Matches
@@ -115,26 +120,11 @@ function Quests:RefreshTargets()
             self:UpdateTargets(actor, record)
         end
         for id, quest in self.Quests do
-            if quest.Record.Targets and not self.Journals[actor][id] then
+            if quest.Stage and quest.Running and not quest.Completed and quest.Record.Targets and not self.Journals[actor][id] then
                 self:UpdateTargets(actor, quest.Record)
             end
         end
     end
-end
-
-function Quests:Quest(id)
-    if self.Quests[id] then
-        return self.Quests[id]
-    end
-    local record = self.Records:GetRecord(id)
-    if not record or not record:IsA('TES4QuestRecord') then
-        return nil
-    end
-    local quest = self:Attach({Id = id}, record)
-    quest.Stage = self.Pages:Get('World', nil, 'OBStages', id)
-    quest.Done = self.Pages:Get('World', nil, 'OBStageHistory', id) or {}
-    self.Quests[id] = quest
-    return quest
 end
 
 function Quests:Bind(form)
@@ -175,26 +165,114 @@ function Quests:BindQuestActors(cell, quest)
     return actors
 end
 
-function Quests:SetStage(quest, stage)
-    if stage == quest.Stage then
+-- Entry conditions are evaluated in authored order, once per attempt.
+-- Text and fragments can occupy separate QSDT rows for the same stage.
+function Quests:Entries(record, stage, owner)
+    local entries = {}
+    for _, row in record.StageEntries or {} do
+        if row.Stage == stage and self:Matches(record, owner, row.Entry) then
+            table.insert(entries, row)
+        end
+    end
+    return entries
+end
+
+function Quests:Journal(actor, record, stage, entries, complete)
+    local key = record.EditorId or record.RecordId
+    local previous = self.Pages:Get('CharacterWorld', actor, 'Quests', key)
+    local done = if previous then previous.Done or {[tostring(previous.Stage)] = true} else {}
+    if previous and (previous.Completed or (done[tostring(stage)] and not complete)) then
         return
     end
+
+    local history = if previous then previous.History or {} else {}
+    local date = {
+        Day = self.Clock:GetAttribute('Day'), Month = self.Clock:GetAttribute('Month'),
+        Year = self.Clock:GetAttribute('Year'),
+    }
+    local first = #history + 1
+    for _, row in entries do
+        if row.Text and row.Text ~= '' then
+            table.insert(history, {Entry = row.Entry, Stage = stage, Text = row.Text, Date = date})
+        end
+    end
+    if #history < first and not previous and not complete then
+        return
+    end
+
+    done[tostring(stage)] = true
+    local state = {
+        Stage = stage, Done = done, Completed = complete, History = history,
+        Day = date.Day, Month = date.Month, Year = date.Year,
+    }
+    self.Pages:Set('CharacterWorld', actor, 'Quests', key, state)
+    if self.Journals then
+        self.Journals[actor] = nil
+    end
+    if complete then
+        actor:SetAttribute('QuestTargets:' .. record.RecordId, nil, true)
+    elseif record.Targets then
+        self:UpdateTargets(actor, record)
+    end
+
+    for _, player in self.Players:GetPlayers() do
+        if player.Actor ~= actor then
+            continue
+        end
+        local last = if complete and previous then math.max(first, #history) else #history
+        for i = first, last do
+            local status = if complete and i == last then 'completed' elseif previous or i > first then 'updated' else 'added'
+            self.QuestChanged:FireClient(player, record.RecordId, stage, status, date.Day, date.Month, date.Year,
+                if history[i] then history[i].Entry else 0)
+        end
+        break
+    end
+end
+
+function Quests:SetStage(quest, stage)
+    local key = tostring(stage)
+    local repeatable = bit32.btest(quest.Record.QuestFlags or 0, 8)
+    if quest.Processing == stage or (not repeatable and (stage == quest.Stage or quest.Done[key])) then
+        return
+    end
+    local valid = false
+    for _, row in quest.Record.StageEntries or {} do
+        if row.Stage == stage then
+            valid = true
+            break
+        end
+    end
+    if not valid then
+        self:Warn('unknown stage ' .. key, quest.Record, quest)
+        return
+    end
+
+    local previous = quest.Processing
+    quest.Processing = stage
     if quest.Stage then
         quest.Done[tostring(quest.Stage)] = true
     end
     quest.Stage = stage
-    quest.Done[tostring(stage)] = true
+    quest.Done[key] = true
     self.Pages:Set('World', nil, 'OBStageHistory', quest.Id, quest.Done)
     self.Pages:Set('World', nil, 'OBStages', quest.Id, stage)
-    self:Dispatch(quest, self.Event.Result, nil, quest.Record, stage)
-    if quest.Record.Targets then
-        for _, player in self.Players:GetPlayers() do
-            self:UpdateTargets(player.Actor, quest.Record)
+    local entries = self:Entries(quest.Record, stage, quest)
+    for _, row in entries do
+        if bit32.btest(row.Flags, 1) then
+            quest.Completed = true
         end
+    end
+    self:SetRunning(quest, true)
+    if self.Player then
+        self:Journal(self.Player, quest.Record, stage, entries, quest.Completed)
     end
     if self.OnStage then
         self.OnStage(quest, stage)
     end
+    for _, row in entries do
+        self:Dispatch(quest, self.Event.Result, nil, quest.Record, stage, row.Entry)
+    end
+    quest.Processing = previous
 end
 
 return Quests

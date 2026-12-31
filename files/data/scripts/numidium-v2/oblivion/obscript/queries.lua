@@ -179,11 +179,7 @@ Register(50, 'GetTalkedToPC', Talked)
 Register(53, 'GetScriptVariable', function(vm, _, ref, slot) return vm:Read(ref, slot) end)
 Register(56, 'GetQuestRunning', function(vm, _, key)
     local record = vm.Records:GetRecord(key.Id)
-    local quest = Journal(vm, key.Id)
-    if quest then
-        return not quest.Completed
-    end
-    return record and (bit32.band(record.QuestFlags or 0, 1) ~= 0 or vm.Pages:Get('World', nil, 'OBStages', key.Id) ~= nil)
+    return record and vm:IsRunning(record)
 end)
 Register(58, 'GetStage', function(vm, _, key)
     local quest = Journal(vm, key.Id)
@@ -317,6 +313,8 @@ Register(300, 'IsInInterior', function(_, ref)
     local cell = Cell(ref)
     return cell and cell.Id:sub(1, 5) == 'cell:'
 end)
+-- TES4's IsXbox tests the platform, independent of controller bindings.
+Register(309, 'IsXbox', function() return false end)
 Register(365, 'IsChild', Flag('IsChild'))
 
 for id, source in {[129] = 68, [130] = 69, [131] = 70, [132] = 71} do

@@ -24,15 +24,17 @@ local function Key(action)
     return if binding then binding.DisplayName else action
 end
 
-local function Movement()
-    return string.format('To move forward, push %s, push %s to move back. To move left, push %s. '
-        .. 'To move right, push %s. The mouse turns you. To run, push %s.',
-        Key('MoveForward'), Key('MoveBackward'), Key('MoveLeft'), Key('MoveRight'), Key('Run'))
-end
-
-local quests = {
-    MQ01 = {Name = 'Tutorial', Icon = Theme.QuestIcon, Entries = {[10] = Movement}},
+local actions = {
+    forward = 'MoveForward', back = 'MoveBackward', sldleft = 'MoveLeft', sldright = 'MoveRight', run = 'Run',
+    activate = 'Activate', jump = 'Jump', sneak = 'Sneak', ready = 'Ready', attack = 'Attack', block = 'Block',
 }
+
+local function FormatEntry(text)
+    return (text:gsub('&sUActn(%w+);', function(token)
+        local action = actions[string.lower(token)]
+        return if action then 'push ' .. Key(action) else token
+    end))
+end
 
 local function Label(parent, color, centered)
     local label = UI.TextLabel.new()
@@ -100,14 +102,20 @@ function QuestNotice:Resize(width, height)
     self.Continue.Root.Position = UI.LayoutVector.new(0, math.floor((w - buttonWidth) / 2), 0, Pixels(330))
 end
 
-function QuestNotice:Enqueue(id, stage, status, day, month, year)
-    local quest = quests[id]
-    local entry = quest and quest.Entries[stage]
+function QuestNotice:Enqueue(id, stage, status, day, month, year, index)
+    local records = Services.RecordService
+    local quest = records:GetRecord(id) or records:GetByEditorId('QUST', id)
+    local icon = Theme.QuestIcon
+    local entry = quest and quest.StageEntries and index and quest.StageEntries[index]
+    if quest and quest.QuestIcon and quest.QuestIcon ~= '' then
+        local path = string.lower(quest.QuestIcon):gsub(string.char(92), '/')
+        icon = {Source = 'textures/menus/icons/' .. path, Width = 64, Height = 64}
+    end
 
     table.insert(self.Queue, {
-        Status = status, Name = if quest then quest.Name else id,
-        Icon = if quest then quest.Icon else Theme.QuestIcon,
-        Date = FormatDate(day, month, year), Text = if entry then entry() else '',
+        Status = status, Name = if quest and quest.Name ~= '' then quest.Name else id,
+        Icon = icon, Date = FormatDate(day, month, year),
+        Text = if entry and entry.Stage == stage then FormatEntry(entry.Text or '') else '',
     })
 end
 

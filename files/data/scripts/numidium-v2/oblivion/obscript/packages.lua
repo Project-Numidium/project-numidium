@@ -74,6 +74,9 @@ function Packages.Select(vm, actor, quest)
         end
     end
     actor.Package = selected
+    if actor.Object:GetAttribute('CurrentPackageId') ~= (selected and selected.RecordId) then
+        actor.Object:SetAttribute('CurrentPackageId', selected and selected.RecordId)
+    end
     if previous and (not selected or selected.RecordId ~= previous.RecordId) then
         vm.Pages:Set('World', nil, 'OBPackages', actor.Id, nil)
         vm:Dispatch(actor, vm.Event.OnPackageChange, previous.RecordId)
@@ -145,30 +148,6 @@ end
 -- cell. An encounter can take ownership of advancing its own cast.
 function Packages.Update(vm, players, walk, delta, managed)
     local participants = players:GetPlayers()
-    local now = vm.Clock:GetAttribute('Seconds') or 0
-    if now >= (vm.NextScan or 0) then
-        vm.NextScan = now + 1
-        vm.Active = {}
-        local visited = {}
-        for _, participant in participants do
-            local player = participant.Actor
-            local cell = player.Parent
-            if not cell or visited[cell.Id] or not player:GetAttribute('CharacterName') then
-                continue
-            end
-            visited[cell.Id] = true
-            for _, object in cell:GetChildren() do
-                local form = tonumber(object.Id)
-                if form and object:IsA('Actor') and object.Record then
-                    local ref = vm:Resolve(form)
-                    if ref then
-                        vm:ObserveActor(ref)
-                        table.insert(vm.Active, ref)
-                    end
-                end
-            end
-        end
-    end
     local previous = vm.Player
     for _, ref in vm.Active do
         local object = ref.Object

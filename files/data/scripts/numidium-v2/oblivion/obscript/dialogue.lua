@@ -47,7 +47,7 @@ function Dialogue:Greeting(speaker)
 
     for _, group in self.Greetings do
         local quest = group.Quest
-        if self.Quests[quest.RecordId] or bit32.band(quest.QuestFlags or 0, 1) ~= 0 then
+        if self:IsRunning(quest) then
             local info = self:Response(group, speaker)
             if info and info.Responses then
                 return info
@@ -134,7 +134,7 @@ function Dialogue:Complete(serial)
     end
 end
 
-function Dialogue:OnAssignment(ref, index, value)
+function Dialogue:TrackSpeech(ref, index, value)
     if self.Assignment and self.Assignment.Duration == value then
         for serial, playback in self.Playback do
             if playback.Owner and playback.Owner.Id == ref.Id and playback.Slot == index then
