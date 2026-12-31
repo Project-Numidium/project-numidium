@@ -137,6 +137,9 @@ Services.RunService.EngineReady:Connect(function()
 
             local dialog = title.NameDialog
             assert(dialog.Root.Visible and Services.UIService:GetFocusedWidget() == dialog.Entry)
+            assert(dialog.Entry.TextColor:asHex() == '752e17')
+            assert(dialog.Field.Left.Visible and dialog.Field.Right.Visible)
+            assert(dialog.Entry.TextSize == dialog.Message.TextSize)
 
             if starts == 0 then
                 for _, name in {'', ' space', 'space ', string.rep('x', 65)} do
@@ -150,7 +153,8 @@ Services.RunService.EngineReady:Connect(function()
                 buttons[2]:FireActivated()
             end
 
-            dialog.Entry.Text = 'Title test'
+            dialog.Field:SetText('Title test')
+            assert(not dialog.Field.Background.Label.Visible)
             dialog.Confirm:FireActivated()
             title:PrepareGame('Duplicate')
             assert(starts == entries + 1 and not title.NewGameIntro.Playing)

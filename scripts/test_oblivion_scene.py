@@ -386,6 +386,25 @@ def finish_creation(profile, *, shared=False):
                 print('QUEST_UNPAUSED')
             end
             hud.Opening.Notice.Continue:FireActivated()
+            if SHARED_WORLD then
+                local dialog = hud.Opening.Menu
+                local function Close() dialog:Close() end
+                local speaker = Services.WorldService:GetObjectById(tostring(0x32a17))
+                local topics = {{Text = 'The Blades', Select = Close}, {Text = 'Uriel Septim', Heard = true, Select = Close}}
+                dialog:Show(speaker, topics, Close, Close)
+                assert(dialog.Capture and not dialog.Pause and not dialog.Scroll.Thumb.Visible)
+                assert(dialog.Buttons[1].Label.TextColor ~= dialog.Buttons[2].Label.TextColor)
+                for i = 3, 13 do
+                    table.insert(topics, {Text = 'Topic ' .. i, Select = Close})
+                end
+                dialog:Show(speaker, topics, Close, Close)
+                assert(dialog.Scroll.Thumb.Visible)
+                dialog:ScrollTo(dialog.Scroll.Maximum)
+                assert(dialog.Scroll.Value > 0)
+                dialog.ExitButton:FireActivated()
+                assert(not dialog.Capture and not dialog.Root.Visible)
+                print('DIALOGUE_UNPAUSED')
+            end
             connection:Disconnect()
             return
         elseif submitted then
@@ -402,6 +421,90 @@ def finish_creation(profile, *, shared=False):
     confirm = confirm.replace("SHARED_WORLD", str(shared).lower())
     startup.write_text(startup.read_text(encoding="utf-8").replace("    hud:Mount()", "    hud:Mount()\n" + confirm),
                        encoding="utf-8")
+
+
+def run_greeting(binary, data, profile, **settings):
+    profile.mkdir()
+    prepare(binary, data, profile, skip_menu=True, travel=True, **settings)
+    finish_creation(profile)
+    server = '''
+local services = Numidium.Services
+local started
+services.RunService.Heartbeat:Connect(function(dt)
+    local npc = services.WorldService:GetObjectById(tostring(0x32a17))
+    if not npc then
+        return
+    end
+    if not started then
+        assert(services.SimulationService:RelocateActor(npc, Numidium.Vector3.new(675, -28, -98)))
+        npc:SetAttribute('InCombat', true, true)
+        started = 0
+    elseif started < 4 then
+        started += dt
+        if started >= 4 then
+            npc:SetAttribute('InCombat', false, true)
+        end
+    end
+end)
+'''
+    client = '''
+    local activation = Services.ActivationService
+    local sent, rejected, greeted
+    activation.Resolved:Connect(function(result)
+        if sent == 1 then
+            assert(result.Result == 'Rejected' and result.Reason == 'Rules')
+            rejected = true
+        else
+            assert(result.Result == 'Handled')
+        end
+    end)
+    Services.RunService.PreRender:Connect(function()
+        local npc = Services.WorldService:GetObjectById(tostring(0x32a17))
+        local actor = Services.PlayerService.LocalPlayer.Actor
+        local menu = hud.Opening.Menu
+        if not npc or not actor:GetAttribute('CharacterName') or hud.Opening.Notice.Capture then
+            return
+        end
+        if not sent or (sent == 1 and rejected and not npc:GetAttribute('InCombat')) then
+            local eyes = actor.Position + Numidium.Vector3.new(0, 0, 112)
+            local point = npc.Position + Numidium.Vector3.new(0, 0, 100)
+            local hit = Services.PhysicsService:Raycast(eyes, point, {IgnoreActors = false, Exclude = {actor}})
+            assert(hit and hit.Object == npc)
+            assert(not Services.PhysicsService:Raycast(eyes, point))
+            local excluded = Services.PhysicsService:Raycast(eyes, point, {IgnoreActors = false, Exclude = {actor, npc}})
+            assert(not excluded)
+            -- Looking in from outside the locked cell must hit the gate or wall first.
+            local outside = Numidium.Vector3.new(250, -54, eyes.Z)
+            local blocker = Services.PhysicsService:Raycast(outside, point, {IgnoreActors = false, Exclude = {actor}})
+            assert(blocker and blocker.Object ~= npc, 'Picked a speaker through the closed cell')
+            sent = (sent or 0) + 1
+            assert(activation:Request(npc.Id, hit.Position))
+        elseif not greeted and menu.Capture then
+            assert(rejected and sent == 2 and menu.Name.Text == npc.Name and menu.AutoClose)
+            assert(menu.Line and menu.Line.Speaker == tonumber(npc.Id))
+            menu.Skip:FireActivated()
+            greeted = true
+        elseif greeted and not menu.Capture then
+            print('GREETING_COMPLETE')
+            greeted = nil
+        end
+    end)
+'''
+    (profile / 'data/greeting.nscripts').write_text('SERVER: greeting.v2.lua\n', encoding='utf-8')
+    (profile / 'data/greeting.v2.lua').write_text(server, encoding='utf-8')
+    with (profile / 'numidium.cfg').open('a', encoding='utf-8') as config:
+        config.write('content=greeting.nscripts\n')
+    startup = profile / 'resources/vfs/scripts/numidium-v2/oblivion/startup.lua'
+    startup.write_text(startup.read_text(encoding='utf-8').replace('    hud:Mount()', '    hud:Mount()\n' + client),
+                       encoding='utf-8')
+    log = profile / 'client.log'
+    with log.open('w', encoding='utf-8') as output:
+        result = subprocess.run([binary, '--replace=config', '--config', profile, '--skip-menu'], cwd=profile,
+                                env={**os.environ, 'NUMIDIUM_DEBUG_LEVEL': 'VERBOSE'},
+                                stdout=output, stderr=subprocess.STDOUT, timeout=90)
+    text = log.read_text(encoding='utf-8', errors='replace')
+    if result.returncode or 'GREETING_COMPLETE' not in text or ' E] ' in text:
+        raise SystemExit(f'NPC greeting failed ({result.returncode}). See {log}')
 
 
 def run_travel(binary, data, profile, **settings):
@@ -453,6 +556,7 @@ def run(binary, data, profile, **settings):
     if (result.returncode or "SKIP_MENU_PASSED" not in text or " E] " in text
             or "video/oblivionintro.bik" in text or text.count("Attached camera at") != 1):
         raise SystemExit(f"Skip-menu test failed ({result.returncode}). See {profile / 'client.log'}")
+    run_greeting(binary, data, profile.parent / "greeting", **settings)
     run_travel(binary, data, profile.parent / "travel", **settings)
     print("OBLIVION_SCENE_PASSED")
 

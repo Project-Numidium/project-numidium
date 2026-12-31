@@ -11,6 +11,7 @@ function Slider.new(parent, changed, vertical)
     local self = setmetatable({}, Slider)
     self.Vertical = vertical
     self.Changed = changed
+    self.Step = 1
     self.Minimum = 0
     self.Maximum = 1
     self.Value = 0
@@ -90,7 +91,7 @@ function Slider:OnPointerDown(event)
     end
 
     if position < self.Cap or position > self.Length - self.Cap then
-        self:SetValue(self.Value + (if position < self.Cap then -1 else 1))
+        self:SetValue(self.Value + (if position < self.Cap then -self.Step else self.Step))
         return
     end
 

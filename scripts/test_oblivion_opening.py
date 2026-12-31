@@ -115,6 +115,39 @@ local function CheckTaunts()
         end
     end
     print('DRETH_BRANCHES', 20)
+
+    -- A topic's availability, its quest conditions, and the winning INFO can change independently.
+    local Dialogue = (function()
+        -- INSERT_DIALOGUE
+    end)()
+    local function Stage(value)
+        return {{Entry = 0, Flags = 96, FunctionId = 58, FormId = quest.Id, Comparison = value}}
+    end
+    local data = {
+        topic = {InfoIds = {'later', 'first'}, TES4Conditions = Stage(1)},
+        owner = {TES4Conditions = Stage(2)},
+        later = {RecordId = 'later', QuestId = 'owner', TES4Conditions = Stage(3)},
+        first = {RecordId = 'first', QuestId = 'owner'},
+    }
+    test.Records = {GetRecord = function(_, key) return data[key] end}
+    test.Pages = {Get = function(_, scope, player, page, key)
+        assert(scope == 'CharacterWorld' and player == test.Player and page == 'OBHeard')
+        return key == 'first'
+    end}
+    test.Response = Dialogue.Response
+    local links = {ChoiceTopicIds = {'topic'}}
+    quest.Stage = 0
+    assert(#Dialogue.Choices(test, links, speaker) == 0)
+    quest.Stage = 1
+    assert(#Dialogue.Choices(test, links, speaker) == 0)
+    quest.Stage = 2
+    assert(Dialogue.Choices(test, links, speaker)[1].Heard)
+    quest.Stage = 3
+    local changed = Dialogue.Choices(test, links, speaker)[1]
+    assert(changed.Info.RecordId == 'later' and not changed.Heard)
+    local greeting = Services.RecordService:GetByEditorId('DIAL', 'GREETING')
+    assert(table.find(greeting.QuestIds, quest.Id))
+    print('DIALOGUE_CONDITIONS_PASSED')
 end
 '''
 
@@ -133,6 +166,7 @@ local nextLine, lastLine = 0, nil
 local baurusStart, captainStart
 local overlap = false
 local lastVoice
+local frozen, response, voiceTime, serial
 Run.PreRender:Connect(function(dt)
     elapsed += dt
     local actor = Services.PlayerService.LocalPlayer.Actor
@@ -210,7 +244,7 @@ Run.PreRender:Connect(function(dt)
         step = 7
     elseif step == 0 and stage == 5 then
         assert(creation and creation.Capture and creation.Root.Visible and Services.UIService:IsInputCaptured())
-        assert(not opening:Activate() and opening.Caption.Text == '')
+        assert(not menu.Root.Visible and opening.Caption.Text == '')
         assert(actor:GetAttribute('PlayerControlsDisabled') and actor:GetAttribute('PlayerLookingDisabled'))
         local light = {Color = Numidium.Vector3.new(1, 1, -1), Offset = Numidium.Vector3.new(0, 0, 0), Radius = 50}
         assert(not pcall(function() Services.CameraService:SetActorPreview({}, 0, 0, 0, 0, light) end))
@@ -236,9 +270,15 @@ Run.PreRender:Connect(function(dt)
         creation.Entry.Text = 'Test'
         creation.Rows[1].Button:FireActivated()
         assert(creation.Page == 'Race' and #creation.Description.Text > 0)
-        assert(creation.Entry.Visible and creation.Header.Root.Enabled)
-        creation.Entry:Focus()
-        creation.Entry.Text = 'Aelia'
+        assert(creation.Entry.Visible and creation.NameField.Background.Root.Enabled)
+        step = 'FocusName'
+    elseif step == 'FocusName' then
+        creation.NameField.Background:FireActivated()
+        step = 'EditName'
+    elseif step == 'EditName' then
+        assert(Services.UIService:GetFocusedWidget() == creation.Entry)
+        creation.NameField:SetText('Aelia')
+        assert(not creation.NameField.Background.Label.Visible)
         local race = creation.Rows[2].Selector
         race:OnInput('Left')
         assert(creation.Race == 'High Elf')
@@ -364,19 +404,59 @@ Run.PreRender:Connect(function(dt)
         assert(notice.Title.Text == (if step == 5.2 then 'Quest updated' else 'Quest completed'))
         notice.Continue:FireActivated()
         step = if step == 5.2 then 5.3 else 5.5
-    elseif step == 5.5 and stage == 17 and opening.Action == 'Talk' then
+    elseif step == 5.5 and stage == 17 and menu.Root.Visible then
         assert(#heard == 4 and nextLine == 14 and overlap, 'Missing independent speech')
         print('STAIR_DIALOGUE_COMPLETE')
         assert(actor:GetAttribute('Race') == 'Imperial' and actor:GetAttribute('Sex') == 'Female')
         assert(actor:GetAttribute('CharacterName') == 'Aelia')
-        assert(opening:Activate())
+        assert(opening.Talking == 0x32a18 and actor:GetAttribute('DialogueSpeaker') == opening.Talking)
+        assert((actor.Position - emperor.Position).Magnitude < 110, 'Emperor failed to approach before greeting')
         step = 6
     elseif step == 6 and menu.Root.Visible then
-        print('SCENE_MARKER', opening.Answer)
-        assert(#menu.Description.Text > 0)
-        menu.Buttons[1]:FireActivated()
+        assert(menu.Pause and menu.Capture and not hud.Root.Visible)
+        assert(menu.Name.Text == emperor.Name and menu.Scroll.Thumb.Visible == (menu.Scroll.Maximum > 0))
+        local time = Services.TimeService:GetTime().SimulationSeconds
+        if frozen then
+            assert(frozen == time, 'Dialogue advanced private simulation time')
+        end
+        frozen = time
+        if response ~= opening.Answer then
+            response = opening.Answer
+            voiceTime = nil
+            print('SCENE_MARKER', response)
+        elseif not menu.Waiting then
+            local channel = channels[0x32a18]
+            if channel and channel.Current then
+                assert(menu.Skip.Root.Visible and menu.Description.Text == Services.FontService:WrapText(
+                    channel.Current.Text, menu.CaptionWidth, {Font = 'Oblivion.Shadowed', TextSize = menu.Description.TextSize}))
+                assert(not menu.Viewport.Visible and not menu.Scroll.Root.Visible and not menu.ExitButton.Root.Visible)
+                if not voiceTime then
+                    voiceTime, serial = channel.Current.Time, channel.Current.Serial
+                    return
+                end
+                assert(channel.Current.Serial ~= serial or channel.Current.Time > voiceTime, 'Speaker froze with the world')
+                voiceTime, serial = channel.Current.Time, channel.Current.Serial
+                menu.Skip:FireActivated()
+                assert(channel.Current.Skipped)
+                return
+            end
+            assert(menu.Viewport.Visible and not menu.Description.Visible and not menu.Skip.Root.Visible)
+            if #menu.Items == 0 then
+                menu.ExitButton:FireActivated()
+            else
+                local topic = menu.Buttons[1]
+                local color = topic.Label.TextColor
+                topic.Hovered = true
+                topic:OnPointerDown({ButtonName = 'Left', DeviceId = 1})
+                assert(topic.Highlight.Visible and topic.Label.TextColor == color)
+                topic:OnPointerUp({ButtonName = 'Left', DeviceId = 1})
+                topic.Hovered = false
+                topic:UpdateState()
+            end
+        end
     elseif stage == 20 and step == 6 then
         local wall = Services.WorldService:GetObjectById(tostring(0x1fc41))
+        assert(not menu.Capture and not menu.Pause and not menu.Root.Visible)
         assert(wall.IsOpen and not wall.IsMoving)
         assert(emperor.Position.Y > 2000 and walked > 5000)
         print('OPENING_COMPLETE', walked)
@@ -422,13 +502,15 @@ def run(binary, data, renderer="vulkan"):
         (binary.parent / "resources/vfs/scripts/numidium-v2/world_ui.v2.lua").read_bytes())
     conditions = scripts / "oblivion/obscript/conditions.lua"
     check = TAUNTS.replace("-- INSERT_CONDITIONS", conditions.read_text(encoding="utf-8")) + CHECK
+    dialogue = scripts / "oblivion/obscript/dialogue.lua"
+    check = check.replace("-- INSERT_DIALOGUE", dialogue.read_text(encoding="utf-8"))
     hud = scripts / "oblivion/startup.lua"
     # The scene test's HUD assertions assume its own locked-gate approach and camera sweep.
     original = binary.parent / "resources/vfs/scripts/numidium-v2/oblivion/startup.lua"
     source = original.read_text(encoding="utf-8").replace("if Loading.SkipMenu then", "if true then")
     hud.write_text(source.replace("    hud:Mount()", "    hud:Mount()\n" + check),
                    encoding="utf-8")
-    for name, markers in [('client', ('PREVIEW\t19', 'DRETH_BRANCHES\t20', 'OPENING_COMPLETE', 'OPENING_SAVE\tSaved')),
+    for name, markers in [('client', ('PREVIEW\t19', 'DRETH_BRANCHES\t20', 'DIALOGUE_CONDITIONS_PASSED', 'OPENING_COMPLETE', 'OPENING_SAVE\tSaved')),
                           ('restore', ('OPENING_RESTORED',))]:
         log = profile / f"{name}.log"
         with log.open("w", encoding="utf-8") as output:

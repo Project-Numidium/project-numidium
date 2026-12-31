@@ -108,7 +108,10 @@ function HUD:Focus()
     local rotation = actor.Rotation:ToEulerAngles()
     local horizontal = math.cos(rotation.X)
     local direction = Vector3.new(math.sin(rotation.Z) * horizontal, math.cos(rotation.Z) * horizontal, -math.sin(rotation.X))
-    return Services.PhysicsService:Raycast(eyes, eyes + direction * Session.ActivationReach)
+    return Services.PhysicsService:Raycast(eyes, eyes + direction * Session.ActivationReach, {
+        IgnoreActors = false,
+        Exclude = {actor},
+    })
 end
 
 function HUD:Activate(state)
@@ -116,14 +119,10 @@ function HUD:Activate(state)
         return
     end
 
-    if self.Opening:Activate() then
-        return
-    end
-
     local hit = self:Focus()
     local target = hit and hit.Object
 
-    if target and (target:IsA('Door') or target:IsA('Activator')) then
+    if target and (target:IsA('Door') or target:IsA('Activator') or target:IsA('NPC')) then
         Activation:Request(target.Id, hit.Position)
     end
 end

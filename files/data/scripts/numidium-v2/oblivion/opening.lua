@@ -99,63 +99,141 @@ Players.PlayerAdded:Connect(function(player)
         actor:SetAttribute('PlayerControlsDisabled', true, true)
         actor:SetAttribute('PlayerLookingDisabled', true, true)
     end
+    actor:SetAttribute('DialogueSpeaker', nil, true)
     actor:SetAttribute('Audience', Pages:Get('CharacterWorld', actor, 'Oblivion', 'Audience') or 0, true)
 end)
 
 local vm = Quests.Configure(context, Services, clock, Simulation, prison)
 local quest, escorts
-local greeting = 'oblivion.esm:0x2ad84'
 
-local function Audience(actor, choice)
-    local speaker = vm:Resolve(emperorForm)
+-- The server owns the speaker and response. Only a topic and the revision
+-- displayed to this listener can be submitted by a client.
+local conversations = {}
+Players.PlayerRemoved:Connect(function()
+    for id in conversations do
+        if not Services.WorldService:GetObjectById(id) then
+            conversations[id] = nil
+        end
+    end
+end)
+
+local function CloseDialogue(actor)
+    conversations[actor.Id] = nil
+    actor:SetAttribute('DialogueSpeaker', nil, true)
+end
+
+local function Present(actor, session, info)
+    local links, heard = {}, {}
+    for _, option in vm:Choices(info, session.Speaker) do
+        table.insert(links, option.Topic.RecordId)
+        if option.Heard then
+            table.insert(heard, option.Topic.RecordId)
+        end
+    end
+
+    session.Info = info
+    session.Revision = (actor:GetAttribute('DialogueRevision') or 0) + 1
+    conversations[actor.Id] = session
+    actor:SetAttribute('DialogueSpeaker', session.Speaker.Form, true)
+    actor:SetAttribute('DialogueInfo', info.RecordId, true)
+    actor:SetAttribute('DialogueChoices', table.concat(links, '|'), true)
+    actor:SetAttribute('DialogueHeard', table.concat(heard, '|'), true)
+    actor:SetAttribute('DialogueRevision', session.Revision, true)
+end
+
+local function BeginDialogue(speaker, actor, package)
+    if conversations[actor.Id] or not vm:CanTalk(actor, speaker) then
+        return false
+    end
+
+    local audience = quest and quest.Stage == 17 and speaker.Form == emperorForm
     local previous = actor:GetAttribute('Audience') or 0
-    if previous == 1 then
-        return
+    if audience and previous == 1 then
+        return false
     end
-    local key = actor:GetAttribute('AudienceInfo') or Pages:Get('CharacterWorld', actor, 'OBDialogue', 'Response')
-        or (if previous == 0 then greeting
-        else string.format('oblivion.esm:0x%x', previous))
-    local info = Services.RecordService:GetRecord(key)
-    if not info or not speaker then
+
+    local listener = vm.Player
+    vm.Player = actor
+    local key = audience and Pages:Get('CharacterWorld', actor, 'OBDialogue', 'Response')
+    if audience and not key and previous ~= 0 then
+        key = string.format('oblivion.esm:0x%x', previous)
+    end
+
+    local info = if key then Services.RecordService:GetRecord(key) else vm:Greeting(speaker)
+    if info then
+        vm.Dialogue = Pages:Get('CharacterWorld', actor, 'OBDialogue', info.QuestId) or {}
+        Present(actor, {Speaker = speaker, Audience = audience, Package = package, Variables = vm.Dialogue}, info)
+        vm.Dialogue = nil
+    end
+    vm.Player = listener
+    return info ~= nil
+end
+vm.OnGreeting = BeginDialogue
+
+local function Answer(actor, choice, revision)
+    local session = conversations[actor.Id]
+    if not session or session.Revision ~= revision then
         return
     end
 
-    -- Dialogue branches are private until the closing INFO resumes the shared quest.
-    vm.Dialogue = Pages:Get('CharacterWorld', actor, 'OBDialogue', quest.Id) or {}
+    local speaker, info = session.Speaker, session.Info
+    if not vm:CanTalk(actor, speaker) or (actor.Position - speaker.Object.Position).Magnitude > 280 then
+        CloseDialogue(actor)
+        return
+    end
+
+    local listener = vm.Player
+    vm.Player = actor
+    vm.Dialogue = session.Variables
     local choices = vm:Choices(info, speaker)
-    local answer = previous
-    if choice == 'Finish' and #choices == 0 and not info.ChoiceTopicIds then
+    if choice == 'Finish' and #choices == 0 then
+        CloseDialogue(actor)
         vm.Dialogue = nil
         vm:Dispatch(speaker, vm.Event.Result, nil, info)
-        answer = 1
-    elseif choice then
+        if session.Audience then
+            Pages:Set('CharacterWorld', actor, 'Oblivion', 'Audience', 1)
+            actor:SetAttribute('Audience', 1, true)
+        end
+        if session.Package then
+            vm.Pages:Set('World', nil, 'OBPackages', speaker.Id, session.Package.RecordId)
+            vm:Dispatch(speaker, vm.Event.OnPackageDone, session.Package.RecordId)
+        end
+    else
         for _, option in choices do
             if option.Topic.RecordId == choice then
                 info = option.Info
-                key = info.RecordId
-                answer = tonumber(key:match(':0x(%x+)$'), 16)
+                local key = info.RecordId
+                Pages:Set('CharacterWorld', actor, 'OBHeard', key, true)
                 if info.ChoiceTopicIds then
                     vm:Dispatch(speaker, vm.Event.Result, nil, info)
-                    Pages:Set('CharacterWorld', actor, 'OBDialogue', quest.Id, vm.Dialogue)
+                    Pages:Set('CharacterWorld', actor, 'OBDialogue', info.QuestId, vm.Dialogue)
                 end
-                choices = vm:Choices(info, speaker)
+                if session.Audience then
+                    local answer = tonumber(key:match(':0x(%x+)$'), 16)
+                    Pages:Set('CharacterWorld', actor, 'OBDialogue', 'Response', key)
+                    Pages:Set('CharacterWorld', actor, 'Oblivion', 'Audience', answer)
+                    actor:SetAttribute('Audience', answer, true)
+                end
                 break
             end
         end
+        Present(actor, session, info)
     end
     vm.Dialogue = nil
-    local links = {}
-    for _, option in choices do
-        table.insert(links, option.Topic.RecordId)
-    end
-    actor:SetAttribute('AudienceInfo', key, true)
-    actor:SetAttribute('AudienceChoices', table.concat(links, '|'), true)
-    if answer ~= previous then
-        Pages:Set('CharacterWorld', actor, 'OBDialogue', 'Response', key)
-        Pages:Set('CharacterWorld', actor, 'Oblivion', 'Audience', answer)
-        actor:SetAttribute('Audience', answer, true)
-    end
+    vm.Player = listener
 end
+
+Services.ActivationService.Activated:Connect(function(event)
+    if event.TargetType ~= 'NPC' or event.Action ~= 'Handled' then
+        return
+    end
+    for _, player in Players:GetPlayers() do
+        if player.Actor.Id == event.ActorId then
+            BeginDialogue(vm:Bind(tonumber(event.TargetId)), player.Actor)
+            return
+        end
+    end
+end)
 
 local Speech = Services.ReplicationService:CreateEvent('Oblivion.Speech')
 local function Initialize(cell)
@@ -187,17 +265,16 @@ end
 Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
     local actor = player.Actor
 
+    if action == 'Answer' and type(name) == 'string' then
+        Answer(actor, name, race)
+        return
+    end
     if not Inside(actor) or type(name) ~= 'string' then
         return
     end
     if actor:GetAttribute('CharacterName') then
         if action == 'LineFinished' and quest and actor.Id == clock:GetAttribute('TauntListener') then
             vm:Complete(tonumber(name))
-        elseif action == 'Answer' and quest and Stage() == 17 then
-            local emperor = Find(emperorForm)
-            if emperor and (actor.Position - emperor.Position).Magnitude <= 280 then
-                Audience(actor, name)
-            end
         end
         return
     end
@@ -350,15 +427,6 @@ local function Update(delta, stage)
         if gate.IsMoving then
             return
         end
-    elseif stage == 17 then
-        for _, participant in Players:GetPlayers() do
-            local actor = participant.Actor
-            if Inside(actor) and not actor:GetAttribute('AudienceInfo') then
-                Audience(actor)
-            end
-        end
-        Simulation:TurnTowards(emperor, player.Position, delta, 90)
-        return
     end
 
     if stage < 10 or stage == 13 or stage == 16 then
@@ -366,7 +434,7 @@ local function Update(delta, stage)
     end
     for _, ref in escorts do
         local package = Packages.Select(vm, ref, quest)
-        if package then
+        if package and (stage ~= 17 or Packages.IsGreeting(package)) then
             Packages.Advance(vm, ref, package, Walk, delta)
             if Stage() ~= stage then
                 break
@@ -377,6 +445,15 @@ end
 
 return function(delta)
     Advance(delta)
+    for _, participant in Players:GetPlayers() do
+        local actor = participant.Actor
+        local session = conversations[actor.Id]
+        if session and (not vm:CanTalk(actor, session.Speaker)
+            or (actor.Position - session.Speaker.Object.Position).Magnitude > 280
+            or (session.Audience and Stage() ~= 17)) then
+            CloseDialogue(actor)
+        end
+    end
     local stage = Stage()
     -- The leader can reach the ambush room before the rear guard has cleared the doorway.
     if stage > 5 and stage <= 20 then

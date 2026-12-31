@@ -2,14 +2,12 @@ local Services = Numidium.Services
 local UI = Numidium.UI
 local LayoutVector = UI.LayoutVector
 local Speech = require('scripts.numidium-v2.oblivion.speech')
-local Choices = require('scripts.numidium-v2.oblivion.ui.components.choices')
 local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
+local Dialogue = require('scripts.numidium-v2.oblivion.ui.dialogue')
 local CharacterCreation = require('scripts.numidium-v2.oblivion.ui.character_creation')
 local QuestNotice = require('scripts.numidium-v2.oblivion.ui.quest_notice')
 local Opening = {}
 Opening.__index = Opening
-
-local emperorId = 0x32a18
 
 function Opening.new()
     local self = setmetatable({}, Opening)
@@ -17,7 +15,7 @@ function Opening.new()
     self.Root = UI.Frame.new()
     self.Root.Name = 'PrisonOpening'
     self.Root.Size = LayoutVector.new(1, 0, 1, 0)
-    self.Menu = Choices.new(self)
+    self.Menu = Dialogue.new(self)
     self.Notice = QuestNotice.new(self)
     local changed = Services.ReplicationService:GetEvent('Oblivion.QuestChanged')
     self.QuestConnection = changed.OnClientEvent:Connect(function(...) self.Notice:Enqueue(...) end)
@@ -86,43 +84,62 @@ function Opening:UpdateSpeech(actor, dt)
     self.Speaking, self.Subtitles = self.Speech:Update(dt, looking)
 end
 
-function Opening:Converse(answer)
-    local items = {}
-    local function Topic(label, key)
-        table.insert(items, {Text = label, Select = function()
-            self.Request:FireServer('Answer', key)
-            self.Pending = answer
-        end})
+function Opening:EndConversation()
+    if self.Talking then
+        self.Speech:Stop(self.Talking)
+        self.Menu:Close()
+        self.Talking = nil
     end
-    local actor = Services.PlayerService.LocalPlayer.Actor
-    local emperor = Services.WorldService:GetObjectById(tostring(emperorId))
-    local key = actor:GetAttribute('AudienceInfo')
-    local info = key and Services.RecordService:GetRecord(key)
-    if not emperor or not info then
-        return
-    end
-    for id in string.gmatch(actor:GetAttribute('AudienceChoices') or '', '[^|]+') do
-        local topic = Services.RecordService:GetRecord(id)
-        if topic then
-            Topic(topic.Name, id)
-        end
-    end
-    if not info.ChoiceTopicIds then
-        Topic('Farewell.', 'Finish')
-    end
-    self.Talking = true
-    self.Speech:Stop(emperorId)
-    self.Speech:Say(emperor, actor.Id, info.TopicId, key)
-    self.Menu:Show(emperor.Name, items, nil, nil, table.concat(info.Responses, ' '))
 end
 
-function Opening:Activate()
-    if self.Action == 'Talk' then
-        self:Converse(self.Answer)
-    else
-        return false
+function Opening:UpdateConversation(actor)
+    local id = actor:GetAttribute('DialogueSpeaker')
+    local speaker = id and Services.WorldService:GetObjectById(tostring(id))
+    if not speaker or speaker.Parent ~= actor.Parent or self.Talking ~= id then
+        self:EndConversation()
+        if not speaker or speaker.Parent ~= actor.Parent then
+            return
+        end
     end
-    return true
+
+    local revision = actor:GetAttribute('DialogueRevision')
+    if self.Talking and self.Revision == revision then
+        self.Menu:UpdateLine()
+        return
+    end
+
+    local key = actor:GetAttribute('DialogueInfo')
+    local info = key and Services.RecordService:GetRecord(key)
+    if not info then
+        return
+    end
+
+    local function Answer(choice)
+        self.Request:FireServer('Answer', choice, revision)
+    end
+
+    local items, heard = {}, {}
+    for topicId in string.gmatch(actor:GetAttribute('DialogueHeard') or '', '[^|]+') do
+        heard[topicId] = true
+    end
+    for topicId in string.gmatch(actor:GetAttribute('DialogueChoices') or '', '[^|]+') do
+        local topic = Services.RecordService:GetRecord(topicId)
+        if topic then
+            table.insert(items, {Text = topic.Name, Heard = heard[topicId], Select = function() Answer(topicId) end})
+        end
+    end
+
+    local function Finish()
+        Answer('Finish')
+    end
+
+    self.Revision = revision
+    self.Talking = id
+    self.Speech:Stop(id)
+    self.Speech:Say(speaker, actor.Id, info.TopicId, key)
+    local goodbye = if #items == 0 then Finish else nil
+    self.Menu:Show(speaker, items, goodbye)
+    self.Menu.AutoClose = goodbye and bit32.band(info.ResponseFlags or 0, 1) ~= 0
 end
 
 function Opening:ResizeModal()
@@ -149,46 +166,23 @@ function Opening:Update(dt)
     if self.Notice.Pause then
         return
     end
-    if self.Inside and not inside then
+    if self.SpeechCell and self.SpeechCell ~= actor.Parent then
         self.Speech:Clear()
         self.SpeechCell, self.Actors = nil, nil
         self.Speaking = nil
-        self.Stage = nil
-        self.Menu:Close()
-        self.Pending = nil
-        self.Talking = nil
+        self:EndConversation()
     end
-    self.Inside = inside
     self.Answer = answer
-    self.Action = nil
     local prompt = ''
-
-    if not creating and stage ~= self.Stage then
-        self.Stage = stage
-        if stage ~= 17 then
-            self.Pending = nil
-            if self.Talking then
-                self.Menu:Close()
-                self.Talking = nil
-            end
-        end
+    if actor.Parent and not creating then
+        self:UpdateSpeech(actor, dt)
+        self:UpdateConversation(actor)
+    else
+        self:EndConversation()
     end
     if inside and not creating then
-        self:UpdateSpeech(actor, dt)
         if stage == 13 then
             prompt = 'Stand back from the cell door.'
-        elseif stage == 17 then
-            local emperor = Services.WorldService:GetObjectById(tostring(0x32a18))
-            if emperor and actor:GetAttribute('AudienceInfo') and (actor.Position - emperor.Position).Magnitude <= 280 then
-                self.Action = 'Talk'
-                prompt = 'Activate to speak with Uriel Septim'
-                if self.Pending and answer ~= self.Pending and answer ~= 1 and not Services.UIService:IsInputCaptured() then
-                    self.Pending = nil
-                    self:Converse(answer)
-                end
-            else
-                prompt = 'Approach the Emperor.'
-            end
         elseif stage >= 19 then
             local feet = actor.Position
             local reached = stage == 20 and math.abs(feet.X) < 240 and feet.Y > 1850 and feet.Z < -550
@@ -223,6 +217,7 @@ function Opening:Mount()
     Services.UserInputService.GamepadButtonDown:Connect(function(event) Input(event.ButtonName) end)
     Services.RunService.PreRender:Connect(function(dt) self:Update(dt) end)
     Services.RunService.Stopping:Connect(function()
+        self:EndConversation()
         self.Speech:Clear()
         if self.Creation then
             self.Creation:Close()

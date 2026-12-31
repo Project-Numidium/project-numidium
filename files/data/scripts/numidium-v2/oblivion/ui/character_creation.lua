@@ -6,6 +6,7 @@ local Appearance = require('scripts.numidium-v2.oblivion.appearance')
 local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
 local Artwork = require('scripts.numidium-v2.oblivion.ui.components.artwork')
 local Button = require('scripts.numidium-v2.oblivion.ui.components.button')
+local TextInput = require('scripts.numidium-v2.oblivion.ui.components.text_input')
 local Confirmation = require('scripts.numidium-v2.oblivion.ui.components.confirmation')
 local Selector = require('scripts.numidium-v2.oblivion.ui.components.selector')
 local Slider = require('scripts.numidium-v2.oblivion.ui.components.slider')
@@ -72,21 +73,10 @@ function CharacterCreation.new(owner)
     self.Content.ZIndex = 1
     self.Content.Parent = self.Panel
 
-    self.Header = Button.new('CharacterName', placeholder)
-    self.Header.Root.Parent = self.Content
-    self.Entry = UI.TextBox.new()
-    self.Entry.Name = 'NameEntry'
-    self.Entry.TextAlignH = Alignment.Center
-    self.Entry.TextColor = Theme.Normal
-    self.Entry.ZIndex = 2
-    self.Entry.Parent = self.Content
-    self.Entry.TextChanged:Connect(function() self:UpdateName() end)
-    self.Entry.SelectionGained:Connect(function() self:UpdateName(true) end)
-    self.Entry.SelectionLost:Connect(function() self:UpdateName(false) end)
+    self.NameField = TextInput.new('NameEntry', placeholder)
+    self.NameField.Root.Parent = self.Content
+    self.Entry = self.NameField.Entry
     self.Entry.Submitted:Connect(function() self.Focus[if self.Page == 'Main' then 2 else 1]:Focus() end)
-    self.Entry.PointerEnter:Connect(function() self.Header.Highlight.Visible = true end)
-    self.Entry.PointerLeave:Connect(function() self.Header.Highlight.Visible = false end)
-    self.Header.Activated:Connect(function() self.Entry:Focus() end)
 
     self.Description = CreateLabel(self.Content, false)
     self.Description.TextWrapped = true
@@ -113,28 +103,6 @@ function CharacterCreation.new(owner)
     return self
 end
 
-function CharacterCreation:UpdateName(focused)
-    if not self.Scale then
-        return
-    end
-
-    local text = self.Entry.Text
-    local editing = if focused == nil then Services.UIService:GetFocusedWidget() == self.Entry else focused
-    local display = if text == '' then placeholder else text
-    local size = self:Pixels(28)
-    local width = Services.FontService:MeasureText(display, {TextSize = size}).X
-
-    self.Header.Label.TextSize = math.max(1, math.floor(size * math.min(1, self:Pixels(404) / math.max(1, width))))
-    self.Header.Label.Text = display
-    self.Header.Label.Visible = text == '' and not editing
-    self.Entry.TextSize = size
-    local distance = math.min(self:Pixels(204), math.ceil(width / 2)) + self:Pixels(20)
-    local center = self:Pixels(324)
-
-    self.Left.Position = LayoutVector.new(0, center - distance - self:Pixels(35), 0, self:Pixels(75))
-    self.Right.Position = LayoutVector.new(0, center + distance, 0, self:Pixels(75))
-end
-
 function CharacterCreation:Pixels(value)
     return math.round(value * self.Scale)
 end
@@ -151,8 +119,6 @@ function CharacterCreation:Resize(width, height)
     Artwork.Place(self.Panel, Pixels(26), math.floor((height - h) / 2), w, h)
     if self.Paper then
         self.Paper:Destroy()
-        self.Left:Destroy()
-        self.Right:Destroy()
     end
 
     self.Paper = UI.Frame.new()
@@ -161,13 +127,8 @@ function CharacterCreation:Resize(width, height)
     Artwork.Panel(self.Paper, w, h, self.Scale)
     Artwork.Region(self.Paper, Theme.Separator, self.Scale, Pixels(135), Pixels(119), Pixels(380), Pixels(3))
 
-    Button.ResizeFloating(self.Header, Pixels(28), self.Scale, Pixels(510))
-    self.Header.Root.Position = LayoutVector.new(0, Pixels(69), 0, Pixels(51))
-    Artwork.Place(self.Entry, Pixels(118), Pixels(48), Pixels(412), Pixels(60))
-    self.Left = Artwork.Image(self.Content, Theme.TitleLeft, 0, 0, Pixels(64), Pixels(32))
-    self.Right = Artwork.Image(self.Content, Theme.TitleRight, 0, 0, Pixels(64), Pixels(32))
-    self.Left.ZIndex = 3
-    self.Right.ZIndex = 3
+    self.NameField:Resize(Pixels(510), self.Scale)
+    self.NameField.Root.Position = LayoutVector.new(0, Pixels(69), 0, Pixels(48))
 
     self.Description.TextSize = Pixels(28)
     Artwork.Place(self.Description, Pixels(74), Pixels(333), Pixels(500), Pixels(365))
@@ -236,7 +197,7 @@ function CharacterCreation:Open()
     self.Race = 'Imperial'
     self.Sex = 'Male'
     self:LoadOptions()
-    self.Entry.Text = ''
+    self.NameField:SetText('')
     self.Page = 'Main'
     self.Offset = 0
     self.History = {}
@@ -370,7 +331,6 @@ function CharacterCreation:Refresh()
     local maximum = math.max(0, #items - pageSize)
 
     self.Focus = if main then {self.Entry} else {}
-    self:UpdateName()
     self.Description.Visible = self.Page == 'Race'
     self.Scroll.Root.Visible = maximum > 0
     self.Scroll:SetRange(0, maximum, self.Offset)

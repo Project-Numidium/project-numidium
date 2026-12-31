@@ -170,7 +170,7 @@ function Choices:Prompt(message, action, accept, entry, cancel)
         dialog.Confirmed:Connect(function()
             local value = dialog.Entry and dialog.Entry.Text
             if dialog.Entry then
-                dialog.Entry.Text = ''
+                dialog.Field:SetText('')
             end
             if dialog.Accept then
                 dialog.Accept(value)
@@ -178,7 +178,7 @@ function Choices:Prompt(message, action, accept, entry, cancel)
         end)
         dialog.Cancelled:Connect(function()
             if dialog.Entry then
-                dialog.Entry.Text = ''
+                dialog.Field:SetText('')
             end
             if dialog.Back then
                 dialog.Back()
@@ -188,7 +188,7 @@ function Choices:Prompt(message, action, accept, entry, cancel)
 
     if entry then
         dialog.Entry.Masked = entry.Masked == true
-        dialog.Entry.Text = entry.Default or ''
+        dialog.Field:SetText(entry.Default or '')
         dialog.Validate = entry.Validate
         dialog.Invalid = entry.Invalid
     end

@@ -27,6 +27,23 @@ function Speech:Stop(id)
     self.Channels[id] = nil
 end
 
+-- Retire just this response on the next update, using the same completion path
+-- as natural playback. Other speakers and the rest of this INFO stay queued.
+function Speech:Skip(line)
+    local channel = self.Channels[line.Speaker]
+    if channel and not channel.Current and channel.Queue[1] == line then
+        -- The first click can arrive before the queued greeting has started.
+        channel.Current = table.remove(channel.Queue, 1)
+    end
+
+    if channel and channel.Current == line and not line.Skipped then
+        line.Skipped = true
+        if line.Audio then
+            Sound:StopSpeech(tostring(line.Speaker))
+        end
+    end
+end
+
 function Speech:Clear()
     for id in self.Channels do
         self:Stop(id)
@@ -95,7 +112,9 @@ function Speech:Update(dt, targets)
         local key = tostring(id)
 
         if line then
-            if line.Audio and position then
+            if line.Skipped then
+                line.Time = nil
+            elseif line.Audio and position then
                 line.Time = Sound:UpdateSpeech(key, position)
             else
                 line.Time = if line.Time + dt < math.max(1.5, #line.Text / 16) then line.Time + dt else nil

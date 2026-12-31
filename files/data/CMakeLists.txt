@@ -196,11 +196,13 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/oblivion/ui/components/choices.lua
     scripts/numidium-v2/oblivion/ui/saves.lua
     scripts/numidium-v2/oblivion/ui/multiplayer.lua
+    scripts/numidium-v2/oblivion/ui/dialogue.lua
     scripts/numidium-v2/oblivion/ui/hud.lua
     scripts/numidium-v2/oblivion/ui/status_strip.lua
     scripts/numidium-v2/oblivion/appearance.lua
     scripts/numidium-v2/oblivion/ui/components/selector.lua
     scripts/numidium-v2/oblivion/ui/components/slider.lua
+    scripts/numidium-v2/oblivion/ui/components/text_input.lua
     scripts/numidium-v2/oblivion/ui/components/scroll_bar.lua
     scripts/numidium-v2/oblivion/ui/character_creation.lua
     scripts/numidium-v2/oblivion/speech.lua

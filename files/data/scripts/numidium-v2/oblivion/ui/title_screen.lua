@@ -101,7 +101,8 @@ function TitleScreen:RequestNew()
     end
 
     self.Modal = self.NameDialog
-    self.Modal.Entry.Text = if Input:GetLastInputDevice() == Numidium.Enum.InputDevice.Controller then Localize('NewGame') else ''
+    local controller = Input:GetLastInputDevice() == Numidium.Enum.InputDevice.Controller
+    self.Modal.Field:SetText(if controller then Localize('NewGame') else '')
     self.Modal:Open(Localize('MPWorldName'), Localize('CreateWorld'))
 end
 

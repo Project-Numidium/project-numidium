@@ -38,10 +38,10 @@ function Button.new(name, text)
     return button
 end
 
-local function Resize(button, textSize, scale, style, fixedWidth)
+local function Resize(button, textSize, scale, style, fixedWidth, fixedHeight)
     local textWidth = Numidium.Services.FontService:MeasureText(button.Label.Text, {TextSize = textSize}).X
     local width = fixedWidth or textWidth + math.round(style.Padding * scale)
-    local height = math.round(style.Height * scale)
+    local height = fixedHeight or math.round(style.Height * scale)
 
     button.Label.TextSize = textSize
     button.Label.Size = LayoutVector.new(1, 0, 1, 0)
@@ -62,6 +62,17 @@ end
 
 function Button.ResizeFloating(button, textSize, scale, width)
     return Resize(button, textSize, scale, floating, width)
+end
+
+function Button.ResizeTopic(button, textSize, scale, width, height)
+    -- Fit the entire paper border in a short topic row. Wrapped topics use
+    -- the expandable frame so the horizontal strip never repeats vertically.
+    if height > math.round(64 * scale) then
+        Resize(button, textSize, scale, choice, width, height)
+    else
+        Resize(button, textSize, height / 64, floating, width, height)
+    end
+    button.Highlight.Position = LayoutVector.new(0, 0, 0, 0)
 end
 
 function Button.ResizeLong(button, textSize, scale)

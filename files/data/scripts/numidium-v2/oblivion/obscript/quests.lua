@@ -24,7 +24,8 @@ function Quests:Resolve(form)
         return {Id = 'player', Form = form, Object = self.Player}
     end
     local ref = self.References[form]
-    if not ref then
+    if not ref or not ref.Object.IsValid then
+        ref = nil
         local object = self.Simulation:ResolvePlacement(tostring(form))
         if object then
             ref = {Form = form, Id = object:GetAttribute('ReferenceId'), Object = object}

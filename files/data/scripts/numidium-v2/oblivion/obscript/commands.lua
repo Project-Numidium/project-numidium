@@ -17,6 +17,7 @@ local Opcode = table.freeze({
     Lock = 0x1072,
     GetOpenState = 0x109d,
     SetOpenState = 0x10dd,
+    IsInCombat = 0x1121,
 })
 
 return function(service, context)
@@ -69,6 +70,9 @@ return function(service, context)
 
     Register('Say', function(owner, args) return context:Say(owner, nil, args[1]) end)
     Register('SayTo', function(owner, args) return context:Say(owner, args[1], args[2]) end)
+    Placement('IsInCombat', function(ref)
+        return if ref.Object:GetAttribute('InCombat') then 1 else 0
+    end)
     Placement('Look', function(ref, target) ref.Object:SetAttribute('LookTarget', target.Form, true) end)
     Placement('StopLook', function(ref) ref.Object:SetAttribute('LookTarget', nil, true) end)
     Placement('EvaluatePackage', function(ref) ref.PackageStage = nil end)

@@ -11,7 +11,10 @@ function Session.Start(cell)
         RequireExactContent = true,
         CheckpointOnShutdown = true,
         -- Admission grants refer to short-lived actors. Never transfer them to a new session.
-        TransientAttributes = {'EscortActorId', 'TravelActorId'},
+        TransientAttributes = {
+            'EscortActorId', 'TravelActorId', 'DialogueSpeaker', 'DialogueRevision',
+            'DialogueInfo', 'DialogueChoices', 'DialogueHeard',
+        },
     }
 end
 
@@ -133,6 +136,10 @@ local function DecideActivation(request)
     end
 
     local reference = target:GetAttribute('ReferenceId')
+
+    if request.TargetType == 'NPC' then
+        return if target:GetAttribute('InCombat') then 'Reject' else 'Handled'
+    end
 
     if request.TargetType == 'Activator' then
         -- Only the escort operates this switch during character generation.

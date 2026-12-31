@@ -7,6 +7,7 @@ local Signal = require('scripts.numidium-v2.signal')
 local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
 local Artwork = require('scripts.numidium-v2.oblivion.ui.components.artwork')
 local Button = require('scripts.numidium-v2.oblivion.ui.components.button')
+local TextInput = require('scripts.numidium-v2.oblivion.ui.components.text_input')
 
 local Confirmation = {}
 Confirmation.__index = Confirmation
@@ -57,19 +58,10 @@ end
 function Confirmation:AddEntry(validate, invalid)
     self.Invalid = invalid
     self.Validate = validate
-    self.Field = UI.ImageLabel.new()
-    self.Field.Source = 'white'
-    self.Field.ColorTint = Theme.Normal
-    self.Field.ZIndex = 1
-    self.Field.Parent = self.Panel
-
-    self.Entry = UI.TextBox.new()
-    self.Entry.Name = 'WorldName'
-    self.Entry.TextAlignH = Alignment.Center
-    self.Entry.ZIndex = 1
-    self.Entry.Size = LayoutVector.new(1, -12, 1, 0)
-    self.Entry.Position = LayoutVector.new(0, 6, 0, 0)
-    self.Entry.Parent = self.Field
+    self.Field = TextInput.new('WorldName')
+    self.Field.Root.ZIndex = 1
+    self.Field.Root.Parent = self.Panel
+    self.Entry = self.Field.Entry
     self.Entry.Submitted:Connect(function() self.Confirm:FireActivated() end)
 end
 
@@ -88,7 +80,7 @@ function Confirmation:Resize(width, height)
     local textWidth = inner - math.round(24 * scale)
     local text = Services.FontService:WrapText(self.Prompt, textWidth, options)
     local extra = Services.FontService:MeasureText(text, options).Y - size
-    local fieldHeight = if self.Entry then math.round(60 * scale) else 0
+    local fieldHeight = if self.Entry then math.round(76 * scale) else 0
     local rows = if self.Cancel.Root.Visible then 180 else 130
     local panelHeight = math.round(rows * scale) + fieldHeight + extra + 2 * edge
 
@@ -110,8 +102,8 @@ function Confirmation:Resize(width, height)
     self.Message.Position = LayoutVector.new(0, edge, 0, edge - math.round(3 * scale))
 
     if self.Entry then
-        self.Field.Position = LayoutVector.new(0, edge + math.round(40 * scale), 0, edge + extra + fieldHeight)
-        self.Field.Size = LayoutVector.new(0, inner - math.round(80 * scale), 0, math.round(52 * scale))
+        self.Field:Resize(inner - math.round(80 * scale), scale)
+        self.Field.Root.Position = LayoutVector.new(0, edge + math.round(40 * scale), 0, edge + extra + math.round(60 * scale))
     end
 
     local buttons = if self.NegativeFirst and self.Cancel.Root.Visible then {self.Cancel, self.Confirm} else {self.Confirm, self.Cancel}

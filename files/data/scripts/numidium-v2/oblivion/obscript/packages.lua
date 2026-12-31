@@ -1,7 +1,7 @@
 -- Evaluate PKID in plugin priority order. Reuse the selected package until the
 -- next evaluation so pathfinding and OnPackageDone have a stable identity.
 local Packages = {}
-local follow, travel, activate = 1, 6, 8
+local follow, travel, activate, dialogue = 1, 6, 8, 9
 
 -- A follower can have an explicit stopping point in its next travel package.
 -- Resolve this once when the package changes instead of scanning PKID every tick.
@@ -41,12 +41,30 @@ function Packages.Select(vm, actor, quest)
     return actor.Package
 end
 
+function Packages.IsGreeting(package)
+    return package.PackageType == dialogue and package.TargetForm == 0x14
+end
+
 function Packages.Advance(vm, actor, package, walk, delta)
     if not package then
         return false
     end
     if vm.Pages:Get('World', nil, 'OBPackages', actor.Id) == package.RecordId then
         return true
+    end
+
+    if Packages.IsGreeting(package) then
+        local player = vm.Player
+        if not vm:CanTalk(player, actor) or player:GetAttribute('DialogueSpeaker') then
+            return false
+        end
+
+        local radius = if package.TargetRadius and package.TargetRadius > 0 then package.TargetRadius else 100
+        if walk(actor.Object, player.Id, delta, player.Position, radius) then
+            vm.Simulation:TurnTowards(actor.Object, player.Position, delta, 90)
+            return vm.OnGreeting(actor, player, package)
+        end
+        return false
     end
 
     if package.PackageType ~= travel and package.PackageType ~= follow and package.PackageType ~= activate then

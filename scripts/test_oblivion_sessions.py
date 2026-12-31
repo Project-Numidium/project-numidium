@@ -405,6 +405,8 @@ def shared(binary, data, profile, renderer="vulkan", guest_renderer=None, second
             if len(processes) == 2 and all(process.poll() == 0 for process in processes.values()):
                 for folder, backend in backends.items():
                     text = log(folder)
+                    if text.count("DIALOGUE_UNPAUSED") != 1:
+                        raise SystemExit(f"Expected one unpaused dialogue per character in {folder}")
                     if text.count("QUEST_UNPAUSED") != 1:
                         raise SystemExit(f"Expected one unpaused tutorial per character in {folder}")
                     if backend == "vulkan":
