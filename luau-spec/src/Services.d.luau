@@ -12,6 +12,7 @@ export type Services = {
     PersistenceService: PersistenceService?,
     ReplicationService: ReplicationService?,
     MWScriptService: MWScriptService?,
+    OBScriptService: OBScriptService?,
     TimeService: TimeService?,
     WeatherService: WeatherService?,
     CombatService: CombatService?,

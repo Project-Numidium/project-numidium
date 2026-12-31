@@ -6,6 +6,7 @@
 #include <components/luav2/signal.hpp>
 #include <components/luav2/simulation.hpp>
 #include <components/luav2/worldbindings.hpp>
+#include <components/obscript/runtime.hpp>
 #include <components/sceneutil/viewportprojection.hpp>
 #include <components/vfs/filesystemarchive.hpp>
 #include <components/vfs/manager.hpp>
@@ -62,6 +63,100 @@ namespace
             LuaUtil::Binding::setFunction<increment>(lua, "Stop", 1);
         }
     };
+
+    void verifyOBScript()
+    {
+        Runtime runtime(Role::Server, std::make_shared<Bundle>());
+        runtime.withState([](lua_State* lua) {
+            using namespace LuaUtil::Binding;
+            loadText(lua, R"(
+                local vm, service, session = ...
+                local function word(n)
+                    return string.char(n % 256, math.floor(n / 256))
+                end
+                local function instruction(op, data)
+                    return word(op) .. word(#data) .. data
+                end
+                local function expression(value)
+                    return word(#value) .. value
+                end
+                local header = instruction(0x10, word(16) .. word(0) .. word(0) .. word(1) .. 'r' .. word(1))
+                local assign = instruction(0x15, 's' .. word(2) .. expression(' 8 3 /'))
+                local code = header .. assign .. instruction(0x11, '')
+                local refs = {{Id = 'package'}}
+                local block = vm.Decode(code, refs)[1]
+                assert(block.Event == 16 and block.Filter == 'package')
+                local context = {Write = function(_, owner, slot, value) owner[slot] = value end}
+                local a, b = {}, {}
+                block.Run(context, a, refs)
+                assert(a[2] == 2 and b[2] == nil)
+                assert(not pcall(vm.Decode, code, {}))
+                assert(not pcall(vm.Decode, code:sub(1, -2), refs))
+                assert(not pcall(vm.Decode, word(0x10) .. word(8000), refs))
+                local unknown = instruction(0x16, word(1) .. expression(' X' .. instruction(0x1fff, '')))
+                function context:Command() return nil end
+                local branch = unknown .. assign .. instruction(0x17, '') .. assign .. instruction(0x19, '')
+                vm.Decode(branch, refs)[1].Run(context, b, refs)
+                assert(b[2] == nil)
+                local warnings = {}
+                function context:Warn(text) table.insert(warnings, text) end
+                vm.Decode(instruction(0x1fff, word(1) .. '?') .. instruction(0x999, ''), refs)[1].Run(context, b, refs)
+                assert(#warnings == 2 and warnings[1]:find('0x1FFF') and warnings[2]:find('0x0999'))
+                assert(not pcall(vm.Decode(instruction(0x19, ''), refs)[1].Run, context, b, refs))
+                local calls = 0
+                local function handler(owner, args)
+                    assert(owner.Id == a.Id or owner.Id == b.Id)
+                    assert(owner.Code == nil and table.isfrozen(owner))
+                    assert(#args == 0)
+                    calls += 1
+                end
+                service:RegisterCommand(0x1020, handler)
+                assert(not pcall(service.RegisterCommand, service, 0x1020, handler))
+                assert(not pcall(service.RegisterCommand, service, 0x100, handler))
+                local storage = {}
+                session.Pages = {
+                    Get = function(_, scope, _, page, id)
+                        assert(scope == 'World' and page == 'OBScript')
+                        return storage[id]
+                    end,
+                    Set = function(_, scope, _, page, id, values)
+                        assert(scope == 'World' and page == 'OBScript')
+                        storage[id] = values
+                    end,
+                }
+                local tick = instruction(16, word(0) .. word(0) .. word(0))
+                    .. instruction(0x1020, '') .. instruction(17, '')
+                local script = {RecordId = 'sample', Variables = {{Name = 'Temp', Index = 2}},
+                    Programs = {{Bytecode = code .. tick, Count = 1, Offset = 0, Stage = -1}}, Operands = refs}
+                session.Records = {GetRecord = function() return script end}
+                a.Id, b.Id = 'first', 'second'
+                for _, owner in {a, a, b} do
+                    session:Attach(owner, {ScriptId = 'sample'})
+                end
+                session:Step(0.1, {})
+                assert(calls == 2 and a.Slots.temp == 2)
+                session:Dispatch(a, session.Event.OnPackageDone, 'wrong')
+                assert(session:Read(a, 2) == 0)
+                session:Dispatch(a, session.Event.OnPackageDone, 'package')
+                assert(storage.first['2'] == 2 and session:Read(b, 2) == 0)
+                session.Dialogue = {}
+                session:Write(a, 2, 0)
+                assert(session:Read(a, 2) == 0)
+                session.Dialogue = nil
+                assert(session:Read(a, 2) == 2)
+                session:Warn('test warning', script)
+                session:Warn('test warning', script)
+                local count = 0
+                for _ in session.Warnings do count += 1 end
+                assert(count == 1)
+            )", "obscript-test");
+            OBScript::pushDecoder(lua);
+            lua_newtable(lua);
+            OBScript::registerService(lua);
+            OBScript::pushContext(lua);
+            call(lua, 3, 0);
+        });
+    }
 
     void verifyProjection()
     {
@@ -695,6 +790,7 @@ int main(int argc, char** argv)
             verifyTravelSounds(argv[2]);
             return 0;
         }
+        verifyOBScript();
         verifyProjection();
         verifyMathTypes();
         verifyRoles();

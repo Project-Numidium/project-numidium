@@ -178,6 +178,8 @@ file(READ "${TES3_ACTIVATION}" TES3_ACTIVATION_SOURCE)
 configure_file(luav2/activationrules.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/luav2/activationrules.hpp" @ONLY)
 configure_file(luav2/contentdefaults.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/luav2/contentdefaults.hpp" @ONLY)
 
+add_component_dir (obscript bindings context dispatcher interpreter persistence runtime scheduler)
+
 add_component_dir (mwscript
     catalog runtime dispatcher scheduler bindings context classselection
     )

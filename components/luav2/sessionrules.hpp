@@ -30,6 +30,7 @@ namespace LuaV2
         std::string mPath;
         std::string mSource;
         std::string mScenario;
+        bool mUseOBScript = false;
         std::string mActorModels;
         std::string mInventory;
         std::map<std::string, Mechanism> mechanisms() const;

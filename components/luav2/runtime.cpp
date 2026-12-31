@@ -381,7 +381,7 @@ namespace LuaV2
         mImpl->mServices.push(lua);
         for (const char* name : { "PlayerService", "WorldService", "InventoryService", "InteractionService", "RecordService",
                  "TimeService", "WeatherService", "CombatService", "AnimationService", "ActivationService",
-                 "ReplicationService", "PersistenceService", "ProjectileService" })
+                 "ReplicationService", "PersistenceService", "ProjectileService", "OBScriptService" })
         {
             lua_getfield(lua, -1, name);
             lua_setfield(lua, -3, name);

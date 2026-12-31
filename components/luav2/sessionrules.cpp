@@ -47,6 +47,13 @@ namespace LuaV2
                     if (!(stream >> format) || !lua_istable(lua, -1) || result.contains(format))
                         throw std::runtime_error("Invalid session registration");
                     auto& rules = result[format];
+                    if (lua_rawgetfield(lua, -1, "ScriptRuntime") != LUA_TNIL)
+                    {
+                        if (checkString(lua, -1) != "OBScript")
+                            throw std::invalid_argument("Unknown session script runtime");
+                        rules.mUseOBScript = true;
+                    }
+                    lua_pop(lua, 1);
                     const auto module = [&](const char* key, std::string* entry = nullptr) {
                         lua_rawgetfield(lua, -1, key);
                         std::string source;

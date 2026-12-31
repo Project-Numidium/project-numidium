@@ -1,4 +1,5 @@
 #include "simulation.hpp"
+#include <components/obscript/runtime.hpp>
 #include "sessionrules.hpp"
 #include <components/misc/vector.hpp>
 
@@ -162,6 +163,8 @@ namespace LuaV2
             lua_pop(lua, 2);
         });
         const auto weatherStep = rules ? RegistryRef{} : registerWeatherService(runtime, view, role);
+        if (rules && rules->mUseOBScript)
+            runtime.registerService(Role::Server, "OBScriptService", OBScript::registerService);
         RegistryRef simulation;
         RegistryRef native;
         runtime.registerService(Role::Server, "SimulationService", [&](lua_State* lua) {
@@ -217,7 +220,9 @@ namespace LuaV2
                     Math::pushVector3Library(lua);
                     lua_pushlightuserdata(lua, &view);
                     pushFunction<move>(lua, 1);
-                    call(lua, 6, 1);
+                    if (rules->mUseOBScript)
+                        OBScript::pushContext(lua);
+                    call(lua, rules->mUseOBScript ? 7 : 6, 1);
                 }
             }
             else
