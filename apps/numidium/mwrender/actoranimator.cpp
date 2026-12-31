@@ -1,5 +1,6 @@
 #include "actoranimator.hpp"
 #include <algorithm>
+#include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
 
 namespace MWRender::Replica
@@ -170,7 +171,30 @@ namespace MWRender::Replica
         for (size_t i = 0; i < mJoints.size(); ++i)
         {
             const auto parent = mJoints[i].mParent;
-            actor.mWorld[i] = parent == Render::NoParent ? actor.mLocal[i] : actor.mWorld[parent] * actor.mLocal[i];
+            auto& world = actor.mWorld[i];
+            world = parent == Render::NoParent ? actor.mLocal[i] : actor.mWorld[parent] * actor.mLocal[i];
+            if (i != actor.mHead)
+                continue;
+            // Apply the offset in actor space about the animated head pivot. Descendant bones
+            // and rigid attachments inherit it without feeding the offset back into the clip.
+            glm::vec2 angles{};
+            if (actor.mLookAt)
+            {
+                const auto root = mParent.mNodes[actor.mRoot].mLocal;
+                const auto target = glm::inverse(root.value_or(glm::dmat4(1))) * glm::dvec4(*actor.mLookAt, 1.);
+                const glm::vec3 d = glm::vec3(target) - glm::vec3(world[3]);
+                const float range = std::hypot(d.x, d.y);
+                if (range > 0.01f)
+                {
+                    angles.x = std::clamp(std::atan2(-d.x, d.y), -1.15f, 1.15f);
+                    angles.y = std::clamp(std::atan2(d.z, range), -0.55f, 0.55f);
+                }
+            }
+            actor.mGaze += (angles - actor.mGaze) * (1.f - std::exp(-9.f * dt));
+            const auto pivot = world[3];
+            world = glm::rotate(glm::rotate(glm::mat4(1), actor.mGaze.x, glm::vec3(0, 0, 1)),
+                actor.mGaze.y, glm::vec3(1, 0, 0)) * world;
+            world[3] = pivot;
         }
         for (const auto& part : actor.mParts)
         {

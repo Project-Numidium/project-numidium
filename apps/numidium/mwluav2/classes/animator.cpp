@@ -1,4 +1,6 @@
 #include "animator.hpp"
+#include <components/luav2/worldbindings.hpp>
+#include <map>
 #include "../actorpresentation.hpp"
 #include "../../mwmechanics/weapontype.hpp"
 #include "../../mwrender/animation.hpp"
@@ -19,6 +21,47 @@ namespace LuaV2
 
     namespace
     {
+        constexpr char posesKey[] = "Numidium.Animation.FacePoses";
+        using Poses = std::map<std::weak_ptr<Node>, FacePose, std::owner_less<>>;
+
+        int setFacePose(lua_State* lua)
+        {
+            auto& view = *static_cast<WorldBindings*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            auto& poses = *static_cast<Poses*>(lua_touserdata(lua, lua_upvalueindex(2)));
+            const auto actor = checkObject(lua, 2, view);
+            std::erase_if(poses, [](const auto& pair) { return pair.first.expired(); });
+            if (lua_isnoneornil(lua, 3) && lua_isnoneornil(lua, 4) && lua_isnoneornil(lua, 6))
+            {
+                poses.erase(actor);
+                return 0;
+            }
+            FacePose pose;
+            if (!lua_isnoneornil(lua, 3))
+            {
+                const auto p = Math::readPoint(lua, 3);
+                if (!std::isfinite(p.mX) || !std::isfinite(p.mY) || !std::isfinite(p.mZ))
+                    throw std::invalid_argument("Expected a finite gaze target");
+                pose.mTarget.emplace(p.mX, p.mY, p.mZ);
+            }
+            if (!lua_isnoneornil(lua, 4))
+            {
+                pose.mLip = checkString(lua, 4);
+                pose.mSeconds = checkNumber(lua, 5);
+                if (!pose.mLip.ends_with(".lip") || pose.mLip.find("..") != std::string::npos
+                    || !std::isfinite(pose.mSeconds) || pose.mSeconds < 0)
+                    throw std::invalid_argument("Expected a lip track and playback time");
+            }
+            if (!lua_isnoneornil(lua, 6))
+            {
+                pose.mExpression = checkString(lua, 6);
+                pose.mStrength = checkNumber(lua, 7);
+                if (!(pose.mStrength >= 0 && pose.mStrength <= 1))
+                    throw std::invalid_argument("Expected a normalized expression strength");
+            }
+            poses[actor] = std::move(pose);
+            return 0;
+        }
+
         constexpr char animatorType[] = "Numidium.Animator";
         constexpr char trackType[] = "Numidium.AnimationTrack";
 
@@ -50,6 +93,28 @@ namespace LuaV2
         int writeTrack(lua_State* lua);
         int play(lua_State* lua);
         int stop(lua_State* lua);
+    }
+
+    void registerReplicaAnimation(lua_State* lua, WorldBindings& view)
+    {
+        lua_pushlightuserdata(lua, &view);
+        auto* storage = lua_newuserdatadtor(lua, sizeof(Poses),
+            [](lua_State*, void* value) { std::destroy_at(static_cast<Poses*>(value)); });
+        std::construct_at(static_cast<Poses*>(storage));
+        lua_pushvalue(lua, -1);
+        lua_rawsetfield(lua, LUA_REGISTRYINDEX, posesKey);
+        setFunction<setFacePose>(lua, "SetFacePose", 2);
+    }
+
+    const FacePose* facePose(lua_State* lua, const ObjectPtr& actor)
+    {
+        lua_rawgetfield(lua, LUA_REGISTRYINDEX, posesKey);
+        const auto* poses = static_cast<const Poses*>(lua_touserdata(lua, -1));
+        lua_pop(lua, 1);
+        if (poses)
+            if (const auto it = poses->find(actor); it != poses->end())
+                return &it->second;
+        return nullptr;
     }
 
     void registerAnimationService(Runtime& runtime, ActorPresentation& presentation)

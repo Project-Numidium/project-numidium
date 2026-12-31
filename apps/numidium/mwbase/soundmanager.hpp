@@ -135,6 +135,9 @@ namespace MWBase
         ///< Say some text, without an actor ref
         /// \param filename name of a sound file in the VFS
 
+        virtual bool playSpeech(const std::string& id, VFS::Path::NormalizedView path, const Misc::Vec3f& position, float nearRange, float farRange) = 0;
+        virtual float speechOffset(const std::string& id, const Misc::Vec3f& position) = 0;
+        virtual void stopSpeech(const std::string& id) = 0;
         virtual bool sayActive(const MWWorld::ConstPtr& reference = MWWorld::ConstPtr()) const = 0;
         ///< Is actor not speaking?
 

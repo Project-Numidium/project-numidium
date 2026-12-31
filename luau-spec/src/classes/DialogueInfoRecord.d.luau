@@ -22,6 +22,8 @@ declare extern type DialogueInfoRecord extends Record with
     --- Localized response fragments in playback order for multi-response records.
     read Responses: {string}?
     --- TES4 voice file suffixes in response order.
+    read ResponseEmotions: {number}?
+    read ResponseIntensities: {number}?
     read ResponseNumbers: {number}?
     --- TES4 CTDA operands. FormId resolves the first operand for race, identity and quest variable checks.
     read TES4Conditions: {{Flags: number, FunctionId: number, Comparison: number, Parameter1: number, Parameter2: number, FormId: string?}}?

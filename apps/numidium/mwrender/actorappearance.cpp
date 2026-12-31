@@ -305,6 +305,15 @@ namespace MWRender::Replica
         mBodyRig.loadMotions(lua, resources, root);
         mViewRig.loadMotions(lua, resources, root, "ViewMotions");
         mHead = head;
+        lua_rawgetfield(lua, -1, "Phonemes");
+        if (lua_istable(lua, -1))
+            for (int i = 1; i <= std::min(33, int(lua_objlen(lua, -1))); ++i)
+            {
+                lua_rawgeti(lua, -1, i);
+                mPhonemes.emplace_back(checkString(lua, -1));
+                lua_pop(lua, 1);
+            }
+        lua_pop(lua, 1);
         lua_rawgetfield(lua, -1, "Resolve");
         if (!lua_isfunction(lua, -1))
             throw std::invalid_argument("Expected an actor presentation resolver");
@@ -722,6 +731,69 @@ namespace MWRender::Replica
         return true;
     }
 
+    void ActorAppearance::animateFace(Actor& actor, std::string_view lip, float time, std::string_view expression,
+        float intensity, float dt)
+    {
+        if (lip.empty() && expression.empty() && !actor.mSpeaking)
+            return;
+        const bool starting = actor.mLip != lip && !lip.empty();
+        if (actor.mLip != lip)
+        {
+            actor.mLip = lip;
+            actor.mTrack = {};
+            if (!lip.empty())
+            {
+                const Path path(lip);
+                const auto& vfs = *mResources.getVFS();
+                try
+                {
+                    if (vfs.exists(path))
+                        actor.mTrack = Nif::readLipTrack(*vfs.get(path));
+                }
+                catch (const std::exception& e)
+                {
+                    Log(Debug::Warning) << "Skipping lip track " << lip << ": " << e.what();
+                }
+            }
+        }
+        if (starting && std::getenv("NUMIDIUM_MORPH_PROFILE"))
+        {
+            const auto meshes = std::ranges::count_if(actor.mParts, [](const auto& part) {
+                return part.mExpressions && !part.mExpressions->empty();
+            });
+            Log(Debug::Verbose) << "Actor speech " << lip << " frames=" << actor.mTrack.mFrames.size()
+                                << " meshes=" << meshes << " gaze=" << (actor.mLookAt && actor.mHead != Render::NoParent)
+                                << " expression=" << expression << " strength=" << intensity;
+        }
+        if (!expression.empty() && actor.mEmotion != expression)
+        {
+            actor.mEmotion = expression;
+            actor.mIntensity = 0;
+        }
+        actor.mIntensity = std::lerp(actor.mIntensity, intensity, 1.f - std::exp(-14.f * dt));
+        if (actor.mIntensity < 0.001f && intensity == 0)
+            actor.mIntensity = 0;
+        actor.mSpeaking = !lip.empty() || actor.mIntensity > 0;
+        const auto frame = actor.mTrack.sample(time);
+        for (const auto& part : actor.mParts)
+        {
+            if (!part.mExpressions)
+                continue;
+            auto& node = mParent.mNodes[part.mNode];
+            auto& vertices = node.mDeformation->mPositions;
+            vertices = node.mMesh->mPositions;
+            const auto apply = [&](const std::string& name, float amount) {
+                if (std::abs(amount) < 0.001f)
+                    return;
+                if (const auto it = part.mExpressions->find(name); it != part.mExpressions->end())
+                    Render::applyMorph(vertices, it->second, std::clamp(amount, -1.f, 1.f));
+            };
+            apply(actor.mEmotion, actor.mIntensity);
+            for (size_t i = 0; i < mPhonemes.size(); ++i)
+                apply(mPhonemes[i], frame[i]);
+        }
+    }
+
     void ActorAppearance::create(Actor& actor, const Outfit& outfit, std::string_view record)
     {
         const auto* prior = actor.mOutfit.get();
@@ -736,6 +808,8 @@ namespace MWRender::Replica
         {
             prior = nullptr;
             actor.mRig = rig;
+            const auto head = mBones.find(mHead);
+            actor.mHead = head != mBones.end() ? head->second : Render::NoParent;
             actor.mWorld.resize(rig->mJoints.size());
             actor.mLocal.clear();
             actor.mBlendFrom.clear();
@@ -869,6 +943,32 @@ namespace MWRender::Replica
                 {
                     link.mSocket = fixed ? link.mRest : bone->second;
                     link.mOffset = attachment.mJoint.empty() ? part.mBind : attachment.mOffset * part.mSocketBind;
+                }
+                if (head && !actor.mPreview && !actor.mFirstPerson && !mPhonemes.empty()
+                    && !outfit.mStrands.contains(path))
+                {
+                    const size_t count = node.mMesh->mPositions.size();
+                    auto [entry, added] = mExpressions.try_emplace(std::pair{ path, count });
+                    if (added)
+                    {
+                        const Path tri(std::string(path.value()).substr(0, path.value().rfind('.')) + ".tri");
+                        try
+                        {
+                            if (vfs.exists(tri))
+                                entry->second = Nif::readExpressions(*vfs.get(tri), count);
+                        }
+                        catch (const std::exception& e)
+                        {
+                            Log(Debug::Warning) << "Skipping expressions " << tri.value() << ": " << e.what();
+                        }
+                    }
+                    if (!entry->second.empty())
+                    {
+                        link.mExpressions = &entry->second;
+                        if (!node.mDeformation)
+                            node.mDeformation = std::make_unique<Render::Deformation>();
+                        node.mDeformation->mPositions = node.mMesh->mPositions;
+                    }
                 }
             }
         }

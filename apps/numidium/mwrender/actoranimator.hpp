@@ -2,6 +2,8 @@
 #define NUMIDIUM_MWRENDER_ACTORANIMATOR_HPP
 
 #include "actorrig.hpp"
+#include <components/nif/facegen.hpp>
+#include <glm/vec2.hpp>
 #include <components/luav2/world.hpp>
 #include <components/render/actormotion.hpp>
 #include <components/render/hierarchy.hpp>
@@ -14,6 +16,7 @@ namespace MWRender::Replica
     {
         size_t mNode;
         size_t mAttachment = 0;
+        const Nif::Expressions* mExpressions = nullptr;
         bool mPoseOnly = false;
         size_t mRest = Render::NoParent;
         size_t mSocket = Render::NoParent;
@@ -55,6 +58,13 @@ namespace MWRender::Replica
         std::vector<glm::mat4> mLocal, mWorld;
         std::vector<Instance> mParts;
         float mTime = 0;
+        size_t mHead = Render::NoParent;
+        glm::vec2 mGaze{};
+        std::optional<glm::dvec3> mLookAt;
+        std::string mLip, mEmotion;
+        Nif::LipTrack mTrack;
+        float mIntensity = 0;
+        bool mSpeaking = false;
     };
 
     class ActorAnimator

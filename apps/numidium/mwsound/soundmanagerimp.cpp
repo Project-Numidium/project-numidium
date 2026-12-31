@@ -392,6 +392,47 @@ namespace MWSound
         return 0.0f;
     }
 
+    bool SoundManager::playSpeech(const std::string& id, VFS::Path::NormalizedView path,
+        const Misc::Vec3f& position, float nearRange, float farRange)
+    {
+        stopSpeech(id);
+        if (!mOutput->isInitialized())
+            return false;
+        auto decoder = loadVoice(path);
+        if (!decoder)
+            return false;
+        auto stream = getStreamRef();
+        SoundParams params;
+        params.mPos = position;
+        params.mBaseVolume = volumeFromType(Type::Voice);
+        params.mMinDistance = nearRange;
+        params.mMaxDistance = farRange;
+        params.mFlags = PlayMode::Normal | Type::Voice | Play_3D;
+        stream->init(params);
+        if (!mOutput->streamSound3D(std::move(decoder), stream.get(), true))
+            return false;
+        mSpeech.emplace(id, std::move(stream));
+        return true;
+    }
+
+    float SoundManager::speechOffset(const std::string& id, const Misc::Vec3f& position)
+    {
+        auto it = mSpeech.find(id);
+        if (it == mSpeech.end() || !mOutput->isStreamPlaying(it->second.get()))
+            return -1;
+        it->second->setPosition(position);
+        return std::max(0.f, mOutput->getStreamOffset(it->second.get()));
+    }
+
+    void SoundManager::stopSpeech(const std::string& id)
+    {
+        if (auto it = mSpeech.find(id); it != mSpeech.end())
+        {
+            mOutput->finishStream(it->second.get());
+            mSpeech.erase(it);
+        }
+    }
+
     void SoundManager::say(VFS::Path::NormalizedView filename)
     {
         if (!mOutput->isInitialized())
@@ -1255,6 +1296,16 @@ namespace MWSound
                 ++snditer;
         }
 
+        std::erase_if(mSpeech, [&](const auto& entry) {
+            auto* stream = entry.second.get();
+            if (!mOutput->isStreamPlaying(stream))
+            {
+                mOutput->finishStream(stream);
+                return true;
+            }
+            mOutput->updateStream(stream);
+            return false;
+        });
         SaySoundMap::iterator sayiter = mActiveSaySounds.begin();
         while (sayiter != mActiveSaySounds.end())
         {
@@ -1362,6 +1413,11 @@ namespace MWSound
                 sound->setBaseVolume(volumeFromType(sound->getPlayType()));
                 mOutput->updateSound(sound);
             }
+        }
+        for (const auto& [id, stream] : mSpeech)
+        {
+            stream->setBaseVolume(volumeFromType(Type::Voice));
+            mOutput->updateStream(stream.get());
         }
         for (SaySoundMap::value_type& snd : mActiveSaySounds)
         {
@@ -1534,6 +1590,9 @@ namespace MWSound
         for (SaySoundMap::value_type& snd : mActiveSaySounds)
             mOutput->finishStream(snd.second.mStream.get());
         mActiveSaySounds.clear();
+        for (const auto& [id, stream] : mSpeech)
+            mOutput->finishStream(stream.get());
+        mSpeech.clear();
 
         for (StreamPtr& sound : mActiveTracks)
             mOutput->finishStream(sound.get());

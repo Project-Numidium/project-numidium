@@ -88,6 +88,7 @@ namespace MWSound
         typedef std::map<const MWWorld::LiveCellRefBase*, SaySound> SaySoundMap;
         SaySoundMap mSaySoundsQueue;
         SaySoundMap mActiveSaySounds;
+        std::map<std::string, StreamPtr> mSpeech;
 
         typedef std::vector<StreamPtr> TrackList;
         TrackList mActiveTracks;
@@ -205,6 +206,9 @@ namespace MWSound
         ///< Say some text, without an actor ref
         /// \param filename name of a sound file in the VFS
 
+        bool playSpeech(const std::string& id, VFS::Path::NormalizedView path, const Misc::Vec3f& position, float nearRange, float farRange) override;
+        float speechOffset(const std::string& id, const Misc::Vec3f& position) override;
+        void stopSpeech(const std::string& id) override;
         bool sayActive(const MWWorld::ConstPtr& reference = MWWorld::ConstPtr()) const override;
         ///< Is actor not speaking?
 

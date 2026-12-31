@@ -1,3 +1,4 @@
+#include <components/nif/facegen.hpp>
 #include <components/misc/convert.hpp>
 
 #include <algorithm>
@@ -1670,6 +1671,14 @@ namespace
             for (const auto& v : vertices)
                 positions.emplace_back(v[0], v[1], v[2]);
             check(Nif::matchesNeutralMesh(*tri, positions, 1736), "Head topology mismatch");
+            tri->seekg(0);
+            const auto shapes = Nif::readExpressions(*tri, positions.size());
+            check(shapes.contains("BMP") && shapes.contains("Sad") && shapes.at("Aah").size() == positions.size(),
+                "TRI phonemes and emotions");
+            const auto lip = Nif::readLipTrack(*vfs.get(VFS::Path::NormalizedView(
+                "sound/voice/oblivion.esm/imperial/f/charactergen_chargenmain_00032b03_1.lip")));
+            check(lip.mFirst == -8 && lip.mFrames.size() == 61 && lip.sample(0)[2] > 0.9f
+                    && lip.sample(3)[2] == 0, "LIP interpolation and end of speech");
             return;
         }
         throw std::runtime_error("Missing stock head");
@@ -1680,7 +1689,7 @@ namespace
         Network::Content::Config config;
         config.mContent = { path };
         config.mCell = "ImperialDungeon01";
-        config.mArchives = { "Oblivion - Meshes.bsa" };
+        config.mArchives = { "Oblivion - Meshes.bsa", "Oblivion - Voices1.bsa", "Oblivion - Voices2.bsa" };
         auto session = Network::Content::loadWorld(config);
         const auto& world = *session.worldContent();
         ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);

@@ -25,6 +25,47 @@ namespace LuaV2
         int playSoundAt(lua_State* state);
         int playSoundOn(lua_State* state);
         int playMusic(lua_State* state);
+        Misc::Vec3f speechPosition(lua_State* state, int index)
+        {
+            const auto p = Math::readPoint(state, index);
+            const Misc::Vec3f result(p.mX, p.mY, p.mZ);
+            if (!std::isfinite(p.mX) || !std::isfinite(p.mY) || !std::isfinite(p.mZ))
+                throw std::invalid_argument("Invalid speech position");
+            return result;
+        }
+
+        int playSpeech(lua_State* state)
+        {
+            const std::string id(checkString(state, 2));
+            const auto file = checkString(state, 3);
+            const float minimum = checkNumber(state, 5);
+            const float maximum = checkNumber(state, 6);
+            if (id.empty() || file.empty() || file.find("..") != std::string_view::npos
+                || file.find(':') != std::string_view::npos || !(minimum > 0 && maximum >= minimum)
+                || !std::isfinite(maximum))
+                throw std::invalid_argument("Invalid speech channel, asset or range");
+            const VFS::Path::Normalized path(file);
+            lua_pushboolean(state, MWBase::Environment::get().getSoundManager()->playSpeech(
+                id, Misc::ResourceHelpers::correctSoundPath(path), speechPosition(state, 4), minimum, maximum));
+            return 1;
+        }
+
+        int updateSpeech(lua_State* state)
+        {
+            const float offset = MWBase::Environment::get().getSoundManager()->speechOffset(
+                std::string(checkString(state, 2)), speechPosition(state, 3));
+            if (offset < 0)
+                return 0;
+            lua_pushnumber(state, offset);
+            return 1;
+        }
+
+        int stopSpeech(lua_State* state)
+        {
+            MWBase::Environment::get().getSoundManager()->stopSpeech(std::string(checkString(state, 2)));
+            return 0;
+        }
+
         int playVoice(lua_State* state);
         int stopVoice(lua_State* state);
         int isVoiceDone(lua_State* state);
@@ -43,6 +84,9 @@ namespace LuaV2
         registerSpatialSound(lua);
         setFunction<playSound>(lua, "playSound");
         setFunction<playSoundFile>(lua, "PlaySoundFile");
+        setFunction<playSpeech>(lua, "PlaySpeech");
+        setFunction<updateSpeech>(lua, "UpdateSpeech");
+        setFunction<stopSpeech>(lua, "StopSpeech");
         setFunction<playVoice>(lua, "PlayVoice");
         setFunction<stopVoice>(lua, "StopVoice");
         setFunction<isVoiceDone>(lua, "IsVoiceDone");

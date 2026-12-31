@@ -1,3 +1,4 @@
+#include <cstring>
 #include "tes4index.hpp"
 
 #include <algorithm>
@@ -334,6 +335,7 @@ namespace EsmLoader
             auto& responses = record.mArrays["Responses"];
             auto& numbers = record.mArrays["ResponseNumbers"];
             unsigned char number = 0;
+            int emotion = 0, intensity = 0;
             while (reader.getSubRecordHeader())
             {
                 if (reader.subRecordHeader().typeId == ESM::fourCC("NAM1"))
@@ -342,6 +344,9 @@ namespace EsmLoader
                     reader.getLocalizedString(text);
                     responses.emplace_back(std::move(text));
                     numbers.emplace_back(double(number ? number : responses.size()));
+                    record.mArrays["ResponseEmotions"].emplace_back(double(emotion));
+                    record.mArrays["ResponseIntensities"].emplace_back(double(intensity));
+                    emotion = intensity = 0;
                     number = 0;
                 }
                 else if (reader.subRecordHeader().typeId == ESM::fourCC("TRDT")
@@ -350,6 +355,8 @@ namespace EsmLoader
                     std::array<unsigned char, 16> data{};
                     reader.get(data);
                     number = data[12];
+                    std::memcpy(&emotion, data.data(), 4);
+                    std::memcpy(&intensity, data.data() + 4, 4);
                 }
                 else if (reader.subRecordHeader().typeId == ESM::fourCC("CTDA")
                     && reader.subRecordHeader().dataSize == 24)

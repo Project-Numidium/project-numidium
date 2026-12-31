@@ -3,6 +3,7 @@
 
 #include <components/render/morph.hpp>
 #include <glm/vec3.hpp>
+#include <array>
 #include <iosfwd>
 #include <map>
 #include <optional>
@@ -13,6 +14,19 @@
 
 namespace Nif
 {
+    using Expressions = std::map<std::string, std::vector<glm::vec3>, std::less<>>;
+    Expressions readExpressions(std::istream& input, size_t count);
+
+    struct LipTrack
+    {
+        using Frame = std::array<float, 33>;
+        int mFirst = 0;
+        std::vector<Frame> mFrames;
+        Frame sample(float seconds) const;
+    };
+
+    LipTrack readLipTrack(std::istream& input);
+
     struct FaceControls
     {
         using Weights = std::vector<float>;

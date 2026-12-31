@@ -11,6 +11,11 @@ export type SoundService = {
     --- Stop a speaker's voice, or the local narration when the speaker is omitted.
     StopVoice: (speaker: Actor?) -> (),
     IsVoiceDone: (speaker: Actor?) -> boolean,
+    --- Start spatial voice audio, replacing only the specified channel.
+    PlaySpeech: (self: SoundService, channel: string, path: string, position: Vector3, minDistance: number, maxDistance: number) -> boolean,
+    --- Move a voice and return its playback time in seconds, or nil after playback.
+    UpdateSpeech: (self: SoundService, channel: string, position: Vector3) -> number?,
+    StopSpeech: (self: SoundService, channel: string) -> (),
     PlayMusic: (path: string) -> (),
     IsMusicPlaying: () -> boolean,
 }

@@ -2,6 +2,7 @@
 
 #include "../mwluav2/classes/services/cameraservice.hpp"
 #include "actorappearance.hpp"
+#include "../mwluav2/classes/animator.hpp"
 #include <components/lua/binding.hpp>
 #include <components/luav2/movementtypes.hpp>
 #include <components/luav2/replicacell.hpp>
@@ -32,6 +33,7 @@ namespace MWRender
         std::vector<std::string> mAppearanceKeys;
         std::vector<std::string> mRebuildKeys;
         double mSnapDistance = 0;
+        double mLookDistance = 0, mLookHeight = 0;
         std::map<std::string, Actor> mActors;
 
         Impl(lua_State* lua, Resource::ResourceSystem& resources, float blendSeconds)
@@ -84,6 +86,14 @@ namespace MWRender
         keys("AppearanceKeys", mImpl->mAppearanceKeys);
         keys("RebuildKeys", mImpl->mRebuildKeys);
         mImpl->mSnapDistance = positive("SnapDistance");
+        lua_rawgetfield(lua, -1, "LookDistance");
+        const bool tracks = lua_isnumber(lua, -1);
+        lua_pop(lua, 1);
+        if (tracks)
+        {
+            mImpl->mLookDistance = positive("LookDistance");
+            mImpl->mLookHeight = positive("LookHeight");
+        }
         mImpl->mUpdateDistance = positive("UpdateDistance");
         mImpl->mUpdateInterval = positive("UpdateInterval");
     }
@@ -123,6 +133,7 @@ namespace MWRender
             view.mAppearance.release(actor.mRoot);
         };
 
+        const auto player = replica.find(local);
         std::set<std::string_view> visible;
         for (const auto& [id, node] : replica.actors())
         {
@@ -239,6 +250,21 @@ namespace MWRender
             step.mDistance = std::exchange(actor.mDistance, 0.);
             step.mTurn = std::exchange(actor.mRotation, 0.);
             const float elapsed = std::exchange(actor.mElapsed, 0.f);
+            const auto* face = LuaV2::facePose(lua, node);
+            actor.mLookAt = face ? face->mTarget : std::nullopt;
+            if (!face && !preview && id != local && player && state.mParent == player->mState.mParent
+                && actor.mHead != Render::NoParent && view.mLookDistance > 0)
+            {
+                const auto offset = feet - actor.mMotion.mFeet;
+                const double forward = std::sin(actor.mMotion.mYaw) * offset.x + std::cos(actor.mMotion.mYaw) * offset.y;
+                if (forward > 0 && glm::length(offset) < view.mLookDistance)
+                    actor.mLookAt = feet + glm::dvec3(0, 0, view.mLookHeight);
+            }
+            if (face)
+                view.mAppearance.animateFace(actor, face->mLip, face->mSeconds, face->mExpression,
+                    face->mStrength, elapsed);
+            else if (actor.mSpeaking)
+                view.mAppearance.animateFace(actor, {}, 0, {}, 0, elapsed);
             view.mAnimator.pose(lua, actor, step, elapsed, running, stance, blocking,
                 id == local ? movement.mSneak : flag("Sneaking"), id == local ? grounded : state.mGrounded,
                 id == local ? verticalVelocity : state.mInertia.mZ, water - actor.mMotion.mFeet.z);

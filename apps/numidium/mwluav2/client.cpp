@@ -1,6 +1,7 @@
 #include "client.hpp"
 #include "classes/services/shaderservice.hpp"
 #include "actorpresentation.hpp"
+#include "classes/animator.hpp"
 #include <components/luav2/activation.hpp>
 #include <components/luav2/simulation.hpp>
 #include <components/misc/performance.hpp>
@@ -349,6 +350,9 @@ namespace LuaV2
             view.mPushAnimator
                 = [presentation](lua_State* lua, const ObjectPtr& actor) { presentation->pushAnimator(lua, actor); };
         }
+        else if (mNetwork.usesReplicaScene())
+            scope->registerService(Role::Client, "AnimationService",
+                [&](lua_State* lua) { registerReplicaAnimation(lua, view); });
         registerSimulation(*scope, view, Role::Client, !mUi.mMultiplayer);
         try
         {

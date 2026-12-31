@@ -73,6 +73,8 @@ namespace MWRender::Replica
         std::map<std::pair<Path, Path>, Render::TexturePtr> mStrandDetails;
         LuaUtil::Binding::RegistryRef mResolve;
         std::string mHead;
+        std::map<std::pair<Path, size_t>, Nif::Expressions> mExpressions;
+        std::vector<std::string> mPhonemes;
         Outfit describe(lua_State* lua, const LuaV2::World& world, std::string_view record, std::string_view ref,
             const LuaV2::Attributes& attributes, bool firstPerson, const Slots& slots);
         void applyStrands(Render::Surface& surface, const StrandRule& rule);
@@ -84,6 +86,8 @@ namespace MWRender::Replica
         ActorAppearance(lua_State* lua, Resource::ResourceSystem& resources, Render::Hierarchy& parent);
         void build(lua_State* lua, Actor& actor, const LuaV2::World& world, std::string_view id,
             std::string_view record, std::string_view ref, const LuaV2::Attributes& attributes);
+        void animateFace(Actor& actor, std::string_view lip, float time, std::string_view expression,
+            float intensity, float dt);
         size_t allocate();
         void release(size_t index);
     };
