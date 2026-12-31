@@ -236,6 +236,7 @@ Run.EngineReady:Connect(function()
     local guest = IS_GUEST
     local stage = 'Start'
     local joins, leaves, elapsed = 0, 0, 0
+    local launched, airborne, landed = false, false, false
     local character
     local frames = 0
 
@@ -284,8 +285,13 @@ Run.EngineReady:Connect(function()
     Services.PlayerControlService.InputStep:Connect(function(state)
         if guest and stage == 'Play' then
             if joins == 1 then
+                local jump = not launched and elapsed > 0.3 and state.Enabled and state.Grounded
+                launched = launched or jump
+                airborne = airborne or (launched and not state.Grounded)
+                landed = landed or (airborne and state.Grounded)
                 Services.PlayerControlService:RequestMovement({
-                    Forward = 1, Right = 0, Run = false, Sneak = false, Jump = false, Yaw = 0.25, Pitch = 0,
+                    Forward = if landed then 1 else 0, Right = 0, Run = false, Sneak = false,
+                    Jump = jump, Yaw = 0.25, Pitch = 0,
                 })
             else
                 assert(math.abs(state.Yaw - 0.25) < 0.01, 'Lost guest pose')
@@ -320,7 +326,7 @@ Run.EngineReady:Connect(function()
                 Submit(if guest then 'Traveler' else 'Keeper')
             end
             stage = 'Entering'
-        elseif stage == 'Play' and elapsed > 1 then
+        elseif stage == 'Play' and elapsed > (if guest and joins == 1 then 2.5 else 1) then
             assert(#network:GetSessionInfo().Players == (if guest then 2 else 1))
             pause:Open()
             assert(pause.Capture and not pause.Buttons.Save.Root.Visible)
@@ -328,6 +334,7 @@ Run.EngineReady:Connect(function()
             assert(not Services.UIService:IsPaused())
             if guest then
                 assert(frames > 0)
+                assert(landed, 'Guest never completed a predicted jump')
                 frames = 0
                 Leave()
             else

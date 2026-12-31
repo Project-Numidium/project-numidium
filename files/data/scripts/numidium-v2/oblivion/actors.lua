@@ -204,6 +204,7 @@ return {
     Poses = Animation.Poses,
     ViewSkeleton = Animation.ViewSkeleton,
     ViewPoses = Animation.ViewPoses,
+    ViewMotions = Animation.ViewMotions,
     Motions = Animation.Motions,
     SelectPose = Animation.SelectPose,
     OnKey = Animation.OnKey,

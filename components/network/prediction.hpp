@@ -26,6 +26,7 @@ namespace Network
         const Misc::Vec3f& position() const { return mPosition; }
         Misc::Vec3f displayPosition() const;
         bool grounded() const { return mGrounded; }
+        float verticalVelocity() const { return mInertia.mZ; }
         float speed() const { return mLastStep.length() / static_cast<float>(movementSeconds); }
         void cancelJump() { mJump = false; }
 

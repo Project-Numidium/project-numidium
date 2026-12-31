@@ -31,7 +31,7 @@ namespace MWRender
         ~InteriorActors();
         void update(lua_State* lua, const LuaV2::World& replica, std::string_view cell, std::string_view local,
             float dt, double snapshotInterval, const glm::dmat4& camera, glm::dvec3 feet, double yaw,
-            const LuaV2::Movement& movement, bool showBody);
+            const LuaV2::Movement& movement, bool showBody, bool grounded, float verticalVelocity);
 
     private:
         struct Impl;

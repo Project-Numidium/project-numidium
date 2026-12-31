@@ -13,18 +13,27 @@ local function Poses(directory)
     return poses
 end
 
-local function Motions(directory, creature)
+local function Motions(directory, creature, view)
     local motions = {}
     local function Add(name, file)
         motions[name] = directory .. file .. '.kf'
     end
 
+    for action, suffix in {Jump = 'jumpstart', Fall = 'jumploop', Land = 'jumpland'} do
+        Add(action, suffix)
+        if not creature then
+            for _, group in {'handtohand', 'onehand', 'twohand', 'staff', 'bow'} do
+                Add(action .. ':' .. group, group .. suffix)
+            end
+        end
+    end
+    if view then
+        return motions
+    end
+
     Add('Idle', 'idle')
     Add('SneakIdle', 'sneakidle')
     Add('SwimIdle', 'swimidle')
-    Add('Jump', 'jumpstart')
-    Add('Fall', 'jumploop')
-    Add('Land', 'jumpland')
     Add('TurnLeft', if creature then 'turnleft' else 'walkturnleft')
     Add('TurnRight', if creature then 'turnright' else 'walkturnright')
     for _, direction in directions do
@@ -43,6 +52,7 @@ Animation.UpperBody = 'Bip01 Spine'
 Animation.Poses = Poses(body)
 Animation.ViewSkeleton = 'characters/_1stperson/skeleton.nif'
 Animation.ViewPoses = Poses('characters/_1stperson/')
+Animation.ViewMotions = Motions('characters/_1stperson/', false, true)
 Animation.Motions = Motions(body, false)
 
 local rigs = {}
@@ -90,19 +100,44 @@ function Animation.OnKey(event)
     return nil
 end
 
+local function AirMotion(action, stance, weaponType, available)
+    if stance == 'Weapon' then
+        local name = action .. ':' .. (groups[weaponType] or 'handtohand')
+        if available[name] then
+            return name
+        end
+    end
+
+    return if available[action] then action else nil
+end
+
 function Animation.SelectMotion(speed, turn, previous, running, forward, right, sneak, grounded, vertical,
-    depth, finished, available)
+    depth, finished, available, stance, weaponType, view)
     local swimming = depth > 80
     if not swimming then
+        local phase = previous:match('^%a+')
+        local action
         if not grounded then
-            if available.Jump and (vertical > 0 or (previous == 'Jump' and not finished)) and previous ~= 'Fall' then
-                return 'Jump', false, false
-            elseif available.Fall then
-                return 'Fall', false, true
+            if (phase == 'Jump' and not finished) or (phase ~= 'Jump' and phase ~= 'Fall' and vertical > 0) then
+                action = AirMotion('Jump', stance, weaponType, available)
             end
-        elseif available.Land and (previous == 'Jump' or previous == 'Fall' or (previous == 'Land' and not finished)) then
-            return 'Land', false, false
+            if action then
+                return action, false, false, 4
+            end
+            action = AirMotion('Fall', stance, weaponType, available)
+            if action then
+                return action, false, true, 4
+            end
+        elseif phase == 'Jump' or phase == 'Fall' or (phase == 'Land' and not finished) then
+            action = AirMotion('Land', stance, weaponType, available)
+            if action then
+                return action, false, false, 4
+            end
         end
+    end
+
+    if view then
+        return 'Idle', false, true
     end
 
     if speed > (if previous == 'Idle' then 5 else 2) then

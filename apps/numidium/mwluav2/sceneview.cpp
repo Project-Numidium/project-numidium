@@ -89,6 +89,7 @@ namespace LuaV2
         float mDistance = 0;
         float mRadius = 0;
         Point mFeet;
+        float mVerticalVelocity = 0;
         glm::dvec3 mOrbitOffset{ 0.0 };
         float mEyes = 0;
         float mYaw = 0;
@@ -193,6 +194,7 @@ namespace LuaV2
             mInput.mYaw = state.mRotation.mZ;
             mInput.mPitch = state.mRotation.mX;
             mInput.mGrounded = state.mGrounded;
+            mVerticalVelocity = state.mInertia.mZ;
         }
 
         void loadEmitters(const EsmLoader::CellContent& content, const VFS::Manager& vfs)
@@ -293,7 +295,8 @@ namespace LuaV2
                         = glm::rotate(glm::translate(glm::dmat4(1.), eye), -double(mYaw), glm::dvec3(0, 0, 1));
                     mActors->update(lua, *mReplica, mCell, mActor, dt, 1. / Network::replicationHz,
                         glm::rotate(camera, -double(mPitch), glm::dvec3(1, 0, 0)),
-                        { mFeet.mX, mFeet.mY, mFeet.mZ }, mYaw, mMovement, mDistance > 0);
+                        { mFeet.mX, mFeet.mY, mFeet.mZ }, mYaw, mMovement, mDistance > 0,
+                        mInput.mGrounded, mVerticalVelocity);
                 });
             for (auto& [id, entry] : mPlacements)
             {
@@ -526,6 +529,7 @@ namespace LuaV2
             state.mYaw = pose.mActor.mYaw;
             state.mPitch = pose.mActor.mPitch;
             state.mGrounded = pose.mActor.mGrounded;
+            view.mVerticalVelocity = pose.mActor.mInertia.mZ;
             state.mCurrentSpeed = pose.mSpeed;
         }
         else
@@ -577,6 +581,7 @@ namespace LuaV2
             view.mFeet = { p.x(), p.y(), p.z() };
             view.mInput.mCurrentSpeed = view.mPrediction->speed();
             view.mInput.mGrounded = view.mPrediction->grounded();
+            view.mVerticalVelocity = view.mPrediction->verticalVelocity();
         }
         view.camera();
         // Camera-relative actors must use the same pose as this frame's view.

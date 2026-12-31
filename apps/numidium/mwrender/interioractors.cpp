@@ -348,9 +348,15 @@ namespace MWRender
             std::map<std::string, std::vector<std::pair<float, std::string>>, std::less<>> mKeys;
             RegistryRef mAvailable;
 
-            void loadMotions(lua_State* lua, Resource::ResourceSystem& resources, const std::string& root)
+            void loadMotions(lua_State* lua, Resource::ResourceSystem& resources, const std::string& root,
+                const char* fieldName = "Motions")
             {
-                lua_rawgetfield(lua, -1, "Motions");
+                lua_rawgetfield(lua, -1, fieldName);
+                if (lua_isnil(lua, -1))
+                {
+                    lua_pop(lua, 1);
+                    lua_newtable(lua);
+                }
                 lua_pushnil(lua);
                 while (lua_next(lua, -2))
                 {
@@ -1075,7 +1081,10 @@ namespace MWRender
             lua_pushnumber(lua, depth);
             lua_pushboolean(lua, actor.mMotionFinished);
             rig.mAvailable.push(lua);
-            call(lua, 12, 4);
+            pushString(lua, stance);
+            lua_pushinteger(lua, actor.mWeaponType);
+            lua_pushboolean(lua, actor.mFirstPerson);
+            call(lua, 15, 4);
             const auto& clips = rig.mMotions;
             const auto selected = checkString(lua, -4);
             const std::string_view action = clips.contains(selected) ? selected : std::string_view("Idle");
@@ -1083,16 +1092,17 @@ namespace MWRender
             const bool driven = checkBoolean(lua, -3) && clip.mStride > 0;
             const bool cycle = checkBoolean(lua, -2);
             const int motionPriority = lua_isnil(lua, -1) ? 0 : checkInteger(lua, -1);
-            if (step.mReset || changed || actor.mAction != action)
+            const bool newMotion = actor.mAction != action;
+            if (step.mReset || changed || newMotion)
             {
                 const bool transition = !step.mReset && !actor.mAction.empty();
                 if (transition)
                     actor.mBlendFrom = actor.mLocal;
                 actor.mBlend = transition ? 0.f : 1.f;
                 // Keep foot phase when changing between distance-driven cycles.
-                if (transition && driven && actor.mDistanceDriven)
+                if (transition && newMotion && driven && actor.mDistanceDriven)
                     actor.mTime *= clip.mClip.mDuration / clips.at(actor.mAction).mClip.mDuration;
-                else if (step.mReset || !actor.mAction.empty())
+                else if (step.mReset || newMotion)
                     actor.mTime = 0;
                 actor.mAction = action;
                 actor.mMotionFinished = false;
@@ -1107,7 +1117,7 @@ namespace MWRender
 
             for (size_t i = 0; i < mJoints.size(); ++i)
                 actor.mLocal[i] = mJoints[i].mBind;
-            if (!actor.mFirstPerson)
+            if (!actor.mFirstPerson || motionPriority > 0)
             {
                 for (const auto& [name, channel] : clip.mClip.mTracks)
                 {
@@ -1144,7 +1154,7 @@ namespace MWRender
                 {
                     const auto bone = mBones.find(name);
                     if (bone == mBones.end() || (upper && !rig.mOverlay[bone->second])
-                        || (!actor.mFirstPerson && priority < motionPriority))
+                        || (priority < motionPriority && clip.mClip.mTracks.contains(name)))
                         continue;
                     auto& local = actor.mLocal[bone->second];
                     local = pose.sample(channel, actor.mOverlayTime, local);
@@ -1253,7 +1263,7 @@ namespace MWRender
         mImpl->mBlendSeconds = positive("BlendSeconds");
         mImpl->mSnapDistance = positive("SnapDistance");
         mImpl->mBodyRig.loadMotions(lua, resources, root);
-        mImpl->mViewRig.loadMotions(lua, resources, root);
+        mImpl->mViewRig.loadMotions(lua, resources, root, "ViewMotions");
         mImpl->mUpdateDistance = positive("UpdateDistance");
         mImpl->mUpdateInterval = positive("UpdateInterval");
         lua_rawgetfield(lua, -1, "OnKey");
@@ -1275,7 +1285,7 @@ namespace MWRender
 
     void InteriorActors::update(lua_State* lua, const LuaV2::World& replica, std::string_view cell,
         std::string_view local, float dt, double snapshotInterval, const glm::dmat4& camera, glm::dvec3 feet, double yaw,
-        const LuaV2::Movement& movement, bool showBody)
+        const LuaV2::Movement& movement, bool showBody, bool grounded, float verticalVelocity)
     {
         auto& view = *mImpl;
         const auto* preview = LuaV2::CameraService::preview(lua);
@@ -1389,7 +1399,8 @@ namespace MWRender
             const bool blocking = id == local ? movement.mBlocking : flag("Blocking");
             if (firstPerson)
             {
-                view.pose(lua, actor, {}, dt, false, stance, blocking);
+                view.pose(lua, actor, {}, dt, running, stance, blocking, movement.mSneak, grounded,
+                    verticalVelocity, water - feet.z);
                 auto offset = view.mViewOffset * actor.mScale;
                 offset.z -= (1 - actor.mRaise) * view.mLower;
                 const auto scaled = glm::scale(camera, glm::dvec3(view.mViewScale));
@@ -1422,7 +1433,8 @@ namespace MWRender
             step.mTurn = std::exchange(actor.mRotation, 0.);
             const float elapsed = std::exchange(actor.mElapsed, 0.f);
             view.pose(lua, actor, step, elapsed, running, stance, blocking,
-                id == local ? movement.mSneak : flag("Sneaking"), state.mGrounded, state.mInertia.mZ,
+                id == local ? movement.mSneak : flag("Sneaking"), id == local ? grounded : state.mGrounded,
+                id == local ? verticalVelocity : state.mInertia.mZ,
                 water - actor.mMotion.mFeet.z);
         }
         std::erase_if(view.mActors, [&](const auto& entry) {
