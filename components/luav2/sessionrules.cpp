@@ -126,7 +126,7 @@ namespace LuaV2
                 lua_rawgetfield(lua, -1, "Sequence");
                 entry.mSequence = checkString(lua, -1);
                 lua_pop(lua, 1);
-                if (key == "Door")
+                if (key == "Door" || key == "Activator")
                 {
                     lua_rawgetfield(lua, -1, "ReverseSequence");
                     entry.mReverseSequence = checkString(lua, -1);

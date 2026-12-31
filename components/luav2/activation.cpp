@@ -14,10 +14,26 @@ namespace LuaV2
 {
     using namespace LuaUtil::Binding;
 
+    namespace
+    {
+        constexpr const char* scriptHandler = "Numidium.Activation.ScriptHandler";
+
+        int registerScriptHandler(lua_State* lua)
+        {
+            luaL_checktype(lua, 2, LUA_TFUNCTION);
+            if (lua_getfield(lua, LUA_REGISTRYINDEX, scriptHandler) != LUA_TNIL)
+                throw std::runtime_error("An activation script handler is already registered");
+            lua_pushvalue(lua, 2);
+            lua_setfield(lua, LUA_REGISTRYINDEX, scriptHandler);
+            return 0;
+        }
+    }
+
     void ActivationService::registerServer(Runtime& runtime, WorldBindings& view)
     {
         mView = &view;
         runtime.registerService(Role::Server, "ActivationService", [&](lua_State* lua) {
+            setFunction<registerScriptHandler>(lua, "RegisterScriptHandler", 0);
             view.mActivated.push(lua);
             lua_setfield(lua, -2, "Activated");
             loadText(lua, sActivationService, "activation.lua");
@@ -107,6 +123,21 @@ namespace LuaV2
         std::string detail;
         try
         {
+            // Validated requests may execute a script before the read-only policy
+            // check. Consuming a request prevents the normal door or travel action.
+            bool consumed = false;
+            runProtected(mDecide.state(), [&](lua_State* lua) {
+                if (lua_getfield(lua, LUA_REGISTRYINDEX, scriptHandler) == LUA_TFUNCTION)
+                {
+                    pushString(lua, request.mActor);
+                    pushString(lua, request.mTarget);
+                    call(lua, 2, 1);
+                    consumed = checkBoolean(lua, -1);
+                }
+                lua_pop(lua, 1);
+            });
+            if (consumed)
+                return ActivationDecision::Handled;
             WorldEvaluation evaluation(mView->world());
             runProtected(mDecide.state(), [&](lua_State* lua) {
                 mDecide.push(lua);

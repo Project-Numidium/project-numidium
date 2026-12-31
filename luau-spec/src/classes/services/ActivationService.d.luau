@@ -1,4 +1,6 @@
 export type ActivationService = {
+    --- SERVER only. Run the game's activation script after reach validation. True consumes the action.
+    RegisterScriptHandler: ((self: ActivationService, handler: (actorId: string, targetId: string) -> boolean) -> ())?,
     --- SERVER only. Handlers run in registration order. Return nil to continue to the next rule.
     --- Standard delegates to the game rule. Explicit actions must be valid for the target.
     --- Handled consumes the activation without a default action. Errors reject it.

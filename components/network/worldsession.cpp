@@ -740,7 +740,8 @@ namespace Network
 
         // Validate the complete pair before publishing either change. One clock
         // drives both references, including obstruction pauses and snapshot rebasing.
-        const Physics::KinematicMotion motion{ float(!open), float(open), rule.mSeconds, mMotionTime };
+        const float duration = !open && rule.mReverseSeconds > 0 ? rule.mReverseSeconds : rule.mSeconds;
+        const Physics::KinematicMotion motion{ float(!open), float(open), duration, mMotionTime };
         const auto start = [&](LuaV2::ObjectState state) {
             state.mOpen = open;
             state.mMotion = motion;

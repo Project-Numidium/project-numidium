@@ -193,6 +193,8 @@ namespace LuaV2
             lua_pushlightuserdata(lua, &view);
             setFunction<relocateActor>(lua, "RelocateActor", 1);
             lua_pushlightuserdata(lua, &view);
+            setFunction<requestAutosave>(lua, "RequestAutosave", 1);
+            lua_pushlightuserdata(lua, &view);
             setFunction<getAnimationKeys>(lua, "GetAnimationKeys", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<getAnimationEvents>(lua, "GetAnimationEvents", 1);
@@ -494,7 +496,8 @@ namespace LuaV2
             return 1;
         }
 
-        bool relocate(WorldBindings& view, const ObjectPtr& actor, const std::string& cell, Point destination)
+        bool relocate(WorldBindings& view, const ObjectPtr& actor, const std::string& cell, Point destination,
+            std::optional<float> yaw = {})
         {
             auto& world = view.world();
             auto state = actor->mState;
@@ -519,6 +522,8 @@ namespace LuaV2
                 return false;
             }
             state.mParent = cell;
+            if (yaw)
+                state.mRotation.mZ = *yaw;
             state.mInertia = {};
             state.mRecovery = {};
             state.mGrounded = true;
@@ -536,7 +541,15 @@ namespace LuaV2
             auto& view = bindings(lua);
             const auto actor = checkObject(lua, 2, view);
             const auto destination = Math::readPoint(lua, 3, 1000000);
-            lua_pushboolean(lua, !view.world().mEvaluating && relocate(view, actor, actor->mState.mParent, destination));
+            const auto cell = lua_isnoneornil(lua, 4) ? actor->mState.mParent : checkObject(lua, 4, view)->mState.mId;
+            std::optional<float> yaw;
+            if (!lua_isnoneornil(lua, 5))
+            {
+                yaw = static_cast<float>(checkNumber(lua, 5));
+                if (!std::isfinite(*yaw))
+                    throw std::invalid_argument("Invalid destination yaw");
+            }
+            lua_pushboolean(lua, !view.world().mEvaluating && relocate(view, actor, cell, destination, yaw));
             return 1;
         }
 

@@ -16,8 +16,10 @@ export type SimulationService = {
     --- SERVER. Load the destination and move a player to a valid standing position near the requested point.
     --- Omit position to use the cell's normal entry search.
     TeleportPlayer: (self: SimulationService, player: Player, cell: string, position: Vector3?, yaw: number?) -> boolean,
-    --- Place a non-player actor near a point in its active cell, resolving ground and occupancy.
-    RelocateActor: (self: SimulationService, actor: Actor, position: Vector3) -> boolean,
+    --- Place a non-player actor near a point in an active cell (defaults to the current cell), resolving ground and occupancy.
+    RelocateActor: (self: SimulationService, actor: Actor, position: Vector3, cell: Cell?, yaw: number?) -> boolean,
+    --- Request an autosave according to the current server's save policy.
+    RequestAutosave: (self: SimulationService) -> (),
     --- Placed objects within a 3D radius in the specified active cells, independent of collision shapes.
     GetObjectsInRadius: (self: SimulationService, origin: Vector3, radius: number, cells: {Cell}) -> {WorldObject},
     --- SERVER. Actors overlapping the placement's non-solid sensor geometry.

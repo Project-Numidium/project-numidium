@@ -117,7 +117,7 @@ namespace EsmLoader
 
         // A door can have a dedicated return clip. Both clips use the same normalized
         // openness, so reversal, snapshots and collision probes share one clock.
-        bool bindDoor(const Nif::NIFFile& file, Physics::Body& body, LuaV2::Mechanism& rule)
+        bool bindSequence(const Nif::NIFFile& file, Physics::Body& body, LuaV2::Mechanism& rule)
         {
             if (body.mShape->mParts.empty())
                 return false;
@@ -152,7 +152,7 @@ namespace EsmLoader
             }
             catch (const std::runtime_error& error)
             {
-                Log(Debug::Warning) << "Door animation " << body.mId << ": " << error.what();
+                Log(Debug::Warning) << "Object animation " << body.mId << ": " << error.what();
                 rule.mReverseSeconds = 0;
             }
             return bool(body.mTrack);
@@ -291,13 +291,10 @@ namespace EsmLoader
             geometry.push_back({ ref.mId, std::move(shape), pose(ref.mPosition), ref.mScale, layer, ref.mNoSettle });
             if (const auto rule = cell.mMechanisms.find(ref.mId); rule != cell.mMechanisms.end())
             {
-                if (layer != Physics::Layer::Door)
-                    geometry.back().mTrack = makeTrack(*files.get(path), geometry.back(), rule->second);
-                else if (!cell.mDoors.at(ref.mId).mAttributes.contains("Teleport")
-                    && bindDoor(*files.get(path), geometry.back(), rule->second))
+                if ((layer != Physics::Layer::Door || !cell.mDoors.at(ref.mId).mAttributes.contains("Teleport"))
+                    && bindSequence(*files.get(path), geometry.back(), rule->second))
                     continue;
-                else
-                    cell.mMechanisms.erase(rule);
+                cell.mMechanisms.erase(rule);
             }
             if (cell.mDoors.contains(ref.mId) && !cell.mDoors.at(ref.mId).mAttributes.contains("Teleport"))
             {

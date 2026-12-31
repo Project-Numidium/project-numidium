@@ -183,6 +183,10 @@ namespace EsmLoader
                 const auto& name = dest->second.mEditorId;
                 door.mAttributes["DestinationCellId"] = name;
                 const auto& pose = ref.mDoor.destPos;
+                door.mAttributes["DestinationX"] = double(pose.pos[0]);
+                door.mAttributes["DestinationY"] = double(pose.pos[1]);
+                door.mAttributes["DestinationZ"] = double(pose.pos[2]);
+                door.mAttributes["DestinationYaw"] = double(pose.rot[2]);
                 cell.mPortals[id] = { name, { pose.pos[0], pose.pos[1], pose.pos[2] }, pose.rot[2], true };
             }
         };
@@ -283,7 +287,7 @@ namespace EsmLoader
                         activator.mAttributes["OwnerId"] = key(ref.mOwner);
                     if (base->mFields.contains("ScriptId"))
                         activator.mAttributes["Scripted"] = true;
-                    if (const auto track = mMechanisms.find(item.mKey); track != mMechanisms.end())
+                    if (const auto track = mMechanisms.find("Activator"); track != mMechanisms.end())
                         cell.mMechanisms.emplace(placement, track->second);
                 }
                 if (base->mModel.empty())
@@ -350,9 +354,13 @@ namespace EsmLoader
         // lazily for active actors by the same inventory system as other formats.
         using LuaV2::Kind;
         for (const auto& [type, kind] : { std::pair{ "ARMO", Kind::Armor }, { "CLOT", Kind::Clothing },
-                 { "WEAP", Kind::Weapon }, { "MISC", Kind::Miscellaneous }, { "INGR", Kind::Ingredient } })
+                 { "WEAP", Kind::Weapon }, { "MISC", Kind::Miscellaneous }, { "INGR", Kind::Ingredient },
+                 { "KEYM", Kind::Miscellaneous }, { "LIGH", Kind::Light } })
             for (const auto& [id, item] : result.mRecords->collection(type))
             {
+                if (kind == Kind::Light
+                    && !(static_cast<int>(std::get<double>(item.mFields.at("Flags"))) & ESM4::Light::Carryable))
+                    continue;
                 const auto weight = item.mFields.find("Weight");
                 const auto mass = weight == item.mFields.end() ? 0. : std::get<double>(weight->second);
                 const auto key = "record:" + id;
