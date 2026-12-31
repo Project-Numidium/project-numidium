@@ -1,6 +1,7 @@
 #include "vsgactors.hpp"
 #include "vsgbounce.hpp"
 #include "vsgmorph.hpp"
+#include <components/render/morph.hpp>
 #include <components/sceneutil/workqueue.hpp>
 #include "vsgpages.hpp"
 #include "vsgviews.hpp"
@@ -264,6 +265,7 @@ namespace MWRender
         std::unique_ptr<SceneUtil::WorkQueue> mEdits;
         vsg::ref_ptr<vsg::Group> mMorphs = vsg::Group::create();
         bool mComputeMorphs = false;
+        bool mHasPreview = false;
         bool mChanged = false;
         std::uint64_t mStarField = 0;
         float mStarOpacity = 0;
@@ -562,7 +564,10 @@ namespace MWRender
             {
                 if (!mEdits)
                     mEdits = std::make_unique<SceneUtil::WorkQueue>(1);
-                part.mEdit = std::make_unique<VsgMorph>(edit, *draw, surface.mBase, mComputeMorphs);
+                // Replacing a live strand draw can invalidate its compute normal target.
+                // Route replacement topology through the existing dynamic vertex stream.
+                const bool compute = mComputeMorphs && !(mHasPreview && edit->mAdjustNormals);
+                part.mEdit = std::make_unique<VsgMorph>(edit, *draw, surface.mBase, compute);
             }
             auto material = vsg::vec4Array::create(7U, vsg::vec4{});
             const bool stars = path.front()->mId == mStarField;
@@ -772,6 +777,7 @@ namespace MWRender
             });
             if (mEdits && (mPlayerChanged || mChanged))
             {
+                mHasPreview = std::ranges::any_of(mParts, [](const auto& entry) { return bool(entry.second.mEdit); });
                 mMorphs->children.clear();
                 for (const auto& [key, part] : mParts)
                     if (part.mEdit && part.mEdit->commands())
