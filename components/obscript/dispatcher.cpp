@@ -12,6 +12,7 @@ namespace OBScript
         {
             case -1: return "Result";
             case 0: return "GameMode";
+            case 1: return "MenuMode";
             case 2: return "OnActivate";
             case 16: return "OnPackageDone";
             case 20: return "OnPackageChange";

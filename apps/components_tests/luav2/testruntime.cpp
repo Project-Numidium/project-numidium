@@ -84,6 +84,9 @@ namespace
                 local assign = instruction(0x15, 's' .. word(2) .. expression(' 8 3 /'))
                 local code = header .. assign .. instruction(0x11, '')
                 local refs = {{Id = 'package'}}
+                local menu = instruction(0x10, word(1) .. word(0) .. word(0) .. word(1) .. 'n' .. word(1002) .. word(0))
+                local filtered = vm.Decode(menu .. assign .. instruction(0x11, ''), {})[1]
+                assert(filtered.Event == session.Event.MenuMode and filtered.Filter == 1002)
                 local block = vm.Decode(code, refs)[1]
                 assert(block.Event == 16 and block.Filter == 'package')
                 local context = {Write = function(_, owner, slot, value) owner[slot] = value end}

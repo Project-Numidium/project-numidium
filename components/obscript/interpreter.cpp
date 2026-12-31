@@ -351,7 +351,12 @@ namespace OBScript
                 lua_newtable(lua);
                 lua_pushinteger(lua, event);
                 lua_setfield(lua, -2, "Event");
-                if (filter)
+                if (event == 1 && filter)
+                {
+                    lua_pushnumber(lua, filter);
+                    lua_setfield(lua, -2, "Filter");
+                }
+                else if (filter)
                 {
                     lua_rawgeti(lua, 2, filter);
                     if (!lua_istable(lua, -1))
@@ -379,8 +384,14 @@ namespace OBScript
                 const auto event = read(header);
                 read<std::uint32_t>(header);
                 unsigned filter = 0;
-                if (header.size() >= 5 && read(header) && read<char>(header) == 'r')
-                    filter = read(header);
+                if (header.size() >= 5 && read(header))
+                {
+                    const auto tag = read<char>(header);
+                    if (tag == 'r')
+                        filter = read(header);
+                    else if (event == 1 && tag == 'n')
+                        filter = read<std::uint32_t>(header);
+                }
                 const auto body = bytes;
                 while (true)
                 {
