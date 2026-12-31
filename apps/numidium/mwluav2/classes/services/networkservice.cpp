@@ -120,6 +120,14 @@ namespace LuaV2
         return mImpl && mImpl->mView ? mImpl->mView->cast(query) : std::nullopt;
     }
 
+    std::optional<ClientHit> NetworkService::castReplica(
+        const Physics::Query& query, bool ignoreActors, const ObjectFilter& filter) const
+    {
+        if (!mImpl || !mImpl->mScene)
+            return {};
+        return mImpl->mScene->castReplica(query, ignoreActors, filter);
+    }
+
     NetworkService::Phase NetworkService::phase() const
     {
         if (!mImpl)
@@ -138,8 +146,13 @@ namespace LuaV2
     void NetworkService::advanceScene(Client& client, float dt, std::span<const int> presses, Misc::Vec2f look)
     {
         mImpl->mPaused = pauseRequested(client.ui());
-        if (phase() != Phase::Playing || mImpl->mPaused || !mImpl->mScene)
+        if (phase() != Phase::Playing || !mImpl->mScene)
             return;
+        if (mImpl->mPaused)
+        {
+            mImpl->mScene->advancePaused(dt);
+            return;
+        }
         try
         {
             mImpl->mScene->advance(client, dt, presses, look);

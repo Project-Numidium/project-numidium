@@ -1,4 +1,5 @@
 declare extern type TES4RaceRecord extends Record with
+    read RaceFlags: number
     read ArmorerBonus: number
     read AthleticsBonus: number
     read BladeBonus: number

@@ -107,17 +107,7 @@ namespace LuaV2
             const NetworkService& network, const Physics::Query& query, bool ignoreActors, const ObjectFilter& filter)
         {
             if (network.usesReplicaScene())
-            {
-                const Physics::BodyFilter accepts = [&](std::uint32_t id) {
-                    return (!query.mFilter || (*query.mFilter)(id)) && (!filter || filter(std::to_string(id)));
-                };
-                auto filtered = query;
-                filtered.mFilter = &accepts;
-                const auto hit = network.sceneCast(filtered);
-                if (!hit)
-                    return {};
-                return ClientHit{ *hit, hit->mBodyId ? std::to_string(*hit->mBodyId) : std::string{} };
-            }
+                return network.castReplica(query, ignoreActors, filter);
             const auto& env = MWBase::Environment::get();
             auto& world = *env.getWorld();
             const Misc::Vec3f from(query.mFrom.mX, query.mFrom.mY, query.mFrom.mZ);
@@ -264,6 +254,7 @@ namespace LuaV2
 
     void Client::endWorldUi()
     {
+        mCamera.clearFocus();
         mCamera.setSceneYaw(std::nullopt);
         // Cancelling a prepared scene must preserve the title's input capture.
         if (mNetwork.usesReplicaScene() && !mUi.mWorldScope)

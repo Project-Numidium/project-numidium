@@ -1,4 +1,5 @@
 declare extern type DialogueInfoRecord extends Record with
+    read ResponseFlags: number?
     read TopicId: string
     read Response: string
     read Sound: string

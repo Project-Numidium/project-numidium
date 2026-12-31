@@ -61,6 +61,8 @@ namespace LuaV2
         void useReplicaScene(SceneUtil::FrameLoop& viewer);
         bool usesReplicaScene() const;
         std::optional<Physics::Hit> sceneCast(const Physics::Query& query) const;
+        std::optional<ClientHit> castReplica(
+            const Physics::Query& query, bool ignoreActors, const ObjectFilter& filter) const;
         void advanceScene(Client& client, float dt, std::span<const int> presses, Misc::Vec2f look);
         bool enteringWorld() const;
         bool blocksLook() const;

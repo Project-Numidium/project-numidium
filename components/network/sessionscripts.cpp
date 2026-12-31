@@ -117,6 +117,9 @@ namespace Network
         const auto role = local ? LuaV2::Role::Client : LuaV2::Role::Server;
         const auto player = local ? mObjects->playerFor(local->toString()) : nullptr;
         auto& view = mRuntime->bindWorld(mObjects, player ? player->mState.mId : std::string_view{});
+        // Server simulation modules subscribe to validated activation events during setup.
+        if (!local)
+            mActivation.registerServer(*mRuntime, view);
         LuaV2::registerSimulation(*mRuntime, view, role, mode == SessionMode::Private);
         mRuntime->registerService(
             role, "MultiplayerService", [&](lua_State* lua) { registerMultiplayerService(lua, world, local, mode); });
@@ -130,7 +133,6 @@ namespace Network
         {
             if (catalog && !LuaV2::sessionRules(mObjects->mRecords) && !catalog->mScripts.empty())
                 mScripts = std::make_shared<MWScriptServer::Runtime>(*catalog, view, *mRuntime, mode == SessionMode::Private);
-            mActivation.registerServer(*mRuntime, view);
             mMovement.registerServer(*mRuntime, *mObjects);
         }
         mRuntime->start();

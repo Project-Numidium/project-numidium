@@ -95,6 +95,12 @@ namespace LuaV2
         float mYaw = 0;
         float mPitch = 0;
         float mElapsed = 0;
+        float mPausedElapsed = 0;
+        std::string mFocus;
+        float mFocusElapsed = 0;
+        Misc::Vec3f mStartEye;
+        float mStartYaw = 0;
+        float mStartPitch = 0;
         std::optional<Network::Prediction> mPrediction;
         Network::ActorState mAccepted{};
         std::optional<Movement> mScripted;
@@ -284,7 +290,7 @@ namespace LuaV2
             }
         }
 
-        void syncPlacements(MWRender::ReplicaActorRenderer* actors)
+        void syncPlacements(MWRender::ReplicaActorRenderer* actors, float focusBlend = 0)
         {
             syncEmitters();
             const auto dt = std::exchange(mElapsed, 0.f);
@@ -297,7 +303,7 @@ namespace LuaV2
                     actors->update(lua, *mReplica, cells, mActor, dt, 1. / Network::replicationHz,
                         glm::rotate(camera, -double(mPitch), glm::dvec3(1, 0, 0)),
                         { mFeet.mX, mFeet.mY, mFeet.mZ }, mYaw, mMovement, mDistance > 0,
-                        mInput.mGrounded, mVerticalVelocity);
+                        mInput.mGrounded, mVerticalVelocity, mFocus, std::exchange(mPausedElapsed, 0.f), focusBlend);
                 });
             for (auto& [id, entry] : mPlacements)
             {
@@ -494,6 +500,11 @@ namespace LuaV2
                             << view.mFeet.mZ + view.mEyes << " yaw " << view.mInput.mYaw;
     }
 
+    void ReplicaWorldView::advancePaused(float dt)
+    {
+        mImpl->mPausedElapsed = dt;
+    }
+
     void ReplicaWorldView::advance(Client& client, float dt, std::span<const int> presses, Misc::Vec2f look)
     {
         auto& view = *mImpl;
@@ -618,27 +629,114 @@ namespace LuaV2
             view.mVerticalVelocity = view.mPrediction->verticalVelocity();
         }
         view.camera();
-        // Camera-relative actors must use the same pose as this frame's view.
-        view.syncPlacements(mActors.get());
+        const auto& focus = client.camera().focus();
+        const auto previous = std::move(view.mFocus);
+        view.mFocus.clear();
+        if (focus && focus->mActor != view.mActor)
+        {
+            const auto target = view.mReplica->find(focus->mActor);
+            if (target && target->mState.mParent == view.mCell && view.mReplica->actors().contains(focus->mActor))
+                view.mFocus = focus->mActor;
+        }
+        const bool starting = previous != view.mFocus;
+        if (starting)
+            view.mFocusElapsed = 0;
+        float blend = 0;
+        if (focus && !view.mFocus.empty())
+        {
+            view.mFocusElapsed += view.mElapsed + view.mPausedElapsed;
+            const float t = focus->mDuration > 0 ? std::min(1.f, view.mFocusElapsed / focus->mDuration) : 1.f;
+            blend = t * t * (3.f - 2.f * t);
+        }
+        view.syncPlacements(mActors.get(), blend);
         view.mScene->drawCollision(*view.mQueries);
         const auto& feet = view.mFeet;
         const auto offset = glm::vec3(view.mOrbitOffset);
         Misc::Vec3f eyes(feet.mX + offset.x, feet.mY + offset.y, feet.mZ + view.mEyes + offset.z);
-        const Misc::Rotation orientation
-            = Misc::Rotation(-view.mPitch, Misc::Vec3f(1, 0, 0)) * Misc::Rotation(-view.mYaw, Misc::Vec3f(0, 0, 1));
-        const auto forward = orientation * Misc::Vec3f(0, 1, 0);
-        const auto up = orientation * Misc::Vec3f(0, 0, 1);
+        const auto orientation = [&] {
+            return Misc::Rotation(-view.mPitch, Misc::Vec3f(1, 0, 0)) * Misc::Rotation(-view.mYaw, Misc::Vec3f(0, 0, 1));
+        };
         if (view.mDistance > 0)
         {
+            const auto forward = orientation() * Misc::Vec3f(0, 1, 0);
             const auto end = eyes - forward * view.mDistance;
             const auto hit = view.mQueries->cast({ { eyes.x(), eyes.y(), eyes.z() }, { end.x(), end.y(), end.z() },
                 view.mRadius, 2 * view.mRadius });
             eyes -= forward * (view.mDistance * (hit ? hit->mFraction : 1.f));
         }
+        auto projection = view.mPresentation.mProjection;
+        glm::dvec3 position;
+        if (focus && !view.mFocus.empty() && mActors && mActors->getPosition(view.mFocus, position))
+        {
+            // Start at the collision-adjusted player view. Track the displayed actor pose, not network samples.
+            if (starting)
+            {
+                view.mStartEye = eyes;
+                view.mStartYaw = view.mYaw;
+                view.mStartPitch = view.mPitch;
+            }
+            constexpr double pi = std::numbers::pi;
+            const double heading = std::atan2(feet.mX - position.x, feet.mY - position.y);
+            const auto targetEye = position + glm::dvec3(focus->mDistance * std::sin(heading),
+                focus->mDistance * std::cos(heading), focus->mHeight);
+            const Misc::Vec3f end(static_cast<float>(targetEye.x), static_cast<float>(targetEye.y),
+                static_cast<float>(targetEye.z));
+            eyes = view.mStartEye + (end - view.mStartEye) * blend;
+            view.mYaw = view.mStartYaw + blend * static_cast<float>(std::remainder(heading + pi - view.mStartYaw, 2 * pi));
+            view.mPitch = view.mStartPitch * (1.f - blend);
+            if (focus->mVerticalFov)
+                projection.mVerticalFovDegrees = std::lerp(projection.mVerticalFovDegrees, *focus->mVerticalFov, blend);
+        }
+        else
+            view.mFocus.clear();
+        const auto rotation = orientation();
+        const auto forward = rotation * Misc::Vec3f(0, 1, 0);
+        const auto up = rotation * Misc::Vec3f(0, 0, 1);
         const auto xyz = [](const Misc::Vec3f& v) -> std::array<double, 3> { return { v.x(), v.y(), v.z() }; };
-        view.mScene->setCamera({ xyz(eyes), xyz(forward), xyz(up) }, view.mPresentation.mProjection);
+        view.mScene->setCamera({ xyz(eyes), xyz(forward), xyz(up) }, projection);
         client.camera().setSceneYaw(view.mYaw);
         MWBase::Environment::get().getSoundManager()->setListenerPosDir(eyes, forward, up, false);
+    }
+
+    std::optional<ClientHit> ReplicaWorldView::castReplica(
+        const Physics::Query& query, bool ignoreActors, const ObjectFilter& filter) const
+    {
+        if (mImpl->waiting() || mImpl->arrived())
+            return {};
+
+        const Physics::BodyFilter accepts = [&](std::uint32_t id) {
+            return (!query.mFilter || (*query.mFilter)(id)) && (!filter || filter(std::to_string(id)));
+        };
+        auto filtered = query;
+        filtered.mFilter = &accepts;
+        auto hit = mImpl->mQueries->cast(filtered);
+        std::string id = hit && hit->mBodyId ? std::to_string(*hit->mBodyId) : std::string{};
+
+        // Actors use replicated movement bounds, separate from the cell's rigid bodies.
+        // Test the displayed pose against the nearest surface so scenery still occludes actors.
+        if (!ignoreActors)
+        {
+            for (const auto& [key, actor] : mImpl->mReplica->actors())
+            {
+                const auto& state = actor->mState;
+                if (key == mImpl->mActor || state.mParent != mImpl->mCell || !isSolidActor(state)
+                    || (filter && !filter(key)))
+                    continue;
+                auto feet = state.mPosition;
+                glm::dvec3 position;
+                if (mActors && mActors->getPosition(key, position))
+                    feet = { float(position.x), float(position.y), float(position.z) };
+                const auto candidate = Physics::castActor(query, { feet, state.mBounds });
+                if (candidate && (!hit || candidate->mFraction < hit->mFraction))
+                {
+                    hit = candidate;
+                    id = key;
+                }
+            }
+        }
+        if (!hit)
+            return {};
+        return ClientHit{ *hit, std::move(id) };
     }
 
     std::optional<Physics::Hit> ReplicaWorldView::cast(const Physics::Query& query) const

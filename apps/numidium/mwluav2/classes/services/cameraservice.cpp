@@ -105,6 +105,11 @@ namespace LuaV2
         }
         lua_pushlightuserdata(lua, this);
         setFunction<getSceneYaw>(lua, "GetSceneYaw", 1);
+        if (!nativeCamera)
+        {
+            lua_pushlightuserdata(lua, this);
+            setFunction<setFocus>(lua, "SetSceneFocus", 1);
+        }
         setFunction<setPreview>(lua, "SetActorPreview");
         mLookInput.push(lua);
         lua_setfield(lua, -2, "LookInput");
@@ -112,6 +117,30 @@ namespace LuaV2
         setFunction<rotate>(lua, "Rotate", 1);
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, -2, "CameraService");
+    }
+
+    int CameraService::setFocus(lua_State* lua)
+    {
+        auto& service = *static_cast<CameraService*>(lua_touserdata(lua, lua_upvalueindex(1)));
+        if (lua_isnoneornil(lua, 2))
+        {
+            service.clearFocus();
+            return 0;
+        }
+        const auto id = checkString(lua, 2);
+        const double height = checkNumber(lua, 3);
+        const double distance = checkNumber(lua, 4);
+        if (id.empty() || id.size() > 256 || !std::isfinite(height) || std::abs(height) > 10000
+            || !(distance >= 1 && distance <= 10000))
+            throw std::invalid_argument("Invalid scene focus");
+        const float duration = lua_isnoneornil(lua, 5) ? 0.f : static_cast<float>(checkNumber(lua, 5));
+        std::optional<float> fov;
+        if (!lua_isnoneornil(lua, 6))
+            fov = static_cast<float>(checkNumber(lua, 6));
+        if (!(duration >= 0 && std::isfinite(duration)) || (fov && !(*fov > 0 && *fov < 180)))
+            throw std::invalid_argument("Invalid focus duration or field of view");
+        service.mFocus = SceneFocus{ std::string(id), height, distance, duration, fov };
+        return 0;
     }
 
     int CameraService::getSceneYaw(lua_State* lua)

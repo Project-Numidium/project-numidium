@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <unordered_set>
 
 #include <components/esm/format.hpp>
 #include <components/esm4/loadacti.hpp>
@@ -301,6 +302,7 @@ namespace EsmLoader
                 {
                     const auto scale = [](float f) { return std::isfinite(f) && f > 0 ? double(f) : 1.; };
                     record.mFields["Description"] = value.mDesc;
+                    record.mFields["RaceFlags"] = double(value.mRaceFlags);
                     record.mFields["MaleVoiceRaceId"] = reference(value.mVNAM[0]);
                     record.mFields["FemaleVoiceRaceId"] = reference(value.mVNAM[1]);
                     for (const auto& skill : skills)
@@ -496,6 +498,12 @@ namespace EsmLoader
                 }
                 else if (tag == ESM::fourCC("FULL") && type.mCollection == "DIAL")
                     reader.getLocalizedString(record.mName);
+                else if (tag == ESM::fourCC("QSTI") && type.mCollection == "DIAL" && size == 4)
+                {
+                    ESM::FormId form;
+                    reader.getFormId(form);
+                    record.mArrays["QuestIds"].emplace_back(formKey(form));
+                }
                 else if (tag == ESM::fourCC("TCLT") && size == 4)
                 {
                     ESM::FormId form;
@@ -547,6 +555,19 @@ namespace EsmLoader
                     ESM::FormId form;
                     reader.getFormId(form);
                     record.mFields[tag == ESM::fourCC("SCRI") ? "ScriptId" : "QuestId"] = formKey(form);
+                }
+                else if (tag == ESM::fourCC("DATA") && type.mCollection == "INFO" && size == 3)
+                {
+                    std::array<unsigned char, 3> data{};
+                    reader.get(data);
+                    record.mFields["ResponseFlags"] = double(data[2]);
+                }
+                else if (tag == ESM::fourCC("DATA") && type.mCollection == "QUST" && size == 2)
+                {
+                    std::array<unsigned char, 2> data{};
+                    reader.get(data);
+                    record.mFields["QuestFlags"] = double(data[0]);
+                    record.mFields["Priority"] = double(data[1]);
                 }
                 else if (tag == ESM::fourCC("PKDT") && size == 8)
                 {
@@ -603,8 +624,9 @@ namespace EsmLoader
                     row["Comparison"] = double(condition.comparison);
                     row["Parameter1"] = double(condition.param1);
                     row["Parameter2"] = double(condition.param2);
-                    // GetIsRace, GetIsID and GetQuestVariable take a form as their first operand.
-                    if (condition.functionIndex == 58 || condition.functionIndex == 69 || condition.functionIndex == 72 || condition.functionIndex == 79)
+                    // Resolve form operands through the plugin load order.
+                    if (condition.functionIndex == 58 || condition.functionIndex == 59 || condition.functionIndex == 69
+                        || condition.functionIndex == 72 || condition.functionIndex == 79)
                     {
                         auto form = ESM::FormId::fromUint32(condition.param1);
                         reader.adjustFormId(form);
@@ -893,6 +915,8 @@ namespace EsmLoader
         std::shared_ptr<Tes4Index> index;
         std::shared_ptr<LuaV2::RecordCatalog> records;
         EnvironmentIndex environment;
+        std::vector<std::string> responseOrder;
+        std::unordered_set<std::string> seenResponses;
         MagicIndex magic;
         ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);
         for (std::size_t file = 0; file < files.size(); ++file)
@@ -979,6 +1003,12 @@ namespace EsmLoader
                         }
                         return true;
                     }
+                    if (header.typeId == REC_INFO)
+                    {
+                        const auto key = index->key(source.getFormIdFromHeader());
+                        if (seenResponses.insert(key).second)
+                            responseOrder.push_back(key);
+                    }
                     return readRecord(source, *index, *records, file, interiors, worldGroup);
                 },
                 [&](Reader& source) {
@@ -999,16 +1029,21 @@ namespace EsmLoader
         // Collect effective INFO records after all plugin overrides and deletions.
         static constexpr LuaV2::RecordType topicType{ "DIAL", "DialogueRecord", &LuaV2::recordBase };
         std::map<std::string, std::vector<LuaV2::Value>> topics;
-        for (const auto& [key, info] : records->collection("INFO"))
-            if (const auto it = info.mFields.find("TopicId"); it != info.mFields.end())
-                topics[std::get<std::string>(it->second)].emplace_back(info.mId);
+        // First matching INFO wins. Preserve authored order rather than sorting by FormID.
+        for (const auto& key : responseOrder)
+        {
+            const auto* info = records->find(key, "INFO");
+            if (!info)
+                continue;
+            if (const auto it = info->mFields.find("TopicId"); it != info->mFields.end())
+                topics[std::get<std::string>(it->second)].emplace_back(info->mId);
+        }
         for (auto& [id, ids] : topics)
         {
             LuaV2::RecordDefinition topic{ &topicType, id };
             if (const auto* original = records->find(id, "DIAL"))
             {
-                topic.mFields = original->mFields;
-                topic.mName = original->mName;
+                topic = *original;
             }
             topic.mArrays["InfoIds"] = std::move(ids);
             records->insert(std::move(topic));

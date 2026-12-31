@@ -1,6 +1,7 @@
 #ifndef NUMIDIUM_MWLUAV2_REPLICAWORLDVIEW_HPP
 #define NUMIDIUM_MWLUAV2_REPLICAWORLDVIEW_HPP
 
+#include <components/luav2/world.hpp>
 #include <components/misc/vector.hpp>
 #include <components/physics/query.hpp>
 #include <memory>
@@ -31,6 +32,9 @@ namespace LuaV2
         ReplicaWorldView(SceneUtil::FrameLoop& viewer, Network::Session& session, Client& client, unsigned id);
         ~ReplicaWorldView();
         void beginGameplay(Client& client);
+        std::optional<ClientHit> castReplica(
+            const Physics::Query& query, bool ignoreActors, const ObjectFilter& filter) const;
+        void advancePaused(float dt);
         void advance(Client& client, float dt, std::span<const int> presses, Misc::Vec2f look);
         void present(SceneUtil::FrameLoop& viewer, Client& client);
         std::optional<Physics::Hit> cast(const Physics::Query& query) const;

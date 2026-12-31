@@ -8,6 +8,7 @@
 #include <components/luav2/replicacell.hpp>
 #include <components/render/scenesource.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <numbers>
 namespace MWRender
 {
     using namespace Replica;
@@ -100,10 +101,20 @@ namespace MWRender
 
     ReplicaActorRenderer::~ReplicaActorRenderer() = default;
 
+    bool ReplicaActorRenderer::getPosition(const std::string& id, glm::dvec3& feet) const
+    {
+        const auto it = mImpl->mActors.find(id);
+        if (it == mImpl->mActors.end() || !it->second.mMotion.mReady)
+            return false;
+        feet = it->second.mMotion.mFeet;
+        return true;
+    }
+
     void ReplicaActorRenderer::update(lua_State* lua, const LuaV2::World& replica,
         std::span<const LuaV2::ReplicaCell> cells, std::string_view local, float dt, double snapshotInterval,
         const glm::dmat4& camera, glm::dvec3 feet, double yaw, const LuaV2::Movement& movement, bool showBody,
-        bool grounded, float verticalVelocity)
+        bool grounded, float verticalVelocity,
+        std::string_view focus, float pausedElapsed, float focusBlend)
     {
         auto& view = *mImpl;
         const auto* preview = LuaV2::CameraService::preview(lua);
@@ -146,6 +157,9 @@ namespace MWRender
             const auto* key = ref == state.mAttributes.end() ? nullptr : std::get_if<std::string>(&ref->second);
             if (!key && state.mKind != LuaV2::Kind::Actor)
                 continue;
+            if (!focus.empty() && id == local)
+                continue;
+            const bool focused = id == focus;
             const bool portrait = id == local && preview;
             const bool firstPerson = id == local && !portrait && !showBody;
             const auto& attributes = portrait ? preview->mAttributes : state.mAttributes;
@@ -230,9 +244,17 @@ namespace MWRender
             auto step = actor.mMotion.advance(id == local ? feet : glm::dvec3(p.mX, p.mY, p.mZ),
                 id == local ? yaw : state.mRotation.mZ, state.mTravelSequence, dt,
                 id == local ? std::max(double(dt), 1e-8) : snapshotInterval, view.mSnapDistance);
+            // Face the local listener without changing replicated rotation or locomotion.
+            double facing = actor.mMotion.mYaw;
+            if (focused)
+            {
+                const auto delta = feet - actor.mMotion.mFeet;
+                const auto turn = std::remainder(std::atan2(delta.x, delta.y) - facing, 2 * std::numbers::pi);
+                facing += focusBlend * turn;
+            }
             const auto placement = glm::translate(glm::dmat4(1.), actor.mMotion.mFeet);
             view.mParent.mNodes[actor.mRoot].mLocal
-                = glm::scale(glm::rotate(placement, -actor.mMotion.mYaw, glm::dvec3(0, 0, 1)), actor.mScale);
+                = glm::scale(glm::rotate(placement, -facing, glm::dvec3(0, 0, 1)), actor.mScale);
             const auto displacement = actor.mMotion.mFeet - previous;
             const double heading = actor.mMotion.mYaw;
             if (!step.mReset && step.mDistance > 0)
@@ -241,10 +263,10 @@ namespace MWRender
                 actor.mRight = displacement.x * std::cos(heading) - displacement.y * std::sin(heading);
             }
             // Keep placement frame-accurate even when a distant skeleton is sampled less often.
-            actor.mElapsed += dt;
+            actor.mElapsed += focused ? dt + pausedElapsed : dt;
             actor.mDistance += step.mDistance;
             actor.mRotation += step.mTurn;
-            if (!step.mReset && id != local && actor.mElapsed < view.mUpdateInterval
+            if (!step.mReset && !focused && id != local && actor.mElapsed < view.mUpdateInterval
                 && glm::distance(actor.mMotion.mFeet, feet) > view.mUpdateDistance)
                 continue;
             step.mDistance = std::exchange(actor.mDistance, 0.);
