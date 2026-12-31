@@ -30,6 +30,7 @@
 #include <components/nif/renderdata.hpp>
 #include <components/persistence/database.hpp>
 #include <components/persistence/query.hpp>
+#include <components/luav2/replicacell.hpp>
 #include <components/render/actormotion.hpp>
 #include <components/resource/collisionshape.hpp>
 #include <filesystem>
@@ -1583,6 +1584,29 @@ namespace
         check(blend[3].x == 4 && std::abs(blend[0].x - std::sqrt(.5f)) < .001f
                 && std::abs(glm::length(blend[0]) - 1) < .001f,
             "Joint transition lost rotation or scale");
+        {
+            LuaV2::World replica(false);
+            LuaV2::ObjectState cell;
+            cell.mKind = LuaV2::Kind::Cell;
+            cell.mId = "cell:wet";
+            cell.mAttributes["WaterLevel"] = 12.;
+            replica.put(cell);
+            const LuaV2::ReplicaCell cells[]{ { replica, "cell:dry" }, { replica, "cell:wet" } };
+            LuaV2::ObjectState actor;
+            actor.mKind = LuaV2::Kind::Actor;
+            actor.mParent = "cell:dry";
+            check(LuaV2::ReplicaCell::forActor(cells, actor) == &cells[0] && cells[0].mWaterLevel < -1e10,
+                "Dry cell inherited another cell's water");
+            actor.mParent = "cell:wet";
+            check(LuaV2::ReplicaCell::forActor(cells, actor) == &cells[1] && cells[1].mWaterLevel == 12.,
+                "Actor crossing an active cell boundary lost its destination water level");
+            actor.mAttributes["Disabled"] = true;
+            check(!LuaV2::ReplicaCell::forActor(cells, actor), "Disabled actor remained visible");
+            actor.mAttributes.clear();
+            actor.mParent = "cell:outside";
+            check(!LuaV2::ReplicaCell::forActor(cells, actor), "Actor outside the active cells remained visible");
+        }
+
         Render::ActorMotion motion;
         constexpr double pi = std::numbers::pi;
         motion.advance({}, pi - .1, 0, 0, .05, 128);

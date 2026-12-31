@@ -73,7 +73,7 @@ add_component_dir (resource foreachcollisionobject)
 add_component_dir (luav2/datatypes math vectors quaternion transform ray)
 
 add_component_dir (luav2
-    sessionrules gameidentity
+    sessionrules gameidentity replicacell
     activation activationtypes actorstats bundle call content movement movementtypes inventory inventorytypes inventoryservice commerce crafting simulation weatherservice combat crime interaction morrowindactor dynamicrecords morrowindrecords object persistenceservice physicsservice recordcatalog recorddraft recordservice runtime script signal replication replicationservice world worldbindings
     )
 
