@@ -10,6 +10,8 @@
 #include <components/esmloader/tes4index.hpp>
 #include <components/esmloader/worldcontent.hpp>
 #include <components/luav2/bundle.hpp>
+#include <components/luav2/runtime.hpp>
+#include <components/luav2/sessionrules.hpp>
 #include <components/luav2/recordcatalog.hpp>
 #include <components/network/actorprotocol.hpp>
 #include <components/network/client.hpp>
@@ -469,7 +471,8 @@ namespace
                 LuaV2::Runtime runtime(LuaV2::Role::Client, clientContent.mScripts);
                 LuaV2::MovementService prediction;
                 runtime.withState([&](lua_State* lua) { prediction.loadRules(lua, *graph); });
-                const auto delta = prediction.simulate(input, movementSeconds, start, {});
+                // Prediction needs the same actor stats and worn slots as the authority.
+                const auto delta = prediction.simulate(input, movementSeconds, start, {}, actor->mState.mId);
                 check(delta && delta->mX > 0, "Client prediction failed");
                 if (singlePlayer)
                 {
@@ -845,7 +848,9 @@ namespace
             "Player did not stop at the locked gate");
         move(20, approach);
         check(std::abs(state.mPosition.mX - atGate.mX) < 1 && state.mGrounded, "Gate allowed continued movement");
-        move(80, { .mRight = 1, .mRun = true });
+        // Approach the middle of the wall without running all the way into the corner.
+        for (int tick = 0; tick < 120 && state.mPosition.mX < atGate.mX + 290; ++tick)
+            move(1, { .mRight = 1, .mRun = true });
         move(110, { .mForward = 1, .mRun = true });
         const auto atWall = state.mPosition;
         move(60, { .mForward = 1, .mRight = 1, .mRun = true });
@@ -1146,6 +1151,56 @@ namespace
         }
     }
 
+    void testMovementSpeeds()
+    {
+        LuaV2::Runtime runtime(LuaV2::Role::Server, std::make_shared<LuaV2::Bundle>());
+        runtime.withState([](lua_State* lua) {
+            using namespace LuaUtil::Binding;
+            loadText(lua, R"(
+                local movement = ...
+                local function speed(actor, run, sneak, drawn, settings)
+                    local _, velocity = movement(settings or {})
+                    local input = {Forward = 1, Right = 0, Run = run, Sneak = sneak,
+                        Stance = if drawn then 'Weapon' else 'Nothing'}
+                    local _, y = velocity(input, 1/60, {Z = 0}, actor, true, false)
+                    return y
+                end
+                local function near(a, b)
+                    assert(math.abs(a - b) < 0.0001, tostring(a) .. ' expected ' .. tostring(b))
+                end
+                local actor = {Speed = 50, Athletics = 50}
+                near(speed(actor), 121)
+                near(speed(actor, true), 423.5)
+                near(speed(actor, true, true, true), 231)
+                actor.WaterLevel = 100
+                near(speed(actor), 121 * 0.51)
+                near(speed(actor, true), 121 * 0.55)
+                actor.WaterLevel = nil
+                actor.Equipment = {Body = {Armor = true, HeavyArmor = true, Weight = 60},
+                    Feet = {Armor = true, Weight = 20}, Amulet = {Slots = 256, Weight = 0.5},
+                    Quiver = {Weight = 100}}
+                actor.HeavyArmor, actor.LightArmor = 74, 74
+                near(speed(actor), 121 * (1 - 0.3 * 80.5 / 150))
+                actor.HeavyArmor, actor.LightArmor = 75, 75
+                near(speed(actor), 121 * (1 - 0.3 * 30.5 / 150))
+                actor.HeavyArmor = 100
+                actor.Equipment.Hand = {WeaponType = 0, Weight = 10}
+                near(speed(actor), 121 * (1 - 0.4 * 10.5 / 150))
+                actor.Equipment.Hand.Weight = 250
+                near(speed(actor, false, false, true), 66)
+                actor.Encumbrance = 1.01
+                near(speed(actor, true), 0)
+                near(speed({Creature = true, Speed = 50}), 152.5)
+                near(speed({Speed = 125}, false, false, true), 140)
+                near(speed({Speed = 50, Athletics = 25}, true, false, true,
+                    {fmovecharwalkmin = 50, fmovecharwalkmax = 150, fmoverunmult = 2,
+                        fmoverunathleticsmult = 2}), 250)
+            )", "movement-formulas");
+            LuaV2::sessionRulesFor(ESM::GameFormat::TES4)->pushFunction(lua, "Movement");
+            call(lua, 1, 0);
+        });
+    }
+
     void testJump(Network::WorldSession session)
     {
         using namespace Network;
@@ -1249,6 +1304,12 @@ namespace
             "Unfinished character could move or turn");
         send({ "Create", "Aelia", "Imperial", "Female" });
         check(stage() == 6, "Character creation failed");
+        const auto pack = graph->find("inventory:" + actor->mState.mId);
+        const double strength = std::get<double>(actor->mState.mAttributes.at("Strength"));
+        check(pack && pack->mState.mCapacity == strength * 5, "Character strength did not set capacity");
+        graph->setAttribute(actor, "Strength", strength + 5, true);
+        check(pack->mState.mCapacity == (strength + 5) * 5, "Strength change left capacity stale");
+        graph->setAttribute(actor, "Strength", strength, true);
         send({ "Create", "Second", "Nord", "Male" });
         send({ "Answer", "Finish" });
         check(stage() == 6 && actor->mState.mAttributes.at("CharacterName") == LuaV2::Value(std::string("Aelia")),
@@ -1270,8 +1331,10 @@ namespace
         session.stepPlayer(player->mActor.mId, MovementIntent{ 3, {} }, scripts.movement(), movementSeconds);
         check(actor->mState.mAttributes.at("Blocking") == LuaV2::Value(false), "Block stayed active after release");
         // ValenDrethScript waits until the player approaches his marker.
+        auto approachOnFoot = approach;
+        approachOnFoot.mRun = false;
         for (unsigned seq = 4; seq < 16; ++seq)
-            session.stepPlayer(player->mActor.mId, MovementIntent{ seq, approach }, scripts.movement(), movementSeconds);
+            session.stepPlayer(player->mActor.mId, MovementIntent{ seq, approachOnFoot }, scripts.movement(), movementSeconds);
         advance(10);
         // Simulate missing navigation for longer than the old teleport timeout.
         const auto navigation = graph->mNavigation;
@@ -1324,6 +1387,8 @@ namespace
             const auto walk = [&](float x, float y) {
                 for (int tick = 0; tick < 300; ++tick)
                 {
+                    scripts.step(movementSeconds);
+                    session.stepKinematics(movementSeconds);
                     if (std::hypot(x - feet.mX, y - feet.mY) < 18)
                         return;
                     const float yaw = std::atan2(x - feet.mX, y - feet.mY);
@@ -1806,6 +1871,7 @@ int main(int argc, char** argv)
         const auto dir = std::filesystem::temp_directory_path() / "numidium" / "tests"
             / std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
         std::filesystem::create_directories(dir);
+        testMovementSpeeds();
         testActorData();
         testAuthoredCollision();
         testDynamics();

@@ -3,8 +3,9 @@
 return {
     TES4 = {
         ScriptRuntime = 'OBScript',
-        Session = {'oblivion/session.lua'},
+        Session = {'MovementSpeed', 'oblivion/movement_speed.lua', 'oblivion/session.lua'},
         Simulation = {
+            'MovementSpeed', 'oblivion/movement_speed.lua',
             'Appearance', 'oblivion/appearance.lua',
             'FallDamage', 'oblivion/fall_damage.lua',
             'RegisterCommands', 'oblivion/obscript/commands.lua',

@@ -187,6 +187,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/message_stack.lua
     scripts/numidium-v2/game.lua
     scripts/numidium-v2/oblivion/player_controls.lua
+    scripts/numidium-v2/oblivion/movement_speed.lua
     scripts/numidium-v2/oblivion/session.lua
     scripts/numidium-v2/oblivion/startup.lua
     scripts/numidium-v2/oblivion/ui/components/artwork.lua

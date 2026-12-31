@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 #include <components/debug/debuglog.hpp>
 #include <luav2/inventoryrules.hpp>
 
@@ -341,7 +342,42 @@ namespace LuaV2
             if (const auto* rules = sessionRules(view.world().mRecords))
             {
                 loadText(lua, rules->mInventory, "inventory policy");
-                call(lua, 0, 3);
+                call(lua, 0, 5);
+                // A policy can declare which actor attributes invalidate its load calculation.
+                if (lua_istable(lua, -1))
+                {
+                    std::vector<std::string> fields;
+                    for (int i = 1; i <= lua_objlen(lua, -1); ++i)
+                    {
+                        lua_rawgeti(lua, -1, i);
+                        fields.emplace_back(checkString(lua, -1));
+                        lua_pop(lua, 1);
+                    }
+                    view.world().mActorAttributeChanged = [world = &view.world(), fields = std::move(fields)](
+                                                              const std::string& id, std::string_view field) {
+                        if (world->mInventorySystem && std::ranges::find(fields, field) != fields.end())
+                            world->mInventorySystem->updateLoad(id);
+                    };
+                }
+                lua_pop(lua, 1);
+                if (lua_isfunction(lua, -1))
+                {
+                    view.mCapacity = RegistryRef(lua, -1);
+                    view.world().mCalculateLoad = [&view](const ObjectPtr& actor, double weight) {
+                        World::Load load{};
+                        WorldEvaluation guard(view.world());
+                        runProtected(view.mCapacity.state(), [&](lua_State* state) {
+                            view.mCapacity.push(state);
+                            view.push(state, actor);
+                            lua_pushnumber(state, weight);
+                            call(state, 2, 2);
+                            load.mCapacity = static_cast<float>(checkNumber(state, -2));
+                            load.mEncumbrance = static_cast<float>(checkNumber(state, -1));
+                        });
+                        return load;
+                    };
+                }
+                lua_pop(lua, 1);
                 view.mInitializeInventory = RegistryRef(lua, -1);
                 view.mDecideInventory = RegistryRef(lua, -2);
                 lua_pop(lua, 2);

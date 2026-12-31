@@ -65,12 +65,17 @@ local function InitializeLoadout(actor, profile)
             actor:SetAttribute('Max' .. stat, maximum, true)
             actor:SetAttribute(stat, actor:GetAttribute(stat) or maximum, true)
         end
+
+        actor:SetAttribute('Speed', actor:GetAttribute('Speed') or values[5], true)
+        actor:SetAttribute('Strength', actor:GetAttribute('Strength') or strength, true)
     end
 
     local player = actor.Record
-    if actor:GetAttribute('Acrobatics') == nil then
-        local base = if player then player.Acrobatics else 5
-        actor:SetAttribute('Acrobatics', base + (if race then race.AcrobaticsBonus else 0), true)
+    for _, skill in {'Acrobatics', 'Athletics', 'LightArmor', 'HeavyArmor'} do
+        if actor:GetAttribute(skill) == nil then
+            local base = if player then player[skill] else 5
+            actor:SetAttribute(skill, base + (if race then race[skill .. 'Bonus'] else 0), true)
+        end
     end
     if actor:GetAttribute('SelectedSpellId') == nil and player and player.SpellIds then
         actor:SetAttribute('SelectedSpellId', player.SpellIds[1] or '', true)
@@ -167,7 +172,8 @@ local function Initialize(cell)
     end
     -- Keep an arrival fragment from replacing the conversation counter mid-exchange.
     vm.DeferCompletion = function()
-        return quest.Stage == 10 and vm:Read(quest, quest.Slots.speaker) ~= 0
+        -- At the current opening checkpoint allow travel but defer the ambush fragments.
+        return quest.Stage == 20 or (quest.Stage == 10 and vm:Read(quest, quest.Slots.speaker) ~= 0)
     end
     vm.OnSpeech = function(speaker, target, topic, info)
         local serial = (clock:GetAttribute('SpeechSerial') or 0) + 1
@@ -228,8 +234,14 @@ end)
 
 -- Follow authored paths first. If progress stops, discard stale corners and retry
 -- against the live navigation mesh. A blocked actor must never skip a locked gate.
+local movementSpeed = MovementSpeed.Create(setmetatable({}, {
+    __index = function(_, name)
+        local setting = Services.RecordService:GetRecord(name)
+        return setting and setting.Value
+    end,
+}))
 local routes = {}
-local function Walk(actor, marker, delta, speed, target, radius)
+local function Walk(actor, marker, delta, target, radius)
     local point = target or Simulation:GetMarkerPlacement(prison, marker)
 
     if not point then
@@ -262,12 +274,26 @@ local function Walk(actor, marker, delta, speed, target, radius)
         restart = true
     end
 
-    -- The escort packages walk even when their travel speeds differ.
+    -- A package walks unless the actor explicitly requests a run.
     if actor:GetAttribute('Running') == nil then
         actor:SetAttribute('Running', false, true)
     end
 
-    Move(actor, point, delta, speed, false, speed, 3, 6, route.Pathgrid, restart)
+    local record = actor.Record
+    local creature = record:IsA('TES4CreatureRecord')
+    local speed = movementSpeed({
+        Creature = creature,
+        Speed = actor:GetAttribute('Speed') or record.Speed,
+        Athletics = actor:GetAttribute('Athletics') or (not creature and record.Athletics),
+        HeavyArmor = actor:GetAttribute('HeavyArmor') or (not creature and record.HeavyArmor),
+        LightArmor = actor:GetAttribute('LightArmor') or (not creature and record.LightArmor),
+        Equipment = actor.Equipment and actor.Equipment:GetRecords(),
+        Encumbrance = actor:GetAttribute('Encumbrance'),
+    }, actor:GetAttribute('Running'), actor:GetAttribute('Sneaking'), actor:GetAttribute('Stance') == 'Weapon',
+        actor:GetAttribute('Swimming'))
+    if speed > 0 then
+        Move(actor, point, delta, speed, false, speed, 3, 6, route.Pathgrid, restart)
+    end
     return false
 end
 
@@ -302,7 +328,9 @@ local function Update(delta, stage)
         vm:SetStage(quest, stage)
     end
     vm:ExpirePlayback()
-    vm:Step(delta, player)
+    if stage < 20 then
+        vm:Step(delta, player)
+    end
     if Stage() ~= stage then
         return
     end
@@ -310,7 +338,7 @@ local function Update(delta, stage)
     if stage == 6 then
         local dreth = Find(0x1fc43)
         if dreth then
-            Walk(dreth, 'CGValenDrethTauntMarker', delta, 95)
+            Walk(dreth, 'CGValenDrethTauntMarker', delta)
         end
         return
     end
@@ -346,8 +374,7 @@ local function Update(delta, stage)
     for _, ref in escorts do
         local package = Packages.Select(vm, ref, quest)
         if package then
-            local speed = if stage == 19 then 158 else 104
-            Packages.Advance(vm, ref, package, Walk, delta, speed)
+            Packages.Advance(vm, ref, package, Walk, delta)
             if Stage() ~= stage then
                 break
             end
@@ -358,7 +385,8 @@ end
 return function(delta)
     Advance(delta)
     local stage = Stage()
-    if stage > 5 and stage < 20 then
+    -- The leader can reach the ambush room before the rear guard has cleared the doorway.
+    if stage > 5 and stage <= 20 then
         Update(delta, stage)
     end
 end

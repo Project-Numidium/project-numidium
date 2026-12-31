@@ -74,19 +74,26 @@ end
 
 function Session.Movement(settings)
     -- The HUD also queries character dimensions before a world is available.
-    settings = settings or {}
+    if not settings then
+        return character
+    end
+    local movementSpeed = MovementSpeed.Create(settings)
     local minimum = math.max(0, settings.fjumpheightmin or 64)
     local maximum = math.max(minimum, settings.fjumpheightmax or 164)
     local moveBase = settings.fjumpmovebase or 0
     local moveMult = settings.fjumpmovemult or 0.3
 
-    local function Velocity(input, seconds, _position, actor, grounded, onSlope, lateral, forward)
-        local speed = if input.Sneak then 55 elseif input.Run then 220 else 110
+    local function Velocity(input, seconds, position, actor, grounded, onSlope, lateral, forward)
+        local swimLevel = actor.WaterLevel and actor.WaterLevel - character.Height * 0.5
+        local swimming = swimLevel and position.Z < swimLevel
+        local speed = movementSpeed(actor, input.Run, input.Sneak, input.Stance == 'Weapon', swimming)
         local scale = speed / math.max(1, math.sqrt(input.Right ^ 2 + input.Forward ^ 2))
         local x, y = input.Right * scale, input.Forward * scale
         local jump = 0
 
-        if grounded and input.Jump and not onSlope then
+        if swimming or (actor.Encumbrance or 0) > 1 then
+            return x, y, 0, false, swimLevel, nil
+        elseif grounded and input.Jump and not onSlope then
             local skill = math.clamp(actor.Acrobatics or 0, 0, 255)
             local height = minimum + (maximum - minimum) * skill / 100
             -- The character solver advances position before subtracting gravity.
@@ -99,7 +106,7 @@ function Session.Movement(settings)
             y = (y - forward) * control
         end
 
-        return x, y, jump, false, nil, nil
+        return x, y, jump, false, swimLevel, nil
     end
 
     return character, Velocity

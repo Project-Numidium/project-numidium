@@ -82,4 +82,9 @@ local function Initialize(actor, inventory)
     end
 end
 
-return RegisterHandler, Decide, Initialize
+local function Load(actor, weight)
+    local strength = actor:GetAttribute('Strength') or (actor.Record and actor.Record.Strength) or 40
+    return math.max(0, 5 * strength), math.max(0, weight)
+end
+
+return RegisterHandler, Decide, Initialize, Load, {'Strength'}

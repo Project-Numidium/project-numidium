@@ -113,6 +113,7 @@ namespace EsmLoader
             }
             if constexpr (std::is_same_v<T, Armor>)
             {
+                record.mFields["HeavyArmor"] = bool(value.mGeneralFlags & Armor::TES4_HeavyArmor);
                 record.mFields["Weight"] = double(value.mData.mWeight);
                 record.mFields["Value"] = double(value.mData.mValue);
             }
@@ -139,6 +140,11 @@ namespace EsmLoader
             }
             if constexpr (std::is_same_v<T, Npc> || std::is_same_v<T, Creature>)
             {
+                if constexpr (std::is_same_v<T, Creature>)
+                {
+                    record.mFields["Speed"] = double(value.mData.attribs.speed);
+                    record.mFields["Strength"] = double(value.mData.attribs.strength);
+                }
                 auto& contents = record.mRows["Contents"];
                 for (const auto& item : value.mInventory)
                 {
@@ -171,6 +177,11 @@ namespace EsmLoader
                     record.mFields["HairId"] = reference(value.mHair);
                     record.mFields["EyesId"] = reference(value.mEyes);
                     record.mFields["IsFemale"] = bool(value.mBaseConfig.tes4.flags & Npc::TES4_Female);
+                    record.mFields["Speed"] = double(value.mData.mAttribs.speed);
+                    record.mFields["Strength"] = double(value.mData.mAttribs.strength);
+                    record.mFields["Athletics"] = double(value.mData.mSkills.mAthletics);
+                    record.mFields["HeavyArmor"] = double(value.mData.mSkills.mHeavyArmor);
+                    record.mFields["LightArmor"] = double(value.mData.mSkills.mLightArmor);
                     record.mFields["Acrobatics"] = double(value.mData.mSkills.mAcrobatics);
                     record.mFields["Flags"] = double(value.mBaseConfig.tes4.flags);
                     record.mFields["HairLength"] = std::isfinite(value.mHairLength) ? double(value.mHairLength) : 0.;
@@ -183,8 +194,14 @@ namespace EsmLoader
                     record.mFields["Description"] = value.mDesc;
                     record.mFields["MaleVoiceRaceId"] = reference(value.mVNAM[0]);
                     record.mFields["FemaleVoiceRaceId"] = reference(value.mVNAM[1]);
-                    const auto bonus = value.mSkillBonus.find(Race::Skill_Acrobatics);
-                    record.mFields["AcrobaticsBonus"] = bonus == value.mSkillBonus.end() ? 0. : double(bonus->second);
+                    const auto bonus = [&](Race::SkillIndex skill) {
+                        const auto it = value.mSkillBonus.find(skill);
+                        return it == value.mSkillBonus.end() ? 0. : double(it->second);
+                    };
+                    record.mFields["AcrobaticsBonus"] = bonus(Race::Skill_Acrobatics);
+                    record.mFields["AthleticsBonus"] = bonus(Race::Skill_Athletics);
+                    record.mFields["HeavyArmorBonus"] = bonus(Race::Skill_HeavyArmor);
+                    record.mFields["LightArmorBonus"] = bonus(Race::Skill_LightArmor);
                     const auto attributes = [&](const char* key, const AttributeValues& values) {
                         record.mArrays[key] = { double(values.strength), double(values.intelligence),
                             double(values.willpower), double(values.agility), double(values.speed),

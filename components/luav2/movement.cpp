@@ -255,6 +255,9 @@ namespace LuaV2
             lua_setfield(lua, -2, "Forward");
             lua_pushnumber(lua, movement.mRight);
             lua_setfield(lua, -2, "Right");
+            lua_pushstring(lua, movement.mStance == Stance::Weapon ? "Weapon"
+                    : movement.mStance == Stance::Spell ? "Spell" : "Nothing");
+            lua_setfield(lua, -2, "Stance");
             lua_pushboolean(lua, movement.mRun);
             lua_setfield(lua, -2, "Run");
             lua_pushboolean(lua, movement.mSneak);
@@ -460,6 +463,24 @@ namespace LuaV2
                 {
                     pushAttributes(lua, actor->mState.mAttributes);
                     pushAttributes(lua, actor->mPrivate);
+                    // Expose the same replicated slot records to prediction and authority.
+                    if (sessionRules(mWorld->mRecords))
+                    {
+                        lua_newtable(lua);
+                        if (const auto equipment = mWorld->find("equipment:" + actor->mState.mId))
+                        {
+                            for (const auto& [slot, id] : equipment->mState.mSlots)
+                            {
+                                const auto item = mWorld->record(id);
+                                if (!item || !item->mDefinition)
+                                    continue;
+                                lua_newtable(lua);
+                                pushAttributes(lua, item->mDefinition->mFields);
+                                lua_setfield(lua, -2, slot.c_str());
+                            }
+                        }
+                        lua_setfield(lua, -2, "Equipment");
+                    }
                     if (const auto cell = mWorld->find(actor->mState.mParent))
                         pushAttributes(lua, cell->mState.mAttributes);
                     if (const auto level = swimLevel(*mWorld, actor->mState, settings.mHeight))

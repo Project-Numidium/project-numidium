@@ -41,7 +41,7 @@ function Packages.Select(vm, actor, quest)
     return actor.Package
 end
 
-function Packages.Advance(vm, actor, package, walk, delta, speed)
+function Packages.Advance(vm, actor, package, walk, delta)
     if not package then
         return false
     end
@@ -55,13 +55,13 @@ function Packages.Advance(vm, actor, package, walk, delta, speed)
     local marker = package.LocationId or actor.Rendezvous
     local arrived
     if package.LocationForm == 0x14 then
-        arrived = walk(actor.Object, marker, delta, speed, vm.Player.Position, package.LocationRadius)
+        arrived = walk(actor.Object, marker, delta, vm.Player.Position, package.LocationRadius)
     elseif marker then
-        arrived = walk(actor.Object, marker, delta, speed)
+        arrived = walk(actor.Object, marker, delta)
     elseif package.PackageType == follow and package.TargetForm then
         local leader = vm:Resolve(package.TargetForm)
         if leader then
-            walk(actor.Object, leader.Id, delta, speed, leader.Object.Position, package.TargetRadius)
+            walk(actor.Object, leader.Id, delta, leader.Object.Position, package.TargetRadius)
         end
         return false
     end
