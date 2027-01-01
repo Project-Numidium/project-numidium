@@ -114,7 +114,22 @@ namespace
                     assert(#args == 0)
                     calls += 1
                 end
-                service:RegisterCommand(0x1020, handler)
+                local info = service:GetFunction('gEtAv')
+                assert(info.Name == 'GetActorValue' and info.FunctionId == 14 and info.Opcode == 0x100e)
+                assert(info.IsCondition and info.IsReference and info.Parameters == 'ActorValue' and table.isfrozen(info))
+                assert(service:GetFunction(123).Name == 'PayFine' and service:GetFunction(365).Name == 'GetPlayerInSEWorld')
+                assert(service:GetFunction(224).Name == 'GetIsPlayerBirthsign')
+                assert(service:GetFunction(197).Name == 'GetPCFactionSteal')
+                assert(service:GetFunction(9999) == nil and service:GetFunction('IsChild') == nil)
+                assert(not pcall(service.RegisterCommand, service, 'IsChild', handler))
+                assert(session.Event.OnAdd == nil and session.Event.OnActivate == 2)
+                assert(info.ResultType == 'Number' and service:GetFunction('this').ResultType == 'Reference')
+                local warn = session.Warn
+                session.Warn = context.Warn
+                vm.Decode(instruction(0x1000, word(1) .. '?') .. instruction(0x1fff, ''), refs)[1].Run(session, b, refs)
+                assert(warnings[3]:find('unimplemented command MessageBox') and warnings[4]:find('unknown command'))
+                session.Warn = warn
+                service:RegisterCommand('GetInSameCell', handler)
                 assert(not pcall(service.RegisterCommand, service, 0x1020, handler))
                 assert(not pcall(service.RegisterCommand, service, 0x100, handler))
                 local enumCalls = 0

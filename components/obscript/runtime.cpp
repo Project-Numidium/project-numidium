@@ -1,3 +1,4 @@
+#include "tes4registry.hpp"
 #include "context.hpp"
 #include "runtime.hpp"
 
@@ -37,9 +38,11 @@ namespace OBScript
                 lua_rawgeti(lua, blocks, i);
                 const int block = lua_gettop(lua);
                 const int event = lua_tointeger(lua, field(lua, block, "Event"));
-                if (!eventName(event))
+                const auto* name = eventName(event);
+                if (!name || (event != -1 && !TES4::events[event].mSupported))
                 {
-                    report(lua, std::format("unsupported event <unknown> ({})", event), record);
+                    report(lua, std::format("{} event {} ({})", name ? "unsupported" : "unknown",
+                        name ? name : "<unknown>", event), record);
                     continue;
                 }
                 lua_pushvalue(lua, refs);

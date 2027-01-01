@@ -1,3 +1,4 @@
+#include "tes4registry.hpp"
 #include "context.hpp"
 
 #include <components/debug/debuglog.hpp>
@@ -8,20 +9,9 @@ namespace OBScript
 
     const char* eventName(int code)
     {
-        switch (code)
-        {
-            case -1: return "Result";
-            case 0: return "GameMode";
-            case 1: return "MenuMode";
-            case 2: return "OnActivate";
-            case 8: return "OnHit";
-            case 10: return "OnDeath";
-            case 25: return "OnStartCombat";
-            case 16: return "OnPackageDone";
-            case 20: return "OnPackageChange";
-            case 24: return "OnTrigger";
-            default: return nullptr;
-        }
+        if (code == -1)
+            return "Result";
+        return static_cast<unsigned>(code) < std::size(TES4::events) ? TES4::events[code].mName.data() : nullptr;
     }
 
     int warn(lua_State* lua)
@@ -86,22 +76,21 @@ namespace OBScript
         }
     }
 
+    void reportMissingCommand(lua_State* lua, unsigned op, int count)
+    {
+        const auto* fn = TES4::find(op - TES4::opcodeBase);
+        report(lua, std::format("{} command {}({}) (opcode 0x{:04X}, function {}, argc={})",
+            fn ? "unimplemented" : "unknown", TES4::label(op), fn ? fn->mParameters : "", op,
+            op - TES4::opcodeBase, count));
+    }
+
     int command(lua_State* lua)
     {
         const int op = luaL_checkinteger(lua, 2);
         lua_rawgeti(lua, lua_upvalueindex(1), op);
         if (!lua_isfunction(lua, -1))
         {
-            const char* label = "<unknown>";
-            switch (op)
-            {
-                case 0x1003: label = "SetEssential"; break;
-                case 0x1060: label = "EnablePlayerControls"; break;
-                case 0x1061: label = "DisablePlayerControls"; break;
-                case 0x1064: label = "PickIdle"; break;
-                case 0x115e: label = "Autosave"; break;
-            }
-            report(lua, std::format("unimplemented command {} (opcode 0x{:04X}, function {})", label, op, op - 0x1000));
+            reportMissingCommand(lua, op, lua_objlen(lua, 4));
             return 0;
         }
         pushReference(lua, 3);

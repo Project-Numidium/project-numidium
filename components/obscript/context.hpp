@@ -33,6 +33,7 @@ namespace OBScript
     int writeLocal(lua_State* lua);
     int warn(lua_State* lua);
     int command(lua_State* lua);
+    void reportMissingCommand(lua_State* lua, unsigned op, int count);
     void loadPrograms(lua_State* lua, int record);
     void report(lua_State* lua, std::string_view message, int source = 0);
     const char* eventName(int code);

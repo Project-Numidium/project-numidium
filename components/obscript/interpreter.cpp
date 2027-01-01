@@ -1,4 +1,5 @@
 #include "functions.hpp"
+#include "context.hpp"
 #include "runtime.hpp"
 #include <components/debug/debuglog.hpp>
 #include <components/lua/binding.hpp>
@@ -118,6 +119,23 @@ namespace OBScript
                 StackGuard guard(lua);
                 auto bytes = instruction.mData;
                 method("Command");
+                // An absent handler must be diagnosed even when the payload uses
+                // a type the VM cannot decode yet (e.g. MessageBox strings).
+                if (lua_iscfunction(lua, -2))
+                {
+                    lua_rawgetfield(lua, LUA_REGISTRYINDEX, "Numidium.OBScript.Commands");
+                    if (lua_istable(lua, -1))
+                    {
+                        lua_rawgeti(lua, -1, instruction.mOp);
+                        if (!lua_isfunction(lua, -1))
+                        {
+                            reportMissingCommand(lua, instruction.mOp, bytes.empty() ? 0 : read(bytes));
+                            return {};
+                        }
+                        lua_pop(lua, 1);
+                    }
+                    lua_pop(lua, 1);
+                }
                 lua_pushnumber(lua, instruction.mOp);
                 reference(instruction.mReceiver);
                 lua_newtable(lua);
@@ -143,8 +161,8 @@ namespace OBScript
                                 lua_pushnumber(lua, local(0, read(bytes)));
                                 break;
                             default:
-                                return unsupported(std::format("unsupported argument {} tag 0x{:02X} for opcode 0x{:04X}",
-                                    i, tag, instruction.mOp));
+                                return unsupported(std::format("unsupported argument {} tag 0x{:02X} for {} (opcode 0x{:04X})",
+                                    i, tag, TES4::label(instruction.mOp), instruction.mOp));
                         }
                     lua_rawseti(lua, -2, i);
                 }
@@ -192,7 +210,7 @@ namespace OBScript
                         bytes.remove_prefix(1);
                         StackGuard guard(lua);
                         method("Command");
-                        lua_pushinteger(lua, 0x1000 + ESM4::FUN_GetGlobalValue);
+                        lua_pushinteger(lua, TES4::opcodeBase + 74);
                         reference(0);
                         lua_newtable(lua);
                         reference(read(bytes));
