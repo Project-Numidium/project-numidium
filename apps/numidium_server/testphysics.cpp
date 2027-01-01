@@ -777,12 +777,13 @@ namespace
         };
         const auto contactGap = [&](float drop) {
             const auto travel = actor->mState.mTravelSequence;
-            graph.mAirborneSteps.push_back({ actor, travel, 0, true, false, false });
-            graph.mAirborneSteps.push_back({ actor, travel, -drop, false, false, false });
-            graph.mAirborneSteps.push_back({ actor, travel, 0, false, true, false });
+            graph.mAirborneSteps.push_back({ actor, travel, 0, static_cast<float>(movementSeconds), true, false, false });
+            graph.mAirborneSteps.push_back({ actor, travel, -drop, static_cast<float>(movementSeconds), false, false, false });
+            graph.mAirborneSteps.push_back({ actor, travel, 0, static_cast<float>(movementSeconds), false, true, false });
             runtime.step(movementSeconds);
         };
-        graph.mAirborneSteps.push_back({ actor, actor->mState.mTravelSequence, -5, false, true, false });
+        graph.mAirborneSteps.push_back(
+            { actor, actor->mState.mTravelSequence, -5, static_cast<float>(movementSeconds), false, true, false });
         runtime.step(movementSeconds);
         require(landings() == 0, "An initial contact played a landing without an airborne episode");
         contactGap(0.5f);
