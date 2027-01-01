@@ -460,7 +460,7 @@ namespace OBScript::TES4
         { 18, "ScriptEffectFinish", "", "", true, false },
         { 19, "ScriptEffectUpdate", "", "", true, false },
         { 20, "OnPackageChange", "", "AIPackage", true, true },
-        { 21, "OnLoad", "", "", true, false },
+        { 21, "OnLoad", "", "", true, true },
         { 22, "OnMagicEffectHit", "", "MagicEffect?", true, false },
         { 23, "OnSell", "", "Actor?", true, false },
         { 24, "OnTrigger", "", "ObjectReference?", true, true },

@@ -1,4 +1,14 @@
 return function(context, Register, Placement)
+    local function SetLinkedPoints(ref, enabled)
+        if context.Simulation:SetLinkedPathPointsEnabled(ref.Object, enabled) then
+            context.Pages:Set('World', nil, 'OBLinkedPoints', ref.Id, enabled)
+        else
+            context:Warn('unresolved linked path points for ' .. ref.Id)
+        end
+    end
+
+    Placement('EnableLinkedPathPoints', function(ref) SetLinkedPoints(ref, true) end)
+    Placement('DisableLinkedPathPoints', function(ref) SetLinkedPoints(ref, false) end)
     Placement('Unlock', function(ref)
         ref.Object:SetAttribute('Locked', false, true)
         ref.Object:SetAttribute('LockLevel', 0, true)

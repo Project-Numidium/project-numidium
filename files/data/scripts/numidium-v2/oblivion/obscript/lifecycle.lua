@@ -39,6 +39,9 @@ function Lifecycle:MenuTick(actor, menu, delta)
 end
 
 function Lifecycle:Interact(target, source, event)
+    if target.Object and not target.Loaded then
+        self:LoadReference(target, if source.Form == 0x14 then source.Object else self.Player)
+    end
     if not Handles(target, event, source.Id) then
         return true
     end
@@ -163,17 +166,48 @@ function Lifecycle:StartWorld()
     end
 end
 
-function Lifecycle:ScanCells(players)
-    local visited, active = {}, {}
+-- The server owns a single loaded lifetime per placement. Binding a script for
+-- a remote variable read is not itself an activation. Bind the whole cell first.
+function Lifecycle:LoadReference(ref, listener)
+    local object = ref.Object
+    if not object or not object.IsValid or object:GetAttribute('Disabled') then
+        ref.Loaded = nil
+        return
+    end
+    if ref.Loaded then
+        return
+    end
+    ref.Loaded = true
+    local previous = self.Player
+    self.Player = listener
+    local enabled = if ref.Id then self.Pages:Get('World', nil, 'OBLinkedPoints', ref.Id) else nil
+    if enabled ~= nil then
+        self.Simulation:SetLinkedPathPointsEnabled(object, enabled)
+    end
+    if Handles(ref, self.Event.OnLoad) then
+        self:Dispatch(ref, self.Event.OnLoad)
+    end
+    self.Player = previous
+end
+
+local function CellsChanged(previous, cells)
+    if not previous or #previous ~= #cells then
+        return true
+    end
+    for i, cell in cells do
+        if previous[i] ~= cell then
+            return true
+        end
+    end
+    return false
+end
+
+function Lifecycle:ScanCells(cells)
+    local active = {}
     self.Active = {}
     self.Sensors = {}
-    for _, participant in players do
-        local player = participant.Actor
-        local cell = player.Parent
-        if not cell or visited[cell.Id] or not player:GetAttribute('CharacterName') then
-            continue
-        end
-        visited[cell.Id] = true
+    self.LoadedCells = cells
+    for _, cell in cells do
         for _, object in cell:GetChildren() do
             local form = tonumber(object.Id)
             if not form or not object.Record then
@@ -184,7 +218,7 @@ function Lifecycle:ScanCells(players)
             if not actor and not scripted then
                 continue
             end
-            local ref = if scripted then self:Bind(form) else self:Resolve(form)
+            local ref = if scripted then self:Bind(form, object) else self:Resolve(form)
             if ref then
                 active[ref] = true
                 if Handles(ref, self.Event.OnTrigger) then
@@ -203,6 +237,7 @@ function Lifecycle:ScanCells(players)
     for i = #self.Instances, 1, -1 do
         local ref = self.Instances[i]
         if ref.Object and not active[ref] then
+            ref.Loaded = nil
             table.remove(self.Instances, i)
             if self.References[ref.Form] == ref then
                 self.References[ref.Form] = nil
@@ -226,21 +261,39 @@ function Lifecycle:Tick(delta, listener)
             end
         end
     end
+    local cells = self.Simulation:GetActiveCells()
     if not listener then
+        if self.LoadedCells and CellsChanged(self.LoadedCells, cells) then
+            self:ScanCells(cells)
+        end
         return
     end
     self.Player = listener
+    self.Delta = delta
     self:StartWorld()
     local now = self.Clock:GetAttribute('Seconds') or 0
-    if now >= (self.NextScan or 0) or listener.Parent ~= self.LastCell then
+    if now >= (self.NextScan or 0) or CellsChanged(self.LoadedCells, cells) then
         self.NextScan = now + 1
-        self.LastCell = listener.Parent
-        self:ScanCells(players)
+        self:ScanCells(cells)
+    end
+    local listeners = {}
+    for _, participant in players do
+        local actor = participant.Actor
+        if actor.Parent and actor:GetAttribute('CharacterName') and not actor:GetAttribute('RaceMenu') then
+            listeners[actor.Parent.Id] = listeners[actor.Parent.Id] or actor
+        end
     end
     for _, instance in self.Instances do
         local object = instance.Object
         if object then
             instance.Suspended = not object.IsValid or object:GetAttribute('Disabled') == true
+            if instance.Suspended then
+                instance.Loaded = nil
+            elseif not instance.Loaded then
+                local cell = object.Parent
+                self:LoadReference(instance, (cell and listeners[cell.Id]) or listener)
+                instance.Suspended = not object.IsValid or object:GetAttribute('Disabled') == true
+            end
         end
     end
     self:ExpirePlayback()

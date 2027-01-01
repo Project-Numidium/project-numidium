@@ -266,6 +266,59 @@ local function CheckTaunts()
         vm:StartWorld()
         return vm
     end
+    -- Server-side activation belongs to a placement, never to a player or a scan.
+    do
+        local disabled, calls, restored = true, 0, false
+        local cell = {Id = 'cell:sample'}
+        local placement = {
+            Id = '42', Parent = cell, Record = {ScriptId = 'test'}, IsValid = true,
+            IsA = function() return false end,
+            GetAttribute = function(_, key) return key == 'Disabled' and disabled end,
+        }
+        function cell:GetChildren() return {placement} end
+        local function NewWorld()
+            local world = Session()
+            world.Event.OnLoad = 21
+            world.Instances, world.References = {}, {}
+            function world:Bind(form, object)
+                if not self.References[form] then
+                    local instance = {Form = form, Id = 'sample:42', Object = object, Code = {{Event = 21}}}
+                    self.References[form] = instance
+                    table.insert(self.Instances, instance)
+                end
+                return self.References[form]
+            end
+            world.Simulation = {SetLinkedPathPointsEnabled = function(_, object, enabled)
+                assert(object == placement and enabled == false)
+                restored = true
+            end}
+            function world:Dispatch(ref, event)
+                assert(self.Player == actor and event == 21 and ref.Loaded)
+                if calls > 0 then assert(restored) end
+                restored = false
+                self.Pages:Set('World', nil, 'OBLinkedPoints', ref.Id, false)
+                calls += 1
+            end
+            return world
+        end
+        local function Scan(world)
+            world:ScanCells({cell})
+            world:LoadReference(world.Instances[1], actor)
+        end
+        local world = NewWorld()
+        Scan(world)
+        assert(calls == 0)
+        disabled = false
+        Scan(world)
+        Scan(world)
+        assert(calls == 1)
+        world:ScanCells({})
+        assert(#world.Instances == 0)
+        Scan(world)
+        assert(calls == 2)
+        Scan(NewWorld())
+        assert(calls == 3)
+    end
     local vm = Session()
     local started = vm.Quests.sample
     assert(started and started.Running)

@@ -1396,11 +1396,20 @@ namespace
         check(actor->mState.mPosition.mX == initial.mX && actor->mState.mPosition.mY == initial.mY
                 && actor->mState.mPosition.mZ <= initial.mZ && actor->mState.mRotation.mZ == facing.mZ,
             "Unfinished character could move or turn");
+        const auto setPoints = graph->mSetLinkedPathPoints;
+        int loads = 0;
+        graph->mSetLinkedPathPoints = [&](const LuaV2::ObjectState& state, bool enabled) {
+            const bool applied = setPoints(state, enabled);
+            if (applied && state.mNetworkId == 0x3e31c && !enabled)
+                ++loads;
+            return applied;
+        };
         send({ "Create", "Aelia", "Imperial", "Female" });
         check(stage() == 5 && !actor->mState.mAttributes.contains("RaceMenu"), "Skipped tutorial delay");
         for (int tick = 0; tick < physicsHz; ++tick)
             scripts.step(movementSeconds);
         check(stage() == 5, "Tutorial timer fired early");
+        check(loads == 1, "OnLoad did not disable the crumbling wall path point exactly once");
         advance(6);
         transitions.clear();
         check(actor->mState.mAttributes.at("Speechcraft") == LuaV2::Value(15.), "Missing Imperial Speechcraft bonus");
@@ -1558,6 +1567,8 @@ namespace
             session.stepKinematics(movementSeconds);
         }
         check(emperor->mState.mPosition.mY > 2000, "Emperor missed the ambush room");
+        check(loads == 1, "A late join or rescan replayed OnLoad");
+        graph->mSetLinkedPathPoints = setPoints;
         check(!graph->mCast({ { 690, 60, 0 }, { 690, 305, 0 } }), "An invisible wall blocked the opening");
         // Both players must cross the passage before either reaches the
         // ambush trigger. The scripted wall closes behind the first arrival.
@@ -2065,6 +2076,24 @@ namespace
         check(wall && wall->mKind == LuaV2::Kind::Activator && wall->mRecord == "record:oblivion.esm:0x25e12",
             "Wall activator record");
         check(!world.mGeometry.empty(), "No headless collision entries");
+        const auto network = world.mTes4->mPathNetwork;
+        check(network && network->mLinks.at(0x3e31c) == std::vector<std::size_t>{ 151 }, "Missing TES4 PGRL");
+        const auto openGrid = network->routingGrid({});
+        const auto closedGrid = network->routingGrid({ 0x3e31c });
+        check(closedGrid->mPoints.size() + 1 == openGrid->mPoints.size()
+                && closedGrid->mEdges.size() < openGrid->mEdges.size(),
+            "Disabled point retained its edges");
+        for (const auto& edge : closedGrid->mEdges)
+            check(edge.mV0 < closedGrid->mPoints.size() && edge.mV1 < closedGrid->mPoints.size(), "Bad edge remap");
+        Physics::Scene isolated({}, {});
+        isolated.setPathNetwork(network);
+        const auto original = isolated.navigation();
+        check(isolated.setLinkedPathPointsEnabled(0x3e31c, false), "Failed to block path");
+        const auto blocked = isolated.navigation();
+        check(blocked != original && isolated.setLinkedPathPointsEnabled(0x3e31c, false)
+                && isolated.navigation() == blocked && isolated.setLinkedPathPointsEnabled(0x3e31c, true)
+                && isolated.navigation() != blocked,
+            "Path toggles failed to invalidate routes on change");
         check(findRef(world, "oblivion.esm:0x1fc41").mReference.mEditorId == "CGPrisonSecretWallRef", "Secret wall");
         check(findRef(world, "oblivion.esm:0x4e90d").mReference.mEditorId == "CGPrisonWallSwitchRef", "Switch");
         const auto marker = world.markerPlacement(world.mCellName, "CGPlayerStartMarker");

@@ -23,7 +23,8 @@ class AuditTest(unittest.TestCase):
         self.assertIn(232, registered["command"])
         self.assertNotIn(232, registered["condition"])
         self.assertEqual(events[21][0], "OnLoad")
-        self.assertNotIn(21, registered["event"])
+        self.assertIn(21, registered["event"])
+        self.assertTrue({298, 299} <= registered["command"])
 
     def test_program(self):
         code = instruction(0x10, b"\x15\x00") + struct.pack("<HH", 28, 2)
