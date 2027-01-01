@@ -143,9 +143,10 @@ namespace EsmLoader
                 return ref;
             }
 
-            bool enabled(const ESM4::Reference& ref)
+            LuaV2::EnableLink enableLink(const ESM4::Reference& ref)
             {
                 auto parent = ref.mEsp;
+                std::uint32_t root = 0;
                 bool enabled = !(ref.mFlags & ESM4::Rec_Disabled);
                 bool invert = false;
                 std::set<ESM::FormId> visited;
@@ -158,11 +159,12 @@ namespace EsmLoader
                         throw std::runtime_error(
                             "Invalid enable parent " + mIndex.key(parent.parent) + " for " + mIndex.key(ref.mId));
                     invert ^= (parent.flags & ESM4::EnableParent::Flag_Inversed) != 0;
+                    root = parent.parent.toUint32();
                     const auto source = read(it->first, it->second);
                     enabled = !(source.mFlags & ESM4::Rec_Disabled);
                     parent = source.mEsp;
                 }
-                return enabled != invert;
+                return { root, invert, enabled == invert };
             }
 
             void addDoor(CellContent& cell, const ESM4::Reference& ref, const LuaV2::RecordDefinition& base)
@@ -247,9 +249,10 @@ namespace EsmLoader
         const auto ref = reader.read(id, it->second);
         if (!ref.mBaseObj.mIndex)
             return {};
+        const auto link = reader.enableLink(ref);
         return LuaV2::ReferenceSnapshot{ std::to_string(id.toUint32()), key(ref.mBaseObj), cell, space,
             { ref.mPos.pos[0], ref.mPos.pos[1], ref.mPos.pos[2] },
-            { ref.mPos.rot[0], ref.mPos.rot[1], ref.mPos.rot[2] }, !reader.enabled(ref) };
+            { ref.mPos.rot[0], ref.mPos.rot[1], ref.mPos.rot[2] }, link.mDisabled, false, link };
     }
 
     CellContent Tes4Index::readCell(std::string_view name) const
@@ -297,9 +300,11 @@ namespace EsmLoader
                 item.mBaseType = base->mType->mCollection;
             else if (const auto it = mUnsupportedBases.find(ref.mBaseObj); it != mUnsupportedBases.end())
                 item.mBaseType = ESM::printName(it->second);
-            if (!reader.enabled(ref))
-                item.mDisposition = Tes4Disposition::Disabled;
-            else if (location.mType != ESM4::REC_REFR)
+            // Keep the model and collision available for later scripted enable changes.
+            const auto link = reader.enableLink(ref);
+            if (link.mRoot || link.mDisabled)
+                cell.mEnableLinks.emplace(id.toUint32(), link);
+            if (location.mType != ESM4::REC_REFR)
             {
                 item.mDisposition = Tes4Disposition::Actor;
                 if (base && base->mType->isA("ActorRecord"))

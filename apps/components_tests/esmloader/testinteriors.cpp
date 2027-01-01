@@ -208,11 +208,11 @@ namespace
         }
         check(manifest.mScripts->mRecords->collection("STAT").at("base.esm:0x2").mModel == "winner.nif",
             "Client catalog override");
-        check(b.mPlacements.size() == 3 && b.mPlacements.front().mScale == 1.25f, "Placement override");
+        check(b.mPlacements.size() == 5 && b.mPlacements.front().mScale == 1.25f, "Placement override");
         check(findRef(b, "base.esm:0xa").mReference.mId.mContentFile == 2, "Master mapping");
         check(findRef(b, "patch.esp:0xa").mReference.mId.mContentFile == 3, "Local mapping");
         check(findRef(b, "base.esm:0xb").mDisposition == Tes4Disposition::Deleted, "Deleted override");
-        check(findRef(b, "base.esm:0xd").mDisposition == Tes4Disposition::Disabled, "Disabled parent");
+        check(b.mEnableLinks.at(0x0200000d).mDisabled, "Disabled parent");
         check(findRef(b, "base.esm:0xe").mDisposition == Tes4Disposition::Placed, "Inverse parent");
         const auto remote = b.readPlacement(0x0300000a);
         check(remote && remote->mRecord == "patch.esp:0x2" && remote->mCell == "cell:Room"
@@ -470,6 +470,9 @@ namespace
                         && actor->mState.mParent == "cell:ImperialDungeon01" && actor->mState.mRotation.mZ == 1.25f,
                     "Wrong replicated player base or transform");
 
+                const auto hidden = graph->find("13");
+                check(hidden && hidden->mState.mAttributes.contains("Disabled") && !graph->find("16"),
+                    "Initial replica lost disabled scenery or exposed an unloaded reference");
                 finishCreation(server, client, wait, singlePlayer);
                 auto scripts = std::make_shared<LuaV2::Bundle>(*clientContent.mScripts);
                 scripts->mSources.push_back({ LuaV2::ScriptKind::Client, "pause.lua", R"(
@@ -722,10 +725,16 @@ namespace
             editor("CGPlayerStartMarker") + sub("NAME", bytes(3u))
                 + sub("DATA", bytes(ESM::Position{ { 32, -16, 8 }, { -0.25f, 0, 1.25f } })));
         std::ofstream(file, std::ios::binary)
-            << header() << group("STAT", 0, record("STAT", 3, sub("MODL", std::string("MarkerX.nif") + '\0')))
+            << header() << group("STAT", 0, record("STAT", 3, sub("MODL", std::string("MarkerX.nif") + '\0'))
+                + record("STAT", 4, sub("MODL", std::string("test.nif") + '\0')))
             << group("NPC_", 0, record("NPC_", 7, editor("Player")))
             << group("QUST", 0, record("QUST", 0x2466e, editor("Charactergen") + sub("DATA", bytes(std::uint16_t(0)))))
-            << group("CELL", 0, cell + children(marker));
+            << group("CELL", 0, cell + children(marker + placement(12, 3, {}, ESM4::Rec_Disabled)
+                + placement(13, 4, sub("XESP", bytes(12u) + bytes(0u)))
+                + placement(14, 4, sub("XESP", bytes(13u) + bytes(1u))))
+                + record("CELL", 15, editor("RemoteRoom") + sub("DATA", bytes(std::uint8_t(1))))
+                + group(bytes(15u), 6, group(bytes(15u), 9, placement(16, 4)
+                    + placement(17, 4, sub("XESP", bytes(12u) + bytes(0u))))));
         const auto server = Content::prepare({ file });
         const auto client = Content::prepare({ file });
         check(server.mFingerprint == Content::fingerprint({ file })
@@ -801,6 +810,12 @@ namespace
             assert(services.ActorMovementService.AirborneStep == services.SimulationService.AirborneStep)
             local references = services.ReferenceService
             assert(references and not references:Resolve("missing"))
+            assert(not references:SetEnabled("missing", true) and not references:SetEnabled("0012", true))
+            assert(references:Resolve("13").Disabled and not references:Resolve("14").Disabled)
+            assert(not references:SetEnabled("13", true))
+            assert(references:SetEnabled("12", true))
+            assert(not references:Resolve("13").Disabled and references:Resolve("14").Disabled)
+            assert(references:SetEnabled("12", false) and references:Resolve("13").Disabled)
             local marker = references:Resolve("10")
             assert(marker and table.isfrozen(marker) and marker.RecordId == "oblivion.esm:0x3")
             assert(marker.CellId == "cell:ImperialDungeon01" and marker.Position.X == 64)
@@ -811,6 +826,16 @@ namespace
         WorldSession custom(patched.mFingerprint, DoorState{}, {}, customScriptsBundle, {}, alternate);
         custom.startObjects();
         SessionScripts customScripts(custom);
+        check(custom.setPlacementEnabled(16, false) && !custom.graph()->find("16")
+                && custom.graph()->lookupReference("16", {})->mDisabled, "Unloaded change streamed its cell");
+        check(custom.loadCellObjects("cell:RemoteRoom"), "Failed to load remote room");
+        const auto disabled = [&](const char* id) {
+            const auto node = custom.graph()->find(id);
+            return node && node->mState.mAttributes.contains("Disabled");
+        };
+        check(disabled("16") && disabled("17"), "Unloaded changes missing on first load");
+        check(custom.setPlacementEnabled(12, true) && !disabled("13") && disabled("14") && !disabled("17"),
+            "Cross-cell enable parent failed to update resident children");
         custom.prepareSpawn(customScripts.movement());
         const auto* customPlayer = custom.createCharacter(AccountId::generate(), "Visitor");
         custom.addPlayer(*customPlayer);
@@ -1520,6 +1545,17 @@ namespace
             check(!std::get<bool>(state.at("Running").mData), "StartupQuest restarted");
         };
         verifyStopped(graph->mWorldPages);
+        const auto verifyRemote = [](const auto& world) {
+            for (const auto id : { 0x20096u, 0x35cadu })
+            {
+                const auto key = std::to_string(id);
+                const auto snapshot = world.graph()->lookupReference(key, {});
+                check(snapshot && !snapshot->mActive && !snapshot->mDisabled && !world.graph()->find(key)
+                        && world.placementOverrides().contains(id) && world.placementOverrides().at(id),
+                    "Remote quest placement was not enabled without streaming: " + key);
+            }
+        };
+        verifyRemote(session);
         // Simulate missing navigation for longer than the old teleport timeout.
         const auto navigation = graph->mNavigation;
         graph->mNavigation = {};
@@ -1746,6 +1782,7 @@ namespace
         }
         resumed.step(movementSeconds);
         verifyStopped(restored.graph()->mWorldPages);
+        verifyRemote(restored);
         check(questStage(*restored.graph()) == checkpoint
                 && !restored.graph()->find(wall->mState.mId)->mState.mOpen
                 && restored.graph()->find(std::to_string(0x32a18))->mState.mPosition.mY > 2000,

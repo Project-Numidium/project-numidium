@@ -18,7 +18,20 @@ return function(context, Register, Placement)
             context.DefaultAction = true
         end
     end)
-    Placement('Enable', function(ref) ref.Object:SetAttribute('Disabled', nil, true) end)
+    local function SetEnabled(owner, enabled)
+        if owner.Form == 0x14 and context.Player then
+            context.Player:SetAttribute('Disabled', if enabled then nil else true, true)
+            return
+        end
+
+        if not context.ReferenceService:SetEnabled(tostring(owner.Form), enabled, context.Player) then
+            local command = if enabled then 'Enable' else 'Disable'
+            context:Warn('unresolved or parent-controlled reference ' .. owner.Id .. ' for ' .. command)
+        end
+    end
+
+    Register('Enable', function(owner) SetEnabled(owner, true) end)
+    Register('Disable', function(owner) SetEnabled(owner, false) end)
     Placement('MoveTo', function(ref, target)
         local object = ref.Object
         local cell = object.Parent.Id:sub(6)
@@ -45,7 +58,6 @@ return function(context, Register, Placement)
         end
     end)
 
-    Placement('Disable', function(ref) ref.Object:SetAttribute('Disabled', true, true) end)
     Placement('SetOpenState', function(ref, state) ref.Object.IsOpen = state ~= 0 end)
     Placement('Lock', function(ref, level)
         ref.Object:SetAttribute('Locked', true, true)
