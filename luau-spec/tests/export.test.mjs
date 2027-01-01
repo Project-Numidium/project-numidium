@@ -16,7 +16,7 @@ test('world services separate shared capabilities and game-specific APIs', () =>
     member('MorrowindServices', 'properties', 'CharacterService');
     member('OblivionServices', 'properties', 'OBScriptService');
     member('MorrowindActorService', 'methods', 'SetPackage');
-    for (const [service, method] of [['NavigationService', 'HasLinkedPoints'],
+    for (const [service, method] of [['ReferenceService', 'Resolve'], ['NavigationService', 'HasLinkedPoints'],
         ['ContactService', 'GetActorsInTrigger'], ['ActorMovementService', 'MoveRelative'],
         ['AnimationService', 'GetAnimationKeys'], ['PersistenceService', 'RequestAutosave']]) {
         member('Services', 'properties', service);

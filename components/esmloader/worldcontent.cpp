@@ -367,12 +367,21 @@ namespace EsmLoader
                     ESM::CellRef ref;
                     ESM::MovedCellRef move;
                     bool moved;
-                    while (ESM::Cell::getNextRef(reader, ref, deleted, move, moved, ESM::Cell::GetNextRefMode::LoadOnlyMoved))
+                    while (ESM::Cell::getNextRef(reader, ref, deleted, move, moved))
                     {
-                        if (!moved)
+                        if (!ref.mRefNum.mIndex || ref.mRefNum.mIndex > 0xffffff)
                             continue;
-                        const auto target = ESM::RefId::esm3ExteriorCell(move.mTarget[0], move.mTarget[1]);
-                        catalog->mMoves[ref.mRefNum] = { deleted ? ESM::RefId{} : target, ref };
+                        const auto target = moved ? ESM::RefId::esm3ExteriorCell(move.mTarget[0], move.mTarget[1])
+                                                  : entry.mId;
+                        if (moved)
+                            catalog->mMoves[ref.mRefNum] = { deleted ? ESM::RefId{} : target, ref };
+                        else if (catalog->mMoves.contains(ref.mRefNum))
+                            continue;
+                        const auto id = ref.mRefNum.toUint32();
+                        if (deleted)
+                            catalog->mPlacements.erase(id);
+                        else
+                            catalog->mPlacements[id] = { target, ref.mRefID, ref.mPos };
                     }
                     reader.skipRecord();
                 }
@@ -403,6 +412,11 @@ namespace EsmLoader
         }
         for (auto& [id, entry] : result.mDialogues)
             entry.setUp();
+
+        for (const auto& [id, placement] : catalog->mPlacements)
+            catalog->mByRecord[placement.mBase].push_back(id);
+        for (auto& [base, ids] : catalog->mByRecord)
+            std::ranges::sort(ids);
 
         // On resume the saved startup region may have belonged to a removed plugin.
         // Keep explicit new-game and server configuration errors fatal.

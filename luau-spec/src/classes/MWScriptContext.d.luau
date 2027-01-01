@@ -12,6 +12,8 @@ export type MWScriptContext = {
     MenuMode: boolean,
     --- Whether the target is speaking to this player.
     IsSpeaking: boolean,
+    --- Read the current subject (including its container) or find a placement by TES3 record ID.
+    ResolveReference: (self: MWScriptContext, id: string?) -> ReferenceSnapshot?,
     Resolve: (self: MWScriptContext, id: string) -> WorldObject?,
     GetLocal: (self: MWScriptContext, name: string) -> number,
     SetLocal: (self: MWScriptContext, name: string, value: number) -> (),

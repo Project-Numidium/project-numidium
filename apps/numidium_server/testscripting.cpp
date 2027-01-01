@@ -175,6 +175,8 @@ namespace
         )", "test" });
 
         MWScriptServer::Catalog content;
+        content.mRecords.insert("remoteanchor");
+        content.mGlobals["separation"] = { 'f', 0 };
         content.mGlobals["personal"] = { 's', 0 };
         content.mGlobals["speechstate"] = { 's', -1 };
         content.mGlobals["visits"] = { 's', 0 };
@@ -196,6 +198,7 @@ short visitsHere
 if ( OnActivate == 0 )
     return
 endif
+set separation to GetDistance "remoteanchor"
 if ( Random 8 == 3 )
     set visitsHere to visitsHere + 1
     set visits to visits + 1
@@ -209,6 +212,14 @@ end
         auto graph = std::make_shared<World>();
         const auto clock = graph->put({ .mId = "simulation" });
         graph->put({ .mId = "cell:Test", .mKind = Kind::Cell });
+        graph->mPlacementsForRecord = [](std::string_view name) {
+            return name == "remoteanchor" ? std::vector<std::uint32_t>{ 93 } : std::vector<std::uint32_t>{};
+        };
+        graph->mReadPlacement = [](std::uint32_t id) -> std::optional<ReferenceSnapshot> {
+            if (id != 93)
+                return {};
+            return ReferenceSnapshot{ "93", "remoteanchor", "cell:Test", "cell:Test", { 3, 4, 12 } };
+        };
         auto bell = graph->put({ .mId = "bell1", .mKind = Kind::Activator, .mParent = "cell:Test",
             .mRecord = "record:bell" });
         InventoryCatalog catalog;
@@ -227,6 +238,20 @@ end
         }
         const auto first = graph->find("player:1");
         const auto second = graph->find("player:2");
+        const auto observer = graph->find(first->mState.mActor);
+        const auto guest = graph->find(second->mState.mActor);
+        auto& access = graph->mReplication.mPolicies["93"];
+        access.mVisibility[first->mState.mCharacter] = false;
+        if (graph->lookupReference("93", observer) || !graph->lookupReference("93", guest))
+            throw std::runtime_error("Inactive reference ignored per-character visibility");
+        const auto moved = graph->put({ .mId = "93", .mKind = Kind::Activator, .mParent = "cell:Other",
+            .mRecord = "record:remoteanchor", .mPosition = { 30, 40, 50 } });
+        const auto visible = graph->lookupReference("93", guest);
+        if (graph->lookupReference("93", observer) || !visible || visible->mCell != "cell:Other"
+            || visible->mPosition != moved->mState.mPosition)
+            throw std::runtime_error("Reference lookup fell back to a hidden or stale placement");
+        graph->remove("93");
+        graph->mReplication.mPolicies.erase("93");
         // A reader may only request pages for its own authenticated character.
         auto& privatePages = graph->find(first->mState.mActor)->pages().mPortable;
         privatePages["Morrowind.Journal/History/0"] = Persistence::Value{ Persistence::Value::Array{
@@ -261,6 +286,8 @@ end
             return player->mState.mInteraction->mRevision;
         };
         const auto revision = ring(first);
+        if (graph->mReadGlobal(first, "separation") != 13 || graph->find("93"))
+            throw std::runtime_error("MWScript failed to measure an uninstantiated reference");
         if (second->mState.mInteraction)
             throw std::runtime_error("Leaked personal MWScript prompt");
         const auto other = ring(second);

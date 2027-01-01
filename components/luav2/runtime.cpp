@@ -384,7 +384,7 @@ namespace LuaV2
         for (const char* name : { "PlayerService", "WorldService", "InventoryService", "InteractionService", "RecordService",
                  "TimeService", "WeatherService", "CombatService", "AnimationService", "ActivationService",
                  "ReplicationService", "PersistenceService", "ProjectileService", "OBScriptService",
-                 "NavigationService", "ContactService", "ActorMovementService" })
+                 "ReferenceService", "NavigationService", "ContactService", "ActorMovementService" })
         {
             lua_getfield(lua, -1, name);
             lua_setfield(lua, -3, name);

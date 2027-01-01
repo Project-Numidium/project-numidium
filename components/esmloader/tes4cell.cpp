@@ -193,6 +193,33 @@ namespace EsmLoader
         };
     }
 
+    std::optional<LuaV2::ReferenceSnapshot> Tes4Index::readPlacement(ESM::FormId id) const
+    {
+        const auto it = mLocations.find(id);
+        if (it == mLocations.end() || it->second.mDeleted || it->second.mType == ESM4::REC_PGRD)
+            return {};
+        const auto parent = it->second.mCell;
+        std::string cell;
+        std::string space;
+        if (const auto interior = mInteriors.find(parent); interior != mInteriors.end())
+            space = cell = "cell:" + interior->second.mEditorId;
+        else if (const auto world = mExteriorWorlds.find(parent); world != mExteriorWorlds.end())
+        {
+            cell = "cell:" + key(parent);
+            space = "world:" + key(world->second);
+        }
+        else
+            return {};
+
+        CellReader reader(*this);
+        const auto ref = reader.read(id, it->second);
+        if (!ref.mBaseObj.mIndex)
+            return {};
+        return LuaV2::ReferenceSnapshot{ std::to_string(id.toUint32()), key(ref.mBaseObj), cell, space,
+            { ref.mPos.pos[0], ref.mPos.pos[1], ref.mPos.pos[2] },
+            { ref.mPos.rot[0], ref.mPos.rot[1], ref.mPos.rot[2] }, !reader.enabled(ref) };
+    }
+
     CellContent Tes4Index::readCell(std::string_view name) const
     {
         const auto found = mCells.find(Misc::StringUtils::lowerCase(name));

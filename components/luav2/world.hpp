@@ -92,6 +92,19 @@ namespace LuaV2
         bool operator==(const RecordData&) const = default;
     };
 
+    // A spatial query never grants a mutable handle or activates a streamed cell.
+    struct ReferenceSnapshot
+    {
+        std::string mId;
+        std::string mRecord;
+        std::string mCell;
+        std::string mSpace;
+        Point mPosition;
+        Point mRotation;
+        bool mDisabled = false;
+        bool mActive = false;
+    };
+
     struct ObjectState
     {
         std::string mId;
@@ -227,6 +240,10 @@ namespace LuaV2
         Physics::Cast mCast;
         ClientRaycast mClientRaycast;
         std::function<ObjectPtr(std::string_view)> mResolvePlacement;
+        std::map<std::string, std::weak_ptr<Node>, std::less<>> mDormantReferences;
+        std::function<std::optional<ReferenceSnapshot>(std::uint32_t)> mReadPlacement;
+        std::function<std::vector<std::uint32_t>(std::string_view)> mPlacementsForRecord;
+        std::optional<ReferenceSnapshot> lookupReference(std::string_view id, const ObjectPtr& viewer) const;
         std::function<std::optional<Physics::Hit>(const ObjectPtr&, Point, Point)> mInteractionRay;
         std::function<void(const ObjectState&)> mDisabledChanged;
         std::map<std::string, Physics::Cast, std::less<>> mCellCasts;

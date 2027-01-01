@@ -1106,7 +1106,10 @@ namespace EsmLoader
                             if (header.typeId == REC_REGN)
                                 environment.mRegions.erase(id);
                             else
+                            {
                                 environment.mCells.erase(id);
+                                index->mExteriorWorlds.erase(id);
+                            }
                             return false;
                         }
                         source.getRecordData();
@@ -1120,6 +1123,8 @@ namespace EsmLoader
                         {
                             Cell cell{};
                             cell.load(source);
+                            if (interiors && !source.currWorld().isZeroOrUnset())
+                                index->mExteriorWorlds[id] = source.currWorld();
                             if (cell.isExterior() && !source.currWorld().isZeroOrUnset())
                                 environment.mCells.insert_or_assign(id,
                                     EnvironmentIndex::Exterior{ source.currWorld(), cell.mX, cell.mY,

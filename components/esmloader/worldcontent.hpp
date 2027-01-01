@@ -90,6 +90,8 @@ namespace EsmLoader
         std::function<Physics::Point(std::string_view)> mCollisionHalfExtents;
         Physics::InteractionMeshLoader mLoadInteractionMesh;
         std::function<std::optional<Physics::Scene::LocalBounds>(std::string_view)> mItemBounds;
+        std::optional<LuaV2::ReferenceSnapshot> readPlacement(std::uint32_t id) const;
+        std::vector<std::uint32_t> placementsForRecord(std::string_view record) const;
         std::optional<std::string> resolveCell(std::string_view name) const;
         std::optional<LuaV2::Destination> markerPlacement(std::string_view cell, std::string_view marker) const;
         std::optional<Marker> closestMarker(

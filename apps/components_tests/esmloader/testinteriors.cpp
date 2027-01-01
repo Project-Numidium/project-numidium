@@ -214,6 +214,12 @@ namespace
         check(findRef(b, "base.esm:0xb").mDisposition == Tes4Disposition::Deleted, "Deleted override");
         check(findRef(b, "base.esm:0xd").mDisposition == Tes4Disposition::Disabled, "Disabled parent");
         check(findRef(b, "base.esm:0xe").mDisposition == Tes4Disposition::Placed, "Inverse parent");
+        const auto remote = b.readPlacement(0x0300000a);
+        check(remote && remote->mRecord == "patch.esp:0x2" && remote->mCell == "cell:Room"
+                && !b.readPlacement(0x0200000b) && !b.readPlacement(0x02000002),
+            "Placement lookup must remap local forms and exclude deleted and base records");
+        check(b.readPlacement(0x0200000d)->mDisabled && !b.readPlacement(0x0200000e)->mDisabled,
+            "Reference snapshots must respect enable parents");
         check(b.markerPlacement("Room", "anchor").has_value(), "Marker identity");
         check(findRef(b, "base.esm:0xf").mDisposition == Tes4Disposition::Marker, "Marker exclusion");
         expectError("BASE.esm", [&] { loadWorldContent(FilesList{ patch }, "Room"); });
@@ -778,6 +784,11 @@ namespace
             assert(game.OBScriptService == services.OBScriptService)
             assert(not services.SimulationService.SetPackage and not services.MorrowindActorService)
             assert(services.ActorMovementService.AirborneStep == services.SimulationService.AirborneStep)
+            local references = services.ReferenceService
+            assert(references and not references:Resolve("missing"))
+            local marker = references:Resolve("10")
+            assert(marker and table.isfrozen(marker) and marker.RecordId == "oblivion.esm:0x3")
+            assert(marker.CellId == "cell:ImperialDungeon01" and marker.Position.X == 64)
             assert(services.NavigationService.HasLinkedPoints and services.ContactService.GetActorsInTrigger)
             assert(services.ProjectileService and not services.InteractionService)
             assert(services.PersistenceService.RequestAutosave == services.SimulationService.RequestAutosave)
@@ -1025,9 +1036,13 @@ namespace
             const auto end = node->mState.mPosition;
             check(std::hypot(end.mX - start.mX, end.mY - start.mY) > 8, "Loose object did not move");
         }
+        const auto propId = std::to_string(0x1fc0f);
+        const auto moved = graph.find(propId)->mState.mPosition;
         writeSimulation(store, session);
         restored.startObjects();
         restoreInventories(store, restored);
+        const auto snapshot = restored.graph()->lookupReference(propId, {});
+        check(snapshot && snapshot->mPosition == moved, "Reference query ignored the SQLite pose");
         const auto saved = restored.graph()->find(links->mState.mId);
         check(saved && saved->mState.mRigidBodies == links->mState.mRigidBodies, "SQLite lost rigid body state");
         SessionScripts resumed(restored);
@@ -1035,7 +1050,11 @@ namespace
         restored.stepDynamics(movementSeconds);
         check(saved->mState.mRigidBodies.size() == 28, "Restored assembly disappeared");
         const auto before = saved->mState.mRigidBodies;
+        const auto last = restored.graph()->find(propId)->mState.mPosition;
         restored.graph()->mUpdateRegions();
+        const auto dormant = restored.graph()->lookupReference(propId, {});
+        check(dormant && !dormant->mActive && dormant->mPosition == last && !restored.graph()->find(propId),
+            "Dormant lookup reset the moved prop or reactivated its cell");
         check(!restored.graph()->find(saved->mState.mId), "Unoccupied cell stayed active");
         restored.prepareSpawn(resumed.movement());
         const auto reloaded = restored.graph()->find(saved->mState.mId);
@@ -1409,6 +1428,14 @@ namespace
         check(actor->mState.mPosition.mX == initial.mX && actor->mState.mPosition.mY == initial.mY
                 && actor->mState.mPosition.mZ <= initial.mZ && actor->mState.mRotation.mZ == facing.mZ,
             "Unfinished character could move or turn");
+        const auto cells = graph->mActiveCells;
+        const auto objects = graph->objects().size();
+        const auto marker = graph->lookupReference(std::to_string(0x22b89), actor);
+        const auto here = graph->lookupReference(actor->mState.mId, actor);
+        check(marker && here && marker->mCell == "cell:ImperialSewersElvenGardens01"
+                && !marker->mActive && marker->mSpace != here->mSpace && graph->mActiveCells == cells
+                && graph->objects().size() == objects,
+            "Baurus package lookup must resolve the remote marker without activating its cell");
         const auto setPoints = graph->mSetLinkedPathPoints;
         int loads = 0;
         graph->mSetLinkedPathPoints = [&](const LuaV2::ObjectState& state, bool enabled) {

@@ -26,6 +26,13 @@ local function _windowLayout(window: TitledWindow)
 end
 
 local function _serverServices(actor: Actor, placement: WorldObject)
+    local references = Numidium.Services.ReferenceService
+    if references then
+        local snapshot: ReferenceSnapshot? = references:Resolve(placement.Id, actor)
+        if snapshot then
+            local _position: Vector3 = snapshot.Position
+        end
+    end
     local navigation = Numidium.Services.NavigationService
     if navigation and navigation:HasLinkedPoints(placement) then
         navigation:SetLinkedPathPointsEnabled(placement, true)

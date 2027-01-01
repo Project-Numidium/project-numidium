@@ -128,6 +128,21 @@ namespace Network
                 mObjects->mCast = mObjects->mCellCasts.at(mCell);
 
             mObjects->mHasCell = [this](std::string_view name) { return mWorldContent->resolveCell(name).has_value(); };
+            mObjects->mPlacementsForRecord = [this](std::string_view record) {
+                return mWorldContent->placementsForRecord(record);
+            };
+            // Cache authored data only. Live and suspended state always win, including after restore.
+            mObjects->mReadPlacement = [this, cache = std::map<std::uint32_t, LuaV2::ReferenceSnapshot>{}](
+                                           std::uint32_t id) mutable -> std::optional<LuaV2::ReferenceSnapshot> {
+                if (mInitialItems.contains(id)) // Picked up or consumed.
+                    return {};
+                if (const auto it = cache.find(id); it != cache.end())
+                    return it->second;
+                auto result = mWorldContent->readPlacement(id);
+                if (result)
+                    cache.emplace(id, *result);
+                return result;
+            };
             mObjects->mResolvePlacement = [this](std::string_view key) -> LuaV2::ObjectPtr {
                 if (const auto node = mObjects->find(key))
                 {
@@ -436,6 +451,7 @@ namespace Network
         {
             for (const auto& old : snapshot.mapped())
             {
+                mObjects->mDormantReferences.erase(old->mState.mId);
                 const auto node = mObjects->put(old->mState);
                 node->mPrivate = old->mPrivate;
                 node->mMechanics = old->mMechanics;
@@ -500,6 +516,7 @@ namespace Network
                 state.mMotion.reset();
                 mMovingBodies.erase(it);
             }
+            mObjects->mDormantReferences[state.mId] = node;
             mObjects->remove(state.mId);
         }
     }

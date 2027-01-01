@@ -10,18 +10,28 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <unordered_map>
 
 namespace EsmLoader
 {
     struct Tes4Index;
 
-    // Keep reader offsets in plugin order. Only moved references need a cross-cell lookup.
+    // Keep reader offsets in plugin order for streaming. Spatial queries use the
+    // winning placements without constructing a CellContent or loading its models.
     struct CellIndex
     {
         std::shared_ptr<const Tes4Index> mTes4;
         std::map<ESM::RefId, ESM::Cell> mCells;
         std::map<ESM::RefId, std::shared_ptr<const Navigation::PathNetwork>> mPathgrids;
         std::map<ESM::FormId, std::pair<ESM::RefId, ESM::CellRef>> mMoves;
+        struct Placement
+        {
+            ESM::RefId mCell;
+            ESM::RefId mBase;
+            ESM::Position mPosition;
+        };
+        std::unordered_map<std::uint32_t, Placement> mPlacements;
+        std::map<ESM::RefId, std::vector<std::uint32_t>> mByRecord;
         std::map<ESM::RefId, ESM::Land> mLand;
         std::set<ESM::RefId> mBeastRaces;
         std::map<ESM::RefId, ESM::Door> mDoors;

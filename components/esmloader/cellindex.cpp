@@ -14,6 +14,33 @@ namespace EsmLoader
                                                      : ESM::RefId::stringRefId(name);
     }
 
+    std::vector<std::uint32_t> WorldContent::placementsForRecord(std::string_view record) const
+    {
+        if (mIndex)
+            if (const auto it = mIndex->mByRecord.find(ESM::RefId::stringRefId(record)); it != mIndex->mByRecord.end())
+                return it->second;
+        return {};
+    }
+
+    std::optional<LuaV2::ReferenceSnapshot> WorldContent::readPlacement(std::uint32_t id) const
+    {
+        if (!mIndex)
+            return {};
+        if (mIndex->mTes4)
+            return mIndex->mTes4->readPlacement(ESM::FormId::fromUint32(id));
+        const auto it = mIndex->mPlacements.find(id);
+        if (it == mIndex->mPlacements.end())
+            return {};
+        const auto& [parent, base, pose] = it->second;
+        const auto name = resolveCell(parent.serializeText());
+        if (!name)
+            return {};
+        const auto cell = "cell:" + *name;
+        return LuaV2::ReferenceSnapshot{ std::to_string(id), Misc::StringUtils::lowerCase(base.serializeText()),
+            cell, parent.getIf<ESM::ESM3ExteriorCellRefId>() ? "exterior" : cell,
+            { pose.pos[0], pose.pos[1], pose.pos[2] }, { pose.rot[0], pose.rot[1], pose.rot[2] } };
+    }
+
     std::optional<std::string> WorldContent::resolveCell(std::string_view name) const
     {
         if (name.empty())

@@ -17,6 +17,7 @@
 #include <components/esm4/loadrefr.hpp>
 #include <components/luav2/recordcatalog.hpp>
 #include <components/luav2/sessionrules.hpp>
+#include <components/luav2/world.hpp>
 
 namespace EsmLoader
 {
@@ -83,6 +84,8 @@ namespace EsmLoader
         std::map<std::string, LuaV2::Mechanism> mMechanisms;
         std::map<ESM::FormId, Tes4Interior> mInteriors;
         std::map<std::string, ESM::FormId> mCells;
+        std::map<ESM::FormId, ESM::FormId> mExteriorWorlds;
+        std::optional<LuaV2::ReferenceSnapshot> readPlacement(ESM::FormId id) const;
         std::unordered_map<ESM::FormId, Tes4Location> mLocations;
         std::unordered_map<ESM::FormId, std::uint32_t> mUnsupportedBases;
 

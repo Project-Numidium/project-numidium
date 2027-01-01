@@ -79,8 +79,9 @@ namespace LuaV2
         std::deque<RemoteMessage> mOutgoing;
         std::function<bool(const ObjectState&, std::string_view)> mInRegion;
 
-    private:
         bool permitted(const ObjectState& object, const ObjectPtr& viewer) const;
+
+    private:
         bool custom(const ObjectState& object, const ReplicationPolicy& policy, const ObjectPtr& viewer) const;
         bool spatial(const ObjectState& object, const ObjectPtr& viewer, const Region* cells) const;
         bool owns(const ObjectState& object, const ReplicationPolicy& policy, const ObjectPtr& viewer) const;

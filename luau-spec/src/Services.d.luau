@@ -24,6 +24,7 @@ export type Services = {
     CommandService: CommandService?,
     AnimationService: AnimationService?,
     SimulationService: SimulationService?,
+    ReferenceService: ReferenceService?,
     NavigationService: NavigationService?,
     ContactService: ContactService?,
     ActorMovementService: ActorMovementService?,

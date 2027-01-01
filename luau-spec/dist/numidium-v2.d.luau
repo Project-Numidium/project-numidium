@@ -1379,6 +1379,8 @@ export type MWScriptContext = {
     MenuMode: boolean,
     --- Whether the target is speaking to this player.
     IsSpeaking: boolean,
+    --- Read the current subject (including its container) or find a placement by TES3 record ID.
+    ResolveReference: (self: MWScriptContext, id: string?) -> ReferenceSnapshot?,
     Resolve: (self: MWScriptContext, id: string) -> WorldObject?,
     GetLocal: (self: MWScriptContext, name: string) -> number,
     SetLocal: (self: MWScriptContext, name: string, value: number) -> (),
@@ -3416,6 +3418,27 @@ export type RecordService = {
     UpdateRecord: ((self: RecordService, record: ItemRecord, fields: ItemRecordOverrides) -> ())?,
 }
 
+-- src/classes/services/ReferenceService.d.luau
+--- Immutable server-side spatial values at the time of the query.
+export type ReferenceSnapshot = {
+    Id: string,
+    RecordId: string,
+    CellId: string,
+    --- Coordinates are comparable only when both snapshots share this identifier.
+    SpaceId: string,
+    Position: Vector3,
+    Rotation: Vector3,
+    Disabled: boolean,
+    --- Whether the owning cell is active, independent of the disabled flag.
+    Active: boolean,
+}
+
+--- SERVER only. Resolving a placement does not stream its cell or issue a mutable object.
+export type ReferenceService = {
+    --- Accepts a world object ID or decimal placement ID. Pass the observing actor for player-specific visibility.
+    Resolve: (self: ReferenceService, id: string, viewer: Actor?) -> ReferenceSnapshot?,
+}
+
 -- src/classes/services/RenderService.d.luau
 export type SceneModel = {
     SetPose: (self: SceneModel, position: Vector3, direction: Vector3, age: number, roll: number?) -> (),
@@ -4253,6 +4276,7 @@ export type Services = {
     CommandService: CommandService?,
     AnimationService: AnimationService?,
     SimulationService: SimulationService?,
+    ReferenceService: ReferenceService?,
     NavigationService: NavigationService?,
     ContactService: ContactService?,
     ActorMovementService: ActorMovementService?,

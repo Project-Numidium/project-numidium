@@ -13335,10 +13335,39 @@
       ],
       "methods": [
         {
+          "name": "ResolveReference",
+          "source": {
+            "file": "src/classes/MWScriptContext.d.luau",
+            "line": 16
+          },
+          "description": "Read the current subject (including its container) or find a placement by TES3 record ID.",
+          "parameters": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "string"
+                }
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "ReferenceSnapshot"
+              }
+            }
+          ]
+        },
+        {
           "name": "Resolve",
           "source": {
             "file": "src/classes/MWScriptContext.d.luau",
-            "line": 15
+            "line": 17
           },
           "parameters": [
             {
@@ -13363,52 +13392,6 @@
           "name": "GetLocal",
           "source": {
             "file": "src/classes/MWScriptContext.d.luau",
-            "line": 16
-          },
-          "parameters": [
-            {
-              "name": "name",
-              "type": {
-                "kind": "Primitive",
-                "name": "string"
-              }
-            }
-          ],
-          "returns": [
-            {
-              "kind": "Primitive",
-              "name": "number"
-            }
-          ]
-        },
-        {
-          "name": "SetLocal",
-          "source": {
-            "file": "src/classes/MWScriptContext.d.luau",
-            "line": 17
-          },
-          "parameters": [
-            {
-              "name": "name",
-              "type": {
-                "kind": "Primitive",
-                "name": "string"
-              }
-            },
-            {
-              "name": "value",
-              "type": {
-                "kind": "Primitive",
-                "name": "number"
-              }
-            }
-          ],
-          "returns": []
-        },
-        {
-          "name": "GetGlobal",
-          "source": {
-            "file": "src/classes/MWScriptContext.d.luau",
             "line": 18
           },
           "parameters": [
@@ -13428,7 +13411,7 @@
           ]
         },
         {
-          "name": "SetGlobal",
+          "name": "SetLocal",
           "source": {
             "file": "src/classes/MWScriptContext.d.luau",
             "line": 19
@@ -13452,10 +13435,56 @@
           "returns": []
         },
         {
-          "name": "IsRunning",
+          "name": "GetGlobal",
           "source": {
             "file": "src/classes/MWScriptContext.d.luau",
             "line": 20
+          },
+          "parameters": [
+            {
+              "name": "name",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          ]
+        },
+        {
+          "name": "SetGlobal",
+          "source": {
+            "file": "src/classes/MWScriptContext.d.luau",
+            "line": 21
+          },
+          "parameters": [
+            {
+              "name": "name",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "value",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "IsRunning",
+          "source": {
+            "file": "src/classes/MWScriptContext.d.luau",
+            "line": 22
           },
           "parameters": [
             {
@@ -13477,7 +13506,7 @@
           "name": "SetRunning",
           "source": {
             "file": "src/classes/MWScriptContext.d.luau",
-            "line": 21
+            "line": 23
           },
           "parameters": [
             {
@@ -13501,7 +13530,7 @@
           "name": "Travel",
           "source": {
             "file": "src/classes/MWScriptContext.d.luau",
-            "line": 22
+            "line": 24
           },
           "parameters": [
             {
@@ -13546,7 +13575,7 @@
           "name": "Prompt",
           "source": {
             "file": "src/classes/MWScriptContext.d.luau",
-            "line": 24
+            "line": 26
           },
           "description": "Use \"Message\" to send a timed notification without opening an interactive prompt.",
           "parameters": [
@@ -13581,7 +13610,7 @@
           "name": "GetButtonPressed",
           "source": {
             "file": "src/classes/MWScriptContext.d.luau",
-            "line": 25
+            "line": 27
           },
           "parameters": [],
           "returns": [
@@ -13595,7 +13624,7 @@
           "name": "Activate",
           "source": {
             "file": "src/classes/MWScriptContext.d.luau",
-            "line": 26
+            "line": 28
           },
           "parameters": [],
           "returns": []
@@ -13604,7 +13633,7 @@
           "name": "SetProfile",
           "source": {
             "file": "src/classes/MWScriptContext.d.luau",
-            "line": 27
+            "line": 29
           },
           "parameters": [
             {
@@ -13628,7 +13657,7 @@
           "name": "GetJournal",
           "source": {
             "file": "src/classes/MWScriptContext.d.luau",
-            "line": 28
+            "line": 30
           },
           "parameters": [
             {
@@ -13650,7 +13679,7 @@
           "name": "SetJournal",
           "source": {
             "file": "src/classes/MWScriptContext.d.luau",
-            "line": 29
+            "line": 31
           },
           "parameters": [
             {
@@ -13674,7 +13703,7 @@
           "name": "SetDisabled",
           "source": {
             "file": "src/classes/MWScriptContext.d.luau",
-            "line": 30
+            "line": 32
           },
           "parameters": [
             {
@@ -13691,7 +13720,7 @@
           "name": "HasSpell",
           "source": {
             "file": "src/classes/MWScriptContext.d.luau",
-            "line": 31
+            "line": 33
           },
           "parameters": [
             {
@@ -13713,7 +13742,7 @@
           "name": "AddTopic",
           "source": {
             "file": "src/classes/MWScriptContext.d.luau",
-            "line": 32
+            "line": 34
           },
           "parameters": [
             {
@@ -13730,7 +13759,7 @@
           "name": "GetItemCount",
           "source": {
             "file": "src/classes/MWScriptContext.d.luau",
-            "line": 33
+            "line": 35
           },
           "parameters": [
             {
@@ -13752,7 +13781,7 @@
           "name": "ChangeItems",
           "source": {
             "file": "src/classes/MWScriptContext.d.luau",
-            "line": 34
+            "line": 36
           },
           "parameters": [
             {
@@ -36449,6 +36478,162 @@
       }
     },
     {
+      "name": "ReferenceSnapshot",
+      "kind": "Service",
+      "exported": true,
+      "properties": [
+        {
+          "name": "Id",
+          "source": {
+            "file": "src/classes/services/ReferenceService.d.luau",
+            "line": 3
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "RecordId",
+          "source": {
+            "file": "src/classes/services/ReferenceService.d.luau",
+            "line": 4
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "CellId",
+          "source": {
+            "file": "src/classes/services/ReferenceService.d.luau",
+            "line": 5
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "SpaceId",
+          "source": {
+            "file": "src/classes/services/ReferenceService.d.luau",
+            "line": 7
+          },
+          "description": "Coordinates are comparable only when both snapshots share this identifier.",
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Position",
+          "source": {
+            "file": "src/classes/services/ReferenceService.d.luau",
+            "line": 8
+          },
+          "type": {
+            "kind": "Reference",
+            "name": "Vector3"
+          }
+        },
+        {
+          "name": "Rotation",
+          "source": {
+            "file": "src/classes/services/ReferenceService.d.luau",
+            "line": 9
+          },
+          "type": {
+            "kind": "Reference",
+            "name": "Vector3"
+          }
+        },
+        {
+          "name": "Disabled",
+          "source": {
+            "file": "src/classes/services/ReferenceService.d.luau",
+            "line": 10
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "Active",
+          "source": {
+            "file": "src/classes/services/ReferenceService.d.luau",
+            "line": 12
+          },
+          "description": "Whether the owning cell is active, independent of the disabled flag.",
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/services/ReferenceService.d.luau",
+        "line": 2
+      },
+      "description": "Immutable server-side spatial values at the time of the query."
+    },
+    {
+      "name": "ReferenceService",
+      "kind": "Service",
+      "exported": true,
+      "properties": [],
+      "methods": [
+        {
+          "name": "Resolve",
+          "source": {
+            "file": "src/classes/services/ReferenceService.d.luau",
+            "line": 18
+          },
+          "description": "Accepts a world object ID or decimal placement ID. Pass the observing actor for player-specific visibility.",
+          "parameters": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "viewer",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Reference",
+                  "name": "Actor"
+                }
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "ReferenceSnapshot"
+              }
+            }
+          ]
+        }
+      ],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/services/ReferenceService.d.luau",
+        "line": 16
+      },
+      "description": "SERVER only. Resolving a placement does not stream its cell or issue a mutable object."
+    },
+    {
       "name": "SceneModel",
       "kind": "Service",
       "exported": true,
@@ -46985,10 +47170,24 @@
           }
         },
         {
-          "name": "NavigationService",
+          "name": "ReferenceService",
           "source": {
             "file": "src/Services.d.luau",
             "line": 27
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "ReferenceService"
+            }
+          }
+        },
+        {
+          "name": "NavigationService",
+          "source": {
+            "file": "src/Services.d.luau",
+            "line": 28
           },
           "type": {
             "kind": "Optional",
@@ -47002,7 +47201,7 @@
           "name": "ContactService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 28
+            "line": 29
           },
           "type": {
             "kind": "Optional",
@@ -47016,7 +47215,7 @@
           "name": "ActorMovementService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 29
+            "line": 30
           },
           "type": {
             "kind": "Optional",
@@ -47030,7 +47229,7 @@
           "name": "InteractionService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 31
+            "line": 32
           },
           "description": "Compatibility alias for Numidium.MorrowindServices.InteractionService.",
           "type": {
@@ -47045,7 +47244,7 @@
           "name": "InventoryService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 32
+            "line": 33
           },
           "type": {
             "kind": "Optional",
@@ -47059,7 +47258,7 @@
           "name": "InteractionViewService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 34
+            "line": 35
           },
           "description": "Compatibility alias for Numidium.MorrowindServices.InteractionViewService.",
           "type": {
@@ -47074,7 +47273,7 @@
           "name": "MapService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 36
+            "line": 37
           },
           "description": "Compatibility alias for Numidium.MorrowindServices.MapService.",
           "type": {
@@ -47089,7 +47288,7 @@
           "name": "InventoryViewService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 38
+            "line": 39
           },
           "description": "Compatibility alias for Numidium.MorrowindServices.InventoryViewService.",
           "type": {
@@ -47104,7 +47303,7 @@
           "name": "MorrowindCharacterService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 40
+            "line": 41
           },
           "description": "Compatibility alias for Numidium.MorrowindServices.CharacterService.",
           "type": {
@@ -47119,7 +47318,7 @@
           "name": "RenderTextureService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 41
+            "line": 42
           },
           "type": {
             "kind": "Optional",
@@ -47133,7 +47332,7 @@
           "name": "WorldService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 42
+            "line": 43
           },
           "type": {
             "kind": "Optional",
@@ -47147,7 +47346,7 @@
           "name": "RecordService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 43
+            "line": 44
           },
           "type": {
             "kind": "Optional",
@@ -47161,7 +47360,7 @@
           "name": "PlayerService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 44
+            "line": 45
           },
           "type": {
             "kind": "Optional",
@@ -47175,7 +47374,7 @@
           "name": "RunService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 45
+            "line": 46
           },
           "type": {
             "kind": "Reference",
@@ -47186,7 +47385,7 @@
           "name": "LoadingService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 47
+            "line": 48
           },
           "description": "Only available to application CLIENT scripts.",
           "type": {
@@ -47201,7 +47400,7 @@
           "name": "ContentService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 48
+            "line": 49
           },
           "type": {
             "kind": "Reference",
@@ -47212,7 +47411,7 @@
           "name": "VFSService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 49
+            "line": 50
           },
           "type": {
             "kind": "Reference",
@@ -47223,7 +47422,7 @@
           "name": "L10NService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 51
+            "line": 52
           },
           "description": "CLIENT scripts can read fallback strings before RunService.ContentLoaded.",
           "type": {
@@ -47238,7 +47437,7 @@
           "name": "FontService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 52
+            "line": 53
           },
           "type": {
             "kind": "Reference",
@@ -47249,7 +47448,7 @@
           "name": "SettingsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 53
+            "line": 54
           },
           "type": {
             "kind": "Reference",
@@ -47260,7 +47459,7 @@
           "name": "SaveService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 54
+            "line": 55
           },
           "type": {
             "kind": "Optional",
@@ -47274,7 +47473,7 @@
           "name": "UserInputService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 55
+            "line": 56
           },
           "type": {
             "kind": "Reference",
@@ -47285,7 +47484,7 @@
           "name": "InputActionService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 56
+            "line": 57
           },
           "type": {
             "kind": "Reference",
@@ -47296,7 +47495,7 @@
           "name": "PlayerControlService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 58
+            "line": 59
           },
           "description": "Bundled CLIENT input controllers.",
           "type": {
@@ -47311,7 +47510,7 @@
           "name": "CameraService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 59
+            "line": 60
           },
           "type": {
             "kind": "Optional",
@@ -47325,7 +47524,7 @@
           "name": "MovementService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 61
+            "line": 62
           },
           "description": "Available to admitted world clients and servers.",
           "type": {
@@ -47340,7 +47539,7 @@
           "name": "PhysicsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 63
+            "line": 64
           },
           "description": "CLIENT and SERVER worlds with collision geometry.",
           "type": {
@@ -47355,7 +47554,7 @@
           "name": "ProjectileService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 64
+            "line": 65
           },
           "type": {
             "kind": "Optional",
@@ -47369,7 +47568,7 @@
           "name": "ScriptSettingsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 65
+            "line": 66
           },
           "type": {
             "kind": "Optional",
@@ -47383,7 +47582,7 @@
           "name": "CursorService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 66
+            "line": 67
           },
           "type": {
             "kind": "Reference",
@@ -47394,7 +47593,7 @@
           "name": "DisplayService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 67
+            "line": 68
           },
           "type": {
             "kind": "Reference",
@@ -47405,7 +47604,7 @@
           "name": "RenderService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 68
+            "line": 69
           },
           "type": {
             "kind": "Optional",
@@ -47419,7 +47618,7 @@
           "name": "LightingService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 70
+            "line": 71
           },
           "description": "CLIENT. Available in an admitted world with a scene presenter.",
           "type": {
@@ -47434,7 +47633,7 @@
           "name": "ShaderService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 71
+            "line": 72
           },
           "type": {
             "kind": "Optional",
@@ -47448,7 +47647,7 @@
           "name": "SoundService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 73
+            "line": 74
           },
           "description": "Available to application scripts after RunService.ContentLoaded.",
           "type": {

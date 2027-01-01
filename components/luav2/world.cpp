@@ -3,6 +3,7 @@
 #include "morrowindrecords.hpp"
 
 #include <array>
+#include <charconv>
 #include <stdexcept>
 #include <utility>
 
@@ -313,6 +314,45 @@ namespace LuaV2
         // Exterior positions share world coordinates across grid boundaries.
         constexpr std::string_view exterior = "cell:Esm3ExteriorCell:";
         return cell == other || (cell.starts_with(exterior) && other.starts_with(exterior));
+    }
+
+    std::optional<ReferenceSnapshot> World::lookupReference(std::string_view id, const ObjectPtr& viewer) const
+    {
+        if (!mAuthority || id.empty())
+            return {};
+        auto node = find(id);
+        const bool live = node != nullptr;
+        if (!node)
+            if (const auto it = mDormantReferences.find(id); it != mDormantReferences.end())
+                node = it->second.lock();
+        const auto player = viewer ? mReplication.player(viewer->mState) : nullptr;
+        if (node)
+        {
+            const auto& state = node->mState;
+            if (!state.mParent.starts_with("cell:") || (viewer && live && !mReplication.interacts(viewer, node))
+                || (!live && player && !mReplication.permitted(state, player)))
+                return {};
+            const auto disabled = state.mAttributes.find("Disabled");
+            const auto& cell = state.mParent;
+            const auto record = state.mRecord.starts_with("record:") ? state.mRecord.substr(7) : state.mRecord;
+            return ReferenceSnapshot{ state.mId, record,
+                cell, cell.starts_with("cell:Esm3ExteriorCell:") ? "exterior" : cell, state.mPosition, state.mRotation,
+                disabled != state.mAttributes.end() && disabled->second == Value(true), live && mActiveCells.contains(cell) };
+        }
+        std::uint32_t number;
+        const auto [end, error] = std::from_chars(id.data(), id.data() + id.size(), number);
+        if (!mReadPlacement || error != std::errc{} || end != id.data() + id.size() || !number
+            || id != std::to_string(number))
+            return {};
+        auto placement = mReadPlacement(number);
+        if (placement)
+        {
+            placement->mActive = mActiveCells.contains(placement->mCell);
+            if (player && !mReplication.mPolicies.empty()
+                && !mReplication.permitted(ObjectState{ .mId = placement->mId, .mParent = placement->mCell }, player))
+                return {};
+        }
+        return placement;
     }
 
     Physics::CharacterSettings World::characterSettings(const ObjectState& actor) const

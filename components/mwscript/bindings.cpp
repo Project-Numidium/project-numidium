@@ -1,5 +1,7 @@
 #include "context.hpp"
 
+#include <components/debug/debuglog.hpp>
+#include <components/luav2/simulationservices.hpp>
 #include <components/luav2/datatypes/math.hpp>
 #include <components/luav2/combat.hpp>
 #include <components/luav2/inventory.hpp>
@@ -140,6 +142,7 @@ namespace MWScriptServer
         }
 
         int resolve(lua_State* lua);
+        int resolveReference(lua_State* lua);
         int getGlobal(lua_State* lua);
         int getLocal(lua_State* lua);
         int setLocal(lua_State* lua);
@@ -260,6 +263,7 @@ namespace MWScriptServer
         }
         lua_pop(lua, 1);
         bindContext<resolve>(lua, *this, "Resolve");
+        bindContext<resolveReference>(lua, *this, "ResolveReference");
         bindContext<getLocal>(lua, *this, "GetLocal");
         bindContext<setLocal>(lua, *this, "SetLocal");
         bindContext<getGlobal>(lua, *this, "GetGlobal");
@@ -280,6 +284,44 @@ namespace MWScriptServer
 
     namespace
     {
+        int resolveReference(lua_State* lua)
+        {
+            auto& frame = current(lua);
+            auto& world = frame.mEngine.mWorld;
+            const bool subject = lua_isnoneornil(lua, 2);
+            const std::string_view id = subject ? std::string_view(frame.mReference) : checkString(lua, 2);
+            auto live = subject ? frame.mTarget : frame.mEngine.find(frame.mPlayer, id);
+            if (live && live->mState.mParent.starts_with("inventory:"))
+            {
+                const auto inventory = world.find(live->mState.mParent);
+                live = inventory ? world.find(inventory->mState.mParent) : nullptr;
+            }
+            std::optional<LuaV2::ReferenceSnapshot> result;
+            if (live)
+                result = world.lookupReference(live->mState.mId, frame.mActor);
+            else if (!id.empty() && world.mPlacementsForRecord)
+            {
+                const auto record = lower(id);
+                for (const auto number : world.mPlacementsForRecord(record))
+                {
+                    const auto ref = world.lookupReference(std::to_string(number), frame.mActor);
+                    if (!ref || ref->mRecord != record)
+                        continue;
+                    if (!result)
+                        result = ref;
+                    if (frame.mActor && ref->mCell == frame.mActor->mState.mParent)
+                    {
+                        result = ref;
+                        break;
+                    }
+                }
+            }
+            if (!result)
+                Log(Debug::Warning) << "MWScript: unresolved spatial reference " << id;
+            LuaV2::pushReference(lua, result);
+            return 1;
+        }
+
         int resolve(lua_State* lua)
         {
             auto& frame = current(lua);

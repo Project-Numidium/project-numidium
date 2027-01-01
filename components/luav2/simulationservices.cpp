@@ -11,11 +11,48 @@ namespace LuaV2
 {
     using namespace LuaUtil::Binding;
 
+    void pushReference(lua_State* lua, const std::optional<ReferenceSnapshot>& reference)
+    {
+        if (!reference)
+        {
+            lua_pushnil(lua);
+            return;
+        }
+        const auto& ref = *reference;
+        lua_createtable(lua, 0, 8);
+        pushString(lua, ref.mId);
+        lua_setfield(lua, -2, "Id");
+        pushString(lua, ref.mRecord);
+        lua_setfield(lua, -2, "RecordId");
+        pushString(lua, ref.mCell);
+        lua_setfield(lua, -2, "CellId");
+        pushString(lua, ref.mSpace);
+        lua_setfield(lua, -2, "SpaceId");
+        Math::push(lua, Math::vector3(ref.mPosition));
+        lua_setfield(lua, -2, "Position");
+        Math::push(lua, Math::vector3(ref.mRotation));
+        lua_setfield(lua, -2, "Rotation");
+        lua_pushboolean(lua, ref.mDisabled);
+        lua_setfield(lua, -2, "Disabled");
+        lua_pushboolean(lua, ref.mActive);
+        lua_setfield(lua, -2, "Active");
+        lua_setreadonly(lua, -1, true);
+    }
+
     namespace
     {
         WorldBindings& bindings(lua_State* lua)
         {
             return *static_cast<WorldBindings*>(lua_touserdata(lua, lua_upvalueindex(1)));
+        }
+
+        int resolveReference(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto id = checkString(lua, 2);
+            const auto viewer = lua_isnoneornil(lua, 3) ? nullptr : checkObject(lua, 3, view);
+            pushReference(lua, view.world().lookupReference(id, viewer));
+            return 1;
         }
 
         int hasLinkedPoints(lua_State* lua)
@@ -185,6 +222,10 @@ namespace LuaV2
 
     void registerSimulationServices(Runtime& runtime, WorldBindings& view, RuntimeSignal& marker)
     {
+        runtime.registerService(Role::Server, "ReferenceService", [&](lua_State* lua) {
+            lua_pushlightuserdata(lua, &view);
+            setFunction<resolveReference>(lua, "Resolve", 1);
+        });
         runtime.registerService(Role::Server, "NavigationService", [&](lua_State* lua) {
             lua_pushlightuserdata(lua, &view);
             setFunction<hasLinkedPoints>(lua, "HasLinkedPoints", 1);

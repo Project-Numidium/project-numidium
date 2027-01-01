@@ -1,23 +1,26 @@
 local function GetDistance(context, id)
-    local other = context:Resolve(id)
-    local target = context.Target
-
-    if not target or not other or target.Parent ~= other.Parent then
-        return 1000000
+    local source = context:ResolveReference()
+    local other = context:ResolveReference(id)
+    if not source or not other then
+        return 0
     end
-
-    return (target.Position - other.Position).Magnitude
+    if source.SpaceId ~= other.SpaceId then
+        return 3.4028234663852886e38
+    end
+    return (source.Position - other.Position).Magnitude
 end
 
 return function(service)
     service:RegisterFunction('GetDistance', GetDistance)
 
     service:RegisterFunction('GetPos', function(context, axis)
-        return context.Target.Position[string.upper(axis)]
+        local source = context:ResolveReference()
+        return if source then source.Position[string.upper(axis)] else 0
     end)
 
     service:RegisterFunction('GetDisabled', function(context)
-        return not context.Target or context.Target:GetAttribute('Disabled') == true
+        local source = context:ResolveReference()
+        return not source or source.Disabled
     end)
 
     service:RegisterFunction('GetSecondsPassed', function(context)
@@ -67,7 +70,8 @@ return function(service)
     end)
 
     service:RegisterFunction('GetStandingPC', function(context)
-        return GetDistance(context, 'player') <= 48 and context.Actor.Position.Z >= context.Target.Position.Z
+        return context.Actor ~= nil and context.Target ~= nil and GetDistance(context, 'player') <= 48
+            and context.Actor.Position.Z >= context.Target.Position.Z
     end)
 
     service:RegisterFunction('GetSpell', function(context, id)
