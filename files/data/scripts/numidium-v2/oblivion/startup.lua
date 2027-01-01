@@ -73,6 +73,12 @@ function Startup.Initialize()
     local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
     Theme.Initialize()
 
+    -- The world HUD also runs with custom movement controllers.
+    local actions = Services.InputActionService
+    if actions and actions.RegisterAction then
+        actions:RegisterAction('Oblivion.Inventory', 'Key:Tab', 'Button:east')
+    end
+
     if Services.NetworkService then
         local Session = require('scripts.numidium-v2.oblivion.session')
         Services.NetworkService:SetStartingCell(Session.StartingCell)

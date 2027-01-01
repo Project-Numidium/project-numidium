@@ -16,12 +16,6 @@ return function(context, Register, Placement)
     end
     Register('SetActorValue', SetValue)
     Register('ForceActorValue', SetValue)
-    Register('AddItem', function(owner, args)
-        local ref = context:Resolve(owner.Form)
-        if not ref or not context.Inventory or not context.Inventory:CreateItem(ref.Object, args[1].Id, args[2] or 1) then
-            context:Warn('cannot add item ' .. args[1].Id)
-        end
-    end)
     Placement('StartCombat', function(ref, target)
         Combat.Start(context, ref, context:Resolve(target.Form))
     end)

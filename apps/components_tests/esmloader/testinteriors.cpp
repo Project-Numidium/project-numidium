@@ -762,14 +762,29 @@ namespace
         const auto word = [](unsigned n) { return bytes(static_cast<std::uint16_t>(n)); };
         const auto code = word(0x10) + word(6) + word(0) + bytes(0u)
             + word(0x1039) + word(10) + word(2) + "r" + word(1) + "n" + bytes(42u) + word(0x11) + word(0);
+        // Each filtered block advances exactly one stage and requests the next transaction.
+        const auto itemBlock = [&](unsigned event, unsigned stage, unsigned command) {
+            std::string block = word(0x10) + word(11) + word(event) + bytes(0u) + word(1) + "r" + word(2)
+                + word(0x1039) + word(10) + word(2) + "r" + word(1) + "n" + bytes(stage);
+            if (command)
+                block += word(0x1c) + word(2) + word(0x1000 + command) + word(10) + word(2)
+                    + "r" + word(3) + "n" + bytes(1u);
+            return block + word(0x11) + word(0);
+        };
+        const auto events = itemBlock(3, 43, 238) + itemBlock(4, 44, 239) + itemBlock(5, 45, 82) + itemBlock(6, 46, 0);
+        std::string stages;
+        for (unsigned stage = 42; stage <= 46; ++stage)
+            stages += sub("INDX", word(stage)) + sub("QSDT", bytes(std::uint8_t(0)));
         std::ofstream(patch, std::ios::binary) << header(true, "Oblivion.esm")
             << group("CELL", 0, children(record("REFR", 10, editor("CGPlayerStartMarker") + sub("NAME", bytes(3u))
                 + sub("DATA", bytes(ESM::Position{ { 64, 16, 8 }, { 0, 0, 1.f } })))))
             << group("SCPT", 0, record("SCPT", 0x1000800, editor("AlternateScript")
-                + sub("SCDA", code) + sub("SCRO", bytes(0x2466eu))))
+                + sub("SCDA", code) + sub("SCRO", bytes(0x2466eu)))
+                + record("SCPT", 0x1000801, editor("InventoryEvents") + sub("SCDA", events)
+                    + sub("SCRO", bytes(0x2466eu)) + sub("SCRO", bytes(0x14u)) + sub("SCRO", bytes(0x1000802u))))
+            << group("WEAP", 0, record("WEAP", 0x1000802, editor("TestWeapon") + sub("SCRI", bytes(0x1000801u))))
             << group("QUST", 0, record("QUST", 0x2466e, editor("AlternateQuest")
-                + sub("SCRI", bytes(0x1000800u)) + sub("DATA", word(0)) + sub("INDX", word(42))
-                + sub("QSDT", bytes(std::uint8_t(0)))));
+                + sub("SCRI", bytes(0x1000800u)) + sub("DATA", word(0)) + stages));
         const auto patched = Content::prepare({ file, patch });
         auto alternate = std::make_shared<WorldContent>(loadWorldContent(FilesList{ file, patch }, data->mCellName));
         Content::preparePlayerStart(*alternate, patched);
@@ -801,6 +816,17 @@ namespace
         custom.addPlayer(*customPlayer);
         customScripts.dispatchWorldEvents();
         check(questStage(*custom.graph()) == 42, "Plugin quest script did not control new-game progression");
+
+        const auto owner = "actor:" + std::to_string(customPlayer->mActor.mId);
+        const std::string weapon = "record:alternatestart.esp:0x802";
+        check(custom.inventory().execute(owner, { LuaV2::InventoryAction::Create, weapon, {}, {}, 1 }, true),
+            "Plugin weapon grant failed");
+        for (int stage = 43; stage <= 46; ++stage)
+        {
+            customScripts.dispatchWorldEvents();
+            check(questStage(*custom.graph()) == stage, "Inventory event did not reach stage " + std::to_string(stage));
+        }
+        check(!custom.graph()->equipped(owner, "CarriedRight"), "Removed inventory item remained equipped");
 
         verifyRoster(session);
         Transport transport;

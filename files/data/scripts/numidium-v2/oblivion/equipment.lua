@@ -1,37 +1,29 @@
 -- Server-only. The stack owns the selected slot. Coverage can span multiple slots.
 local handlers = {}
-local names = {'Head', 'Hair', 'UpperBody', 'LowerBody', 'Hands', 'Feet', 'RightRing', 'LeftRing',
-    'Amulet', 'CarriedRight', 'BackWeapon', 'SideWeapon', 'Quiver', 'CarriedLeft', 'Torch', 'Tail'}
-
-local function Slot(record)
-    if record:IsA('TES4WeaponRecord') then
-        return 'CarriedRight'
-    elseif record:IsA('TES4WearableRecord') then
-        for index, name in names do
-            if bit32.btest(record.Slots, bit32.lshift(1, index - 1)) then
-                return name
-            end
-        end
-    end
-
-    return nil
-end
-
 local function RegisterHandler(_, handler)
     table.insert(handlers, handler)
 end
 
 local function Decide(actor, action, item, destination, slot, count)
-    if action ~= 'Equip' and action ~= 'Unequip' then
-        return false
-    end
-
     local record = item.Record
-    if not record or Slot(record) ~= slot then
+    if action == 'Open' or action == 'CheckAccess' then
+        if not item:IsA('Container') or item:GetAttribute('Locked') or item:GetAttribute('Disabled') then
+            return false
+        end
+    elseif not record or not record.ItemType then
         return false
-    end
-
-    if action == 'Equip' and item.EquippedSlot then
+    elseif action == 'Equip' or action == 'Unequip' then
+        if EquipmentSlots.Primary(record) ~= slot or (action == 'Equip' and item.EquippedSlot) then
+            return false
+        end
+        if action == 'Unequip' and item:GetAttribute('ItemProperty:TES4.EquipLocked') then
+            return false
+        end
+    elseif action == 'Drop' or action == 'Transfer' then
+        if item.Parent == actor.Inventory and (record.QuestItem or item:GetAttribute('ItemProperty:TES4.EquipLocked')) then
+            return false
+        end
+    elseif action ~= 'Pickup' and action ~= 'TakeAll' and action ~= 'Split' and action ~= 'Merge' and action ~= 'Destroy' then
         return false
     end
 
@@ -41,23 +33,10 @@ local function Decide(actor, action, item, destination, slot, count)
         end
     end
 
-    return if action == 'Equip' then 'EquipOne' else true
-end
-
--- Save one primary assignment. Reconstruct coverage from the winning record after restore.
-local function Coverage(item)
-    local record = item.Record
-    local slots = {}
-
-    if record and record:IsA('TES4WearableRecord') then
-        for index, name in names do
-            if bit32.btest(record.Slots, bit32.lshift(1, index - 1)) then
-                table.insert(slots, name)
-            end
-        end
+    if action == 'Equip' then
+        return if record.ItemType == 'AMMO' then 'Equip' else 'EquipOne'
     end
-
-    return slots
+    return true
 end
 
 local function Initialize(actor, inventory)
@@ -66,7 +45,7 @@ local function Initialize(actor, inventory)
 
     for _, item in actor.Inventory:GetItems() do
         local record = item.Record
-        local slot = record and Slot(record)
+        local slot = record and EquipmentSlots.Primary(record)
 
         if slot then
             local priority = if record:IsA('TES4WearableRecord') and record.Armor then 1 else 0
@@ -86,7 +65,7 @@ local function Initialize(actor, inventory)
     for _, item in actor.Inventory:GetItems() do
         if item.EquippedSlot then
             occupied[item.EquippedSlot] = true
-            for _, slot in Coverage(item) do
+            for _, slot in EquipmentSlots.Coverage(item) do
                 occupied[slot] = true
             end
         end
@@ -97,7 +76,7 @@ local function Initialize(actor, inventory)
             continue
         end
 
-        local slots = Coverage(candidate.Item)
+        local slots = EquipmentSlots.Coverage(candidate.Item)
         local available = true
         for _, slot in slots do
             if occupied[slot] then
@@ -106,7 +85,7 @@ local function Initialize(actor, inventory)
             end
         end
 
-        if available and inventory:Execute(actor, 'Equip', candidate.Item, 1, nil, candidate.Slot) then
+        if available and inventory:Execute(actor, 'Equip', candidate.Item, candidate.Item.Count, nil, candidate.Slot) then
             occupied[candidate.Slot] = true
             for _, slot in slots do
                 occupied[slot] = true
@@ -120,4 +99,4 @@ local function Load(actor, weight)
     return math.max(0, 5 * strength), math.max(0, weight)
 end
 
-return RegisterHandler, Decide, Initialize, Load, {'Strength'}, Coverage
+return RegisterHandler, Decide, Initialize, Load, {'Strength'}, EquipmentSlots.Coverage

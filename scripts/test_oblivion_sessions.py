@@ -193,6 +193,20 @@ end)
 def run(binary, data, profile, renderer="vulkan"):
     prepare(binary, data, profile, renderer=renderer)
     finish_creation(profile)
+    startup = profile / 'resources/vfs/scripts/numidium-v2/oblivion/startup.lua'
+    check = '''
+        local inventory = hud.Inventory
+        inventory:ShowBag(false)
+        assert(inventory.Menu.Capture and #inventory.Menu.Rows > 1)
+        inventory.Menu.Buttons[1]:FireActivated()
+        assert(inventory.Menu.Description.Visible)
+        inventory.Menu:OnInput('Escape')
+        inventory.Menu:OnInput('Escape')
+        assert(not inventory.Root.Visible and not inventory.Pause)
+        print('INVENTORY_PASSED')
+    '''
+    mount = '    hud:Mount()'
+    startup.write_text(startup.read_text(encoding="utf-8").replace(mount, mount + check), encoding="utf-8")
     scripts = profile / "resources/vfs/scripts/numidium-v2"
     (scripts / "world_ui.v2.lua").write_bytes((binary.parent / "resources/vfs/scripts/numidium-v2/world_ui.v2.lua").read_bytes())
     with socket.socket(type=socket.SOCK_DGRAM) as listener:
@@ -211,6 +225,7 @@ def run(binary, data, profile, renderer="vulkan"):
         if result.returncode or marker not in text or " E] " in text or "SESSION_FAILED" in text:
             raise SystemExit(f"Session test failed ({result.returncode}). See {path}")
         if marker == "SESSION_SAVED":
+            assert "INVENTORY_PASSED" in text, path
             # Exercise an actual pre-identity private world and snapshot on the next startup.
             files = list((profile / "userdata/multiplayer/worlds").glob("*/world.sqlite3"))
             assert len(files) == 1

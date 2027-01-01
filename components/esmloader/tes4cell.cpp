@@ -23,6 +23,38 @@ namespace EsmLoader
 {
     namespace
     {
+        using LuaV2::Kind;
+        constexpr std::pair<std::string_view, Kind> itemKinds[] = {
+            { "ARMO", Kind::Armor }, { "CLOT", Kind::Clothing }, { "WEAP", Kind::Weapon },
+            { "AMMO", Kind::Miscellaneous }, { "MISC", Kind::Miscellaneous }, { "INGR", Kind::Ingredient },
+            { "KEYM", Kind::Miscellaneous }, { "LIGH", Kind::Light }, { "ALCH", Kind::Potion },
+            { "APPA", Kind::Apparatus }, { "BOOK", Kind::Book }, { "SGST", Kind::Miscellaneous },
+            { "SLGM", Kind::Miscellaneous },
+        };
+
+        std::optional<LuaV2::ObjectState> inventoryObject(const LuaV2::RecordDefinition& record)
+        {
+            const auto type = record.mType->mCollection;
+            LuaV2::ObjectState state{ .mKind = Kind::Container, .mName = record.mName,
+                .mRecord = "record:" + record.mId, .mModel = record.mModel };
+            if (type == "CONT")
+                return state;
+            for (const auto& [tag, kind] : itemKinds)
+            {
+                if (tag != type)
+                    continue;
+                if (kind == Kind::Light
+                    && !(static_cast<int>(std::get<double>(record.mFields.at("Flags"))) & ESM4::Light::Carryable))
+                    return {};
+                const auto weight = record.mFields.find("Weight");
+                const auto mass = weight == record.mFields.end() ? 0. : std::get<double>(weight->second);
+                state.mKind = kind;
+                state.mStack = LuaV2::ItemStack{ .mWeight = std::isfinite(mass) && mass > 0 ? float(mass) : 0.f };
+                return state;
+            }
+            return {};
+        }
+
         // Each streaming request owns its readers. The shared index never seeks a live client or server stream.
         class CellReader
         {
@@ -318,6 +350,24 @@ namespace EsmLoader
                     if (const auto track = mMechanisms.find("Activator"); track != mMechanisms.end())
                         cell.mMechanisms.emplace(placement, track->second);
                 }
+                else if (auto object = inventoryObject(*base))
+                {
+                    object->mId = std::to_string(id.toUint32());
+                    object->mNetworkId = id.toUint32();
+                    object->mParent = "cell:" + cell.mCellName;
+                    object->mPosition = { ref.mPos.pos[0], ref.mPos.pos[1], ref.mPos.pos[2] };
+                    object->mRotation = { ref.mPos.rot[0], ref.mPos.rot[1], ref.mPos.rot[2] };
+                    object->mAttributes["ReferenceId"] = item.mKey;
+                    if (base->mFields.contains("ScriptId"))
+                        object->mAttributes["Scripted"] = true;
+                    if (ref.mOwner.mIndex)
+                        object->mAttributes["OwnerId"] = key(ref.mOwner);
+                    if (object->mStack)
+                        object->mStack->mCount = std::max(1, ref.mCount);
+                    else if (ref.mLockLevel > 0)
+                        object->mAttributes["Locked"] = true;
+                    cell.mObjects.push_back(std::move(*object));
+                }
                 else if (item.mBaseType != "DOOR" && base->mFields.contains("ScriptId"))
                 {
                     // Scripted scenery must exist before the first simulation tick,
@@ -386,32 +436,33 @@ namespace EsmLoader
         result.mIndex = catalog;
         // Index prototypes once, after plugin overrides. Live stacks are allocated
         // lazily for active actors by the same inventory system as other formats.
-        using LuaV2::Kind;
-        for (const auto& [type, kind] : { std::pair{ "ARMO", Kind::Armor }, { "CLOT", Kind::Clothing },
-                 { "WEAP", Kind::Weapon }, { "MISC", Kind::Miscellaneous }, { "INGR", Kind::Ingredient },
-                 { "KEYM", Kind::Miscellaneous }, { "LIGH", Kind::Light } })
+        for (const auto& [type, kind] : itemKinds)
             for (const auto& [id, item] : result.mRecords->collection(type))
-            {
-                if (kind == Kind::Light
-                    && !(static_cast<int>(std::get<double>(item.mFields.at("Flags"))) & ESM4::Light::Carryable))
-                    continue;
-                const auto weight = item.mFields.find("Weight");
-                const auto mass = weight == item.mFields.end() ? 0. : std::get<double>(weight->second);
-                const auto key = "record:" + id;
-                result.mInventory.mRecords.emplace(key, LuaV2::ObjectState{ .mKind = kind, .mName = item.mName,
-                    .mRecord = key, .mModel = item.mModel,
-                    .mStack = LuaV2::ItemStack{ .mWeight = std::isfinite(mass) && mass > 0 ? float(mass) : 0.f } });
-            }
-        for (const auto* type : { "NPC_", "CREA" })
+                if (auto prototype = inventoryObject(item))
+                {
+                    const auto key = "record:" + id;
+                    if (item.mFields.contains("ScriptId"))
+                        result.mInventory.mDistinctRecords.insert(key);
+                    result.mInventory.mRecords.emplace(key, std::move(*prototype));
+                }
+        for (const auto* type : { "NPC_", "CREA", "CONT", "LVLI" })
             for (const auto& [id, actor] : result.mRecords->collection(type))
             {
                 auto& contents = result.mInventory.mContents["record:" + id];
+                if (actor.mType->mCollection == "LVLI")
+                {
+                    contents.mLeveled = true;
+                    contents.mEach = std::get<bool>(actor.mFields.at("Each"));
+                    contents.mAllLevels = std::get<bool>(actor.mFields.at("AllLevels"));
+                    contents.mChanceNone = static_cast<unsigned>(std::get<double>(actor.mFields.at("ChanceNone")));
+                }
                 for (const auto& entry : actor.mRows.at("Contents"))
                 {
                     const auto count = std::abs(std::get<double>(entry.at("Count")));
                     if (count > 0 && count <= INT32_MAX)
                         contents.mEntries.push_back({ "record:" + std::get<std::string>(entry.at("RecordId")),
-                            static_cast<std::uint32_t>(count) });
+                            static_cast<std::uint32_t>(count),
+                            contents.mLeveled ? static_cast<unsigned>(std::get<double>(entry.at("Level"))) : 1u });
                 }
             }
         if (!fallback.empty() && !result.resolveCell(cell))

@@ -6,6 +6,7 @@ local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
 local Artwork = require('scripts.numidium-v2.oblivion.ui.components.artwork')
 local StatusStrip = require('scripts.numidium-v2.oblivion.ui.status_strip')
 local Session = require('scripts.numidium-v2.oblivion.session')
+local InventoryMenu = require('scripts.numidium-v2.oblivion.ui.inventory')
 local Interaction = require('scripts.numidium-v2.oblivion.ui.interaction')
 local character = Session.Movement()
 local eyeOffset = Vector3.new(0, 0, character.EyeHeight)
@@ -114,14 +115,25 @@ function HUD:Focus()
 end
 
 function HUD:Activate(state)
-    if not state.Enabled or Services.UIService:IsInputCaptured() or not Services.InputActionService:WasPressed('Activate') then
+    if not state.Enabled or Services.UIService:IsInputCaptured() then
+        return
+    end
+    if Services.InputActionService:WasPressed('Oblivion.Inventory') then
+        self.Inventory:ShowBag(false)
+        return
+    end
+    if not Services.InputActionService:WasPressed('Activate') then
         return
     end
 
     local hit = self:Focus()
     local target = hit and hit.Object
 
-    if target and (target:IsA('Door') or target:IsA('Activator') or target:IsA('NPC')) then
+    if target and target:IsA('Item') then
+        Services.InventoryService:Request('Pickup', target, target.Count, nil, nil, hit.Position)
+    elseif target and target:IsA('Container') then
+        Services.InventoryService:Request('Open', target)
+    elseif target and (target:IsA('Door') or target:IsA('Activator') or target:IsA('NPC')) then
         Activation:Request(target.Id, hit.Position)
     end
 end
@@ -256,6 +268,7 @@ end
 
 function HUD:Mount()
     self.Root.Parent = UI.Root
+    self.Inventory = InventoryMenu.new()
     self.Interaction = Interaction.new()
     self.Interaction:Mount()
     Services.PlayerControlService.InputStep:Connect(function(state) self:Activate(state) end)

@@ -29,6 +29,7 @@ function Quests.Configure(context, services, clock, simulation)
         context[name] = fn
     end
     setmetatable(context, {__index = Quests})
+    InventoryScripts.Configure(context, services)
     RegisterCommands(context.OBScript, context)
     return context
 end

@@ -23,6 +23,8 @@ return {
             'FallDamage', 'oblivion/fall_damage.lua',
             'Queries', 'oblivion/obscript/queries.lua',
             'Combat', 'oblivion/obscript/combat.lua',
+            'EquipmentSlots', 'oblivion/equipment_slots.lua',
+            'InventoryScripts', 'oblivion/obscript/inventory.lua',
             'RegisterActorCommands', 'oblivion/obscript/actor_commands.lua',
             'RegisterWorldCommands', 'oblivion/obscript/world_commands.lua',
             'RegisterCommands', 'oblivion/obscript/commands.lua',
@@ -36,7 +38,7 @@ return {
             'Session', 'oblivion/session.lua',
             'oblivion/simulation.lua',
         }),
-        Inventory = {'oblivion/equipment.lua'},
+        Inventory = {'EquipmentSlots', 'oblivion/equipment_slots.lua', 'oblivion/equipment.lua'},
         Actors = {
             'Appearance', 'oblivion/appearance.lua',
             'Animation', 'oblivion/animation_controller.lua',

@@ -31,7 +31,8 @@ function Lifecycle:MenuTick(actor, menu, delta)
     local previous, elapsed = self.Player, self.Delta
     self.Player, self.Delta, self.Menu = actor, delta, menu
     for _, instance in self.Instances do
-        if not instance.Suspended and Handles(instance, self.Event.MenuMode) then
+        if not instance.Suspended and (not instance.PlayerContext or instance.PlayerContext == actor)
+            and Handles(instance, self.Event.MenuMode) then
             self:Dispatch(instance, self.Event.MenuMode, menu)
         end
     end
@@ -207,6 +208,9 @@ function Lifecycle:ScanCells(cells)
     self.Active = {}
     self.Sensors = {}
     self.LoadedCells = cells
+    for _, player in self.Players:GetPlayers() do
+        InventoryScripts.Scan(self, player.Actor, active)
+    end
     for _, cell in cells do
         for _, object in cell:GetChildren() do
             local form = tonumber(object.Id)
@@ -214,6 +218,9 @@ function Lifecycle:ScanCells(cells)
                 continue
             end
             local actor = object:IsA('Actor')
+            if actor or object:IsA('Container') then
+                InventoryScripts.Scan(self, object, active)
+            end
             local scripted = object.Record.ScriptId
             if not actor and not scripted then
                 continue
@@ -236,10 +243,13 @@ function Lifecycle:ScanCells(cells)
     -- pages keyed by reference, independent of the loaded object lifetime.
     for i = #self.Instances, 1, -1 do
         local ref = self.Instances[i]
-        if ref.Object and not active[ref] then
+        if (ref.Object or ref.ItemId) and not active[ref] then
+            if ref.ItemId then
+                self.ItemScripts[ref.ItemId] = nil
+            end
             ref.Loaded = nil
             table.remove(self.Instances, i)
-            if self.References[ref.Form] == ref then
+            if ref.Form and self.References[ref.Form] == ref then
                 self.References[ref.Form] = nil
             end
         end

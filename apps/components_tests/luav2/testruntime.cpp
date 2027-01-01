@@ -111,7 +111,11 @@ namespace
                     assert(not pcall(vm.Decode(invalid, refs)[1].Run, context, b, refs))
                 end
                 local calls = 0
+                local carrier, listener = {}, {}
                 local function handler(owner, args)
+                    if calls < 2 then
+                        assert(session.Player == (if owner.Id == a.Id then carrier else listener))
+                    end
                     assert(owner.Id == a.Id or owner.Id == b.Id)
                     assert(owner.Code == nil and table.isfrozen(owner))
                     assert(#args == 0)
@@ -125,7 +129,9 @@ namespace
                 assert(service:GetFunction(197).Name == 'GetPCFactionSteal')
                 assert(service:GetFunction(9999) == nil and service:GetFunction('IsChild') == nil)
                 assert(not pcall(service.RegisterCommand, service, 'IsChild', handler))
-                assert(session.Event.OnAdd == nil and session.Event.OnActivate == 2)
+                assert(session.Event.OnActivate == 2 and session.Event.OnAdd == 3 and session.Event.OnEquip == 4)
+                assert(session.Event.OnUnequip == 5 and session.Event.OnDrop == 6)
+                assert(session.Event.OnActorEquip == 28 and session.Event.OnActorUnequip == 29)
                 assert(info.ResultType == 'Number' and service:GetFunction('this').ResultType == 'Reference')
                 local warn = session.Warn
                 session.Warn = context.Warn
@@ -178,8 +184,9 @@ namespace
                 local global = instruction(0x15, 's' .. word(3) .. expression(' G' .. word(1) .. ' ~'))
                 vm.Decode(global, refs)[1].Run(session, a, refs)
                 assert(session:Read(a, 3) == -7)
-                session:Step(0.1, {})
-                assert(calls == 2 and a.Slots.temp == 2)
+                a.PlayerContext = carrier
+                session:Step(0.1, listener)
+                assert(calls == 2 and a.Slots.temp == 2 and session.Player == listener)
                 session:Dispatch(a, session.Event.OnPackageDone, 'wrong')
                 assert(session:Read(a, 2) == 0)
                 session:Dispatch(a, session.Event.OnPackageDone, 'package')

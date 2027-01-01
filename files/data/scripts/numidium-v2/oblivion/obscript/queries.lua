@@ -170,22 +170,33 @@ Register(44, 'SameSex', function(vm, ref, other)
     return sex and Sex(ref) and Sex(ref) == sex
 end)
 Register(46, 'GetDead', Flag('Dead'))
-Register(47, 'GetItemCount', function(_, ref, item)
+Register(47, 'GetItemCount', function(vm, ref, item)
     local count = 0
     if ref.Object and ref.Object.Inventory then
+        if not ref.Object.Inventory.IsResolved then
+            vm.Inventory:Resolve(ref.Object.Inventory)
+        end
         for _, stack in ref.Object.Inventory:GetItems() do
             if stack.Record.RecordId == item.Id then
                 count += stack.Count
             end
         end
-    elseif Base(ref) then
-        for _, stack in Base(ref).Contents or {} do
+    else
+        -- An unvisited reference has no live inventory. Read authored contents without
+        -- spawning its cell or rolling a leveled list as a side effect of a condition.
+        local record = Base(ref)
+        if not record then
+            local snapshot = vm:Snapshot(ref)
+            record = snapshot and vm.Records:GetRecord(snapshot.RecordId)
+        end
+        if not record or not record.Contents then
+            return nil
+        end
+        for _, stack in record.Contents do
             if stack.RecordId == item.Id then
-                count += stack.Count
+                count += math.abs(stack.Count)
             end
         end
-    else
-        return nil
     end
     return count
 end)

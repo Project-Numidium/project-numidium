@@ -10,6 +10,13 @@
 
 #include <components/esm/format.hpp>
 #include <components/esm4/loadacti.hpp>
+#include <components/esm4/loadalch.hpp>
+#include <components/esm4/loadammo.hpp>
+#include <components/esm4/loadappa.hpp>
+#include <components/esm4/loadbook.hpp>
+#include <components/esm4/loadsgst.hpp>
+#include <components/esm4/loadslgm.hpp>
+#include <components/esm4/loadlvli.hpp>
 #include <components/esm4/loadarmo.hpp>
 #include <components/esm4/loadcell.hpp>
 #include <components/esm4/loadclot.hpp>
@@ -200,6 +207,39 @@ namespace EsmLoader
                 record.mName = value.mFullName;
             if constexpr (requires { value.mModel; })
                 record.mModel = value.mModel.getOriginal();
+            if (&parent == &LuaV2::itemRecord)
+            {
+                record.mFields["QuestItem"] = bool(reader.hdr().record.flags & Rec_Persistent);
+                record.mFields["ItemType"] = collection;
+                if constexpr (requires { std::string(value.mIcon); })
+                    record.mFields["Icon"] = std::string(value.mIcon);
+            }
+            if constexpr (std::is_same_v<T, Ammunition>)
+            {
+                record.mFields["Weight"] = double(value.mData.mWeight);
+                record.mFields["Value"] = double(value.mData.mValue);
+                if (value.mScript.mIndex)
+                    record.mFields["ScriptId"] = index.key(value.mScript);
+            }
+            if constexpr (std::is_same_v<T, Potion>)
+            {
+                record.mFields["Weight"] = double(value.mData.weight);
+                record.mFields["Value"] = double(value.mItem.value);
+            }
+            if constexpr (std::is_same_v<T, LevelledItem>)
+            {
+                record.mFields["ChanceNone"] = double(std::clamp<int>(value.chanceNone(), 0, 100));
+                record.mFields["Each"] = value.calcEachItemInCount();
+                record.mFields["AllLevels"] = value.calcAllLvlLessThanPlayer();
+                auto& contents = record.mRows["Contents"];
+                for (const auto& entry : value.mLvlObject)
+                {
+                    const auto form = ESM::FormId::fromUint32(entry.item);
+                    if (form.mIndex && size_t(form.mContentFile) < index.mNames.size())
+                        contents.push_back({ { "RecordId", index.key(form) }, { "Count", double(std::max<int>(1, entry.count)) },
+                            { "Level", double(std::max<int>(1, entry.level)) } });
+                }
+            }
             if constexpr (std::is_same_v<T, Weapon>)
             {
                 record.mFields["Icon"] = value.mIcon;
@@ -269,6 +309,9 @@ namespace EsmLoader
                     record.mFields["BaseHealth"] = double(value.mData.mHealth);
                 else
                     record.mFields["BaseHealth"] = double(value.mData.health);
+            }
+            if constexpr (requires { value.mInventory; })
+            {
                 auto& contents = record.mRows["Contents"];
                 for (const auto& item : value.mInventory)
                 {
@@ -995,18 +1038,32 @@ namespace EsmLoader
                 case REC_SOUN:
                     readBase<Sound>(reader, index, records, LuaV2::recordBase);
                     break;
-                case REC_SBSP:
                 case REC_ALCH:
+                    readBase<Potion>(reader, index, records, LuaV2::itemRecord);
+                    break;
                 case REC_AMMO:
+                    readBase<Ammunition>(reader, index, records, LuaV2::itemRecord);
+                    break;
                 case REC_APPA:
+                    readBase<Apparatus>(reader, index, records, LuaV2::itemRecord);
+                    break;
                 case REC_BOOK:
+                    readBase<Book>(reader, index, records, LuaV2::itemRecord);
+                    break;
+                case REC_SGST:
+                    readBase<SigilStone>(reader, index, records, LuaV2::itemRecord);
+                    break;
+                case REC_SLGM:
+                    readBase<SoulGem>(reader, index, records, LuaV2::itemRecord);
+                    break;
+                case REC_LVLI:
+                    readBase<LevelledItem>(reader, index, records, LuaV2::recordBase);
+                    break;
+                case REC_SBSP:
                 case REC_FLOR:
                 case REC_GRAS:
                 case REC_LVLC:
-                case REC_LVLI:
                 case REC_LVLN:
-                case REC_SGST:
-                case REC_SLGM:
                 case REC_TREE:
                     if (interiors)
                     {

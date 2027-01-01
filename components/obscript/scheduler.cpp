@@ -132,10 +132,19 @@ namespace OBScript
             }
             lua_pushnumber(lua, elapsed);
             lua_setfield(lua, 1, "Delta");
+            // The game may supply the player carrying this script instance.
+            const bool scoped = lua_getfield(lua, instance, "PlayerContext") != LUA_TNIL;
+            if (scoped)
+                lua_setfield(lua, 1, "Player");
             method(lua, 1, "Dispatch");
             lua_pushvalue(lua, instance);
             lua_pushinteger(lua, 0);
             call(lua, 3, 0);
+            if (scoped)
+            {
+                lua_pushvalue(lua, 3);
+                lua_setfield(lua, 1, "Player");
+            }
         }
         lua_pushvalue(lua, 2);
         lua_setfield(lua, 1, "Delta");

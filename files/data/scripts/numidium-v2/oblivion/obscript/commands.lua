@@ -92,6 +92,7 @@ return function(service, context)
     Quest('SetStage', function(quest, stage) context:SetStage(quest, stage) end)
     Register('Say', function(owner, args) return context:Say(owner, nil, args[1]) end)
     Register('SayTo', function(owner, args) return context:Say(owner, args[1], args[2]) end)
+    InventoryScripts.Register(context, Register)
     RegisterActorCommands(context, Register, Placement)
     RegisterWorldCommands(context, Register, Placement)
 end
