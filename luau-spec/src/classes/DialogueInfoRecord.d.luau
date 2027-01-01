@@ -26,7 +26,10 @@ declare extern type DialogueInfoRecord extends Record with
     read ResponseEmotions: {number}?
     read ResponseIntensities: {number}?
     read ResponseNumbers: {number}?
+    --- Outgoing TES4 topic links (TCLT), in authored order.
     read ChoiceTopicIds: {string}?
+    --- Incoming TES4 topic links (TCLF) restricting which topics may precede this response.
+    read PreviousTopicIds: {string}?
     read QuestId: string?
     read Programs: {{Bytecode: string, Stage: number, Entry: number, Offset: number, Count: number?}}?
     read Operands: {{Id: string?, Form: number?, Variable: number?}}?

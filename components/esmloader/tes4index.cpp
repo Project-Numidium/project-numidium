@@ -574,11 +574,12 @@ namespace EsmLoader
                     reader.getFormId(form);
                     record.mArrays["QuestIds"].emplace_back(formKey(form));
                 }
-                else if (tag == ESM::fourCC("TCLT") && size == 4)
+                else if ((tag == ESM::fourCC("TCLT") || tag == ESM::fourCC("TCLF")) && size == 4)
                 {
                     ESM::FormId form;
                     reader.getFormId(form);
-                    record.mArrays["ChoiceTopicIds"].emplace_back(formKey(form));
+                    const auto* field = tag == ESM::fourCC("TCLT") ? "ChoiceTopicIds" : "PreviousTopicIds";
+                    record.mArrays[field].emplace_back(formKey(form));
                 }
                 else if (tag == ESM::fourCC("INDX") && size == 2)
                 {
