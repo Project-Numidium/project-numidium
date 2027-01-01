@@ -4,6 +4,7 @@ local playerForm = 0x14
 function Quests.Configure(context, services, clock, simulation)
     context.PlayerId = 'oblivion.esm:0x14'
     context.OBScript = services.OblivionServices.OBScriptService
+    context.ReferenceService = services.ReferenceService
     context.Navigation = services.NavigationService
     context.Contacts = services.ContactService
     context.Movement = services.ActorMovementService
@@ -48,6 +49,21 @@ function Quests:Resolve(form)
     return ref
 end
 
+-- The player FormID is relative to this invocation. Never cache its snapshot across players.
+function Quests:Snapshot(ref)
+    if not ref then
+        return nil
+    end
+    local object = if ref.Form == playerForm then self.Player else ref.Object
+    if object then
+        return self.ReferenceService:Resolve(object.Id, self.Player)
+    elseif ref.Form and ref.Form ~= playerForm and ref.Form ~= 0 then
+        return self.ReferenceService:Resolve(tostring(ref.Form), self.Player)
+    end
+    return nil
+end
+
+-- Movement commands still need an active destination, unlike read-only queries.
 function Quests:Position(ref)
     if not ref.Form then
         return nil

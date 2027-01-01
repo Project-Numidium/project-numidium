@@ -30,14 +30,16 @@ return function(service, context)
         local info = service:GetFunction(query.Name)
         assert(info and info.IsCondition and info.FunctionId == id, 'Incorrect TES4 query mapping for ' .. query.Name)
         service:RegisterCommand(query.Name, function(owner, args)
-            local ref = if owner.Form then context:Resolve(owner.Form) else nil
-            local ok, result = pcall(query.Run, context, ref or owner, args[1], args[2])
+            local ref = if not query.Spatial and owner.Form then context:Resolve(owner.Form) else nil
+            local ok, result, reason = pcall(query.Run, context, ref or owner, args[1], args[2])
             if not ok then
                 context:Warn('invalid arguments for ' .. query.Name .. ': ' .. tostring(result))
                 return nil
             end
             if result == nil then
-                context:Warn('unresolved query ' .. query.Name)
+                local target = if type(args[1]) == 'table' then args[1].Id else args[1]
+                context:Warn('unresolved query ' .. query.Name .. ' source=' .. tostring(owner.Id)
+                    .. ' target=' .. tostring(target) .. (if reason then ' (' .. reason .. ')' else ''))
             end
             return if type(result) == 'boolean' then (if result then 1 else 0) else result
         end)

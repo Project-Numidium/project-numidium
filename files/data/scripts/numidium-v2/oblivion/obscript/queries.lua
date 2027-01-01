@@ -5,6 +5,12 @@ local function Register(id, name, handler)
     Queries[id] = {Name = name, Run = handler}
 end
 
+-- These queries can run on an uninstantiated receiver. Do not request a live handle first.
+local function Spatial(id, name, handler)
+    Register(id, name, handler)
+    Queries[id].Spatial = true
+end
+
 local function Base(ref)
     return ref and (ref.Record or (ref.Object and ref.Object.Record))
 end
@@ -75,15 +81,11 @@ local function Journal(vm, id)
     return quest
 end
 
-local function Cell(ref)
-    return ref and ref.Object and ref.Object.Parent
-end
-
 local function InCell(vm, ref, cell)
-    local parent = Cell(ref)
+    local source = vm:Snapshot(ref)
     local record = vm.Records:GetRecord(cell.Id)
-    if parent and record then
-        return parent.Id == 'cell:' .. (record.EditorId or cell.Id) or parent.Id == 'cell:' .. cell.Id
+    if source and record then
+        return source.CellId == 'cell:' .. (record.EditorId or cell.Id) or source.CellId == 'cell:' .. cell.Id
     end
 end
 
@@ -107,9 +109,13 @@ local function Global(vm, _, key)
     end
 end
 
-Register(1, 'GetDistance', function(vm, ref, other)
-    local a, b = if ref.Object then ref.Object.Position else vm:Position(ref), vm:Position(other)
-    return if a and b then (a - b).Magnitude else nil
+Spatial(1, 'GetDistance', function(vm, ref, other)
+    local a, b = vm:Snapshot(ref), vm:Snapshot(other)
+    if not a or not b then
+        return nil, if not a then 'missing source' else 'missing destination'
+    end
+    -- Interiors have unrelated origins. Keep proximity checks false across spaces.
+    return if a.SpaceId == b.SpaceId then (a.Position - b.Position).Magnitude else 3.4028234663852886e38
 end)
 Register(5, 'GetLocked', Flag('Locked'))
 Register(12, 'GetSecondsPassed', function(vm) return vm.Delta end)
@@ -132,11 +138,14 @@ Register(14, 'GetActorValue', function(_, ref, index)
     end
 end)
 Register(18, 'GetCurrentTime', function(vm) return vm.Clock:GetAttribute('Hour') end)
-Register(32, 'GetInSameCell', function(vm, ref, other)
-    local cell = Cell(vm:Resolve(other.Form))
-    return cell and Cell(ref) and Cell(ref) == cell
+Spatial(32, 'GetInSameCell', function(vm, ref, other)
+    local a, b = vm:Snapshot(ref), vm:Snapshot(other)
+    return a and b and a.CellId == b.CellId
 end)
-Register(35, 'GetDisabled', Flag('Disabled'))
+Spatial(35, 'GetDisabled', function(vm, ref)
+    local source = vm:Snapshot(ref)
+    return source and source.Disabled
+end)
 Register(36, 'MenuMode', function(vm, _, menu)
     return vm.Menu ~= nil and (not menu or menu == 0 or menu == vm.Menu)
 end)
@@ -201,7 +210,7 @@ Register(60, 'GetFactionRankDifference', function(vm, ref, key, other)
 end)
 Register(64, 'GetIsCreature', function(_, ref) return Base(ref) and Base(ref):IsA('TES4CreatureRecord') end)
 Register(65, 'GetLockLevel', function(_, ref) return Attribute(ref, 'LockLevel') or 0 end)
-Register(67, 'GetInCell', InCell)
+Spatial(67, 'GetInCell', InCell)
 Register(68, 'GetIsClass', function(_, ref, key)
     local record = Base(ref)
     return (Attribute(ref, 'ClassId') or (record and record.ClassId)) == key.Id
@@ -215,8 +224,8 @@ Register(70, 'GetIsSex', function(_, ref, sex)
     return actual and actual == sex
 end)
 Register(71, 'GetInFaction', function(_, ref, key) return Rank(ref, key.Id) >= 0 end)
-Register(72, 'GetIsID', function(_, ref, key)
-    local record = Base(ref)
+Spatial(72, 'GetIsID', function(vm, ref, key)
+    local record = Base(ref) or vm:Snapshot(ref)
     return record and record.RecordId == key.Id
 end)
 Register(73, 'GetFactionRank', function(_, ref, key) return Rank(ref, key.Id) end)
@@ -295,7 +304,7 @@ Register(182, 'GetEquipped', function(_, ref, key)
 end)
 Register(185, 'IsSwimming', Flag('Swimming'))
 Register(172, 'GetTalkedToPCParam', function(vm, _, other) return Talked(vm, vm:Resolve(other.Form)) end)
-Register(230, 'GetInCellParam', function(vm, _, cell, other) return InCell(vm, vm:Resolve(other.Form), cell) end)
+Spatial(230, 'GetInCellParam', function(vm, _, cell, other) return InCell(vm, other, cell) end)
 Register(254, 'GetIsPlayableRace', function(vm, ref)
     local id = Race(ref)
     local race = id and vm.Records:GetRecord(id)
@@ -322,12 +331,16 @@ Register(354, 'IsEssential', function(vm, ref)
     end
 end)
 Register(289, 'IsInCombat', Flag('InCombat'))
-Register(300, 'IsInInterior', function(_, ref)
-    local cell = Cell(ref)
-    return cell and cell.Id:sub(1, 5) == 'cell:'
+Spatial(300, 'IsInInterior', function(vm, ref)
+    local source = vm:Snapshot(ref)
+    return source and source.CellId == source.SpaceId
 end)
 -- TES4's IsXbox tests the platform, independent of controller bindings.
 Register(309, 'IsXBox', function() return false end)
+Spatial(310, 'GetInWorldspace', function(vm, ref, world)
+    local source = vm:Snapshot(ref)
+    return source and source.SpaceId == 'world:' .. world.Id
+end)
 Register(65, 'GetLockLevel', function(_, ref)
     if ref.Object then
         return Attribute(ref, 'LockLevel') or 0

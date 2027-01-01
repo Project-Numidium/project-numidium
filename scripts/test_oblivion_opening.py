@@ -198,6 +198,14 @@ local function CheckTaunts()
     assert(not test:Matches({TES4Conditions = rows}, speaker, 0, 1))
     rows[1].Flags = 0
     assert(not test:Matches({TES4Conditions = rows}, speaker))
+    local origin = {SpaceId = 'world:a', CellId = 'cell:a', Position = Numidium.Vector3.new(0, 0, 0)}
+    local target = {SpaceId = 'world:a', CellId = 'cell:b', Position = Numidium.Vector3.new(3, 4, 12)}
+    local spatial = {Snapshot = function(_, ref) return ref end}
+    assert(Queries[1].Run(spatial, origin, target) == 13)
+    assert(Queries[32].Run(spatial, origin, target) == false)
+    target.SpaceId = 'world:b'
+    assert(Queries[1].Run(spatial, origin, target) > 1000000)
+    assert(Queries[1].Run(spatial, origin, nil) == nil)
     local member = {Record = {Factions = {{Id = 'a', Rank = 1}, {Id = 'b', Rank = 3}}}}
     assert(Queries[73].Run(test, member, {Id = 'b'}) == 3)
     assert(not Queries[71].Run(test, member, {Id = 'c'}))
@@ -755,6 +763,8 @@ def run(binary, data, renderer="vulkan"):
                                     cwd=profile, env=env,
                                     stdout=output, stderr=subprocess.STDOUT, timeout=270)
         text = log.read_text(encoding="utf-8", errors="replace")
+        if re.search(r"(?:unresolved (?:condition|query)|invalid arguments for) GetDistance\b", text):
+            raise SystemExit(f"Unresolved prison distance check. See {log}")
         if name == "client":
             check_taunt_timing(text)
             check_speech(text, log)
