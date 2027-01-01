@@ -105,6 +105,8 @@ void ESM4::Pathgrid::load(ESM4::Reader& reader)
             }
             case ESM::fourCC("PGRL"):
             {
+                if (subHdr.dataSize < 4 || subHdr.dataSize % 4 != 0)
+                    throw std::runtime_error("Invalid PGRL size");
                 PGRL objLink;
                 reader.getFormId(objLink.object);
                 //                                        object             linkedNode

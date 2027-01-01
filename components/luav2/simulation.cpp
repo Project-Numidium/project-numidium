@@ -40,6 +40,7 @@ namespace LuaV2
         int getAnimationVelocity(lua_State* lua);
         int sampleAttachment(lua_State* lua);
         int getActive(lua_State* lua);
+        int getActiveCells(lua_State* lua);
         int getObjectsInRadius(lua_State* lua);
         template <bool Standing, bool Trigger = false>
         int getContactActors(lua_State* lua);
@@ -67,6 +68,7 @@ namespace LuaV2
         int playerForActor(lua_State* lua);
         int characterDied(lua_State* lua);
         int readGlobal(lua_State* lua);
+        int setLinkedPathPoints(lua_State* lua);
         int markerPlacement(lua_State* lua);
         int teleportPlayer(lua_State* lua);
         int mark(lua_State* lua);
@@ -186,6 +188,10 @@ namespace LuaV2
             setFunction<getContactActors<false>>(lua, "GetActorsTouching", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<getContactActors<false, true>>(lua, "GetActorsInTrigger", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<getActiveCells>(lua, "GetActiveCells", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<setLinkedPathPoints>(lua, "SetLinkedPathPointsEnabled", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<markerPlacement>(lua, "GetMarkerPlacement", 1);
             lua_pushlightuserdata(lua, &view);
@@ -429,6 +435,17 @@ namespace LuaV2
             if (!view.world().mReadGlobal)
                 return 0;
             lua_pushnumber(lua, view.world().mReadGlobal(player, std::string(checkString(lua, 2))));
+            return 1;
+        }
+
+        int setLinkedPathPoints(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            auto& world = view.world();
+            const auto object = checkObject(lua, 2, view);
+            const bool enabled = checkBoolean(lua, 3);
+            lua_pushboolean(lua, !world.mEvaluating && world.mSetLinkedPathPoints
+                    && world.mSetLinkedPathPoints(object->mState, enabled));
             return 1;
         }
 
@@ -724,6 +741,20 @@ namespace LuaV2
                 throw std::invalid_argument("Expected a positive animation interval");
             const float speed = file.mVelocity ? file.mVelocity(bone, start, stop) : 0.f;
             lua_pushnumber(lua, std::isfinite(speed) ? speed : 0.f);
+            return 1;
+        }
+
+        int getActiveCells(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            lua_newtable(lua);
+            int index = 0;
+            for (const auto& id : view.world().mActiveCells)
+                if (const auto cell = view.world().find(id))
+                {
+                    view.push(lua, cell);
+                    lua_rawseti(lua, -2, ++index);
+                }
             return 1;
         }
 

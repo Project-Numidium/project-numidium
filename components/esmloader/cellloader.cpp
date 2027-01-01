@@ -24,7 +24,7 @@ namespace EsmLoader
             return {};
         // Fixed lights use a Light record but are not inventory stacks.
         const auto& pos = it->mPosition;
-        return LuaV2::ObjectState{ .mId = std::to_string(id),
+        LuaV2::ObjectState result{ .mId = std::to_string(id),
             .mKind = record->mType == &Activator || record->mType->mCollection == "ACTI" ? LuaV2::Kind::Activator
                 : mTes4 && record->mType->mCollection != "STAT" && record->mType->mCollection != "LIGH"
                 ? LuaV2::Kind::WorldObject
@@ -35,6 +35,14 @@ namespace EsmLoader
             .mPosition = { pos.pos[0], pos.pos[1], pos.pos[2] },
             .mRotation = { pos.rot[0], pos.rot[1], pos.rot[2] },
             .mNetworkId = id };
+        if (mTes4 && record->mFields.contains("ScriptId"))
+        {
+            const auto ref = std::ranges::find_if(mTes4->mReferences,
+                [id](const auto& item) { return item.mReference.mId.toUint32() == id; });
+            if (ref != mTes4->mReferences.end())
+                result.mAttributes["ReferenceId"] = ref->mKey;
+        }
+        return result;
     }
 
     CellContent WorldContent::readCell(std::string_view name) const

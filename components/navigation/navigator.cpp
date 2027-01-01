@@ -2,6 +2,7 @@
 #include <components/misc/vector.hpp>
 
 #include "pathgrid.hpp"
+#include "pathnetwork.hpp"
 
 #include <components/detournavigator/agentbounds.hpp>
 #include <components/detournavigator/findsmoothpath.hpp>
@@ -223,6 +224,36 @@ namespace Navigation
             }
             return true;
         });
+    }
+
+    std::shared_ptr<const ESM::Pathgrid> PathNetwork::routingGrid(const std::set<std::uint32_t>& disabled) const
+    {
+        // Remove endpoints too, otherwise nearest-point queries can select an isolated node.
+        auto grid = std::make_shared<ESM::Pathgrid>();
+        const auto count = mPoints.size();
+        std::vector<std::size_t> remap(count);
+        for (const auto owner : disabled)
+            for (const auto i : mLinks.at(owner))
+                remap.at(i) = count;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (remap[i] == count)
+                continue;
+            remap[i] = grid->mPoints.size();
+            const auto& p = mPoints[i];
+            grid->mPoints.emplace_back(std::lround(p.x()), std::lround(p.y()), std::lround(p.z()));
+        }
+        grid->mData.mPoints = static_cast<std::uint16_t>(grid->mPoints.size());
+        for (const auto& [start, end] : mEdges)
+        {
+            const auto a = remap.at(start);
+            const auto b = remap.at(end);
+            if (a == count || b == count)
+                continue;
+            grid->mEdges.push_back({ a, b });
+            ++grid->mPoints[a].mConnectionNum;
+        }
+        return grid;
     }
 
     Navigator::Navigator(MeshProvider provider, std::shared_ptr<const ESM::Pathgrid> grid,

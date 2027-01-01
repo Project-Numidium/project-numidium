@@ -1,4 +1,5 @@
 #include "regionstream.hpp"
+#include <components/esmloader/tes4index.hpp>
 
 #include <components/misc/streamingprofile.hpp>
 
@@ -36,6 +37,8 @@ namespace Network
         Misc::StreamingProfile profile("physics.build", id);
         result.mScene = std::make_shared<Physics::Scene>(
             result.mGeometry, cell->mPathgrid, std::move(grids), mesh, dynamics, true);
+        if (cell->mTes4 && cell->mTes4->mPathNetwork)
+            result.mScene->setPathNetwork(cell->mTes4->mPathNetwork);
         return result;
     }
 

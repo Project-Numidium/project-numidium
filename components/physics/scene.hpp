@@ -13,6 +13,7 @@
 namespace Navigation
 {
     class Navigator;
+    struct PathNetwork;
 }
 
 namespace ESM
@@ -97,6 +98,8 @@ namespace Physics
         bool hasInteractionLineOfSight(Point from, Point to, std::uint32_t target, const BodyFilter& filter = {}) const;
         bool hasLineOfSight(Point from, Point to, std::uint32_t target, const BodyFilter& filter = {}) const;
         std::shared_ptr<const Navigation::Navigator> navigation(const CharacterSettings& shape = {});
+        void setPathNetwork(std::shared_ptr<const Navigation::PathNetwork> network);
+        bool setLinkedPathPointsEnabled(std::uint32_t owner, bool enabled);
         bool overlaps(std::uint32_t id, const Transform& transform, const Occupant& actor) const;
         void setTransform(std::uint32_t id, const Transform& transform, bool settled = true);
         void setEnabled(std::uint32_t id, bool enabled);

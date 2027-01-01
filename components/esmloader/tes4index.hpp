@@ -13,6 +13,7 @@
 #include <vector>
 
 #include <components/esm4/lighting.hpp>
+#include <components/navigation/pathnetwork.hpp>
 #include <components/esm4/loadrefr.hpp>
 #include <components/luav2/recordcatalog.hpp>
 #include <components/luav2/sessionrules.hpp>
@@ -70,6 +71,7 @@ namespace EsmLoader
         std::string mDisplayName;
         ESM4::Lighting mLighting;
         std::vector<Tes4Placement> mReferences;
+        std::shared_ptr<const Navigation::PathNetwork> mPathNetwork;
         std::map<std::uint32_t, std::size_t> mOtherChildren;
     };
 

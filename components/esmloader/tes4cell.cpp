@@ -9,7 +9,6 @@
 #include <set>
 #include <stdexcept>
 
-#include <components/esm3/loadpgrd.hpp>
 #include <components/esm4/loadachr.hpp>
 #include <components/esm4/loadligh.hpp>
 #include <components/esm4/loadpgrd.hpp>
@@ -59,18 +58,17 @@ namespace EsmLoader
                 return *reader;
             }
 
-            std::shared_ptr<const ESM::Pathgrid> pathgrid(ESM::FormId id, const Tes4Location& location)
+            std::shared_ptr<const Navigation::PathNetwork> pathgrid(ESM::FormId id, const Tes4Location& location)
             {
                 ESM4::Pathgrid grid{};
                 grid.load(seek(id, location));
-                auto result = std::make_shared<ESM::Pathgrid>();
+                auto result = std::make_shared<Navigation::PathNetwork>();
                 for (const auto& node : grid.mNodes)
                 {
                     if (!(std::abs(node.x) < 1e8 && std::abs(node.y) < 1e8 && std::abs(node.z) < 1e8))
                         throw std::runtime_error("Invalid navigation point in " + mIndex.key(id));
-                    result->mPoints.emplace_back(std::lround(node.x), std::lround(node.y), std::lround(node.z));
+                    result->mPoints.emplace_back(node.x, node.y, node.z);
                 }
-                result->mData.mPoints = static_cast<std::uint16_t>(result->mPoints.size());
                 for (const auto& link : grid.mLinks)
                 {
                     const auto start = static_cast<std::size_t>(link.startNode);
@@ -78,8 +76,11 @@ namespace EsmLoader
                     if (start >= grid.mNodes.size() || end >= grid.mNodes.size())
                         throw std::runtime_error("Invalid navigation link in " + mIndex.key(id));
                     result->mEdges.push_back({ start, end });
-                    ++result->mPoints[start].mConnectionNum;
                 }
+                for (const auto& object : grid.mObjects)
+                    for (const auto index : object.linkedNodes)
+                        if (index >= 0 && static_cast<std::size_t>(index) < grid.mNodes.size())
+                            result->mLinks[object.object.toUint32()].push_back(index);
                 return result;
             }
 
@@ -215,7 +216,7 @@ namespace EsmLoader
                 if (!location.mDeleted)
                 {
                     ++data->mOtherChildren[location.mType];
-                    cell.mPathgrid = reader.pathgrid(id, location);
+                    data->mPathNetwork = reader.pathgrid(id, location);
                 }
                 continue;
             }
@@ -289,6 +290,12 @@ namespace EsmLoader
                         activator.mAttributes["Scripted"] = true;
                     if (const auto track = mMechanisms.find("Activator"); track != mMechanisms.end())
                         cell.mMechanisms.emplace(placement, track->second);
+                }
+                else if (item.mBaseType != "DOOR" && base->mFields.contains("ScriptId"))
+                {
+                    // Scripted scenery must exist before the first simulation tick,
+                    // even when nothing has requested its collision or activation handle.
+                    cell.mObjects.push_back(cell.scenery(id.toUint32(), *mRecords).value());
                 }
                 if (base->mModel.empty())
                     item.mDisposition = Tes4Disposition::NoModel;

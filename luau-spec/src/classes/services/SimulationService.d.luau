@@ -11,6 +11,8 @@ export type SimulationService = {
     SampleAttachment: (self: SimulationService, path: string, time: number, model: string, bone: string, part: string?, socket: string?, partTime: number?) -> Vector3?,
     --- SERVER only. Keep a cell active without players until unpinned or the session ends.
     SetCellPinned: (self: SimulationService, name: string, pinned: boolean) -> boolean,
+    --- Server only. Returns false if the placement has no active linked navigation points.
+    SetLinkedPathPointsEnabled: (self: SimulationService, placement: Object, enabled: boolean) -> boolean,
     --- SERVER. The placed marker's position and yaw in radians, even in an inactive cell.
     GetMarkerPlacement: (self: SimulationService, cell: string, recordId: string) -> (Vector3?, number?),
     --- SERVER. Load the destination and move a player to a valid standing position near the requested point.
@@ -28,6 +30,7 @@ export type SimulationService = {
     GetActorsStandingOn: (self: SimulationService, object: WorldObject) -> {Actor},
     --- SERVER. Actors whose movement cylinders touch this placement's collision geometry.
     GetActorsTouching: (self: SimulationService, object: WorldObject) -> {Actor},
+    GetActiveCells: (self: SimulationService) -> {Cell},
     GetActiveObjects: (self: SimulationService) -> {Object},
     --- Ground actors settle on spawn by default. Pass false to keep an airborne starting position.
     Spawn: (self: SimulationService, cell: Cell, recordId: string, position: Vector3, settleOnGround: boolean?) -> WorldObject,
