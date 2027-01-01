@@ -887,8 +887,8 @@ namespace MWRender
                 Log(Debug::Verbose) << "VSG paged material sets: " << mRigidBindings.size() + mMaterials.size()
                                     << " cached, " << mReusedBindings << " reused";
             std::erase_if(mImages, [](const auto& image) { return image.second->referenceCount() == 1; });
-            Log(Debug::Verbose) << (mPaging ? "VSG paged parts: " : "VSG actor parts: ") << skins << " skins, " << rigid
-                                << " rigid, " << morphs << " morphs";
+            Log(Debug::Verbose) << std::dec << (mPaging ? "VSG paged parts: " : "VSG actor parts: ") << skins
+                                << " skins, " << rigid << " rigid, " << morphs << " morphs";
             return true;
         }
     };
