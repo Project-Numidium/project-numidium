@@ -402,6 +402,7 @@ namespace LuaV2
         };
         std::function<AnimationKeys(std::string_view)> mLoadAnimationKeys;
         std::map<std::string, AnimationKeys> mAnimationKeys;
+        std::function<bool(const ObjectState&, std::string_view, bool)> mPlaySequence;
         std::function<bool(std::string_view)> mTimePassage;
         std::function<bool(std::string_view)> mRestAction;
         std::function<bool(const ObjectPtr&, const ObjectPtr&)> mCanInteract;

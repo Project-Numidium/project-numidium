@@ -1,5 +1,10 @@
 --- CLIENT presentation and SERVER keyframe sampling. Check role-specific methods before use.
 export type AnimationService = {
+    --- SERVER. Play a placed activator's named NIF sequence once. Returns false for missing or busy targets.
+    --- Restart replaces a running named sequence. The final pose persists until another sequence plays.
+    PlaySequence: ((self: AnimationService, target: Activator, name: string, restart: boolean?) -> boolean)?,
+    --- SERVER. Let eligible keyframed parts fall under gravity after the named clip finishes.
+    SetReleaseAfterSequence: ((self: AnimationService, target: Activator, release: boolean) -> ())?,
     --- Text keys in seconds relative to the beginning of the placed model's named clip.
     GetSequenceEvents: ((self: AnimationService, targetId: string, sequence: string) -> {{Time: number, Text: string}}?)?,
     --- Replica scenes only. Pass just the actor to release its local gaze and speech pose.

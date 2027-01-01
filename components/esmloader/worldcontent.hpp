@@ -47,6 +47,15 @@ namespace EsmLoader
         std::string mLinkedCell;
     };
 
+    struct PlacementSequence
+    {
+        float mSeconds = 0;
+        Physics::PartTrack mTrack;
+        std::multimap<float, std::string> mEvents;
+    };
+
+    using PlacementSequences = std::map<std::string, PlacementSequence, std::less<>>;
+
     struct CellContent
     {
         std::shared_ptr<const Tes4Cell> mTes4;
@@ -59,6 +68,20 @@ namespace EsmLoader
         std::map<std::uint32_t, LuaV2::EnableLink> mEnableLinks;
         std::optional<LuaV2::ObjectState> scenery(std::uint32_t id, const LuaV2::RecordCatalog& records) const;
         std::map<std::uint32_t, LuaV2::Mechanism> mMechanisms;
+        std::map<std::uint32_t, PlacementSequences> mSequences;
+
+        const PlacementSequence* sequence(const LuaV2::ObjectState& state) const
+        {
+            const auto it = state.mAttributes.find("AnimationSequence");
+            if (it == state.mAttributes.end())
+                return nullptr;
+            const auto* name = std::get_if<std::string>(&it->second);
+            const auto clips = mSequences.find(state.mNetworkId);
+            if (!name || clips == mSequences.end())
+                return nullptr;
+            const auto clip = clips->second.find(*name);
+            return clip == clips->second.end() ? nullptr : &clip->second;
+        }
         std::map<std::uint32_t, LuaV2::ObjectState> mActivators;
         std::shared_ptr<const Physics::Scene> mTriggers;
         Physics::Geometry mGeometry;

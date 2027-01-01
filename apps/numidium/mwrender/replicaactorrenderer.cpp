@@ -7,6 +7,12 @@
 #include <components/luav2/movementtypes.hpp>
 #include <components/luav2/replicacell.hpp>
 #include <components/render/scenesource.hpp>
+#include <components/debug/debuglog.hpp>
+#include <components/misc/resourcehelpers.hpp>
+#include <components/resource/niffilemanager.hpp>
+#include <components/resource/resourcesystem.hpp>
+#include <components/resource/scenecontrollers.hpp>
+#include <components/resource/scenemanager.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <numbers>
 namespace MWRender
@@ -23,6 +29,17 @@ namespace MWRender
 
         std::shared_ptr<Actors> mSource = std::make_shared<Actors>();
         Render::Hierarchy& mParent = mSource->mScene;
+        struct Effect
+        {
+            std::string mSequence;
+            std::shared_ptr<Resource::SceneModel> mModel;
+            std::vector<size_t> mSprites;
+            std::vector<glm::dmat4> mTransforms;
+            float mTime = 0;
+        };
+
+        Resource::ResourceSystem& mResources;
+        std::map<unsigned, Effect> mEffects;
         ActorAppearance mAppearance;
         ActorAnimator mAnimator;
         size_t mPreviewLight = Render::NoParent;
@@ -38,7 +55,8 @@ namespace MWRender
         std::map<std::string, Actor> mActors;
 
         Impl(lua_State* lua, Resource::ResourceSystem& resources, float blendSeconds)
-            : mAppearance(lua, resources, mParent)
+            : mResources(resources)
+            , mAppearance(lua, resources, mParent)
             , mAnimator(lua, mParent, blendSeconds)
         {
         }
@@ -100,6 +118,85 @@ namespace MWRender
     }
 
     ReplicaActorRenderer::~ReplicaActorRenderer() = default;
+
+    void ReplicaActorRenderer::clearEffects()
+    {
+        while (!mImpl->mEffects.empty())
+            updateEffect(mImpl->mEffects.begin()->first, {}, {}, glm::dmat4(1.), 0);
+    }
+
+    void ReplicaActorRenderer::updateEffect(unsigned id, std::string_view mesh, std::string_view sequence,
+        const glm::dmat4& placement, float elapsed)
+    {
+        auto& view = *mImpl;
+        if (auto it = view.mEffects.find(id); it != view.mEffects.end()
+            && (sequence != it->second.mSequence || elapsed < it->second.mTime))
+        {
+            for (auto index : it->second.mSprites)
+            {
+                std::erase(view.mParent.mRoots, index);
+                view.mAppearance.release(index);
+            }
+            view.mEffects.erase(it);
+        }
+        if (sequence.empty())
+            return;
+        auto [it, inserted] = view.mEffects.try_emplace(id);
+        auto& effect = it->second;
+        if (inserted)
+        {
+            effect.mSequence = sequence;
+            try
+            {
+                const auto path = Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(mesh));
+                const auto file = view.mResources.getNifFileManager()->get(path);
+                auto model = view.mResources.getSceneManager()->getInstance(path);
+                if (!Resource::bindParticleSequence(*model, *file, sequence))
+                    return;
+                effect.mTransforms.resize(model->mScene.mNodes.size(), glm::dmat4(1.));
+                model->mScene.traverse([&](size_t index, Render::ScenePath pathNodes, const glm::dmat4& matrix) {
+                    effect.mTransforms[index] = matrix;
+                    if (model->mScene.mNodes[index].mParticles)
+                        model->mScene.mNodes[index].mSurface
+                            = std::make_unique<Render::Surface>(Render::resolveSurface(pathNodes));
+                });
+                for (const auto& channel : model->mControllers)
+                {
+                    const auto index = view.mAppearance.allocate();
+                    effect.mSprites.push_back(index);
+                    view.mParent.mRoots.push_back(index);
+                    auto& sprite = view.mParent.mNodes[index];
+                    sprite.mSurface = std::move(model->mScene.mNodes[channel.mIndex].mSurface);
+                    sprite.mParticles = std::make_unique<std::vector<Render::Particle>>();
+                }
+                effect.mModel = std::move(model);
+            }
+            catch (const std::exception& error)
+            {
+                Log(Debug::Warning) << "Failed to bind effect " << mesh << ": " << error.what();
+            }
+        }
+        if (!effect.mModel)
+            return;
+
+        // Reconstruct short bursts for peers arriving partway through a sequence.
+        auto& model = *effect.mModel;
+        for (size_t i = 0; i < model.mControllers.size(); ++i)
+        {
+            auto& channel = model.mControllers[i];
+            auto& node = model.mScene.mNodes[channel.mIndex];
+            auto& sprite = view.mParent.mNodes[effect.mSprites[i]];
+            const auto& origin = effect.mTransforms[channel.mIndex];
+            sprite.mLocal = placement * origin;
+            const auto relative = channel.mTarget != Render::NoParent && glm::determinant(origin) != 0.
+                ? glm::inverse(origin) * effect.mTransforms[channel.mTarget] : glm::dmat4(1.);
+            for (float t = effect.mTime; t < elapsed; t += 1.f / 30)
+                channel.mSample(node, t, t, relative);
+            channel.mSample(node, elapsed, elapsed, relative);
+            sprite.mParticles->swap(*node.mParticles);
+        }
+        effect.mTime = elapsed;
+    }
 
     bool ReplicaActorRenderer::getPosition(const std::string& id, glm::dvec3& feet) const
     {

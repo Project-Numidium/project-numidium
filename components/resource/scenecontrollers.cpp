@@ -5,6 +5,7 @@
 
 #include <components/misc/convert.hpp>
 #include <components/misc/resourcehelpers.hpp>
+#include <components/nif/niffile.hpp>
 #include <components/nif/particle.hpp>
 #include <components/nif/texture.hpp>
 
@@ -259,6 +260,75 @@ namespace Resource
                 }
             }
         };
+
+        void addEmitter(SceneModel& model, size_t index, const NiParticleSystem& system,
+            const NiPSysEmitterCtlr& c, const NiControllerSequence* sequence)
+        {
+            auto& node = model.mScene.mNodes[index];
+            for (const auto& item : system.mModifiers)
+            {
+                if (item.empty() || c.mModifierName != item->mName)
+                    continue;
+                auto* source = dynamic_cast<const NiPSysEmitter*>(item.getPtr());
+                if (!source)
+                    continue;
+                size_t target = Render::NoParent;
+                if (const auto* volume = dynamic_cast<const NiPSysVolumeEmitter*>(source))
+                    target = targetIndex(model, volume->mEmitterObject);
+                else if (const auto* mesh = dynamic_cast<const NiPSysMeshEmitter*>(source);
+                         mesh && !mesh->mEmitterMeshes.empty())
+                    target = targetIndex(model, mesh->mEmitterMeshes.front());
+                if (!node.mParticles)
+                    node.mParticles = std::make_unique<std::vector<Render::Particle>>();
+                Emitter emitter(system, *source, c);
+                if (sequence)
+                {
+                    emitter.mStart = sequence->mStartTime;
+                    emitter.mStop = sequence->mStopTime;
+                    for (const auto& block : sequence->mControlledBlocks)
+                    {
+                        if (block.mController.empty() || block.mController.getPtr() != &c || block.mInterpolator.empty())
+                            continue;
+                        const auto* key = block.mInterpolator.getPtr();
+                        if (const auto* rate = dynamic_cast<const NiFloatInterpolator*>(key))
+                            emitter.mRateKeys.emplace(rate);
+                        if (const auto* enabled = dynamic_cast<const NiBoolInterpolator*>(key))
+                            emitter.mEnabled.emplace(enabled);
+                    }
+                }
+                model.mControllers.push_back(
+                    { index, ControllerTime(&c), true, std::move(emitter), target });
+            }
+        }
+    }
+
+    bool bindParticleSequence(SceneModel& model, const Nif::NIFFile& file, std::string_view name)
+    {
+        using namespace Nif;
+        model.mControllers.clear();
+        for (const auto& record : file.mRecords)
+        {
+            const auto* sequence = dynamic_cast<const NiControllerSequence*>(record.get());
+            if (!sequence || sequence->mName != name)
+                continue;
+            std::unordered_set<const NiPSysEmitterCtlr*> seen;
+            for (const auto& block : sequence->mControlledBlocks)
+            {
+                if (block.mController.empty())
+                    continue;
+                const auto* ctrl = dynamic_cast<const NiPSysEmitterCtlr*>(block.mController.getPtr());
+                if (!ctrl || ctrl->mTarget.empty() || !seen.insert(ctrl).second)
+                    continue;
+                const auto* system = dynamic_cast<const NiParticleSystem*>(ctrl->mTarget.getPtr());
+                if (!system)
+                    continue;
+                for (size_t i = 0; i < model.mScene.mNodes.size(); ++i)
+                    if (model.mScene.mNodes[i].mId == std::uint64_t(system->mRecordIndex) + 1)
+                        addEmitter(model, i, *system, *ctrl, sequence);
+            }
+            break;
+        }
+        return !model.mControllers.empty();
     }
 
     bool addControllers(SceneModel& model, size_t index, const Nif::NiObjectNET& object, bool autoplay,
@@ -286,24 +356,7 @@ namespace Resource
                     if (!system)
                         return false;
                     const auto& c = static_cast<const NiPSysEmitterCtlr&>(link.get());
-                    for (const auto& item : system->mModifiers)
-                    {
-                        if (item.empty() || c.mModifierName != item->mName)
-                            continue;
-                        auto* source = dynamic_cast<const NiPSysEmitter*>(item.getPtr());
-                        if (!source)
-                            continue;
-                        size_t target = Render::NoParent;
-                        if (const auto* volume = dynamic_cast<const NiPSysVolumeEmitter*>(source))
-                            target = targetIndex(model, volume->mEmitterObject);
-                        else if (const auto* mesh = dynamic_cast<const NiPSysMeshEmitter*>(source);
-                                 mesh && !mesh->mEmitterMeshes.empty())
-                            target = targetIndex(model, mesh->mEmitterMeshes.front());
-                        if (!node.mParticles)
-                            node.mParticles = std::make_unique<std::vector<Render::Particle>>();
-                        model.mControllers.push_back(
-                            { index, ControllerTime(&c), true, Emitter(*system, *source, c), target });
-                    }
+                    addEmitter(model, index, *system, c, nullptr);
                     break;
                 }
                 case RC_NiPSysUpdateCtlr:

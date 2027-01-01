@@ -54,8 +54,11 @@ namespace Physics
         const RigidPoses& rigidPoses() const;
         bool articulated(std::uint32_t id) const;
         bool hasTrack(std::uint32_t id) const;
-        std::vector<RigidState> setProgress(std::uint32_t id, float progress, bool closing = false);
+        std::vector<RigidState> setProgress(std::uint32_t id, float progress, bool closing = false,
+            const PartTrack* sequence = nullptr);
         bool overlapsAt(std::uint32_t id, float progress, const Occupant& actor, bool closing = false) const;
+        // Transfer keyframed parts to simulation, or register their matching replica poses.
+        bool releaseParts(std::uint32_t id, std::span<const RigidState> poses);
         void setRigidPoses(std::uint32_t id, std::span<const RigidState> poses);
         void simulate(float seconds, std::span<const Pusher> actors);
         ~Scene();

@@ -470,7 +470,9 @@ namespace Network
             if (id != "simulation" && !state.mAttributes.contains("SpawnList") && state.mKind != Kind::Cell
                 && state.mKind != Kind::NPC && state.mKind != Kind::Creature && state.mKind != Kind::Container
                 && state.mKind != Kind::Door
-                && !(scenery && (state.mOpen || state.mAttributes.contains("Disabled") || !state.mRigidBodies.empty())))
+                && !(scenery && (state.mOpen || state.mAttributes.contains("Disabled")
+                    || state.mAttributes.contains("AnimationSequence") || state.mAttributes.contains("Destroyed")
+                    || !state.mRigidBodies.empty())))
                 return;
             Map entry;
             if (scenery)

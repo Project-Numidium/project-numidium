@@ -5,6 +5,7 @@
 #include <components/misc/vector.hpp>
 #include <components/sceneutil/frameloop.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/inputmanager.hpp"
@@ -58,6 +59,9 @@ namespace LuaV2
 
         struct Placement
         {
+            EsmLoader::PlacementSequences mSequences;
+            std::string mModel;
+            float mScale = 1;
             Physics::Transform mInitial;
             std::optional<Physics::Transform> mOpen;
             std::optional<Physics::KinematicMotion> mMotion;
@@ -319,7 +323,16 @@ namespace LuaV2
                 }
                 float progress = 0;
                 const bool tracked = mQueries->hasTrack(id);
-                if ((entry.mOpen || tracked) && state)
+                const EsmLoader::PlacementSequence* clip = nullptr;
+                if (state && !entry.mSequences.empty())
+                {
+                    const auto attr = state->mAttributes.find("AnimationSequence");
+                    if (attr != state->mAttributes.end())
+                        if (const auto* name = std::get_if<std::string>(&attr->second))
+                            if (const auto it = entry.mSequences.find(*name); it != entry.mSequences.end())
+                                clip = &it->second;
+                }
+                if ((entry.mOpen || tracked || clip) && state)
                 {
                     if (entry.mMotion != state->mMotion)
                     {
@@ -328,9 +341,15 @@ namespace LuaV2
                     }
                     else if (entry.mMotion && !entry.mMotion->mPaused)
                         entry.mElapsed += dt;
-                    progress = entry.mMotion ? entry.mMotion->sample(entry.mElapsed) : (state->mOpen ? 1.f : 0.f);
+                    progress = entry.mMotion ? entry.mMotion->sample(entry.mElapsed) : (clip || state->mOpen ? 1.f : 0.f);
                 }
                 const auto revision = state ? std::optional(state->mRevision) : std::nullopt;
+                if (tracked && state && !state->mRigidBodies.empty() && mQueries->releaseParts(id, state->mRigidBodies))
+                {
+                    entry.mRevision.reset();
+                    if (actors)
+                        actors->updateEffect(id, {}, {}, glm::dmat4(1.), 0);
+                }
                 if (const auto it = mQueries->rigidPoses().find(id); it != mQueries->rigidPoses().end())
                 {
                     if (entry.mEnabled != enabled)
@@ -379,10 +398,27 @@ namespace LuaV2
                 }
                 mScene->update(id, enabled, transform);
                 mQueries->setEnabled(id, enabled);
+                if (actors && !entry.mSequences.empty())
+                {
+                    const auto& [x, y, z] = transform.mPosition;
+                    const auto& q = transform.mRotation;
+                    const auto matrix = glm::translate(glm::dmat4(1.), glm::dvec3(x, y, z))
+                        * glm::mat4_cast(glm::dquat(q[3], q[0], q[1], q[2]));
+                    const bool playing = enabled && clip && progress < 1;
+                    actors->updateEffect(id, entry.mModel,
+                        playing ? std::string_view(std::get<std::string>(state->mAttributes.at("AnimationSequence")))
+                                : std::string_view{},
+                        glm::scale(matrix, glm::dvec3(entry.mScale)), playing ? progress * clip->mSeconds : 0.f);
+                }
                 if (tracked)
-                    mScene->updateParts(id, mQueries->setProgress(id, progress, state && !state->mOpen));
+                    mScene->updateParts(id, mQueries->setProgress(id, progress, !clip && state && !state->mOpen,
+                        clip && clip->mTrack ? &clip->mTrack : nullptr));
                 else
+                {
                     mQueries->setTransform(id, transform);
+                    if (clip && clip->mTrack)
+                        mScene->updateParts(id, clip->mTrack(progress));
+                }
             }
         }
     };
@@ -424,8 +460,13 @@ namespace LuaV2
         client.runtime().withState([&](lua_State* lua) {
             using namespace LuaUtil::Binding;
             lua_newtable(lua);
-            for (const auto& [id, rule] : content.mMechanisms)
+            for (const auto& item : content.mPlacements)
             {
+                const auto id = item.mId;
+                const auto mechanism = content.mMechanisms.find(id);
+                const auto clips = content.mSequences.find(id);
+                if (mechanism == content.mMechanisms.end() && clips == content.mSequences.end())
+                    continue;
                 lua_newtable(lua);
                 const auto publish = [&](const auto& keys, const auto& sequence) {
                     lua_newtable(lua);
@@ -443,8 +484,15 @@ namespace LuaV2
                     lua_setreadonly(lua, -1, true);
                     lua_setfield(lua, -2, sequence.c_str());
                 };
-                publish(rule.mEvents, rule.mSequence);
-                publish(rule.mReverseEvents, rule.mReverseSequence);
+                if (mechanism != content.mMechanisms.end())
+                {
+                    const auto& rule = mechanism->second;
+                    publish(rule.mEvents, rule.mSequence);
+                    publish(rule.mReverseEvents, rule.mReverseSequence);
+                }
+                if (clips != content.mSequences.end())
+                    for (const auto& [name, clip] : clips->second)
+                        publish(clip.mEvents, name);
                 lua_setfield(lua, -2, std::to_string(id).c_str());
             }
             lua_rawsetfield(lua, LUA_REGISTRYINDEX, "Numidium.Animation.Sequences");
@@ -470,6 +518,12 @@ namespace LuaV2
         {
             auto& placed = view.mPlacements[item.mId];
             placed.mInitial = pose(item.mPosition);
+            if (const auto it = content.mSequences.find(item.mId); it != content.mSequences.end())
+            {
+                placed.mSequences = it->second;
+                placed.mModel = item.mModel.value();
+                placed.mScale = item.mScale;
+            }
             if (const auto open = content.mOpenDoors.find(item.mId); open != content.mOpenDoors.end())
                 placed.mOpen = open->second;
         }
@@ -494,7 +548,10 @@ namespace LuaV2
                 mActors = std::make_unique<MWRender::ReplicaActorRenderer>(lua, policy, resources);
             });
         if (mActors)
+        {
+            mActors->clearEffects();
             view.mScene->setActors(mActors->source());
+        }
         return next;
     }
 

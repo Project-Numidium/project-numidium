@@ -128,6 +128,29 @@ namespace LuaV2
             return file->second;
         }
 
+        int releaseAfterSequence(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto target = checkObject(lua, 2, view);
+            if (target->mState.mKind != Kind::Activator)
+                throw std::invalid_argument("Expected an activator");
+            view.world().setAttribute(target, "ReleaseAfterSequence",
+                checkBoolean(lua, 3) ? std::optional<Value>(true) : std::nullopt, false);
+            return 0;
+        }
+
+        int playSequence(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            auto& world = view.world();
+            const auto target = checkObject(lua, 2, view);
+            const auto name = checkString(lua, 3);
+            const bool restart = !lua_isnoneornil(lua, 4) && checkBoolean(lua, 4);
+            lua_pushboolean(lua, world.authority() && !world.mEvaluating && world.mPlaySequence
+                && !name.empty() && name.size() <= 128 && world.mPlaySequence(target->mState, name, restart));
+            return 1;
+        }
+
         int getAnimationKeys(lua_State* lua)
         {
             const auto& groups = animationFile(lua).mGroups;
@@ -288,6 +311,10 @@ namespace LuaV2
         runtime.registerService(Role::Server, "AnimationService", [&](lua_State* lua) {
             marker.push(lua);
             lua_setfield(lua, -2, "AnimationMarker");
+            lua_pushlightuserdata(lua, &view);
+            setFunction<releaseAfterSequence>(lua, "SetReleaseAfterSequence", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<playSequence>(lua, "PlaySequence", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<getAnimationKeys>(lua, "GetAnimationKeys", 1);
             lua_pushlightuserdata(lua, &view);

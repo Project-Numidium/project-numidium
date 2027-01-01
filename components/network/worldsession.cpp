@@ -372,6 +372,35 @@ namespace Network
                 .mNetworkId = mDoor.mId,
                 .mAttributes = { { "PrimaryDoor", true } } });
         }
+        mObjects->mPlaySequence = [this](const LuaV2::ObjectState& target, std::string_view name, bool restart) {
+            const auto* cell = readRegion(target.mParent);
+            if (!cell || target.mKind != LuaV2::Kind::Activator || !mScenes.contains(target.mParent)
+                || mDisabledBodies.contains(target.mNetworkId) || !target.mRigidBodies.empty()
+                || target.mRevision == std::numeric_limits<std::uint32_t>::max()
+                || (target.mMotion && (!restart || !target.mAttributes.contains("AnimationSequence"))))
+                return false;
+            if (const auto rule = cell->mMechanisms.find(target.mNetworkId);
+                rule != cell->mMechanisms.end() && mScenes.at(target.mParent)->hasTrack(target.mNetworkId)
+                && (name == rule->second.mSequence || name == rule->second.mReverseSequence))
+            {
+                const bool open = name == rule->second.mSequence;
+                return target.mOpen == open || startMechanism(target, open, {});
+            }
+            auto state = target;
+            state.mAttributes["AnimationSequence"] = std::string(name);
+            const auto* clip = cell->sequence(state);
+            if (!clip)
+                return false;
+
+            state.mMotion = Physics::KinematicMotion{ 0.f, 1.f, clip->mSeconds, mMotionTime };
+            ++state.mRevision;
+            mMovingBodies[state.mId] = {};
+            const auto object = mObjects->put(std::move(state));
+            mObjects->setAttribute(object, "AnimationSequence", std::string(name), true);
+            mObjects->mSimulationDirty = true;
+            mObjects->activated(target, {}, std::string(name), target.mPosition);
+            return true;
+        };
         mObjects->setDoorWriter([this](const LuaV2::ObjectState& object, bool open) {
             if (object.mKind == Kind::Activator)
             {
@@ -607,8 +636,12 @@ namespace Network
                 mMovingBodies.erase(state.mId);
                 for (const auto& [cell, scene] : mScenes)
                     if (scene->hasTrack(state.mNetworkId))
-                        scene->setProgress(state.mNetworkId, float(state.mOpen));
-                continue;
+                    {
+                        const auto* content = readRegion(state.mParent);
+                        const auto* clip = content ? content->sequence(state) : nullptr;
+                        scene->setProgress(state.mNetworkId, float(clip || state.mOpen), false,
+                            clip && clip->mTrack ? &clip->mTrack : nullptr);
+                    }
             }
             if (const auto it = mMovingBodies.find(state.mId); it != mMovingBodies.end())
             {
@@ -698,8 +731,18 @@ namespace Network
                     if (node)
                     {
                         const auto& state = node->mState;
-                        scene->setProgress(
-                            body.mId, state.mMotion ? state.mMotion->sample(mMotionTime) : float(state.mOpen), !state.mOpen);
+                        const auto* content = readRegion(state.mParent);
+                        const auto* clip = content ? content->sequence(state) : nullptr;
+                        const float progress = state.mMotion ? state.mMotion->sample(mMotionTime) : float(clip || state.mOpen);
+                        auto parts = scene->setProgress(body.mId, progress, !clip && !state.mOpen,
+                            clip && clip->mTrack ? &clip->mTrack : nullptr);
+                        if (clip && !state.mMotion && node->mPrivate.contains("ReleaseAfterSequence"))
+                        {
+                            for (auto& part : parts)
+                                part.mAwake = true;
+                            if (scene->releaseParts(body.mId, parts) && state.mRigidBodies.empty())
+                                node->mState.mRigidBodies = std::move(parts);
+                        }
                     }
                 }
             for (const auto& [placement, poses] : scene->rigidPoses())
@@ -877,6 +920,8 @@ namespace Network
         const float duration = !open && rule.mReverseSeconds > 0 ? rule.mReverseSeconds : rule.mSeconds;
         const Physics::KinematicMotion motion{ float(!open), float(open), duration, mMotionTime };
         const auto start = [&](LuaV2::ObjectState state) {
+            if (state.mAttributes.contains("AnimationSequence"))
+                mObjects->setAttribute(mObjects->find(state.mId), "AnimationSequence", std::nullopt, true);
             state.mOpen = open;
             state.mMotion = motion;
             ++state.mRevision;
@@ -1000,6 +1045,30 @@ namespace Network
             auto& motion = *state.mMotion;
             const auto& body = entry.second;
             const auto scene = mScenes.find(state.mParent);
+            if (state.mAttributes.contains("AnimationSequence"))
+            {
+                const auto* cell = readRegion(state.mParent);
+                const auto* clip = cell ? cell->sequence(state) : nullptr;
+                const float progress = motion.sample(mMotionTime);
+                if (clip && clip->mTrack)
+                    for (const auto& [id, physics] : mScenes)
+                        if (physics->hasTrack(state.mNetworkId))
+                        {
+                            auto parts = physics->setProgress(state.mNetworkId, progress, false, &clip->mTrack);
+                            if (progress >= 1.f && object->mPrivate.contains("ReleaseAfterSequence"))
+                            {
+                                for (auto& part : parts)
+                                    part.mAwake = true;
+                                if (physics->releaseParts(state.mNetworkId, parts) && id == state.mParent)
+                                    state.mRigidBodies = std::move(parts);
+                            }
+                        }
+                if (clip && progress < 1.f)
+                    return false;
+                state.mMotion.reset();
+                mObjects->refresh(state.mId);
+                return true;
+            }
             const auto linked = body.mLinked.empty() ? nullptr : mObjects->find(body.mLinked);
             const auto blocked = [&](float progress) {
                 if (scene == mScenes.end())

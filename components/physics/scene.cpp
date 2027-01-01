@@ -355,10 +355,13 @@ namespace Physics
         return it != mImpl->mBodies.end() && it->second.mTrack;
     }
 
-    std::vector<RigidState> Scene::setProgress(std::uint32_t id, float progress, bool closing)
+    std::vector<RigidState> Scene::setProgress(std::uint32_t id, float progress, bool closing, const PartTrack* sequence)
     {
         const auto& instance = mImpl->mBodies.at(id);
-        auto poses = closing && instance.mReturnTrack ? instance.mReturnTrack(1.f - progress) : instance.mTrack(progress);
+        auto poses = sequence ? (*sequence)(progress)
+            : closing && instance.mReturnTrack ? instance.mReturnTrack(1.f - progress) : instance.mTrack(progress);
+        if (poses.size() != instance.mParts.size())
+            throw std::invalid_argument("Sequence does not match collision topology");
         for (std::size_t i = 0; i < poses.size(); ++i)
             mImpl->mQueries->setTransform(instance.mParts.at(i), poses[i].mPose);
         return poses;
@@ -374,6 +377,51 @@ namespace Physics
             if (mImpl->mQueries->overlaps(instance.mParts.at(i), poses[i].mPose, actor))
                 return true;
         return false;
+    }
+
+    bool Scene::releaseParts(std::uint32_t id, std::span<const RigidState> poses)
+    {
+        if (!hasTrack(id) || poses.empty() || poses.size() > 256)
+            return false;
+        auto& instance = mImpl->mBodies.at(id);
+        const auto& source = *instance.mNavigation.mSource;
+        if (source.mUnsupportedJoint || !source.mJoints.empty()
+            || !std::ranges::equal(poses, source.mParts, {}, &RigidState::mNode, &Resource::RigidPart::mNode))
+            return false;
+        if (mImpl->mSimulation)
+        {
+            auto shape = source;
+            for (auto& part : shape.mParts)
+            {
+                if (!mImpl->mSimulation->mLayers[part.mLayer] || !(part.mMass > 0 && std::isfinite(part.mMass)))
+                    return false;
+                part.mMovable = true;
+            }
+            if (std::ranges::any_of(shape.mChildren, [](const auto& child) {
+                    return std::holds_alternative<std::shared_ptr<const TriangleMesh>>(child.mShape);
+                }))
+                return false;
+            auto parts = mImpl->mQueries->addAssembly(id, shape, instance.mPose, instance.mScale, false, true);
+            for (const auto handle : instance.mParts)
+                mImpl->mQueries->remove(handle);
+            instance.mParts = std::move(parts);
+            instance.mQueryBody = instance.mParts.front();
+        }
+        instance.mMoving = instance.mParts;
+        instance.mTrack = {};
+        instance.mReturnTrack = {};
+        auto& current = mImpl->mPoses[id];
+        current.assign(poses.begin(), poses.end());
+        for (size_t i = 0; i < poses.size(); ++i)
+        {
+            if (mImpl->mSimulation)
+                mImpl->mQueries->writeBody(instance.mMoving[i], poses[i]);
+            else
+                mImpl->mQueries->setTransform(instance.mMoving[i], poses[i].mPose);
+            if (!instance.mEnabled)
+                mImpl->mQueries->setEnabled(instance.mMoving[i], false);
+        }
+        return true;
     }
 
     void Scene::setRigidPoses(std::uint32_t id, std::span<const RigidState> poses)

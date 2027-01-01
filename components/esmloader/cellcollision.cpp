@@ -24,16 +24,25 @@ namespace EsmLoader
 {
     namespace
     {
+        Physics::Transform pose(const ESM::Position& position)
+        {
+            const auto rotation = Misc::Convert::placementRotation(position.rot);
+            return { { position.pos[0], position.pos[1], position.pos[2] },
+                { static_cast<float>(rotation.x), static_cast<float>(rotation.y), static_cast<float>(rotation.z),
+                    static_cast<float>(rotation.w) } };
+        }
+
         // Bake only the rigid channels. Jolt and the renderer consume the same model-space
         // delta, including the pivot inherited from any non-animated parent nodes.
-        Physics::PartTrack makeTrack(const Nif::NIFFile& file, const Physics::Body& body, const LuaV2::Mechanism& rule)
+        Physics::PartTrack makeTrack(const Nif::NIFFile& file, const Placement& ref,
+            const Resource::CollisionShape* shape, std::string_view sequenceName, float seconds)
         {
             float start = 0;
             std::map<std::string, const Nif::NiKeyframeData*> channels;
             for (const auto& record : file.mRecords)
             {
                 const auto* sequence = dynamic_cast<const Nif::NiControllerSequence*>(record.get());
-                if (!sequence || sequence->mName != rule.mSequence)
+                if (!sequence || sequence->mName != sequenceName)
                     continue;
                 start = sequence->mStartTime;
                 for (const auto& block : sequence->mControlledBlocks)
@@ -57,19 +66,36 @@ namespace EsmLoader
                 }
             }
 
-            const auto& [x, y, z] = body.mTransform.mPosition;
-            const auto& q = body.mTransform.mRotation;
+            std::vector<std::uint32_t> nodes;
+            if (shape && !shape->mParts.empty())
+            {
+                for (const auto& part : shape->mParts)
+                    nodes.push_back(part.mNode);
+            }
+            else
+            {
+                // A visual-only placement has no Jolt assembly to supply the node IDs.
+                for (const auto& record : file.mRecords)
+                    if (const auto* node = dynamic_cast<const Nif::NiAVObject*>(record.get());
+                        node && channels.contains(node->mName))
+                        nodes.push_back(node->mRecordIndex);
+            }
+            if (nodes.empty())
+                return {};
+            const auto transform = pose(ref.mPosition);
+            const auto& [x, y, z] = transform.mPosition;
+            const auto& q = transform.mRotation;
             auto placement = glm::mat4_cast(glm::quat(q[3], q[0], q[1], q[2]));
             placement[3] = { x, y, z, 1.f };
-            const auto count = static_cast<unsigned>(std::ceil(rule.mSeconds * 60));
+            const auto count = static_cast<unsigned>(std::ceil(seconds * 60));
             using Frame = std::vector<Physics::RigidState>;
             auto frames = std::make_shared<std::vector<Frame>>(count + 1);
-            for (const auto& part : body.mShape->mParts)
+            for (const auto index : nodes)
             {
-                const auto& node = dynamic_cast<const Nif::NiAVObject&>(*file.mRecords.at(part.mNode));
+                const auto& node = dynamic_cast<const Nif::NiAVObject&>(*file.mRecords.at(index));
                 const auto channel = channels.find(node.mName);
                 if (channel == channels.end())
-                    throw std::runtime_error("Missing " + rule.mSequence + " channel for " + node.mName);
+                    throw std::runtime_error("Missing " + std::string(sequenceName) + " channel for " + node.mName);
                 const Nif::TransformTrack controller(*channel->second);
                 glm::mat4 ancestors(1.f);
                 std::size_t depth = 0;
@@ -84,7 +110,7 @@ namespace EsmLoader
                 const auto inverse = glm::inverse(ancestors * rest);
                 for (unsigned i = 0; i <= count; ++i)
                 {
-                    const auto sample = controller.sample(start + rule.mSeconds * i / count);
+                    const auto sample = controller.sample(start + seconds * i / count);
                     auto local = rest;
                     if (sample.mRotation)
                     {
@@ -94,11 +120,11 @@ namespace EsmLoader
                     if (sample.mTranslation)
                         local[3] = glm::vec4(*sample.mTranslation, 1.f);
                     auto delta = ancestors * local * inverse;
-                    delta[3] = glm::vec4(glm::vec3(delta[3]) * body.mScale, 1.f);
+                    delta[3] = glm::vec4(glm::vec3(delta[3]) * ref.mScale, 1.f);
                     const auto world = placement * delta;
                     const auto p = world[3];
                     const auto r = glm::quat_cast(world);
-                    (*frames)[i].push_back({ part.mNode,
+                    (*frames)[i].push_back({ index,
                         { { float(p.x), float(p.y), float(p.z) },
                             { float(r.x), float(r.y), float(r.z), float(r.w) } } });
                 }
@@ -115,47 +141,46 @@ namespace EsmLoader
             };
         }
 
-        // A door can have a dedicated return clip. Both clips use the same normalized
-        // openness, so reversal, snapshots and collision probes share one clock.
-        bool bindSequence(const Nif::NIFFile& file, Physics::Body& body, LuaV2::Mechanism& rule)
+        void collectSequences(const Nif::NIFFile& file, PlacementSequences& clips)
         {
-            if (body.mShape->mParts.empty())
-                return false;
             for (const auto& record : file.mRecords)
             {
                 const auto* sequence = dynamic_cast<const Nif::NiControllerSequence*>(record.get());
-                if (!sequence)
+                if (!sequence || sequence->mName.empty())
                     continue;
                 const float duration = sequence->mStopTime - sequence->mStartTime;
                 if (!(duration > 0 && duration <= 60))
                     continue;
-                const bool reverse = sequence->mName == rule.mReverseSequence;
-                if (!reverse && sequence->mName != rule.mSequence)
-                    continue;
-                (reverse ? rule.mReverseSeconds : rule.mSeconds) = duration;
+                auto& clip = clips[sequence->mName];
+                clip.mSeconds = duration;
                 if (!sequence->mTextKeys.empty())
                 {
                     SceneUtil::TextKeyMap keys;
                     if (const auto* events = dynamic_cast<const Nif::NiTextKeyExtraData*>(sequence->mTextKeys.getPtr()))
                         Nif::extractTextKeys(events, keys);
                     for (const auto& [time, text] : keys)
-                        (reverse ? rule.mReverseEvents : rule.mEvents).emplace(time - sequence->mStartTime, text);
+                        clip.mEvents.emplace(time - sequence->mStartTime, text);
                 }
             }
-            if (!rule.mSeconds)
+        }
+
+        // A door can have a dedicated return clip. Both clips use the same normalized
+        // openness, so reversal, snapshots and collision probes share one clock.
+        bool bindSequence(const PlacementSequences& clips, Physics::Body& body, LuaV2::Mechanism& rule)
+        {
+            const auto forward = clips.find(rule.mSequence);
+            if (forward == clips.end() || !forward->second.mTrack)
                 return false;
-            try
+            rule.mSeconds = forward->second.mSeconds;
+            rule.mEvents = forward->second.mEvents;
+            body.mTrack = forward->second.mTrack;
+            if (const auto back = clips.find(rule.mReverseSequence); back != clips.end() && back->second.mTrack)
             {
-                body.mTrack = makeTrack(file, body, rule);
-                if (rule.mReverseSeconds)
-                    body.mReturnTrack = makeTrack(file, body, { rule.mReverseSequence, {}, rule.mReverseSeconds });
+                rule.mReverseSeconds = back->second.mSeconds;
+                rule.mReverseEvents = back->second.mEvents;
+                body.mReturnTrack = back->second.mTrack;
             }
-            catch (const std::runtime_error& error)
-            {
-                Log(Debug::Warning) << "Object animation " << body.mId << ": " << error.what();
-                rule.mReverseSeconds = 0;
-            }
-            return bool(body.mTrack);
+            return true;
         }
 
         Physics::Body terrain(const CellContent& cell)
@@ -169,14 +194,6 @@ namespace EsmLoader
             const auto y = static_cast<float>(std::get<double>(cell.mEnvironment.at("GridY")));
             return { 0, shape, { { x * ESM::Land::REAL_SIZE, y * ESM::Land::REAL_SIZE, 0 } }, 1,
                 Physics::Layer::Terrain };
-        }
-
-        Physics::Transform pose(const ESM::Position& position)
-        {
-            const auto rotation = Misc::Convert::placementRotation(position.rot);
-            return { { position.pos[0], position.pos[1], position.pos[2] },
-                { static_cast<float>(rotation.x), static_cast<float>(rotation.y), static_cast<float>(rotation.z),
-                    static_cast<float>(rotation.w) } };
         }
     }
 
@@ -264,6 +281,7 @@ namespace EsmLoader
         Resource::CollisionShapeManager shapes(&vfs, files, 0);
         Physics::Geometry geometry, triggers;
         cell.mOpenDoors.clear();
+        cell.mSequences.clear();
         if (cell.mLand)
             geometry.push_back(terrain(cell));
         for (const auto& ref : cell.mPlacements)
@@ -283,19 +301,59 @@ namespace EsmLoader
                     triggers.push_back({ ref.mId, std::move(sensor), pose(ref.mPosition), ref.mScale, Physics::Layer::Trigger });
             }
             auto shape = shapes.getShape(path);
-            if (!shape || !shape->hasCollision()
-                || shape->mVisualCollisionType != Resource::VisualCollisionType::None)
+            const bool collides = shape && shape->hasCollision()
+                && shape->mVisualCollisionType == Resource::VisualCollisionType::None;
+            if (cell.mActivators.contains(ref.mId) || cell.mMechanisms.contains(ref.mId))
+            {
+                const auto file = files.get(path);
+                PlacementSequences clips;
+                collectSequences(*file, clips);
+                for (auto& [name, clip] : clips)
+                {
+                    try
+                    {
+                        clip.mTrack = makeTrack(*file, ref, collides ? shape.get() : nullptr, name, clip.mSeconds);
+                    }
+                    catch (const std::runtime_error& error)
+                    {
+                        Log(Debug::Verbose) << "No rigid track for " << path.value() << ": " << error.what();
+                    }
+                }
+                if (!clips.empty())
+                    cell.mSequences.emplace(ref.mId, std::move(clips));
+            }
+            if (!collides)
+            {
+                cell.mMechanisms.erase(ref.mId);
                 continue;
+            }
 
             const auto layer = cell.mDoors.contains(ref.mId) ? Physics::Layer::Door : Physics::Layer::World;
             geometry.push_back({ ref.mId, std::move(shape), pose(ref.mPosition), ref.mScale, layer, ref.mNoSettle });
+            auto& body = geometry.back();
+            if (body.mShape->mParts.empty())
+                cell.mMechanisms.erase(ref.mId);
             if (const auto rule = cell.mMechanisms.find(ref.mId); rule != cell.mMechanisms.end())
             {
                 if ((layer != Physics::Layer::Door || !cell.mDoors.at(ref.mId).mAttributes.contains("Teleport"))
-                    && bindSequence(*files.get(path), geometry.back(), rule->second))
+                    && cell.mSequences.contains(ref.mId)
+                    && bindSequence(cell.mSequences.at(ref.mId), body, rule->second))
                     continue;
                 cell.mMechanisms.erase(rule);
             }
+            if (!cell.mActivators.contains(ref.mId))
+                cell.mSequences.erase(ref.mId);
+            if (body.mShape->mParts.empty() && cell.mActivators.contains(ref.mId))
+                continue;
+            // Split an animated assembly into independent Jolt bodies even
+            // when the asset has no conventional open/close sequence.
+            if (const auto it = cell.mSequences.find(ref.mId); it != cell.mSequences.end())
+                for (const auto& [name, clip] : it->second)
+                    if (clip.mTrack)
+                    {
+                        body.mTrack = clip.mTrack;
+                        break;
+                    }
             if (cell.mDoors.contains(ref.mId) && !cell.mDoors.at(ref.mId).mAttributes.contains("Teleport"))
             {
                 auto open = ref.mPosition;
