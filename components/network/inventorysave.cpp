@@ -526,6 +526,10 @@ namespace Network
             objects.push_back(Value{ std::move(entry) });
         });
         saveStacks(store, simulationKey, objects, simulation);
+        Map overrides;
+        for (const auto& [id, enabled] : world.placementOverrides())
+            overrides[std::to_string(id)] = Value{ enabled };
+        store.write(simulation, { Scope::World, {}, "placementEnabled" }, Value{ std::move(overrides) });
         savePages(store, Scope::World, {}, world.graph()->mWorldPages);
         saveReplication(store, world.graph()->mReplication);
         for (const auto& [id, player] : world.players())
@@ -687,6 +691,14 @@ namespace Network
         if (mapping)
             reconcileSimulation(store, world, *mapping);
         restoreSimulation(store, world);
+        if (const auto changes = store.read(simulation, { Scope::World, {}, "placementEnabled" }))
+            for (const auto& [key, setting] : std::get<Map>(changes->mData))
+            {
+                const auto id = static_cast<std::uint32_t>(std::stoul(key));
+                const auto current = mapping ? mapping->reference(id) : std::optional(id);
+                if (current)
+                    world.setPlacementEnabled(*current, std::get<bool>(setting.mData));
+            }
         std::map<std::uint32_t, std::string> previous;
         const Persistence::Key baseline{ Scope::World, {}, "placements" };
         const bool hasBaseline = mapping && store.read(schema, baseline).has_value();

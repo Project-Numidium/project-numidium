@@ -105,6 +105,8 @@ namespace Network
         mMovingBodies.clear();
         mMotionTime = 0;
         mDisabledBodies.clear();
+        mPlacementOverrides.clear();
+        mEnableChildren.clear();
         mLoaded.clear();
         mPinned.clear();
         mLiveCells.clear();
@@ -136,13 +138,23 @@ namespace Network
                                            std::uint32_t id) mutable -> std::optional<LuaV2::ReferenceSnapshot> {
                 if (mInitialItems.contains(id)) // Picked up or consumed.
                     return {};
-                if (const auto it = cache.find(id); it != cache.end())
-                    return it->second;
-                auto result = mWorldContent->readPlacement(id);
-                if (result)
-                    cache.emplace(id, *result);
+                auto it = cache.find(id);
+                if (it == cache.end())
+                {
+                    auto result = mWorldContent->readPlacement(id);
+                    if (!result)
+                        return {};
+                    it = cache.emplace(id, std::move(*result)).first;
+                }
+                auto result = it->second;
+                const auto& link = result.mEnableLink;
+                if (const auto change = mPlacementOverrides.find(link.mRoot ? link.mRoot : id);
+                    change != mPlacementOverrides.end())
+                    result.mDisabled = change->second == link.mInverted;
                 return result;
             };
+            mObjects->mSetPlacementEnabled
+                = [this](std::uint32_t id, bool enabled) { return setPlacementEnabled(id, enabled); };
             mObjects->mResolvePlacement = [this](std::string_view key) -> LuaV2::ObjectPtr {
                 if (const auto node = mObjects->find(key))
                 {
@@ -234,6 +246,12 @@ namespace Network
         static const LuaV2::InventoryCatalog empty;
         mInventory = std::make_shared<LuaV2::InventorySystem>(
             *mObjects, mWorldContent ? mWorldContent->mInventory : empty);
+        if (mWorldContent)
+        {
+            applyCellPlacements(mCell, *mWorldContent);
+            for (const auto& [key, region] : mWorldContent->mAdditionalCells)
+                applyCellPlacements("cell:" + region.mCellName, region);
+        }
         if (mHasPhysics)
         {
             mObjects->mInteractionRay = [this](const LuaV2::ObjectPtr& actor, Physics::Point from, Physics::Point to)
@@ -445,6 +463,84 @@ namespace Network
         return {};
     }
 
+    void WorldSession::applyPlacement(std::uint32_t id, const std::string& cell, bool enabled)
+    {
+        const auto key = std::to_string(id);
+        auto node = mObjects->find(key);
+        if (!node)
+        {
+            if (const auto it = mObjects->mDormantReferences.find(key); it != mObjects->mDormantReferences.end())
+            {
+                if (const auto saved = it->second.lock())
+                {
+                    auto& state = saved->mState;
+                    if (enabled)
+                        state.mAttributes.erase("Disabled");
+                    else
+                        state.mAttributes["Disabled"] = true;
+                    mObjects->mDisabledChanged(state);
+                }
+                return;
+            }
+            // No streaming for an unseen cell. Only promote scenery in resident cells.
+            if (!enabled && mLiveCells.contains(cell))
+                node = resolveScenery(cell, id);
+        }
+        if (node && node->mState.mParent.starts_with("cell:"))
+        {
+            const auto flag = node->mState.mAttributes.find("Disabled");
+            const bool disabled = flag != node->mState.mAttributes.end() && flag->second == LuaV2::Value(true);
+            if (disabled == enabled)
+                mObjects->setAttribute(node, "Disabled", enabled ? std::nullopt : std::optional<LuaV2::Value>(true), true);
+            else if (mDisabledBodies.contains(id) != disabled)
+                mObjects->mDisabledChanged(node->mState); // Restore can replace attributes directly.
+        }
+    }
+
+    bool WorldSession::setPlacementEnabled(std::uint32_t id, bool enabled)
+    {
+        if (!mWorldContent || !id || mObjects->mEvaluating)
+            return false;
+        // Loose items leave the snapshot index when their inventory is instantiated.
+        const auto ref = mInitialItems.contains(id) ? mWorldContent->readPlacement(id) : mObjects->mReadPlacement(id);
+        // Linked children follow their root, including across cell boundaries.
+        if (!ref || ref->mEnableLink.mRoot)
+            return false;
+        const auto previous = mPlacementOverrides.find(id);
+        if (previous == mPlacementOverrides.end() || previous->second != enabled)
+        {
+            mPlacementOverrides[id] = enabled;
+            mObjects->mSimulationDirty = true;
+        }
+        applyPlacement(id, ref->mCell, enabled);
+        if (const auto it = mEnableChildren.find(id); it != mEnableChildren.end())
+            for (const auto& [child, link] : it->second)
+                applyPlacement(child, link.first, enabled != link.second);
+        return true;
+    }
+
+    void WorldSession::applyCellPlacements(const std::string& id, const EsmLoader::CellContent& cell)
+    {
+        for (const auto& [child, link] : cell.mEnableLinks)
+        {
+            if (link.mRoot)
+                mEnableChildren[link.mRoot][child] = { id, link.mInverted };
+            const auto it = mPlacementOverrides.find(link.mRoot ? link.mRoot : child);
+            applyPlacement(child, id, it == mPlacementOverrides.end() ? !link.mDisabled : it->second != link.mInverted);
+        }
+        if (mPlacementOverrides.empty())
+            return;
+        // A placed stack may have been picked up or consumed. Only update existing world nodes.
+        for (const auto& state : cell.mObjects)
+            if (state.mStack)
+                if (const auto it = mPlacementOverrides.find(state.mNetworkId); it != mPlacementOverrides.end())
+                    applyPlacement(it->first, id, it->second);
+        for (const auto& [placement, enabled] : mPlacementOverrides)
+            if (!cell.mEnableLinks.contains(placement) && !mInitialItems.contains(placement))
+                if (const auto ref = mObjects->mReadPlacement(placement); ref && ref->mCell == id)
+                    applyPlacement(placement, id, enabled);
+    }
+
     bool WorldSession::loadCellObjects(const std::string& id)
     {
         Misc::StreamingProfile profile("server.objects", id);
@@ -458,6 +554,9 @@ namespace Network
                 node->mMechanics = old->mMechanics;
             }
             mLiveCells.insert(id);
+            if (!mPlacementOverrides.empty())
+                if (const auto* cell = readRegion(id))
+                    applyCellPlacements(id, *cell);
             return true;
         }
         if (const auto node = mObjects->find(id))
@@ -473,6 +572,7 @@ namespace Network
                 mInitialItems.emplace(object.mNetworkId, object.mRecord);
             mInventory->place(object);
         }
+        applyCellPlacements(id, *cell);
         mObjects->mSimulationDirty = true;
         mObjects->mInventoryDirty = true;
         return true;

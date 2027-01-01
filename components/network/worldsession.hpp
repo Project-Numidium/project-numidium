@@ -45,6 +45,8 @@ namespace Network
         double motionTime() const { return mMotionTime; }
         bool loadCellObjects(const std::string& id);
         LuaV2::ObjectPtr resolveScenery(const std::string& cell, std::uint32_t id);
+        bool setPlacementEnabled(std::uint32_t id, bool enabled);
+        const auto& placementOverrides() const { return mPlacementOverrides; }
         void setExteriorRadius(unsigned radius);
         std::set<std::string> replicationRegion(const std::string& center) const
         {
@@ -119,6 +121,10 @@ namespace Network
         void suspendCell(const std::string& id);
         std::set<std::string> mPinned;
         int mExteriorRadius = 1;
+        void applyPlacement(std::uint32_t id, const std::string& cell, bool enabled);
+        void applyCellPlacements(const std::string& id, const EsmLoader::CellContent& cell);
+        std::map<std::uint32_t, bool> mPlacementOverrides;
+        std::map<std::uint32_t, std::map<std::uint32_t, std::pair<std::string, bool>>> mEnableChildren;
         std::set<std::uint32_t> mDisabledBodies;
         std::map<std::string, std::pair<std::string, Physics::Point>> mPreviousFeet;
         std::map<std::string, std::shared_ptr<Physics::Scene>> mScenes;

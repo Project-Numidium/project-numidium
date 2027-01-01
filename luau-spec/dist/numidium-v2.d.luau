@@ -3473,6 +3473,9 @@ export type ReferenceSnapshot = {
 --- SERVER only. Resolving a placement does not stream its cell or issue a mutable object.
 export type ReferenceService = {
     --- Accepts a world object ID or decimal placement ID. Pass the observing actor for player-specific visibility.
+    --- Persist a placement's enabled state without streaming its cell. Returns false for unknown,
+    --- inaccessible or parent-controlled placements. Pass the observing actor for scoped requests.
+    SetEnabled: (self: ReferenceService, id: string, enabled: boolean, viewer: Actor?) -> boolean,
     Resolve: (self: ReferenceService, id: string, viewer: Actor?) -> ReferenceSnapshot?,
 }
 

@@ -37171,12 +37171,51 @@
       "properties": [],
       "methods": [
         {
+          "name": "SetEnabled",
+          "source": {
+            "file": "src/classes/services/ReferenceService.d.luau",
+            "line": 20
+          },
+          "description": "Accepts a world object ID or decimal placement ID. Pass the observing actor for player-specific visibility.\nPersist a placement's enabled state without streaming its cell. Returns false for unknown,\ninaccessible or parent-controlled placements. Pass the observing actor for scoped requests.",
+          "parameters": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "enabled",
+              "type": {
+                "kind": "Primitive",
+                "name": "boolean"
+              }
+            },
+            {
+              "name": "viewer",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Reference",
+                  "name": "Actor"
+                }
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
           "name": "Resolve",
           "source": {
             "file": "src/classes/services/ReferenceService.d.luau",
-            "line": 18
+            "line": 21
           },
-          "description": "Accepts a world object ID or decimal placement ID. Pass the observing actor for player-specific visibility.",
           "parameters": [
             {
               "name": "id",

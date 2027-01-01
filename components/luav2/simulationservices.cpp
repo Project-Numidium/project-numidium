@@ -5,6 +5,7 @@
 
 #include <components/physics/characterworld.hpp>
 
+#include <charconv>
 #include <cmath>
 
 namespace LuaV2
@@ -52,6 +53,21 @@ namespace LuaV2
             const auto id = checkString(lua, 2);
             const auto viewer = lua_isnoneornil(lua, 3) ? nullptr : checkObject(lua, 3, view);
             pushReference(lua, view.world().lookupReference(id, viewer));
+            return 1;
+        }
+
+        int setReferenceEnabled(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            auto& world = view.world();
+            const auto id = checkString(lua, 2);
+            const bool enabled = checkBoolean(lua, 3);
+            const auto viewer = lua_isnoneornil(lua, 4) ? nullptr : checkObject(lua, 4, view);
+            std::uint32_t number = 0;
+            const auto [end, error] = std::from_chars(id.data(), id.data() + id.size(), number);
+            lua_pushboolean(lua, !world.mEvaluating && world.mSetPlacementEnabled && error == std::errc{}
+                    && end == id.data() + id.size() && number && id == std::to_string(number)
+                    && world.lookupReference(id, viewer) && world.mSetPlacementEnabled(number, enabled));
             return 1;
         }
 
@@ -225,6 +241,8 @@ namespace LuaV2
         runtime.registerService(Role::Server, "ReferenceService", [&](lua_State* lua) {
             lua_pushlightuserdata(lua, &view);
             setFunction<resolveReference>(lua, "Resolve", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<setReferenceEnabled>(lua, "SetEnabled", 1);
         });
         runtime.registerService(Role::Server, "NavigationService", [&](lua_State* lua) {
             lua_pushlightuserdata(lua, &view);

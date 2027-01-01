@@ -93,6 +93,14 @@ namespace LuaV2
     };
 
     // A spatial query never grants a mutable handle or activates a streamed cell.
+    // Flattened content dependency. A zero root means the placement controls itself.
+    struct EnableLink
+    {
+        std::uint32_t mRoot = 0;
+        bool mInverted = false;
+        bool mDisabled = false;
+    };
+
     struct ReferenceSnapshot
     {
         std::string mId;
@@ -103,6 +111,7 @@ namespace LuaV2
         Point mRotation;
         bool mDisabled = false;
         bool mActive = false;
+        EnableLink mEnableLink;
     };
 
     struct ObjectState
@@ -239,6 +248,7 @@ namespace LuaV2
         std::string mPhysicsCell;
         Physics::Cast mCast;
         ClientRaycast mClientRaycast;
+        std::function<bool(std::uint32_t, bool)> mSetPlacementEnabled;
         std::function<ObjectPtr(std::string_view)> mResolvePlacement;
         std::map<std::string, std::weak_ptr<Node>, std::less<>> mDormantReferences;
         std::function<std::optional<ReferenceSnapshot>(std::uint32_t)> mReadPlacement;

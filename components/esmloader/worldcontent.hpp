@@ -56,6 +56,7 @@ namespace EsmLoader
         std::optional<ESM::Position> markerTransform(std::string_view marker) const;
         std::vector<Placement> mPlacements;
         std::vector<Scenery> mScenery;
+        std::map<std::uint32_t, LuaV2::EnableLink> mEnableLinks;
         std::optional<LuaV2::ObjectState> scenery(std::uint32_t id, const LuaV2::RecordCatalog& records) const;
         std::map<std::uint32_t, LuaV2::Mechanism> mMechanisms;
         std::map<std::uint32_t, LuaV2::ObjectState> mActivators;
