@@ -7,7 +7,7 @@ end
 local function Decide(actor, action, item, destination, slot, count)
     local record = item.Record
     if action == 'Open' or action == 'CheckAccess' then
-        if not item:IsA('Container') or item:GetAttribute('Locked') or item:GetAttribute('Disabled') then
+        if not item:IsA('Container') or item.Locked or item.IsDisabled then
             return false
         end
     elseif not record or not record.ItemType then
@@ -16,11 +16,11 @@ local function Decide(actor, action, item, destination, slot, count)
         if EquipmentSlots.Primary(record) ~= slot or (action == 'Equip' and item.EquippedSlot) then
             return false
         end
-        if action == 'Unequip' and item:GetAttribute('ItemProperty:TES4.EquipLocked') then
+        if action == 'Unequip' and item.IsEquipLocked then
             return false
         end
     elseif action == 'Drop' or action == 'Transfer' then
-        if item.Parent == actor.Inventory and (record.QuestItem or item:GetAttribute('ItemProperty:TES4.EquipLocked')) then
+        if item.Parent == actor.Inventory and (record.QuestItem or item.IsEquipLocked) then
             return false
         end
     elseif action ~= 'Pickup' and action ~= 'TakeAll' and action ~= 'Split' and action ~= 'Merge' and action ~= 'Destroy' then
@@ -95,7 +95,7 @@ local function Initialize(actor, inventory)
 end
 
 local function Load(actor, weight)
-    local strength = actor:GetAttribute('Strength') or (actor.Record and actor.Record.Strength) or 40
+    local strength = actor.Attributes.Strength or (actor.Record and actor.Record.Strength) or 40
     return math.max(0, 5 * strength), math.max(0, weight)
 end
 

@@ -6,14 +6,14 @@ local raceMenu = 1036
 
 function Lifecycle:SetControls(disabled)
     local actor = self.Player
-    local blocked = disabled or actor:GetAttribute('RaceMenu')
-    actor:SetAttribute('PlayerControlsDisabled', blocked or nil, true)
+    local blocked = disabled or actor.IsCreatingCharacter
+    ObjectFields.Write(actor, ObjectFields.Actor.ControlsDisabled, blocked or nil)
 end
 
 function Lifecycle:ShowRaceMenu(actor)
-    actor:SetAttribute('RaceMenu', true, true)
-    actor:SetAttribute('PlayerControlsDisabled', true, true)
-    actor:SetAttribute('PlayerLookingDisabled', true, true)
+    ObjectFields.Write(actor, ObjectFields.Actor.IsCreatingCharacter, true)
+    ObjectFields.Write(actor, ObjectFields.Actor.ControlsDisabled, true)
+    ObjectFields.Write(actor, ObjectFields.Actor.LookingDisabled, true)
 end
 
 local function Handles(ref, event, filter)
@@ -59,15 +59,15 @@ end
 
 function Lifecycle:Triggers()
     for _, ref in self.Sensors or {} do
-        if not ref.Suspended and not ref.Object:GetAttribute('Disabled') then
+        if not ref.Suspended and not ref.Object.IsDisabled then
             for _, actor in self.Contacts:GetActorsInTrigger(ref.Object) do
                 local form = tonumber(actor.Id)
                 local source = if form then self:Resolve(form)
-                    elseif actor:GetAttribute('CharacterName') then {Id = self.PlayerId, Form = 0x14, Object = actor}
+                    elseif actor.CharacterName then {Id = self.PlayerId, Form = 0x14, Object = actor}
                     else nil
                 if source then
                     self:Interact(ref, source, self.Event.OnTrigger)
-                    if ref.Object:GetAttribute('Disabled') then
+                    if ref.Object.IsDisabled then
                         break
                     end
                 end
@@ -142,7 +142,7 @@ function Lifecycle:BeginCharacter(actor, id)
         self.Delta = 0
         self:Dispatch(quest, self.Event.GameMode)
     end
-    if not actor:GetAttribute('RaceMenu') then
+    if not actor.IsCreatingCharacter then
         self:ShowRaceMenu(actor)
     end
     self.Player = previous
@@ -171,7 +171,7 @@ end
 -- a remote variable read is not itself an activation. Bind the whole cell first.
 function Lifecycle:LoadReference(ref, listener)
     local object = ref.Object
-    if not object or not object.IsValid or object:GetAttribute('Disabled') then
+    if not object or not object.IsValid or object.IsDisabled then
         ref.Loaded = nil
         return
     end
@@ -189,7 +189,7 @@ function Lifecycle:LoadReference(ref, listener)
         local killer = self.Pages:Get('World', nil, 'OBPendingDeath', ref.Id)
         if killer ~= nil then
             self.Pages:Set('World', nil, 'OBPendingDeath', ref.Id, nil)
-            if object:GetAttribute('Dead') then
+            if object.Life and object.Life.IsDead then
                 self:Dispatch(ref, self.Event.OnDeath, if killer == '' then nil else killer)
             end
         end
@@ -269,13 +269,13 @@ end
 function Lifecycle:Tick(delta, listener)
     local players = self.Players:GetPlayers()
     for _, participant in players do
-        if participant.Actor:GetAttribute('RaceMenu') then
+        if participant.Actor.IsCreatingCharacter then
             self:MenuTick(participant.Actor, raceMenu, delta)
         end
     end
     if not listener then
         for _, participant in players do
-            if participant.Actor:GetAttribute('CharacterName') and not participant.Actor:GetAttribute('RaceMenu') then
+            if participant.Actor.CharacterName and not participant.Actor.IsCreatingCharacter then
                 listener = participant.Actor
                 break
             end
@@ -299,20 +299,20 @@ function Lifecycle:Tick(delta, listener)
     local listeners = {}
     for _, participant in players do
         local actor = participant.Actor
-        if actor.Parent and actor:GetAttribute('CharacterName') and not actor:GetAttribute('RaceMenu') then
+        if actor.Parent and actor.CharacterName and not actor.IsCreatingCharacter then
             listeners[actor.Parent.Id] = listeners[actor.Parent.Id] or actor
         end
     end
     for _, instance in self.Instances do
         local object = instance.Object
         if object then
-            instance.Suspended = not object.IsValid or object:GetAttribute('Disabled') == true
+            instance.Suspended = not object.IsValid or object.IsDisabled == true
             if instance.Suspended then
                 instance.Loaded = nil
             elseif not instance.Loaded then
                 local cell = object.Parent
                 self:LoadReference(instance, (cell and listeners[cell.Id]) or listener)
-                instance.Suspended = not object.IsValid or object:GetAttribute('Disabled') == true
+                instance.Suspended = not object.IsValid or object.IsDisabled == true
             end
         end
     end

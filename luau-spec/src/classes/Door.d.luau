@@ -1,5 +1,5 @@
 declare extern type Door extends WorldObject with
-    read Morrowind: MorrowindReference
+    read Morrowind: MorrowindReference?
     read Owner: string
     read Faction: string
     read Locked: boolean

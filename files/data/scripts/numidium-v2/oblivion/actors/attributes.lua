@@ -18,24 +18,24 @@ function Attributes:InitializePlayer(race, profile)
         }
 
         for stat, base in maxima do
-            local maximum = actor:GetAttribute('Max' .. stat) or base
-            actor:SetAttribute('Max' .. stat, maximum, true)
-            actor:SetAttribute(stat, actor:GetAttribute(stat) or maximum, true)
+            local maximum = actor.Life['Max' .. stat] or base
+            ObjectFields.Write(actor, ObjectFields.Life['Max' .. stat], maximum)
+            ObjectFields.Write(actor, ObjectFields.Life[stat], actor.Life[stat] or maximum)
         end
 
-        actor:SetAttribute('Speed', actor:GetAttribute('Speed') or values[5], true)
-        actor:SetAttribute('Strength', actor:GetAttribute('Strength') or strength, true)
+        ObjectFields.Write(actor, ObjectFields.Attributes.Speed, actor.Attributes.Speed or values[5])
+        ObjectFields.Write(actor, ObjectFields.Attributes.Strength, actor.Attributes.Strength or strength)
     end
 end
 
 function Attributes:Race()
     local actor = self.Actor
-    return Appearance.RaceId(actor:Get('Race')) or (actor.Record and actor.Record.RaceId)
+    return Appearance.RaceId(actor.Object and actor.Object.Attributes.Race) or (actor.Record and actor.Record.RaceId)
 end
 
 function Attributes:Sex()
     local actor = self.Actor
-    local sex = actor:Get('Sex')
+    local sex = actor.Object and actor.Object.Attributes.Sex
     if sex then
         return if sex == 'Female' then 1 else 0
     end
@@ -46,10 +46,10 @@ end
 
 function Attributes:Level(player)
     local actor = self.Actor
-    local level = actor:Get('Level')
+    local level = actor.Object and actor.Object.Attributes.Level
     local record = actor.Record
     if not level and record and record.LevelOffset then
-        level = math.max(record.MinLevel, record.Level + (player and player:GetAttribute('Level') or 1))
+        level = math.max(record.MinLevel, record.Level + (player and player.Attributes.Level or 1))
         if record.MaxLevel > 0 then
             level = math.min(level, record.MaxLevel)
         end
@@ -71,7 +71,7 @@ end
 
 function Attributes:Set(name, value)
     if self.Actor.Object then
-        self.Actor.Object:SetAttribute(name, value, true)
+        ObjectFields.Write(self.Actor.Object, ObjectFields.Attributes[name] or ObjectFields.Life[name], value)
         return true
     end
     return false

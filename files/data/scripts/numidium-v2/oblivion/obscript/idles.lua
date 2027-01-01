@@ -52,7 +52,7 @@ return function(self, ref)
         end
     end
     local path = Select('')
-    ref.Object:SetAttribute('IdleMotion', path, true)
-    local request = ref.Object:GetAttribute('IdleRequest') or 0
-    ref.Object:SetAttribute('IdleRequest', request + 1, true)
+    ObjectFields.Write(ref.Object, ObjectFields.AI.IdleMotion, path)
+    local request = ref.Object.AI.IdleRequest or 0
+    ObjectFields.Write(ref.Object, ObjectFields.AI.IdleRequest, request + 1)
 end

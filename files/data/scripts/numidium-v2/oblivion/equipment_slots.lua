@@ -35,4 +35,4 @@ local function Coverage(item)
     return slots
 end
 
-return {Primary = Slot, Coverage = Coverage}
+return {Names = table.freeze(names), Primary = Slot, Coverage = Coverage}

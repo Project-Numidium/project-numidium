@@ -159,7 +159,7 @@ end)
 
 local function Stats(actor)
     Combat:Initialize(actor)
-    return actor.Morrowind.Stats
+    return actor.Stats
 end
 
 local attributes = {'Strength', 'Intelligence', 'Willpower', 'Agility', 'Speed', 'Endurance', 'Personality', 'Luck'}
@@ -255,7 +255,7 @@ end, function(c, value)
 end, 'Integer')
 
 StatCommands('Reputation', function(c)
-    return native.Load(c.Target, 'Reputation').Value or c.Target.Morrowind.Reputation or 0
+    return native.Load(c.Target, 'Reputation').Value or c.Target.Reputation or 0
 end, function(c, value)
     native.Save(c.Target, 'Reputation', {Value = value}, true)
 end, 'Integer')
@@ -419,7 +419,7 @@ end)
 Register('Effects', 'Show active effects', 'Actor', {}, function(c)
     local lines = {}
 
-    for _, effect in c.Target.Morrowind.ActiveEffects or {} do
+    for _, effect in c.Target.ActiveEffects or {} do
         table.insert(lines, string.format('%s %s  %.2f  %.1fs', effect.Id, effect.Stat or '', effect.Power, effect.Remaining))
     end
 

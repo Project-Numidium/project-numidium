@@ -15,17 +15,11 @@ local function Base(ref)
     return ref and (ref.Record or (ref.Object and ref.Object.Record))
 end
 
-local function Attribute(ref, key)
-    if ref and ref.Object then
-        return ref.Object:GetAttribute(key)
-    end
-    return nil
-end
-
-local function Flag(key)
+local function Flag(key, component)
     return function(_, ref)
         if ref.Object then
-            return Attribute(ref, key) == true
+            local source = if component then ref.Object[component] else ref.Object
+            return source ~= nil and source[key] == true
         end
     end
 end
@@ -188,7 +182,6 @@ Register(64, 'GetIsCreature', function(vm, ref)
     local actor = vm.Actors:Resolve(ref)
     return actor and actor.Record and actor.Record:IsA('TES4CreatureRecord')
 end)
-Register(65, 'GetLockLevel', function(_, ref) return Attribute(ref, 'LockLevel') or 0 end)
 Spatial(67, 'GetInCell', InCell)
 Register(68, 'GetIsClass', function(vm, ref, key)
     local actor = vm.Actors:Resolve(ref)
@@ -235,12 +228,14 @@ end)
 Register(84, 'GetDeadCount', function(vm, _, key)
     return ActorLife.DeathCount(vm.Actors, key.Id)
 end)
-Register(91, 'GetIsAlerted', Flag('Alerted'))
+Register(91, 'GetIsAlerted', Flag('IsAlerted', 'AI'))
 Register(98, 'GetPlayerControlsDisabled', function(vm)
-    return Attribute(Player(vm), 'PlayerControlsDisabled') == true
+    return vm.Player ~= nil and vm.Player.ControlsDisabled
 end)
-Register(101, 'IsWeaponOut', function(_, ref) return Attribute(ref, 'Stance') == 'Weapon' end)
-Register(107, 'GetKnockedState', Flag('KnockedDown'))
+Register(101, 'IsWeaponOut', function(_, ref)
+    return ref.Object ~= nil and ref.Object.Movement ~= nil and ref.Object.Movement.Stance == 'Weapon'
+end)
+Register(107, 'GetKnockedState', Flag('IsKnockedDown', 'Life'))
 Register(110, 'GetCurrentAIPackage', function(vm, ref)
     local actor = vm.Actors:Resolve(ref)
     return if actor and actor.AI.Package then actor.AI.Package.PackageType else -1
@@ -248,12 +243,13 @@ end)
 Register(125, 'IsGuard', function(vm, ref)
     local record = Base(ref)
     local class = record and record.ClassId and vm.Records:GetRecord(record.ClassId)
-    return Attribute(ref, 'Guard') == true or (class ~= nil and string.lower(class.EditorId or '') == 'guard')
+    return (ref.Object and ref.Object.AI and ref.Object.AI.IsGuard) == true
+        or (class ~= nil and string.lower(class.EditorId or '') == 'guard')
 end)
 Register(128, 'GetFatiguePercentage', function(_, ref)
-    local maximum = Attribute(ref, 'MaxFatigue')
+    local maximum = ref.Object and ref.Object.Life and ref.Object.Life.MaxFatigue
     if maximum and maximum > 0 then
-        return (Attribute(ref, 'Fatigue') or maximum) / maximum
+        return (ref.Object.Life.Fatigue or maximum) / maximum
     end
 end)
 Register(136, 'GetIsReference', function(_, ref, other) return ref.Form == other.Form end)
@@ -278,7 +274,7 @@ Register(182, 'GetEquipped', function(_, ref, key)
         return false
     end
 end)
-Register(185, 'IsSwimming', Flag('Swimming'))
+Register(185, 'IsSwimming', Flag('IsSwimming', 'Movement'))
 Register(172, 'GetTalkedToPCParam', function(vm, _, other) return Talked(vm, vm:Resolve(other.Form)) end)
 Spatial(230, 'GetInCellParam', function(vm, _, cell, other) return InCell(vm, other, cell) end)
 Register(254, 'GetIsPlayableRace', function(vm, ref)
@@ -288,13 +284,13 @@ Register(254, 'GetIsPlayableRace', function(vm, ref)
     return race and bit32.band(race.RaceFlags, 1) ~= 0
 end)
 Register(277, 'GetBaseActorValue', function(vm, ref, index) return ActorValue(vm, ref, index, true) end)
-Register(286, 'IsSneaking', Flag('Sneaking'))
-Register(287, 'IsRunning', Flag('Running'))
+Register(286, 'IsSneaking', Flag('IsSneaking', 'Movement'))
+Register(287, 'IsRunning', Flag('IsRunning', 'Movement'))
 Register(354, 'IsEssential', function(vm, ref)
     local actor = vm.Actors:Resolve(ref)
     return actor and actor.Life:IsEssential()
 end)
-Register(289, 'IsInCombat', Flag('InCombat'))
+Register(289, 'IsInCombat', Flag('IsInCombat', 'Combat'))
 Spatial(300, 'IsInInterior', function(vm, ref)
     local source = vm:Snapshot(ref)
     return source and source.CellId == source.SpaceId
@@ -307,12 +303,12 @@ Spatial(310, 'GetInWorldspace', function(vm, ref, world)
 end)
 Register(65, 'GetLockLevel', function(_, ref)
     if ref.Object then
-        return Attribute(ref, 'LockLevel') or 0
+        return ref.Object.LockLevel or 0
     end
 end)
-Register(237, 'GetIsGhost', Flag('Ghost'))
-Register(242, 'GetUnconscious', Flag('Unconscious'))
-Register(338, 'GetIgnoreFriendlyHits', Flag('IgnoreFriendlyHits'))
+Register(237, 'GetIsGhost', Flag('IsGhost', 'Life'))
+Register(242, 'GetUnconscious', Flag('IsUnconscious', 'AI'))
+Register(338, 'GetIgnoreFriendlyHits', Flag('IgnoresFriendlyHits', 'Combat'))
 Register(353, 'IsActor', function(_, ref)
     if ref.Object then
         return ref.Object:IsA('Actor')

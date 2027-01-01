@@ -19,11 +19,11 @@ function FallDamage.Connect(simulation, records, actors)
     simulation.AirborneStep:Connect(function(actor, dz, wasGrounded, grounded, launched, seconds)
         local fall = falls[actor]
         falls[actor] = nil
-        local health = actor:GetAttribute('Health')
+        local health = actor.Life.Health
         -- This estimate uses player airborne time. Package-driven drops of
         -- placed actors include navigation delays and need a separate model.
-        if actor:GetAttribute('ReferenceId') or not health or health <= 0 or actor.IsSwimming or actor.IsFlying
-            or actor:GetAttribute('GodMode') or actor:GetAttribute('PlayerControlsDisabled') then
+        if actor.ReferenceId or not health or health <= 0 or actor.IsSwimming or actor.IsFlying
+            or actor.IsGodMode or actor.ControlsDisabled then
             return
         end
 

@@ -77,7 +77,7 @@ function Interaction:UpdateSpeech(actor, dt)
         if not other.IsValid then
             self.Actors[id] = nil
         elseif other.Parent == self.SpeechCell then
-            local target = other:GetAttribute('LookTarget')
+            local target = other.AI.LookTargetFormId
             looking[id] = if target == 0x14 then actor.Id else target
         end
     end
@@ -93,7 +93,7 @@ function Interaction:EndConversation()
 end
 
 function Interaction:UpdateConversation(actor)
-    local id = actor:GetAttribute('DialogueSpeaker')
+    local id = actor.Dialogue.SpeakerFormId
     local speaker = id and Services.WorldService:GetObjectById(tostring(id))
     if not speaker or speaker.Parent ~= actor.Parent or self.Talking ~= id then
         self:EndConversation()
@@ -102,13 +102,13 @@ function Interaction:UpdateConversation(actor)
         end
     end
 
-    local revision = actor:GetAttribute('DialogueRevision')
+    local revision = actor.Dialogue.Revision
     if self.Talking and self.Revision == revision then
         self.Menu:UpdateLine()
         return
     end
 
-    local key = actor:GetAttribute('DialogueInfo')
+    local key = actor.Dialogue.InfoId
     local info = key and Services.RecordService:GetRecord(key)
     if not info then
         return
@@ -119,10 +119,10 @@ function Interaction:UpdateConversation(actor)
     end
 
     local items, heard = {}, {}
-    for topicId in string.gmatch(actor:GetAttribute('DialogueHeard') or '', '[^|]+') do
+    for topicId in string.gmatch(actor.Dialogue.Heard or '', '[^|]+') do
         heard[topicId] = true
     end
-    for topicId in string.gmatch(actor:GetAttribute('DialogueChoices') or '', '[^|]+') do
+    for topicId in string.gmatch(actor.Dialogue.Choices or '', '[^|]+') do
         local topic = Services.RecordService:GetRecord(topicId)
         if topic then
             table.insert(items, {Text = topic.Name, Heard = heard[topicId], Select = function() Answer(topicId) end})
@@ -154,7 +154,7 @@ end
 
 function Interaction:Update(dt)
     local actor = Services.PlayerService.LocalPlayer.Actor
-    local creating = actor:GetAttribute('RaceMenu') == true
+    local creating = actor.IsCreatingCharacter == true
 
     self:UpdateCreation(creating)
     self.Notice:Update()
@@ -168,7 +168,7 @@ function Interaction:Update(dt)
         self.Speaking = nil
         self:EndConversation()
     end
-    self.Answer = actor:GetAttribute('DialogueInfo')
+    self.Answer = actor.Dialogue.InfoId
     if actor.Parent and not creating then
         self:UpdateSpeech(actor, dt)
         self:UpdateConversation(actor)

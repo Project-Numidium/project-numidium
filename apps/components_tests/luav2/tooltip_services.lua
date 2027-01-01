@@ -62,6 +62,9 @@ return {
             Cells = Collection(), Regions = Collection(), Factions = Collection(),
         },
     },
+    MorrowindServices = {
+        InventoryViewService = {ResolveIcon = function(_, path) return path end},
+    },
     Services = {
         SettingsService = {
             Gameplay = {HighlightOwnedItems = true, ShowOwned = 3, ShowMeleeInfo = true, GetChangedSignal = Watch},
@@ -74,7 +77,6 @@ return {
             GetGameString = function(_, key, fallback) return fallback end,
         },
         FontService = {MeasureText = function(_, text) return {X = #text * 8} end},
-        InventoryViewService = {ResolveIcon = function(_, path) return path end},
         PlayerService = {
             LocalPlayer = {
                 IsValid = true,

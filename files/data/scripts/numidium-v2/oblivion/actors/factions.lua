@@ -7,9 +7,8 @@ end
 
 function Factions:GetRank(id)
     local actor = self.Actor
-    local rank = actor:Get('FactionRank:' .. id)
-    if rank ~= nil then
-        return rank
+    if actor.Object then
+        return actor.Object.Factions:GetRank(id)
     end
     for _, membership in (actor.Record and actor.Record.Factions or {}) do
         if membership.Id == id then
@@ -54,7 +53,7 @@ function Factions:GetDisposition(target)
         local pages = actor.World.Services.PersistenceService
         modifier += pages:Get(scope, player, 'OBDisposition', key) or 0
     end
-    return math.clamp((actor:Get('Disposition') or 50) + modifier, 0, 100)
+    return math.clamp((actor.Object and actor.Object.Factions.Disposition or 50) + modifier, 0, 100)
 end
 
 function Factions.SetReaction(world, faction, other, value)
@@ -68,7 +67,7 @@ function Factions:IsHostileTo(target)
         for _, other in target.Record.Factions or {} do
             local key = faction.Id .. '/' .. other.Id
             local reaction = pages:Get('World', nil, 'OBReaction', key)
-            if reaction and reaction + 100 <= (actor:Get('Aggression') or 0) then
+            if reaction and reaction + 100 <= (actor.Object.Attributes.Aggression or 0) then
                 return true
             end
         end

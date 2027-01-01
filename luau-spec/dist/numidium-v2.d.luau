@@ -405,6 +405,7 @@ declare extern type Object with
     read Parent: Object?
     --- Fires with the name of a changed property or attribute. ViewerData indicates private replica fields.
     read Changed: Signal<string>
+    --- Includes game specializations. After checking IsA("OblivionActor"), use object :: OblivionActor.
     function IsA(self, className: string): boolean
     function GetChildren(self): { Object }
     function GetPropertyChangedSignal(self, name: string): Signal<>
@@ -565,14 +566,15 @@ declare extern type Actor extends WorldObject with
     read Encumbrance: number?
     --- Present on CLIENT while the actor is rendered.
     read Animator: Animator?
-    read Morrowind: MorrowindActor?
+    --- Compatibility view for existing Morrowind scripts.
+    read Morrowind: MorrowindActorData?
     read Inventory: Inventory?
     read Equipment: Equipment?
 end
 
 -- src/classes/Item.d.luau
 declare extern type Item extends WorldObject with
-    read Morrowind: MorrowindReference
+    read Morrowind: MorrowindReference?
     read Record: ItemRecord?
     read Count: number
     read Weight: number
@@ -616,7 +618,7 @@ export type ActivationResult = {
 
 -- src/classes/Activator.d.luau
 declare extern type Activator extends WorldObject with
-    read Morrowind: MorrowindReference
+    read Morrowind: MorrowindReference?
     read Owner: string
     read Faction: string
     read Record: ActivatorRecord?
@@ -729,7 +731,7 @@ end
 
 -- src/classes/Armor.d.luau
 declare extern type Armor extends Item with
-    read Record: ArmorRecord?
+    read Record: (ArmorRecord | TES4WearableRecord)?
 end
 
 -- src/classes/ArmorRecord.d.luau
@@ -870,7 +872,7 @@ end
 
 -- src/classes/Clothing.d.luau
 declare extern type Clothing extends Item with
-    read Record: ClothingRecord?
+    read Record: (ClothingRecord | TES4WearableRecord)?
 end
 
 -- src/classes/ClothingRecord.d.luau
@@ -887,7 +889,7 @@ type Constructor<T> = { new: () -> T }
 
 -- src/classes/Container.d.luau
 declare extern type Container extends WorldObject with
-    read Morrowind: MorrowindReference
+    read Morrowind: MorrowindReference?
     read Owner: string
     read Faction: string
     read Locked: boolean
@@ -963,7 +965,7 @@ export type ControlState = {
 
 -- src/classes/Creature.d.luau
 declare extern type Creature extends Actor with
-    read Record: CreatureRecord?
+    read Record: (CreatureRecord | TES4CreatureRecord)?
 end
 
 -- src/classes/CreatureRecord.d.luau
@@ -1039,7 +1041,7 @@ end
 
 -- src/classes/Door.d.luau
 declare extern type Door extends WorldObject with
-    read Morrowind: MorrowindReference
+    read Morrowind: MorrowindReference?
     read Owner: string
     read Faction: string
     read Locked: boolean
@@ -1446,8 +1448,8 @@ declare extern type MiscellaneousRecord extends ItemRecord with
     read IsKey: boolean
 end
 
--- src/classes/MorrowindActor.d.luau
-declare extern type MorrowindActor with
+-- src/classes/MorrowindActorData.d.luau
+declare extern type MorrowindActorData with
     read Stats: MorrowindActorStats
     --- Available on SERVER and for the local CLIENT actor. Keys are lowercase faction IDs.
     read FactionRanks: { [string]: number }?
@@ -1646,7 +1648,7 @@ export type MovementRequest = {
 
 -- src/classes/NPC.d.luau
 declare extern type NPC extends Actor with
-    read Record: NPCRecord?
+    read Record: (NPCRecord | TES4NPCRecord)?
 end
 
 -- src/classes/NPCRecord.d.luau
@@ -1690,6 +1692,147 @@ export type NetworkWorld = {
     IsPrivate: boolean,
     Files: {string},
 }
+
+-- src/classes/OblivionActorAI.d.luau
+declare extern type OblivionActorAI with
+    read IsGuard: boolean
+    --- SERVER. Package currently selected by the actor's AI.
+    read CurrentPackage: TES4PackageRecord?
+    --- SERVER. The active package record ID.
+    read CurrentPackageId: string?
+    read IsUnconscious: boolean
+    read IsAlerted: boolean
+    read LookTargetFormId: number?
+    read IdleMotion: string?
+    read IdleRequest: number?
+    --- Observe one live field on this component.
+    function GetPropertyChangedSignal(self, property: string): Signal<>
+    --- SERVER. Invalidate the selected package for the next simulation step.
+    function EvaluatePackage(self): ()
+end
+
+-- src/classes/OblivionActorAttributes.d.luau
+declare extern type OblivionActorAttributes with
+    read Strength: number?
+    read Intelligence: number?
+    read Willpower: number?
+    read Agility: number?
+    read Speed: number?
+    read Endurance: number?
+    read Personality: number?
+    read Luck: number?
+    read Aggression: number?
+    read Level: number?
+    read Race: string?
+    read Sex: string?
+    read ClassId: string?
+    --- Observe one live field on this component.
+    function GetPropertyChangedSignal(self, property: string): Signal<>
+end
+
+-- src/classes/OblivionActorCombat.d.luau
+declare extern type OblivionActorCombat with
+    read IsInCombat: boolean
+    --- SERVER. The actual opponent, even when several players share the same player FormID.
+    read Target: OblivionActor?
+    read TargetFormId: number?
+    read IgnoresFriendlyHits: boolean
+    --- Observe one live field on this component.
+    function GetPropertyChangedSignal(self, property: string): Signal<>
+    --- SERVER. Start combat against a live target in the same cell.
+    function Start(self, target: OblivionActor): ()
+    --- SERVER. Clear the target and request package evaluation.
+    function Stop(self): ()
+end
+
+-- src/classes/OblivionActorDialogue.d.luau
+declare extern type OblivionActorDialogue with
+    read SpeakerFormId: number?
+    read InfoId: string?
+    read Choices: string?
+    read Heard: string?
+    read Revision: number?
+    --- Observe one live field on this component.
+    function GetPropertyChangedSignal(self, property: string): Signal<>
+end
+
+-- src/classes/OblivionActorFactions.d.luau
+declare extern type OblivionActorFactions with
+    read Disposition: number?
+    --- Observe one live field on this component.
+    function GetPropertyChangedSignal(self, property: string): Signal<>
+    --- Returns -1 for non-members.
+    function GetRank(self, factionId: string): number
+end
+
+-- src/classes/OblivionActorLife.d.luau
+declare extern type OblivionActorLife with
+    --- Current health. On SERVER use Damage, Kill and Resurrect for life transitions.
+    read Health: number?
+    read MaxHealth: number?
+    read Magicka: number?
+    read MaxMagicka: number?
+    read Fatigue: number?
+    read MaxFatigue: number?
+    read IsDead: boolean
+    read IsEssential: boolean
+    read IsKnockedDown: boolean
+    read IsGhost: boolean
+    read RecoverAt: number?
+    --- Observe one live field on this component.
+    function GetPropertyChangedSignal(self, property: string): Signal<>
+    --- SERVER. Applies finite nonnegative damage with essential recovery and death handling.
+    function Damage(self, amount: number): ()
+    --- SERVER. An essential actor is knocked down instead.
+    function Kill(self, killer: OblivionActor?): boolean
+    --- SERVER. Restores a dead actor without decrementing past death counts.
+    function Resurrect(self): boolean
+end
+
+-- src/classes/OblivionActorMovement.d.luau
+declare extern type OblivionActorMovement with
+    --- Carried weight divided by capacity. Above 1 the actor is overburdened.
+    read LoadRatio: number?
+    read IsSwimming: boolean
+    read IsRunning: boolean
+    read IsSneaking: boolean
+    read Stance: string?
+    --- Observe one live field on this component.
+    function GetPropertyChangedSignal(self, property: string): Signal<>
+end
+
+-- src/classes/OblivionActorSkills.d.luau
+declare extern type OblivionActorSkills with
+    read Armorer: OblivionSkill
+    read Athletics: OblivionSkill
+    read Blade: OblivionSkill
+    read Block: OblivionSkill
+    read Blunt: OblivionSkill
+    read HandToHand: OblivionSkill
+    read HeavyArmor: OblivionSkill
+    read Alchemy: OblivionSkill
+    read Alteration: OblivionSkill
+    read Conjuration: OblivionSkill
+    read Destruction: OblivionSkill
+    read Illusion: OblivionSkill
+    read Mysticism: OblivionSkill
+    read Restoration: OblivionSkill
+    read Acrobatics: OblivionSkill
+    read LightArmor: OblivionSkill
+    read Marksman: OblivionSkill
+    read Mercantile: OblivionSkill
+    read Security: OblivionSkill
+    read Sneak: OblivionSkill
+    read Speechcraft: OblivionSkill
+end
+
+-- src/classes/OblivionSkill.d.luau
+declare extern type OblivionSkill with
+    read BaseLevel: number
+    read Level: number
+    --- Mastery from permanent skill level, from 0 (Novice) through 4 (Master).
+    read Rank: number
+end
 
 -- src/classes/PathgridRecord.d.luau
 declare extern type PathgridRecord extends Record with
@@ -2374,7 +2517,7 @@ end
 
 -- src/classes/Weapon.d.luau
 declare extern type Weapon extends Item with
-    read Record: WeaponRecord?
+    read Record: (WeaponRecord | TES4WeaponRecord)?
 end
 
 -- src/classes/WeaponRecord.d.luau
@@ -2434,6 +2577,192 @@ export type WorldSnapshot = {
     Metadata: { PlayerName: string, ClassName: string, Level: number, CellId: string, CellName: string, TimePlayed: number,
         MaximumHealth: number?, Health: number? },
 }
+
+-- src/classes/MorrowindActor.d.luau
+--- A live actor with Morrowind stats. The original actor.Morrowind data view remains available.
+declare extern type MorrowindActor extends Actor with
+    read Stats: MorrowindActorStats
+    --- Available on SERVER and for the local CLIENT actor. Keys are lowercase faction IDs.
+    read FactionRanks: { [string]: number }?
+    read Expelled: { [string]: boolean }?
+    read ActiveEffects: { { Id: string, Stat: string, Power: number, Remaining: number, Source: string? } }?
+    read PowerUses: { [string]: number }?
+    read CustomClass: MorrowindCustomClass?
+    read BirthSignId: string?
+    read Reputation: number?
+    read Bounty: number?
+    --- Skill increases since the last level, by governing attribute. Owner and SERVER only.
+    read SkillIncreases: { [string]: number }?
+    read FactionId: string?
+    read FactionRank: number?
+    read RaceId: string?
+    read ClassId: string?
+    read BaseDisposition: number
+    read ServiceFlags: number
+    read OffersTravel: boolean
+    read Equipment: MorrowindEquipment?
+end
+
+-- src/classes/MorrowindItem.d.luau
+declare extern type MorrowindItem extends Item with
+    read Morrowind: MorrowindReference
+end
+
+-- src/classes/OblivionActor.d.luau
+--- Live Oblivion NPC, creature or player. Check object:IsA("OblivionActor") and cast with :: OblivionActor.
+--- Components follow the live handle. Cache a component for repeated reads and discard it when IsValid is false.
+--- Mutating methods marked SERVER are absent on clients. Optional values depend on replication and initialization.
+declare extern type OblivionActor extends Actor with
+    read ReferenceId: string?
+    read IsDisabled: boolean
+    read OwnerId: string?
+    read IsScripted: boolean
+    read CharacterName: string?
+    read IsCreatingCharacter: boolean
+    read ControlsDisabled: boolean
+    read LookingDisabled: boolean
+    read IsGodMode: boolean
+    read SelectedSpellId: string?
+    read EquippedWeaponId: string?
+    read Life: OblivionActorLife
+    read Attributes: OblivionActorAttributes
+    read Skills: OblivionActorSkills
+    read AI: OblivionActorAI
+    read Combat: OblivionActorCombat
+    read Movement: OblivionActorMovement
+    read Factions: OblivionActorFactions
+    read Dialogue: OblivionActorDialogue
+    read Equipment: OblivionEquipment?
+end
+
+-- src/classes/OblivionItem.d.luau
+declare extern type OblivionItem extends Item with
+    read ReferenceId: string?
+    read IsDisabled: boolean
+    read OwnerId: string?
+    read IsScripted: boolean
+    read IsEquipLocked: boolean
+end
+
+-- src/classes/MorrowindActivator.d.luau
+declare extern type MorrowindActivator extends Activator with
+    read Morrowind: MorrowindReference
+end
+
+-- src/classes/MorrowindArmor.d.luau
+declare extern type MorrowindArmor extends MorrowindItem with
+    read Record: ArmorRecord?
+end
+
+-- src/classes/MorrowindClothing.d.luau
+declare extern type MorrowindClothing extends MorrowindItem with
+    read Record: ClothingRecord?
+end
+
+-- src/classes/MorrowindContainer.d.luau
+declare extern type MorrowindContainer extends Container with
+    read Morrowind: MorrowindReference
+end
+
+-- src/classes/MorrowindCreature.d.luau
+declare extern type MorrowindCreature extends MorrowindActor with
+    read Record: CreatureRecord?
+end
+
+-- src/classes/MorrowindDoor.d.luau
+declare extern type MorrowindDoor extends Door with
+    read Morrowind: MorrowindReference
+end
+
+-- src/classes/MorrowindEquipment.d.luau
+declare extern type MorrowindEquipment extends Equipment with
+end
+
+-- src/classes/MorrowindNPC.d.luau
+declare extern type MorrowindNPC extends MorrowindActor with
+    read Record: NPCRecord?
+end
+
+-- src/classes/MorrowindWeapon.d.luau
+declare extern type MorrowindWeapon extends MorrowindItem with
+    read Record: WeaponRecord?
+end
+
+-- src/classes/OblivionActivator.d.luau
+declare extern type OblivionActivator extends Activator with
+    read ReferenceId: string?
+    read IsDisabled: boolean
+    read OwnerId: string?
+    read IsScripted: boolean
+    read DefaultAction: string?
+end
+
+-- src/classes/OblivionArmor.d.luau
+declare extern type OblivionArmor extends OblivionItem with
+    read Record: TES4WearableRecord?
+end
+
+-- src/classes/OblivionClothing.d.luau
+declare extern type OblivionClothing extends OblivionItem with
+    read Record: TES4WearableRecord?
+end
+
+-- src/classes/OblivionContainer.d.luau
+declare extern type OblivionContainer extends Container with
+    read ReferenceId: string?
+    read IsDisabled: boolean
+    read OwnerId: string?
+    read IsScripted: boolean
+end
+
+-- src/classes/OblivionCreature.d.luau
+declare extern type OblivionCreature extends OblivionActor with
+    read Record: TES4CreatureRecord?
+end
+
+-- src/classes/OblivionDoor.d.luau
+declare extern type OblivionDoor extends Door with
+    read ReferenceId: string?
+    read IsDisabled: boolean
+    read OwnerId: string?
+    read IsScripted: boolean
+    read KeyId: string?
+    read DestinationYaw: number?
+    read DestinationX: number?
+    read DestinationY: number?
+    read DestinationZ: number?
+end
+
+-- src/classes/OblivionEquipment.d.luau
+--- Visible equipped stacks by Oblivion slot. GetRecord supplies public appearance without inventory access.
+declare extern type OblivionEquipment extends Equipment with
+    read Head: OblivionItem?
+    read Hair: OblivionItem?
+    read UpperBody: OblivionItem?
+    read LowerBody: OblivionItem?
+    read Hands: OblivionItem?
+    read Feet: OblivionItem?
+    read RightRing: OblivionItem?
+    read LeftRing: OblivionItem?
+    read Amulet: OblivionItem?
+    read CarriedRight: OblivionItem?
+    read BackWeapon: OblivionItem?
+    read SideWeapon: OblivionItem?
+    read Quiver: OblivionItem?
+    read CarriedLeft: OblivionItem?
+    read Torch: OblivionItem?
+    read Tail: OblivionItem?
+end
+
+-- src/classes/OblivionNPC.d.luau
+declare extern type OblivionNPC extends OblivionActor with
+    read Record: TES4NPCRecord?
+end
+
+-- src/classes/OblivionWeapon.d.luau
+declare extern type OblivionWeapon extends OblivionItem with
+    read Record: TES4WeaponRecord?
+end
 
 -- src/classes/services/ActivationService.d.luau
 export type ActivationService = {

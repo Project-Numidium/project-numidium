@@ -3779,8 +3779,9 @@
           "name": "IsA",
           "source": {
             "file": "src/classes/Object.d.luau",
-            "line": 11
+            "line": 12
           },
+          "description": "Includes game specializations. After checking IsA(\"OblivionActor\"), use object :: OblivionActor.",
           "parameters": [
             {
               "name": "className",
@@ -3801,7 +3802,7 @@
           "name": "GetChildren",
           "source": {
             "file": "src/classes/Object.d.luau",
-            "line": 12
+            "line": 13
           },
           "parameters": [],
           "returns": [
@@ -3816,29 +3817,6 @@
         },
         {
           "name": "GetPropertyChangedSignal",
-          "source": {
-            "file": "src/classes/Object.d.luau",
-            "line": 13
-          },
-          "parameters": [
-            {
-              "name": "name",
-              "type": {
-                "kind": "Primitive",
-                "name": "string"
-              }
-            }
-          ],
-          "returns": [
-            {
-              "kind": "Reference",
-              "name": "Signal",
-              "arguments": []
-            }
-          ]
-        },
-        {
-          "name": "GetAttributeChangedSignal",
           "source": {
             "file": "src/classes/Object.d.luau",
             "line": 14
@@ -3861,10 +3839,33 @@
           ]
         },
         {
-          "name": "GetAttribute",
+          "name": "GetAttributeChangedSignal",
           "source": {
             "file": "src/classes/Object.d.luau",
             "line": 15
+          },
+          "parameters": [
+            {
+              "name": "name",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Reference",
+              "name": "Signal",
+              "arguments": []
+            }
+          ]
+        },
+        {
+          "name": "GetAttribute",
+          "source": {
+            "file": "src/classes/Object.d.luau",
+            "line": 16
           },
           "parameters": [
             {
@@ -3889,7 +3890,7 @@
           "name": "SetAttribute",
           "source": {
             "file": "src/classes/Object.d.luau",
-            "line": 18
+            "line": 19
           },
           "description": "SERVER only. Attributes last for this object lifetime. Pass nil to clear one.",
           "parameters": [
@@ -5739,14 +5740,15 @@
           "name": "Morrowind",
           "source": {
             "file": "src/classes/Actor.d.luau",
-            "line": 24
+            "line": 25
           },
+          "description": "Compatibility view for existing Morrowind scripts.",
           "readOnly": true,
           "type": {
             "kind": "Optional",
             "value": {
               "kind": "Reference",
-              "name": "MorrowindActor"
+              "name": "MorrowindActorData"
             }
           }
         },
@@ -5754,7 +5756,7 @@
           "name": "Inventory",
           "source": {
             "file": "src/classes/Actor.d.luau",
-            "line": 25
+            "line": 26
           },
           "readOnly": true,
           "type": {
@@ -5769,7 +5771,7 @@
           "name": "Equipment",
           "source": {
             "file": "src/classes/Actor.d.luau",
-            "line": 26
+            "line": 27
           },
           "readOnly": true,
           "type": {
@@ -5858,8 +5860,11 @@
           },
           "readOnly": true,
           "type": {
-            "kind": "Reference",
-            "name": "MorrowindReference"
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "MorrowindReference"
+            }
           }
         },
         {
@@ -6330,8 +6335,11 @@
           },
           "readOnly": true,
           "type": {
-            "kind": "Reference",
-            "name": "MorrowindReference"
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "MorrowindReference"
+            }
           }
         },
         {
@@ -7415,8 +7423,17 @@
           "type": {
             "kind": "Optional",
             "value": {
-              "kind": "Reference",
-              "name": "ArmorRecord"
+              "kind": "Union",
+              "types": [
+                {
+                  "kind": "Reference",
+                  "name": "ArmorRecord"
+                },
+                {
+                  "kind": "Reference",
+                  "name": "TES4WearableRecord"
+                }
+              ]
             }
           }
         }
@@ -8668,8 +8685,17 @@
           "type": {
             "kind": "Optional",
             "value": {
-              "kind": "Reference",
-              "name": "ClothingRecord"
+              "kind": "Union",
+              "types": [
+                {
+                  "kind": "Reference",
+                  "name": "ClothingRecord"
+                },
+                {
+                  "kind": "Reference",
+                  "name": "TES4WearableRecord"
+                }
+              ]
             }
           }
         }
@@ -8808,8 +8834,11 @@
           },
           "readOnly": true,
           "type": {
-            "kind": "Reference",
-            "name": "MorrowindReference"
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "MorrowindReference"
+            }
           }
         },
         {
@@ -9592,8 +9621,17 @@
           "type": {
             "kind": "Optional",
             "value": {
-              "kind": "Reference",
-              "name": "CreatureRecord"
+              "kind": "Union",
+              "types": [
+                {
+                  "kind": "Reference",
+                  "name": "CreatureRecord"
+                },
+                {
+                  "kind": "Reference",
+                  "name": "TES4CreatureRecord"
+                }
+              ]
             }
           }
         }
@@ -10429,8 +10467,11 @@
           },
           "readOnly": true,
           "type": {
-            "kind": "Reference",
-            "name": "MorrowindReference"
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "MorrowindReference"
+            }
           }
         },
         {
@@ -14293,13 +14334,13 @@
       }
     },
     {
-      "name": "MorrowindActor",
+      "name": "MorrowindActorData",
       "kind": "Class",
       "properties": [
         {
           "name": "Stats",
           "source": {
-            "file": "src/classes/MorrowindActor.d.luau",
+            "file": "src/classes/MorrowindActorData.d.luau",
             "line": 2
           },
           "readOnly": true,
@@ -14311,7 +14352,7 @@
         {
           "name": "FactionRanks",
           "source": {
-            "file": "src/classes/MorrowindActor.d.luau",
+            "file": "src/classes/MorrowindActorData.d.luau",
             "line": 4
           },
           "description": "Available on SERVER and for the local CLIENT actor. Keys are lowercase faction IDs.",
@@ -14337,7 +14378,7 @@
         {
           "name": "Expelled",
           "source": {
-            "file": "src/classes/MorrowindActor.d.luau",
+            "file": "src/classes/MorrowindActorData.d.luau",
             "line": 5
           },
           "readOnly": true,
@@ -14362,7 +14403,7 @@
         {
           "name": "ActiveEffects",
           "source": {
-            "file": "src/classes/MorrowindActor.d.luau",
+            "file": "src/classes/MorrowindActorData.d.luau",
             "line": 6
           },
           "readOnly": true,
@@ -14419,7 +14460,7 @@
         {
           "name": "PowerUses",
           "source": {
-            "file": "src/classes/MorrowindActor.d.luau",
+            "file": "src/classes/MorrowindActorData.d.luau",
             "line": 7
           },
           "readOnly": true,
@@ -14444,7 +14485,7 @@
         {
           "name": "CustomClass",
           "source": {
-            "file": "src/classes/MorrowindActor.d.luau",
+            "file": "src/classes/MorrowindActorData.d.luau",
             "line": 8
           },
           "readOnly": true,
@@ -14459,7 +14500,7 @@
         {
           "name": "BirthSignId",
           "source": {
-            "file": "src/classes/MorrowindActor.d.luau",
+            "file": "src/classes/MorrowindActorData.d.luau",
             "line": 9
           },
           "readOnly": true,
@@ -14474,7 +14515,7 @@
         {
           "name": "Reputation",
           "source": {
-            "file": "src/classes/MorrowindActor.d.luau",
+            "file": "src/classes/MorrowindActorData.d.luau",
             "line": 10
           },
           "readOnly": true,
@@ -14489,7 +14530,7 @@
         {
           "name": "Bounty",
           "source": {
-            "file": "src/classes/MorrowindActor.d.luau",
+            "file": "src/classes/MorrowindActorData.d.luau",
             "line": 11
           },
           "readOnly": true,
@@ -14504,7 +14545,7 @@
         {
           "name": "SkillIncreases",
           "source": {
-            "file": "src/classes/MorrowindActor.d.luau",
+            "file": "src/classes/MorrowindActorData.d.luau",
             "line": 13
           },
           "description": "Skill increases since the last level, by governing attribute. Owner and SERVER only.",
@@ -14530,7 +14571,7 @@
         {
           "name": "FactionId",
           "source": {
-            "file": "src/classes/MorrowindActor.d.luau",
+            "file": "src/classes/MorrowindActorData.d.luau",
             "line": 14
           },
           "readOnly": true,
@@ -14545,7 +14586,7 @@
         {
           "name": "FactionRank",
           "source": {
-            "file": "src/classes/MorrowindActor.d.luau",
+            "file": "src/classes/MorrowindActorData.d.luau",
             "line": 15
           },
           "readOnly": true,
@@ -14560,7 +14601,7 @@
         {
           "name": "RaceId",
           "source": {
-            "file": "src/classes/MorrowindActor.d.luau",
+            "file": "src/classes/MorrowindActorData.d.luau",
             "line": 16
           },
           "readOnly": true,
@@ -14575,7 +14616,7 @@
         {
           "name": "ClassId",
           "source": {
-            "file": "src/classes/MorrowindActor.d.luau",
+            "file": "src/classes/MorrowindActorData.d.luau",
             "line": 17
           },
           "readOnly": true,
@@ -14590,7 +14631,7 @@
         {
           "name": "BaseDisposition",
           "source": {
-            "file": "src/classes/MorrowindActor.d.luau",
+            "file": "src/classes/MorrowindActorData.d.luau",
             "line": 18
           },
           "readOnly": true,
@@ -14602,7 +14643,7 @@
         {
           "name": "ServiceFlags",
           "source": {
-            "file": "src/classes/MorrowindActor.d.luau",
+            "file": "src/classes/MorrowindActorData.d.luau",
             "line": 19
           },
           "readOnly": true,
@@ -14614,7 +14655,7 @@
         {
           "name": "OffersTravel",
           "source": {
-            "file": "src/classes/MorrowindActor.d.luau",
+            "file": "src/classes/MorrowindActorData.d.luau",
             "line": 20
           },
           "readOnly": true,
@@ -14628,7 +14669,7 @@
       "functions": [],
       "events": [],
       "source": {
-        "file": "src/classes/MorrowindActor.d.luau",
+        "file": "src/classes/MorrowindActorData.d.luau",
         "line": 1
       }
     },
@@ -16580,8 +16621,17 @@
           "type": {
             "kind": "Optional",
             "value": {
-              "kind": "Reference",
-              "name": "NPCRecord"
+              "kind": "Union",
+              "types": [
+                {
+                  "kind": "Reference",
+                  "name": "NPCRecord"
+                },
+                {
+                  "kind": "Reference",
+                  "name": "TES4NPCRecord"
+                }
+              ]
             }
           }
         }
@@ -16951,6 +17001,1381 @@
       "events": [],
       "source": {
         "file": "src/classes/NetworkWorld.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "OblivionActorAI",
+      "kind": "Class",
+      "properties": [
+        {
+          "name": "IsGuard",
+          "source": {
+            "file": "src/classes/OblivionActorAI.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "CurrentPackage",
+          "source": {
+            "file": "src/classes/OblivionActorAI.d.luau",
+            "line": 4
+          },
+          "description": "SERVER. Package currently selected by the actor's AI.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "TES4PackageRecord"
+            }
+          }
+        },
+        {
+          "name": "CurrentPackageId",
+          "source": {
+            "file": "src/classes/OblivionActorAI.d.luau",
+            "line": 6
+          },
+          "description": "SERVER. The active package record ID.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "IsUnconscious",
+          "source": {
+            "file": "src/classes/OblivionActorAI.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "IsAlerted",
+          "source": {
+            "file": "src/classes/OblivionActorAI.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "LookTargetFormId",
+          "source": {
+            "file": "src/classes/OblivionActorAI.d.luau",
+            "line": 9
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "IdleMotion",
+          "source": {
+            "file": "src/classes/OblivionActorAI.d.luau",
+            "line": 10
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "IdleRequest",
+          "source": {
+            "file": "src/classes/OblivionActorAI.d.luau",
+            "line": 11
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "GetPropertyChangedSignal",
+          "source": {
+            "file": "src/classes/OblivionActorAI.d.luau",
+            "line": 13
+          },
+          "description": "Observe one live field on this component.",
+          "parameters": [
+            {
+              "name": "property",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Reference",
+              "name": "Signal",
+              "arguments": []
+            }
+          ]
+        },
+        {
+          "name": "EvaluatePackage",
+          "source": {
+            "file": "src/classes/OblivionActorAI.d.luau",
+            "line": 15
+          },
+          "description": "SERVER. Invalidate the selected package for the next simulation step.",
+          "parameters": [],
+          "returns": []
+        }
+      ],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionActorAI.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "OblivionActorAttributes",
+      "kind": "Class",
+      "properties": [
+        {
+          "name": "Strength",
+          "source": {
+            "file": "src/classes/OblivionActorAttributes.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Intelligence",
+          "source": {
+            "file": "src/classes/OblivionActorAttributes.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Willpower",
+          "source": {
+            "file": "src/classes/OblivionActorAttributes.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Agility",
+          "source": {
+            "file": "src/classes/OblivionActorAttributes.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Speed",
+          "source": {
+            "file": "src/classes/OblivionActorAttributes.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Endurance",
+          "source": {
+            "file": "src/classes/OblivionActorAttributes.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Personality",
+          "source": {
+            "file": "src/classes/OblivionActorAttributes.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Luck",
+          "source": {
+            "file": "src/classes/OblivionActorAttributes.d.luau",
+            "line": 9
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Aggression",
+          "source": {
+            "file": "src/classes/OblivionActorAttributes.d.luau",
+            "line": 10
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Level",
+          "source": {
+            "file": "src/classes/OblivionActorAttributes.d.luau",
+            "line": 11
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Race",
+          "source": {
+            "file": "src/classes/OblivionActorAttributes.d.luau",
+            "line": 12
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "Sex",
+          "source": {
+            "file": "src/classes/OblivionActorAttributes.d.luau",
+            "line": 13
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "ClassId",
+          "source": {
+            "file": "src/classes/OblivionActorAttributes.d.luau",
+            "line": 14
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "GetPropertyChangedSignal",
+          "source": {
+            "file": "src/classes/OblivionActorAttributes.d.luau",
+            "line": 16
+          },
+          "description": "Observe one live field on this component.",
+          "parameters": [
+            {
+              "name": "property",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Reference",
+              "name": "Signal",
+              "arguments": []
+            }
+          ]
+        }
+      ],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionActorAttributes.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "OblivionActorCombat",
+      "kind": "Class",
+      "properties": [
+        {
+          "name": "IsInCombat",
+          "source": {
+            "file": "src/classes/OblivionActorCombat.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "Target",
+          "source": {
+            "file": "src/classes/OblivionActorCombat.d.luau",
+            "line": 4
+          },
+          "description": "SERVER. The actual opponent, even when several players share the same player FormID.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "OblivionActor"
+            }
+          }
+        },
+        {
+          "name": "TargetFormId",
+          "source": {
+            "file": "src/classes/OblivionActorCombat.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "IgnoresFriendlyHits",
+          "source": {
+            "file": "src/classes/OblivionActorCombat.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "GetPropertyChangedSignal",
+          "source": {
+            "file": "src/classes/OblivionActorCombat.d.luau",
+            "line": 8
+          },
+          "description": "Observe one live field on this component.",
+          "parameters": [
+            {
+              "name": "property",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Reference",
+              "name": "Signal",
+              "arguments": []
+            }
+          ]
+        },
+        {
+          "name": "Start",
+          "source": {
+            "file": "src/classes/OblivionActorCombat.d.luau",
+            "line": 10
+          },
+          "description": "SERVER. Start combat against a live target in the same cell.",
+          "parameters": [
+            {
+              "name": "target",
+              "type": {
+                "kind": "Reference",
+                "name": "OblivionActor"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "Stop",
+          "source": {
+            "file": "src/classes/OblivionActorCombat.d.luau",
+            "line": 12
+          },
+          "description": "SERVER. Clear the target and request package evaluation.",
+          "parameters": [],
+          "returns": []
+        }
+      ],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionActorCombat.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "OblivionActorDialogue",
+      "kind": "Class",
+      "properties": [
+        {
+          "name": "SpeakerFormId",
+          "source": {
+            "file": "src/classes/OblivionActorDialogue.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "InfoId",
+          "source": {
+            "file": "src/classes/OblivionActorDialogue.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "Choices",
+          "source": {
+            "file": "src/classes/OblivionActorDialogue.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "Heard",
+          "source": {
+            "file": "src/classes/OblivionActorDialogue.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "Revision",
+          "source": {
+            "file": "src/classes/OblivionActorDialogue.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "GetPropertyChangedSignal",
+          "source": {
+            "file": "src/classes/OblivionActorDialogue.d.luau",
+            "line": 8
+          },
+          "description": "Observe one live field on this component.",
+          "parameters": [
+            {
+              "name": "property",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Reference",
+              "name": "Signal",
+              "arguments": []
+            }
+          ]
+        }
+      ],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionActorDialogue.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "OblivionActorFactions",
+      "kind": "Class",
+      "properties": [
+        {
+          "name": "Disposition",
+          "source": {
+            "file": "src/classes/OblivionActorFactions.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "GetPropertyChangedSignal",
+          "source": {
+            "file": "src/classes/OblivionActorFactions.d.luau",
+            "line": 4
+          },
+          "description": "Observe one live field on this component.",
+          "parameters": [
+            {
+              "name": "property",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Reference",
+              "name": "Signal",
+              "arguments": []
+            }
+          ]
+        },
+        {
+          "name": "GetRank",
+          "source": {
+            "file": "src/classes/OblivionActorFactions.d.luau",
+            "line": 6
+          },
+          "description": "Returns -1 for non-members.",
+          "parameters": [
+            {
+              "name": "factionId",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          ]
+        }
+      ],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionActorFactions.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "OblivionActorLife",
+      "kind": "Class",
+      "properties": [
+        {
+          "name": "Health",
+          "source": {
+            "file": "src/classes/OblivionActorLife.d.luau",
+            "line": 3
+          },
+          "description": "Current health. On SERVER use Damage, Kill and Resurrect for life transitions.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "MaxHealth",
+          "source": {
+            "file": "src/classes/OblivionActorLife.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Magicka",
+          "source": {
+            "file": "src/classes/OblivionActorLife.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "MaxMagicka",
+          "source": {
+            "file": "src/classes/OblivionActorLife.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Fatigue",
+          "source": {
+            "file": "src/classes/OblivionActorLife.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "MaxFatigue",
+          "source": {
+            "file": "src/classes/OblivionActorLife.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "IsDead",
+          "source": {
+            "file": "src/classes/OblivionActorLife.d.luau",
+            "line": 9
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "IsEssential",
+          "source": {
+            "file": "src/classes/OblivionActorLife.d.luau",
+            "line": 10
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "IsKnockedDown",
+          "source": {
+            "file": "src/classes/OblivionActorLife.d.luau",
+            "line": 11
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "IsGhost",
+          "source": {
+            "file": "src/classes/OblivionActorLife.d.luau",
+            "line": 12
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "RecoverAt",
+          "source": {
+            "file": "src/classes/OblivionActorLife.d.luau",
+            "line": 13
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "GetPropertyChangedSignal",
+          "source": {
+            "file": "src/classes/OblivionActorLife.d.luau",
+            "line": 15
+          },
+          "description": "Observe one live field on this component.",
+          "parameters": [
+            {
+              "name": "property",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Reference",
+              "name": "Signal",
+              "arguments": []
+            }
+          ]
+        },
+        {
+          "name": "Damage",
+          "source": {
+            "file": "src/classes/OblivionActorLife.d.luau",
+            "line": 17
+          },
+          "description": "SERVER. Applies finite nonnegative damage with essential recovery and death handling.",
+          "parameters": [
+            {
+              "name": "amount",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "Kill",
+          "source": {
+            "file": "src/classes/OblivionActorLife.d.luau",
+            "line": 19
+          },
+          "description": "SERVER. An essential actor is knocked down instead.",
+          "parameters": [
+            {
+              "name": "killer",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Reference",
+                  "name": "OblivionActor"
+                }
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "Resurrect",
+          "source": {
+            "file": "src/classes/OblivionActorLife.d.luau",
+            "line": 21
+          },
+          "description": "SERVER. Restores a dead actor without decrementing past death counts.",
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        }
+      ],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionActorLife.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "OblivionActorMovement",
+      "kind": "Class",
+      "properties": [
+        {
+          "name": "LoadRatio",
+          "source": {
+            "file": "src/classes/OblivionActorMovement.d.luau",
+            "line": 3
+          },
+          "description": "Carried weight divided by capacity. Above 1 the actor is overburdened.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "IsSwimming",
+          "source": {
+            "file": "src/classes/OblivionActorMovement.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "IsRunning",
+          "source": {
+            "file": "src/classes/OblivionActorMovement.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "IsSneaking",
+          "source": {
+            "file": "src/classes/OblivionActorMovement.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "Stance",
+          "source": {
+            "file": "src/classes/OblivionActorMovement.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "GetPropertyChangedSignal",
+          "source": {
+            "file": "src/classes/OblivionActorMovement.d.luau",
+            "line": 9
+          },
+          "description": "Observe one live field on this component.",
+          "parameters": [
+            {
+              "name": "property",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Reference",
+              "name": "Signal",
+              "arguments": []
+            }
+          ]
+        }
+      ],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionActorMovement.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "OblivionActorSkills",
+      "kind": "Class",
+      "properties": [
+        {
+          "name": "Armorer",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "Athletics",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "Blade",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "Block",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "Blunt",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "HandToHand",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "HeavyArmor",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "Alchemy",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 9
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "Alteration",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 10
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "Conjuration",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 11
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "Destruction",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 12
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "Illusion",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 13
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "Mysticism",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 14
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "Restoration",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 15
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "Acrobatics",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 16
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "LightArmor",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 17
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "Marksman",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 18
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "Mercantile",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 19
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "Security",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 20
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "Sneak",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 21
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        },
+        {
+          "name": "Speechcraft",
+          "source": {
+            "file": "src/classes/OblivionActorSkills.d.luau",
+            "line": 22
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionSkill"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionActorSkills.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "OblivionSkill",
+      "kind": "Class",
+      "properties": [
+        {
+          "name": "BaseLevel",
+          "source": {
+            "file": "src/classes/OblivionSkill.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Level",
+          "source": {
+            "file": "src/classes/OblivionSkill.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Rank",
+          "source": {
+            "file": "src/classes/OblivionSkill.d.luau",
+            "line": 5
+          },
+          "description": "Mastery from permanent skill level, from 0 (Novice) through 4 (Master).",
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionSkill.d.luau",
         "line": 1
       }
     },
@@ -23680,8 +25105,17 @@
           "type": {
             "kind": "Optional",
             "value": {
-              "kind": "Reference",
-              "name": "WeaponRecord"
+              "kind": "Union",
+              "types": [
+                {
+                  "kind": "Reference",
+                  "name": "WeaponRecord"
+                },
+                {
+                  "kind": "Reference",
+                  "name": "TES4WeaponRecord"
+                }
+              ]
             }
           }
         }
@@ -24427,6 +25861,1672 @@
       "events": [],
       "source": {
         "file": "src/classes/WorldSnapshot.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "MorrowindActor",
+      "kind": "Class",
+      "extends": "Actor",
+      "properties": [
+        {
+          "name": "Stats",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "MorrowindActorStats"
+          }
+        },
+        {
+          "name": "FactionRanks",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 5
+          },
+          "description": "Available on SERVER and for the local CLIENT actor. Keys are lowercase faction IDs.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Table",
+              "fields": [],
+              "indexer": {
+                "key": {
+                  "kind": "Primitive",
+                  "name": "string"
+                },
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Expelled",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Table",
+              "fields": [],
+              "indexer": {
+                "key": {
+                  "kind": "Primitive",
+                  "name": "string"
+                },
+                "value": {
+                  "kind": "Primitive",
+                  "name": "boolean"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "ActiveEffects",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "Id",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  },
+                  {
+                    "name": "Stat",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  },
+                  {
+                    "name": "Power",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Remaining",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Source",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "PowerUses",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Table",
+              "fields": [],
+              "indexer": {
+                "key": {
+                  "kind": "Primitive",
+                  "name": "string"
+                },
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "CustomClass",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 9
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "MorrowindCustomClass"
+            }
+          }
+        },
+        {
+          "name": "BirthSignId",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 10
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "Reputation",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 11
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Bounty",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 12
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "SkillIncreases",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 14
+          },
+          "description": "Skill increases since the last level, by governing attribute. Owner and SERVER only.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Table",
+              "fields": [],
+              "indexer": {
+                "key": {
+                  "kind": "Primitive",
+                  "name": "string"
+                },
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "FactionId",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 15
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "FactionRank",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 16
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "RaceId",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 17
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "ClassId",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 18
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "BaseDisposition",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 19
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "ServiceFlags",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 20
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "OffersTravel",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 21
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "Equipment",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 22
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "MorrowindEquipment"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/MorrowindActor.d.luau",
+        "line": 2
+      },
+      "description": "A live actor with Morrowind stats. The original actor.Morrowind data view remains available."
+    },
+    {
+      "name": "MorrowindItem",
+      "kind": "Class",
+      "extends": "Item",
+      "properties": [
+        {
+          "name": "Morrowind",
+          "source": {
+            "file": "src/classes/MorrowindItem.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "MorrowindReference"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/MorrowindItem.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "OblivionActor",
+      "kind": "Class",
+      "extends": "Actor",
+      "properties": [
+        {
+          "name": "ReferenceId",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "IsDisabled",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "OwnerId",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "IsScripted",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "CharacterName",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 9
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "IsCreatingCharacter",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 10
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "ControlsDisabled",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 11
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "LookingDisabled",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 12
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "IsGodMode",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 13
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "SelectedSpellId",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 14
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "EquippedWeaponId",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 15
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "Life",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 16
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionActorLife"
+          }
+        },
+        {
+          "name": "Attributes",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 17
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionActorAttributes"
+          }
+        },
+        {
+          "name": "Skills",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 18
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionActorSkills"
+          }
+        },
+        {
+          "name": "AI",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 19
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionActorAI"
+          }
+        },
+        {
+          "name": "Combat",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 20
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionActorCombat"
+          }
+        },
+        {
+          "name": "Movement",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 21
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionActorMovement"
+          }
+        },
+        {
+          "name": "Factions",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 22
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionActorFactions"
+          }
+        },
+        {
+          "name": "Dialogue",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 23
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "OblivionActorDialogue"
+          }
+        },
+        {
+          "name": "Equipment",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 24
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "OblivionEquipment"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionActor.d.luau",
+        "line": 4
+      },
+      "description": "Live Oblivion NPC, creature or player. Check object:IsA(\"OblivionActor\") and cast with :: OblivionActor.\nComponents follow the live handle. Cache a component for repeated reads and discard it when IsValid is false.\nMutating methods marked SERVER are absent on clients. Optional values depend on replication and initialization."
+    },
+    {
+      "name": "OblivionItem",
+      "kind": "Class",
+      "extends": "Item",
+      "properties": [
+        {
+          "name": "ReferenceId",
+          "source": {
+            "file": "src/classes/OblivionItem.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "IsDisabled",
+          "source": {
+            "file": "src/classes/OblivionItem.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "OwnerId",
+          "source": {
+            "file": "src/classes/OblivionItem.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "IsScripted",
+          "source": {
+            "file": "src/classes/OblivionItem.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "IsEquipLocked",
+          "source": {
+            "file": "src/classes/OblivionItem.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionItem.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "MorrowindActivator",
+      "kind": "Class",
+      "extends": "Activator",
+      "properties": [
+        {
+          "name": "Morrowind",
+          "source": {
+            "file": "src/classes/MorrowindActivator.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "MorrowindReference"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/MorrowindActivator.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "MorrowindArmor",
+      "kind": "Class",
+      "extends": "MorrowindItem",
+      "properties": [
+        {
+          "name": "Record",
+          "source": {
+            "file": "src/classes/MorrowindArmor.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "ArmorRecord"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/MorrowindArmor.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "MorrowindClothing",
+      "kind": "Class",
+      "extends": "MorrowindItem",
+      "properties": [
+        {
+          "name": "Record",
+          "source": {
+            "file": "src/classes/MorrowindClothing.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "ClothingRecord"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/MorrowindClothing.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "MorrowindContainer",
+      "kind": "Class",
+      "extends": "Container",
+      "properties": [
+        {
+          "name": "Morrowind",
+          "source": {
+            "file": "src/classes/MorrowindContainer.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "MorrowindReference"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/MorrowindContainer.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "MorrowindCreature",
+      "kind": "Class",
+      "extends": "MorrowindActor",
+      "properties": [
+        {
+          "name": "Record",
+          "source": {
+            "file": "src/classes/MorrowindCreature.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "CreatureRecord"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/MorrowindCreature.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "MorrowindDoor",
+      "kind": "Class",
+      "extends": "Door",
+      "properties": [
+        {
+          "name": "Morrowind",
+          "source": {
+            "file": "src/classes/MorrowindDoor.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "MorrowindReference"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/MorrowindDoor.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "MorrowindEquipment",
+      "kind": "Class",
+      "extends": "Equipment",
+      "properties": [],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/MorrowindEquipment.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "MorrowindNPC",
+      "kind": "Class",
+      "extends": "MorrowindActor",
+      "properties": [
+        {
+          "name": "Record",
+          "source": {
+            "file": "src/classes/MorrowindNPC.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "NPCRecord"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/MorrowindNPC.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "MorrowindWeapon",
+      "kind": "Class",
+      "extends": "MorrowindItem",
+      "properties": [
+        {
+          "name": "Record",
+          "source": {
+            "file": "src/classes/MorrowindWeapon.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "WeaponRecord"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/MorrowindWeapon.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "OblivionActivator",
+      "kind": "Class",
+      "extends": "Activator",
+      "properties": [
+        {
+          "name": "ReferenceId",
+          "source": {
+            "file": "src/classes/OblivionActivator.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "IsDisabled",
+          "source": {
+            "file": "src/classes/OblivionActivator.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "OwnerId",
+          "source": {
+            "file": "src/classes/OblivionActivator.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "IsScripted",
+          "source": {
+            "file": "src/classes/OblivionActivator.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "DefaultAction",
+          "source": {
+            "file": "src/classes/OblivionActivator.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionActivator.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "OblivionArmor",
+      "kind": "Class",
+      "extends": "OblivionItem",
+      "properties": [
+        {
+          "name": "Record",
+          "source": {
+            "file": "src/classes/OblivionArmor.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "TES4WearableRecord"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionArmor.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "OblivionClothing",
+      "kind": "Class",
+      "extends": "OblivionItem",
+      "properties": [
+        {
+          "name": "Record",
+          "source": {
+            "file": "src/classes/OblivionClothing.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "TES4WearableRecord"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionClothing.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "OblivionContainer",
+      "kind": "Class",
+      "extends": "Container",
+      "properties": [
+        {
+          "name": "ReferenceId",
+          "source": {
+            "file": "src/classes/OblivionContainer.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "IsDisabled",
+          "source": {
+            "file": "src/classes/OblivionContainer.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "OwnerId",
+          "source": {
+            "file": "src/classes/OblivionContainer.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "IsScripted",
+          "source": {
+            "file": "src/classes/OblivionContainer.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionContainer.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "OblivionCreature",
+      "kind": "Class",
+      "extends": "OblivionActor",
+      "properties": [
+        {
+          "name": "Record",
+          "source": {
+            "file": "src/classes/OblivionCreature.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "TES4CreatureRecord"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionCreature.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "OblivionDoor",
+      "kind": "Class",
+      "extends": "Door",
+      "properties": [
+        {
+          "name": "ReferenceId",
+          "source": {
+            "file": "src/classes/OblivionDoor.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "IsDisabled",
+          "source": {
+            "file": "src/classes/OblivionDoor.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "OwnerId",
+          "source": {
+            "file": "src/classes/OblivionDoor.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "IsScripted",
+          "source": {
+            "file": "src/classes/OblivionDoor.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "KeyId",
+          "source": {
+            "file": "src/classes/OblivionDoor.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "DestinationYaw",
+          "source": {
+            "file": "src/classes/OblivionDoor.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "DestinationX",
+          "source": {
+            "file": "src/classes/OblivionDoor.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "DestinationY",
+          "source": {
+            "file": "src/classes/OblivionDoor.d.luau",
+            "line": 9
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "DestinationZ",
+          "source": {
+            "file": "src/classes/OblivionDoor.d.luau",
+            "line": 10
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionDoor.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "OblivionEquipment",
+      "kind": "Class",
+      "extends": "Equipment",
+      "properties": [
+        {
+          "name": "Head",
+          "source": {
+            "file": "src/classes/OblivionEquipment.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "OblivionItem"
+            }
+          }
+        },
+        {
+          "name": "Hair",
+          "source": {
+            "file": "src/classes/OblivionEquipment.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "OblivionItem"
+            }
+          }
+        },
+        {
+          "name": "UpperBody",
+          "source": {
+            "file": "src/classes/OblivionEquipment.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "OblivionItem"
+            }
+          }
+        },
+        {
+          "name": "LowerBody",
+          "source": {
+            "file": "src/classes/OblivionEquipment.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "OblivionItem"
+            }
+          }
+        },
+        {
+          "name": "Hands",
+          "source": {
+            "file": "src/classes/OblivionEquipment.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "OblivionItem"
+            }
+          }
+        },
+        {
+          "name": "Feet",
+          "source": {
+            "file": "src/classes/OblivionEquipment.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "OblivionItem"
+            }
+          }
+        },
+        {
+          "name": "RightRing",
+          "source": {
+            "file": "src/classes/OblivionEquipment.d.luau",
+            "line": 9
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "OblivionItem"
+            }
+          }
+        },
+        {
+          "name": "LeftRing",
+          "source": {
+            "file": "src/classes/OblivionEquipment.d.luau",
+            "line": 10
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "OblivionItem"
+            }
+          }
+        },
+        {
+          "name": "Amulet",
+          "source": {
+            "file": "src/classes/OblivionEquipment.d.luau",
+            "line": 11
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "OblivionItem"
+            }
+          }
+        },
+        {
+          "name": "CarriedRight",
+          "source": {
+            "file": "src/classes/OblivionEquipment.d.luau",
+            "line": 12
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "OblivionItem"
+            }
+          }
+        },
+        {
+          "name": "BackWeapon",
+          "source": {
+            "file": "src/classes/OblivionEquipment.d.luau",
+            "line": 13
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "OblivionItem"
+            }
+          }
+        },
+        {
+          "name": "SideWeapon",
+          "source": {
+            "file": "src/classes/OblivionEquipment.d.luau",
+            "line": 14
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "OblivionItem"
+            }
+          }
+        },
+        {
+          "name": "Quiver",
+          "source": {
+            "file": "src/classes/OblivionEquipment.d.luau",
+            "line": 15
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "OblivionItem"
+            }
+          }
+        },
+        {
+          "name": "CarriedLeft",
+          "source": {
+            "file": "src/classes/OblivionEquipment.d.luau",
+            "line": 16
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "OblivionItem"
+            }
+          }
+        },
+        {
+          "name": "Torch",
+          "source": {
+            "file": "src/classes/OblivionEquipment.d.luau",
+            "line": 17
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "OblivionItem"
+            }
+          }
+        },
+        {
+          "name": "Tail",
+          "source": {
+            "file": "src/classes/OblivionEquipment.d.luau",
+            "line": 18
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "OblivionItem"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionEquipment.d.luau",
+        "line": 2
+      },
+      "description": "Visible equipped stacks by Oblivion slot. GetRecord supplies public appearance without inventory access."
+    },
+    {
+      "name": "OblivionNPC",
+      "kind": "Class",
+      "extends": "OblivionActor",
+      "properties": [
+        {
+          "name": "Record",
+          "source": {
+            "file": "src/classes/OblivionNPC.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "TES4NPCRecord"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionNPC.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "OblivionWeapon",
+      "kind": "Class",
+      "extends": "OblivionItem",
+      "properties": [
+        {
+          "name": "Record",
+          "source": {
+            "file": "src/classes/OblivionWeapon.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "TES4WeaponRecord"
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/OblivionWeapon.d.luau",
         "line": 1
       }
     },

@@ -134,11 +134,11 @@ local function DecideActivation(request)
     end
 
     if request.TargetType == 'NPC' then
-        return if target:GetAttribute('InCombat') then 'Reject' else 'Handled'
+        return if target.Combat.IsInCombat then 'Reject' else 'Handled'
     end
 
     if request.TargetType == 'Activator' then
-        if target:GetAttribute('DefaultAction') == 'Open' then
+        if target.DefaultAction == 'Open' then
             return 'Standard', 'Open'
         end
         return 'Reject', 'Progression'
@@ -148,11 +148,11 @@ local function DecideActivation(request)
         return 'Reject'
     end
 
-    if target:GetAttribute('Locked') then
+    if target.Locked then
         return 'Reject', 'Locked'
     end
 
-    if target:GetAttribute('Teleport') then
+    if target.Teleport then
         return 'Standard', 'Travel'
     end
 

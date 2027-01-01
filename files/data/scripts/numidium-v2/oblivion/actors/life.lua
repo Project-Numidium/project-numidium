@@ -15,7 +15,7 @@ end
 function Life:IsDead()
     local actor = self.Actor
     if actor.Object and actor.Object.IsValid then
-        return actor:Get('Dead') == true
+        return actor.Object.Life.IsDead == true
     end
     return Life.ReadDead(actor.World, actor.Reference)
 end
@@ -23,7 +23,7 @@ end
 function Life:Health()
     local actor = self.Actor
     if actor.Object and actor.Object.IsValid then
-        return actor:Get('Health')
+        return actor.Object.Life.Health
     end
     local snapshot = actor:Snapshot()
     return snapshot and snapshot.Health
@@ -42,7 +42,7 @@ function Life.SetEssential(world, id, enabled)
     world.Services.PersistenceService:Set('World', nil, 'OBEssential', id, enabled)
     for _, actor in world.Active do
         if actor.Object.IsValid and actor.Record.RecordId == id then
-            actor.Object:SetAttribute('Essential', enabled, true)
+            ObjectFields.Write(actor.Object, ObjectFields.Life.IsEssential, enabled)
         end
     end
 end
@@ -59,7 +59,7 @@ end
 
 function Life:Maximum()
     local actor = self.Actor
-    return actor:Get('MaxHealth') or math.max(1, actor.Record and actor.Record.BaseHealth or 1)
+    return (actor.Object and actor.Object.Life.MaxHealth) or math.max(1, actor.Record and actor.Record.BaseHealth or 1)
 end
 
 function Life:ObserveDeath()
@@ -73,15 +73,15 @@ end
 function Life:Initialize()
     local object = self.Actor.Object
     local maximum = self:Maximum()
-    object:SetAttribute('Essential', self:IsEssential(), true)
-    object:SetAttribute('MaxHealth', maximum, true)
+    ObjectFields.Write(object, ObjectFields.Life.IsEssential, self:IsEssential())
+    ObjectFields.Write(object, ObjectFields.Life.MaxHealth, maximum)
     if not self:Health() then
-        object:SetAttribute('Health', if self:IsDead() then 0 else maximum, true)
+        ObjectFields.Write(object, ObjectFields.Life.Health, if self:IsDead() then 0 else maximum)
     end
 
     -- Seeing an authored corpse or restoring a save is not a new kill.
     self.WasDead = self:IsDead()
-    object:GetAttributeChangedSignal('Dead'):Connect(function()
+    object.Life:GetPropertyChangedSignal('IsDead'):Connect(function()
         if object.IsValid then
             self:ObserveDeath()
         end
@@ -90,7 +90,7 @@ end
 
 function Life:Damage(amount)
     local health = math.max(0, (self:Health() or 1) - amount)
-    self.Actor.Object:SetAttribute('Health', health, true)
+    ObjectFields.Write(self.Actor.Object, ObjectFields.Life.Health, health)
 end
 
 local function SetDistant(actor, dead, health, deadline)
@@ -125,11 +125,11 @@ function Life:Kill(killer)
     end
 
     actor.Combat:Stop()
-    object:SetAttribute('Health', if essential then 1 else 0, true)
-    object:SetAttribute('KnockedDown', essential or nil, true)
-    object:SetAttribute('RecoverAt', deadline, true)
+    ObjectFields.Write(object, ObjectFields.Life.Health, if essential then 1 else 0)
+    ObjectFields.Write(object, ObjectFields.Life.IsKnockedDown, essential or nil)
+    ObjectFields.Write(object, ObjectFields.Life.RecoverAt, deadline)
     if not essential then
-        object:SetAttribute('Dead', true, true)
+        ObjectFields.Write(object, ObjectFields.Life.IsDead, true)
         if actor.Observed then
             self:ObserveDeath()
         end
@@ -148,10 +148,10 @@ function Life:Resurrect()
     local object = actor.Object
     if object then
         actor.Combat:Stop()
-        object:SetAttribute('Health', self:Maximum(), true)
-        object:SetAttribute('KnockedDown', nil, true)
-        object:SetAttribute('RecoverAt', nil, true)
-        object:SetAttribute('Dead', nil, true)
+        ObjectFields.Write(object, ObjectFields.Life.Health, self:Maximum())
+        ObjectFields.Write(object, ObjectFields.Life.IsKnockedDown, nil)
+        ObjectFields.Write(object, ObjectFields.Life.RecoverAt, nil)
+        ObjectFields.Write(object, ObjectFields.Life.IsDead, nil)
         self.WasDead = false
     elseif not SetDistant(actor, false, self:Maximum()) then
         return false
@@ -169,11 +169,11 @@ function Life:Update(now)
     end
 
     local object = self.Actor.Object
-    local recover = self.Actor:Get('RecoverAt')
+    local recover = self.Actor.Object.Life.RecoverAt
     if recover and now >= recover then
-        object:SetAttribute('KnockedDown', nil, true)
-        object:SetAttribute('RecoverAt', nil, true)
-        object:SetAttribute('Health', self:Maximum(), true)
+        ObjectFields.Write(object, ObjectFields.Life.IsKnockedDown, nil)
+        ObjectFields.Write(object, ObjectFields.Life.RecoverAt, nil)
+        ObjectFields.Write(object, ObjectFields.Life.Health, self:Maximum())
     end
     return not recover
 end

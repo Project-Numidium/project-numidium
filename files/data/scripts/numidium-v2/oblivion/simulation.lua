@@ -1,10 +1,11 @@
 -- Server actions use the authenticated sender. Never accept a stage or a target from a client.
-local Advance, clock, Simulation, Services, Vector3, Move, context = ...
+local Advance, clock, Simulation, Services, Vector3, Move, context, actions = ...
 local Players = Services.PlayerService
 local Pages = Services.PersistenceService
 local Request = Services.ReplicationService:CreateEvent('Oblivion.Interaction')
 local vm = Quests.Configure(context, Services, clock, Simulation, Move, Vector3)
 vm.Vector3 = Vector3
+ActorActions.Bind(actions, vm.Actors)
 FallDamage.Connect(Services.ActorMovementService, Services.RecordService, vm.Actors)
 
 local function InitializeLoadout(actor, profile)
@@ -13,23 +14,22 @@ local function InitializeLoadout(actor, profile)
     instance.Attributes:InitializePlayer(race, profile)
     instance.Skills:Initialize(race)
     local player = actor.Record
-    if actor:GetAttribute('SelectedSpellId') == nil and player and player.SpellIds then
-        actor:SetAttribute('SelectedSpellId', player.SpellIds[1] or '', true)
+    if actor.SelectedSpellId == nil and player and player.SpellIds then
+        ObjectFields.Write(actor, ObjectFields.Actor.SelectedSpellId, player.SpellIds[1] or '')
     end
 end
 
 local function Apply(actor, profile)
     InitializeLoadout(actor, profile)
-    actor:SetAttribute('CharacterName', profile.Name, true)
-    actor:SetAttribute('Race', profile.Race, true)
-    actor:SetAttribute('Sex', profile.Sex, true)
+    ObjectFields.Write(actor, ObjectFields.Actor.CharacterName, profile.Name)
+    ObjectFields.Write(actor, ObjectFields.Attributes.Race, profile.Race)
+    ObjectFields.Write(actor, ObjectFields.Attributes.Sex, profile.Sex)
     if profile.Appearance then
         for key, value in profile.Appearance do
             actor:SetAttribute(key, value, true)
         end
     end
 end
-
 
 -- The server owns the speaker and response. Only a topic and the revision
 -- displayed to this listener can be submitted by a client.
@@ -48,7 +48,7 @@ local function CloseDialogue(actor)
         session.Speaker.Conversation = nil
     end
     conversations[actor.Id] = nil
-    actor:SetAttribute('DialogueSpeaker', nil, true)
+    ObjectFields.Write(actor, ObjectFields.Dialogue.SpeakerFormId, nil)
 end
 
 local function Present(actor, session, info)
@@ -64,13 +64,13 @@ local function Present(actor, session, info)
         Info = info.RecordId, Package = session.Package and session.Package.RecordId,
     })
     session.Info = info
-    session.Revision = (actor:GetAttribute('DialogueRevision') or 0) + 1
+    session.Revision = (actor.Dialogue.Revision or 0) + 1
     conversations[actor.Id] = session
-    actor:SetAttribute('DialogueSpeaker', session.Speaker.Form, true)
-    actor:SetAttribute('DialogueInfo', info.RecordId, true)
-    actor:SetAttribute('DialogueChoices', table.concat(links, '|'), true)
-    actor:SetAttribute('DialogueHeard', table.concat(heard, '|'), true)
-    actor:SetAttribute('DialogueRevision', session.Revision, true)
+    ObjectFields.Write(actor, ObjectFields.Dialogue.SpeakerFormId, session.Speaker.Form)
+    ObjectFields.Write(actor, ObjectFields.Dialogue.InfoId, info.RecordId)
+    ObjectFields.Write(actor, ObjectFields.Dialogue.Choices, table.concat(links, '|'))
+    ObjectFields.Write(actor, ObjectFields.Dialogue.Heard, table.concat(heard, '|'))
+    ObjectFields.Write(actor, ObjectFields.Dialogue.Revision, session.Revision)
 end
 
 local function BeginDialogue(speaker, actor, package, topic)
@@ -145,7 +145,7 @@ end
 
 Services.ActivationService:RegisterScriptHandler(function(actorId, targetId)
     local object = Services.WorldService:GetObjectById(targetId)
-    if not object or not object:GetAttribute('Scripted') or not object.Record or not object.Record.ScriptId then
+    if not object or not object.IsScripted or not object.Record or not object.Record.ScriptId then
         return false
     end
     for _, player in Players:GetPlayers() do
@@ -190,7 +190,7 @@ Players.PlayerAdded:Connect(function(player)
     else
         vm:BeginCharacter(actor, Session.InitialQuest)
     end
-    actor:SetAttribute('DialogueSpeaker', nil, true)
+    ObjectFields.Write(actor, ObjectFields.Dialogue.SpeakerFormId, nil)
 end)
 
 Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
@@ -203,7 +203,7 @@ Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
     if type(name) ~= 'string' then
         return
     end
-    if not actor:GetAttribute('RaceMenu') then
+    if not actor.IsCreatingCharacter then
         if action == 'LineFinished' then
             vm:Complete(tonumber(name), actor)
         end
@@ -226,9 +226,9 @@ Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
     local profile = {Name = name, Race = race, Sex = sex, Appearance = appearance}
     Pages:Set('Character', actor, 'Profile', 'Identity', profile)
     Apply(actor, profile)
-    actor:SetAttribute('RaceMenu', nil, true)
-    actor:SetAttribute('PlayerControlsDisabled', nil, true)
-    actor:SetAttribute('PlayerLookingDisabled', nil, true)
+    ObjectFields.Write(actor, ObjectFields.Actor.IsCreatingCharacter, nil)
+    ObjectFields.Write(actor, ObjectFields.Actor.ControlsDisabled, nil)
+    ObjectFields.Write(actor, ObjectFields.Actor.LookingDisabled, nil)
     vm:SyncJournal(actor)
 end)
 

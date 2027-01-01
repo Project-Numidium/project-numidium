@@ -26,7 +26,7 @@ local function ItemScript(vm, id, record)
     local form = tonumber(id)
     local ref = vm.ItemScripts[id] or (form and vm.References[form])
     if not ref then
-        local key = item and item:GetAttribute('ReferenceId') or 'item:' .. id
+        local key = item and item.ReferenceId or 'item:' .. id
         ref = vm:Attach({Id = key, Form = form, Object = item, Loaded = true}, record)
     end
 
@@ -56,7 +56,7 @@ local function Dispatch(vm, holder, id, record, event, actorEvent)
     vm.Action = source
     local ref = ItemScript(vm, id, record)
     if ref then
-        local filter = if source == 0x14 then vm.PlayerId else holder:GetAttribute('ReferenceId')
+        local filter = if source == 0x14 then vm.PlayerId else holder.ReferenceId
         vm:Dispatch(ref, event, filter)
     end
     if actorEvent and source ~= 0x14 and holder:IsA('Actor') and holder.Record and holder.Record.ScriptId then

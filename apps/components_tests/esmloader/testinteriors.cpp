@@ -12,6 +12,7 @@
 #include <components/esmloader/worldcontent.hpp>
 #include <components/luav2/bundle.hpp>
 #include <components/luav2/runtime.hpp>
+#include <components/luav2/worldbindings.hpp>
 #include <components/luav2/sessionrules.hpp>
 #include <components/luav2/recordcatalog.hpp>
 #include <components/network/actorprotocol.hpp>
@@ -482,6 +483,15 @@ namespace
             local services = Numidium.Services
             assert(not services.WeatherService and not services.CombatService and services.InventoryService)
             assert(not Numidium.MorrowindServices and not services.NavigationService and not services.ContactService)
+            local actor = services.PlayerService.LocalPlayer.Actor
+            assert(actor:IsA('Actor') and actor:IsA('OblivionActor') and not actor:IsA('MorrowindActor'))
+            assert(actor.Life == actor.Life and actor.Life.Health == actor:GetAttribute('Health'))
+            assert(actor.Life.Kill == nil and actor.Combat.Start == nil)
+            assert(not pcall(function() actor.Life.Health = 100 end))
+            local corpse = services.WorldService:GetObjectById('22')
+            assert(corpse:IsA('OblivionNPC') and corpse:IsA('NPC') and corpse:IsA('OblivionActor'))
+            assert(corpse.Life.IsDead and not corpse:IsA('OblivionCreature'))
+            assert(corpse.Record:IsA('TES4NPCRecord') and not corpse.Record:IsA('OblivionNPC'))
             local pause = services.TimeService:Pause()
             assert((pause ~= nil) == services.MultiplayerService.IsPrivate)
             services.RunService.PreRender:Connect(function()
@@ -718,6 +728,55 @@ namespace
         return int(std::get<double>(value));
     }
 
+    void testActorViews(const std::shared_ptr<const LuaV2::RecordCatalog>& records)
+    {
+        using namespace LuaV2;
+        auto scripts = std::make_shared<Bundle>();
+        scripts->mRecords = records;
+        auto replica = std::make_shared<World>(false);
+        const ObjectState initial{ .mId = "23", .mKind = Kind::Creature, .mAttributes = { { "Health", 15. } } };
+        auto actor = replica->put(initial);
+        Runtime client(Role::Client, scripts);
+        auto& view = client.bindWorld(replica, {});
+        client.withState([&](lua_State* lua) {
+            using namespace LuaUtil::Binding;
+            loadText(lua, R"(
+                local actor = ...
+                assert(actor:IsA("OblivionCreature") and actor:IsA("Creature"))
+                local life = actor.Life
+                assert(life.Health == 15 and life == actor.Life)
+                return function(replacement)
+                    assert(not actor.IsValid and actor:IsA("OblivionCreature"))
+                    assert(not pcall(function() return life.Health end))
+                    assert(replacement.Life ~= life and replacement.Life.Health == 32)
+                end
+            )", "actor lifetime");
+            view.push(lua, actor);
+            call(lua, 1, 1);
+            replica->remove(initial.mId);
+            auto replacement = initial;
+            replacement.mAttributes["Health"] = 32.;
+            actor = replica->put(replacement);
+            view.push(lua, actor);
+            call(lua, 1, 0);
+
+            // Exercise the hot read path without making the test depend on host speed.
+            const auto measure = [&](std::string_view expression) {
+                loadText(lua, "local actor = ...; local life = actor.Life; local sum = 0; "
+                    "for i = 1, 10000 do sum += " + std::string(expression) + " end; return sum", "actor reads");
+                view.push(lua, actor);
+                const auto start = std::chrono::steady_clock::now();
+                call(lua, 1, 1);
+                const auto elapsed = std::chrono::steady_clock::now() - start;
+                check(checkNumber(lua, -1) == 320000, "Incorrect repeated actor read");
+                lua_pop(lua, 1);
+                return std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count();
+            };
+            for (const auto* expression : { "actor:GetAttribute('Health')", "actor.Life.Health", "life.Health" })
+                std::cout << "10000 reads of " << expression << ": " << measure(expression) << " us\n";
+        });
+    }
+
     void testSession(const std::filesystem::path& dir)
     {
         using namespace Network;
@@ -751,6 +810,7 @@ namespace
                 && server.mScripts->mRecords->sessionRules() == client.mScripts->mRecords->sessionRules()
                 && client.mScripts->mRecords->sessionRules(),
             "Inconsistent policy selection");
+        testActorViews(client.mScripts->mRecords);
         auto data = std::make_shared<WorldContent>(loadWorldContent(FilesList{ file }, "ImperialDungeon01"));
         const auto mixed = dir / "Mixed.esm";
         std::ofstream(mixed, std::ios::binary) << "TES3";
@@ -822,6 +882,25 @@ namespace
             local services = Numidium.Services
             local game = Numidium.OblivionServices
             assert(game and table.isfrozen(game) and not Numidium.MorrowindServices)
+            services.PlayerService.PlayerAdded:Connect(function(player)
+                local actor = player.Actor
+                assert(actor:IsA('OblivionActor') and actor:IsA('WorldObject') and not actor:IsA('NPC'))
+                assert(actor.Skills.Acrobatics.Rank == 0 and actor.Factions:GetRank('missing') == -1)
+                assert(not pcall(function() actor.Life:Damage(-1) end))
+                actor.AI:EvaluatePackage()
+                actor.Combat:Stop()
+                actor:GetPropertyChangedSignal('ControlsDisabled'):Connect(function()
+                    actor:SetAttribute('ObservedControls', actor.ControlsDisabled, true)
+                end)
+                actor:SetAttribute('PlayerControlsDisabled', false, true)
+                actor:SetAttribute('Health', 50, true)
+                actor.Life:Damage(5)
+                assert(actor.Life.Health == 45 and not actor.Life.IsDead)
+                actor.Life:GetPropertyChangedSignal('Health'):Connect(function()
+                    actor:SetAttribute('ObservedHealth', actor.Life.Health, true)
+                end)
+                actor:SetAttribute('Health', 46, true)
+            end)
             assert(game.OBScriptService == services.OBScriptService)
             assert(not services.SimulationService.SetPackage and not services.MorrowindActorService)
             assert(services.ActorMovementService.AirborneStep == services.SimulationService.AirborneStep)
@@ -891,6 +970,9 @@ namespace
         check(custom.graph()->find("23")->mState.mAttributes.contains("Ghost")
                 && !custom.graph()->find("18")->mState.mAttributes.contains("Ghost"),
             "Actor flags did not follow the targeted creature across cell activation");
+        check(custom.graph()->find(owner)->mState.mAttributes.at("ObservedHealth") == LuaV2::Value(46.)
+                && custom.graph()->find(owner)->mState.mAttributes.contains("ObservedControls"),
+            "Typed actor action or property notification failed");
         check(!custom.graph()->equipped(owner, "CarriedRight"), "Removed inventory item remained equipped");
 
         verifyRoster(session);

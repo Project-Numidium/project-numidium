@@ -16,6 +16,7 @@ function Actors.new(services, bridge, clock, simulation, move, vector)
     self.Move = move
     self.Speed = ActorMovement.CreateSpeed(services.RecordService)
     self.Active = {}
+    self.Players = {}
     self.Live = setmetatable({}, {__mode = 'v'})
     return self
 end
@@ -53,6 +54,9 @@ function Actors:Resolve(reference)
         if not actor or actor.Object ~= object then
             actor = Actor.new(self, ref, object.Record)
             self.Live[object.Id] = actor
+            if ref.Form == 0x14 then
+                self.Players[object.Id] = actor
+            end
         end
         return actor
     end
@@ -109,6 +113,11 @@ end
 
 function Actors:Update(delta)
     local players = self.Services.PlayerService:GetPlayers()
+    for id, actor in self.Players do
+        if not actor.Object.IsValid then
+            self.Players[id] = nil
+        end
+    end
     for _, actor in self.Active do
         if actor.Object.IsValid then
             actor.AI:Update(players, delta)
@@ -118,7 +127,7 @@ function Actors:Update(delta)
     -- Run attacks after package movement, preserving the original tick order.
     local now = self.Clock:GetAttribute('Seconds') or 0
     for _, actor in self.Active do
-        if actor.Object.IsValid and not actor:Get('Disabled') and not actor.Life:IsDead() then
+        if actor.Object.IsValid and not actor.Object.IsDisabled and not actor.Life:IsDead() then
             if actor.Life:Update(now) then
                 actor.Combat:Update(delta)
             end

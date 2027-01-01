@@ -1,4 +1,5 @@
-declare extern type MorrowindActor with
+--- A live actor with Morrowind stats. The original actor.Morrowind data view remains available.
+declare extern type MorrowindActor extends Actor with
     read Stats: MorrowindActorStats
     --- Available on SERVER and for the local CLIENT actor. Keys are lowercase faction IDs.
     read FactionRanks: { [string]: number }?
@@ -18,4 +19,5 @@ declare extern type MorrowindActor with
     read BaseDisposition: number
     read ServiceFlags: number
     read OffersTravel: boolean
+    read Equipment: MorrowindEquipment?
 end

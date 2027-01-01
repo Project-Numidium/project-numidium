@@ -439,3 +439,35 @@ if shaders then
     local total: number?, times: { number } = shaders:GetTimings()
     print(total, times[1])
 end
+
+local function _gameHierarchy(object: Object)
+    if object:IsA("OblivionActor") then
+        local actor = object :: OblivionActor
+        local health: number? = actor.Life.Health
+        local target: OblivionActor? = actor.Combat.Target
+        local package: TES4PackageRecord? = actor.AI.CurrentPackage
+        local equipment = actor.Equipment
+        local helmet: OblivionItem? = if equipment then equipment.Head else nil
+        print(target, package, helmet)
+        local rank: number = actor.Skills.Acrobatics.Rank
+        actor.Life:GetPropertyChangedSignal("Health"):Connect(function()
+            print(actor.Life.Health, actor.Life.IsDead)
+        end)
+        print(health, rank, actor.AI.CurrentPackageId, actor.Movement.IsRunning, actor.Factions:GetRank("guild"))
+    elseif object:IsA("MorrowindActor") then
+        local actor = object :: MorrowindActor
+        print(actor.Stats.Health.Current, actor.Reputation, actor.FactionRanks)
+    end
+    if object:IsA("OblivionNPC") then
+        local npc = object :: OblivionNPC
+        local record: TES4NPCRecord? = npc.Record
+        print(npc.Combat.IsInCombat, record and record.ClassId)
+    elseif object:IsA("OblivionDoor") then
+        local door = object :: OblivionDoor
+        print(door.Locked, door.KeyId, door.IsDisabled)
+    elseif object:IsA("OblivionWeapon") then
+        local weapon = object :: OblivionWeapon
+        local record: TES4WeaponRecord? = weapon.Record
+        print(record, weapon.IsEquipLocked)
+    end
+end

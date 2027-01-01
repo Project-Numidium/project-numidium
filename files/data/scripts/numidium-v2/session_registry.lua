@@ -17,9 +17,19 @@ end
 return {
     TES4 = {
         ScriptRuntime = 'OBScript',
+        ObjectNamespace = 'Oblivion',
+        ObjectViews = {
+            'EquipmentSlots', 'oblivion/equipment_slots.lua',
+            'Mastery', 'oblivion/skills/mastery.lua',
+            'Skills', 'oblivion/skills/skills.lua',
+            'ObjectFields', 'oblivion/actors/fields.lua',
+            'oblivion/actors/views.lua',
+        },
         Session = WithMovement({'oblivion/session.lua'}),
         Simulation = WithMovement({
             'Appearance', 'oblivion/appearance.lua',
+            'ObjectFields', 'oblivion/actors/fields.lua',
+            'ActorActions', 'oblivion/actors/actions.lua',
             'ActorLife', 'oblivion/actors/life.lua',
             'ActorSkills', 'oblivion/actors/skills.lua',
             'ActorAttributes', 'oblivion/actors/attributes.lua',

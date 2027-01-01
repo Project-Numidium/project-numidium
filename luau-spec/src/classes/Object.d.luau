@@ -8,6 +8,7 @@ declare extern type Object with
     read Parent: Object?
     --- Fires with the name of a changed property or attribute. ViewerData indicates private replica fields.
     read Changed: Signal<string>
+    --- Includes game specializations. After checking IsA("OblivionActor"), use object :: OblivionActor.
     function IsA(self, className: string): boolean
     function GetChildren(self): { Object }
     function GetPropertyChangedSignal(self, name: string): Signal<>

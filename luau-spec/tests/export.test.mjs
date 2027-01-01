@@ -235,3 +235,25 @@ test('the shader inspector exposes ordered passes, diagnostics and game-local se
         assert.ok(member('ShaderEffect', 'properties', name));
     }
 });
+
+test('game classes retain their inherited operations and typed records', () => {
+    for (const game of ['Oblivion', 'Morrowind']) {
+        assert.equal(types.get(game + 'Actor').extends, 'Actor');
+        for (const kind of ['NPC', 'Creature']) {
+            assert.equal(types.get(game + kind).extends, game + 'Actor');
+            assert.equal(member(game + kind, 'properties', 'Record').type.value.name,
+                (game === 'Oblivion' ? 'TES4' : '') + kind + 'Record');
+        }
+        for (const kind of ['Door', 'Container', 'Item', 'Equipment', 'Activator'])
+            assert.equal(types.get(game + kind).extends, kind);
+    }
+    assert.equal(types.get('OblivionActorSkills').properties.length, 21);
+    assert.equal(types.get('OblivionEquipment').properties.length, 16);
+    assert.equal(member('OblivionActorAI', 'properties', 'CurrentPackage').type.value.name, 'TES4PackageRecord');
+    assert.equal(member('OblivionActorCombat', 'properties', 'Target').type.value.name, 'OblivionActor');
+    for (const name of ['Life', 'AI', 'Factions', 'Combat', 'Movement', 'Skills', 'Attributes', 'Dialogue'])
+        assert.equal(member('OblivionActor', 'properties', name).type.name, 'OblivionActor' + name);
+    for (const name of ['Damage', 'Kill', 'Resurrect'])
+        member('OblivionActorLife', 'methods', name);
+    assert.equal(member('OblivionActorLife', 'properties', 'Health').readOnly, true);
+});

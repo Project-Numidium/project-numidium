@@ -80,6 +80,10 @@ namespace LuaV2
                     };
                     rules.mSource = module("Session", &rules.mPath);
                     rules.mScenario = module("Simulation");
+                    rules.mObjectViews = module("ObjectViews");
+                    if (lua_rawgetfield(lua, -1, "ObjectNamespace") != LUA_TNIL)
+                        rules.mObjectNamespace = checkString(lua, -1);
+                    lua_pop(lua, 1);
                     rules.mActorModels = module("Actors");
                     rules.mInventory = module("Inventory");
                     if (rules.mSource.empty())

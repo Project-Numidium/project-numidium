@@ -30,6 +30,8 @@ namespace LuaV2
         std::string mPath;
         std::string mSource;
         std::string mScenario;
+        std::string mObjectNamespace;
+        std::string mObjectViews;
         bool mUseOBScript = false;
         std::string mActorModels;
         std::string mInventory;

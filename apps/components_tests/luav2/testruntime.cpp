@@ -735,6 +735,13 @@ namespace
         auto bundle = std::make_shared<Bundle>();
         bundle->mContentNames = { "Morrowind.esm" };
         bundle->mSources = {
+            { ScriptKind::Client, "hierarchy.v2.lua", R"(
+                local actor = Numidium.Services.PlayerService.LocalPlayer.Actor
+                assert(actor:IsA('MorrowindActor') and actor:IsA('Actor') and not actor:IsA('OblivionActor'))
+                assert(actor.Life == nil and actor.FactionRanks.guild == 2 and actor.Morrowind.FactionRanks.guild == 2)
+                local door = Numidium.Services.WorldService:GetObjectById('door')
+                assert(door:IsA('MorrowindDoor') and door:IsA('Door') and not door:IsA('OblivionDoor'))
+            )", "test" },
             { ScriptKind::ClientModule, "tooltip_services.lua", readSource(tests / "tooltip_services.lua"), "test" },
             { ScriptKind::Client, "tooltips.v2.lua", readSource(tests / "tooltips.v2.lua"), "test" },
         };

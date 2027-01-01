@@ -13,7 +13,7 @@ function Commerce.new(actor, merchant)
     local self = setmetatable({}, Commerce)
     self.Actor = actor
     self.Merchant = merchant
-    self.Flags = merchant.Morrowind.ServiceFlags
+    self.Flags = merchant.ServiceFlags
     self.Services = {}
     self:RefreshDisposition()
 
@@ -41,7 +41,7 @@ function Commerce.new(actor, merchant)
         table.insert(self.Services, 'Enchant')
     end
 
-    if merchant.Morrowind.OffersTravel and #Operations.Services(actor, merchant, 'Travel') > 0 then
+    if merchant.OffersTravel and #Operations.Services(actor, merchant, 'Travel') > 0 then
         table.insert(self.Services, 'Travel')
     end
 

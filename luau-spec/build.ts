@@ -22,6 +22,8 @@ function order(path: string): number {
     if (path === 'classes/ActorRecord.d.luau' || path === 'classes/ItemRecord.d.luau') return 2.15;
     if (path === 'classes/WorldObject.d.luau') return 2.1;
     if (path === 'classes/Actor.d.luau' || path === 'classes/Item.d.luau') return 2.2;
+    if (/^classes\/(Oblivion|Morrowind)(Actor|Item)\.d\.luau$/.test(path)) return 3.1;
+    if (/^classes\/(Oblivion|Morrowind)(NPC|Creature|Weapon|Armor|Clothing|Equipment|Container|Door|Activator)\.d\.luau$/.test(path)) return 3.2;
     if (path.startsWith('classes/services/')) return 4;
     if (path.startsWith('classes/')) return 3;
     if (path.startsWith('interfaces/')) return 5;

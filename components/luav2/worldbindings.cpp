@@ -76,6 +76,15 @@ namespace LuaV2
         mLocalPlayer = localPlayer;
         mRuntime.registerService(role, "WorldService", [&](lua_State* lua) {
             registerObject(lua);
+            if (const auto* policy = sessionRules(mWorld->mRecords); policy && !policy->mObjectViews.empty())
+            {
+                loadText(lua, policy->mObjectViews, "session object views");
+                lua_newtable(lua);
+                mObjectActions = RegistryRef(lua, -1);
+                call(lua, 1, 1);
+                mObjectFactory = RegistryRef(lua, -1);
+                lua_pop(lua, 1);
+            }
             lua_pushlightuserdata(lua, this);
             setFunction<getObject>(lua, "GetObjectById", 1);
             lua_pushlightuserdata(lua, this);

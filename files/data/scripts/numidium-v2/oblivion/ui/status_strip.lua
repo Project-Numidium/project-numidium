@@ -72,9 +72,10 @@ function StatusStrip:Update(actor, yaw, scale)
         self:Layout(scale)
     end
 
+    local life = actor.Life
     for name, bar in self.Bars do
-        local maximum = actor:GetAttribute('Max' .. name) or 0
-        local value = actor:GetAttribute(name) or 0
+        local maximum = life['Max' .. name] or 0
+        local value = life[name] or 0
         local ratio = if maximum > 0 then math.clamp(value / maximum, 0, 1) else 0
         if bar.Ratio ~= ratio then
             bar.Ratio = ratio
@@ -86,14 +87,14 @@ function StatusStrip:Update(actor, yaw, scale)
 
     local equipment = actor.Equipment
     local weapon = equipment and equipment:GetRecord('CarriedRight')
-    local weaponId = if weapon then weapon.RecordId else actor:GetAttribute('EquippedWeaponId') or ''
+    local weaponId = if weapon then weapon.RecordId else actor.EquippedWeaponId or ''
     if self.WeaponId ~= weaponId then
         self.WeaponId = weaponId
         local record = weapon or (weaponId ~= '' and Records:GetRecord(weaponId))
         self.Weapon.Source = if record then Icon(record.Icon, Theme.DefaultWeapon) else Theme.HandToHand.Source
     end
 
-    local spellId = actor:GetAttribute('SelectedSpellId') or ''
+    local spellId = actor.SelectedSpellId or ''
     if self.SpellId ~= spellId then
         self.SpellId = spellId
         local spell = spellId ~= '' and Records:GetRecord(spellId)

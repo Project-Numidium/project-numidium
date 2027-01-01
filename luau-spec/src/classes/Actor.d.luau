@@ -21,7 +21,8 @@ declare extern type Actor extends WorldObject with
     read Encumbrance: number?
     --- Present on CLIENT while the actor is rendered.
     read Animator: Animator?
-    read Morrowind: MorrowindActor?
+    --- Compatibility view for existing Morrowind scripts.
+    read Morrowind: MorrowindActorData?
     read Inventory: Inventory?
     read Equipment: Equipment?
 end

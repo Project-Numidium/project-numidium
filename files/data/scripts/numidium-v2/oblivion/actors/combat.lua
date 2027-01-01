@@ -7,8 +7,8 @@ end
 
 function Combat:Stop()
     local actor = self.Actor
-    actor.Object:SetAttribute('InCombat', nil, true)
-    actor.Object:SetAttribute('CombatTarget', nil, true)
+    ObjectFields.Write(actor.Object, ObjectFields.Combat.IsInCombat, nil)
+    ObjectFields.Write(actor.Object, ObjectFields.Combat.TargetFormId, nil)
     actor.AI:Evaluate()
     self.Cooldown = nil
     self.Victim = nil
@@ -19,11 +19,11 @@ function Combat:Start(target)
     local object = actor.Object
     if not object or not target or not target.Object or target.Object == object
         or actor.Life:IsDead() or target.Life:IsDead() or object.Parent ~= target.Object.Parent
-        or (actor:Get('CombatTarget') == target.Form and self.Victim == target.Object) then
+        or (actor.Object.Combat.TargetFormId == target.Form and self.Victim == target.Object) then
         return
     end
-    object:SetAttribute('InCombat', true, true)
-    object:SetAttribute('CombatTarget', target.Form, true)
+    ObjectFields.Write(object, ObjectFields.Combat.IsInCombat, true)
+    ObjectFields.Write(object, ObjectFields.Combat.TargetFormId, target.Form)
     self.Cooldown = 0.45
     self.Victim = target.Object
     local bridge = actor.World.Bridge
@@ -31,7 +31,7 @@ function Combat:Start(target)
 end
 
 function Combat:Strike(target, weapon)
-    if target:Get('Ghost') then
+    if target.Object.Life.IsGhost then
         return
     end
     local actor = self.Actor
@@ -43,7 +43,7 @@ function Combat:Strike(target, weapon)
     end
     if target.Life:Health() <= 0 then
         target.Life:Kill(actor)
-    elseif target.Form ~= 0x14 and not target:Get('InCombat') then
+    elseif target.Form ~= 0x14 and not target.Object.Combat.IsInCombat then
         target.Combat:Start(actor)
     end
 end
@@ -51,8 +51,8 @@ end
 function Combat:Update(delta)
     local actor = self.Actor
     local object = actor.Object
-    local form = actor:Get('CombatTarget')
-    if not form or actor:Get('Unconscious') then
+    local form = actor.Object.Combat.TargetFormId
+    if not form or actor.Object.AI.IsUnconscious then
         return
     end
 
@@ -61,7 +61,7 @@ function Combat:Update(delta)
         then actor.World:Player(self.Victim) else actor.World:Resolve(form)
     if not target or not target.Object or (self.Victim and self.Victim ~= target.Object)
         or target.Object.Parent ~= object.Parent or target.Life:IsDead()
-        or target:Get('Disabled') or target:Get('KnockedDown') then
+        or target.Object.IsDisabled or target.Object.Life.IsKnockedDown then
         self:Stop()
         return
     end

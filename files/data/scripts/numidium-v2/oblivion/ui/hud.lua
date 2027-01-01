@@ -155,11 +155,11 @@ end
 local difficulties = table.freeze({'Very Easy', 'Easy', 'Average', 'Hard', 'Very Hard'})
 
 local function LockText(target)
-    if not target:GetAttribute('Locked') then
+    if not target.Locked then
         return ''
     end
 
-    local level = target:GetAttribute('LockLevel') or 0
+    local level = target.LockLevel or 0
     if level >= 100 then
         return 'Needs a key'
     end
@@ -171,7 +171,7 @@ function HUD:ShowTarget(target, scale)
     local record = target and target.Record
     local name = if target and (not record or target.Name ~= record.RecordId) then target.Name else ''
     local index = if name ~= '' then ActionIndex(target) else nil
-    local owner = target and target:GetAttribute('OwnerId')
+    local owner = target and target.OwnerId
     local crime = owner and owner ~= '' and owner ~= 'oblivion.esm:0x7'
     local detail = if index then LockText(target) else ''
     local prompt = if self.FeedbackTime > 0 then self.Feedback else name
@@ -249,7 +249,7 @@ function HUD:Update(dt)
     end
 
     local actor = Services.PlayerService.LocalPlayer.Actor
-    self:UpdateControlFade(actor:GetAttribute('PlayerControlsDisabled') == true, dt)
+    self:UpdateControlFade(actor.ControlsDisabled == true, dt)
     self.Root.Visible = self.Root.Opacity > 0 and not Services.UIService:IsInputCaptured()
 
     if not self.Root.Visible then

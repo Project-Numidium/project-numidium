@@ -79,6 +79,10 @@ namespace LuaV2
         std::unique_ptr<Navigation::TileQueue> mNavigationTiles;
         LuaUtil::Binding::RegistryRef mPlacementRule;
         LuaUtil::Binding::RegistryRef mStepSimulation;
+        // Trusted session modules supply read-only component views on both peers.
+        LuaUtil::Binding::RegistryRef mObjectFactory;
+        LuaUtil::Binding::RegistryRef mObjectActions;
+        void pushGameProperty(lua_State* lua, const ObjectPtr& node, std::string_view key);
         LuaUtil::Binding::RegistryRef mStepCombat;
         LuaUtil::Binding::RegistryRef mChangeStat;
         void pushStat(lua_State* lua, const ObjectPtr& actor, std::string_view name);
@@ -93,6 +97,7 @@ namespace LuaV2
         {
             LuaUtil::Binding::RegistryRef mValue;
             LuaUtil::Binding::RegistryRef mMorrowind;
+            LuaUtil::Binding::RegistryRef mGameView;
             std::map<std::string, LuaUtil::Binding::RegistryRef, std::less<>> mStats;
             std::map<std::string, std::function<bool()>> mStatChanges;
             std::map<std::pair<bool, std::string>, RuntimeSignal*> mSignals;

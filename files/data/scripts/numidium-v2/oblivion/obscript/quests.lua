@@ -43,7 +43,7 @@ function Quests:Resolve(form)
         ref = nil
         local object = self.Simulation:ResolvePlacement(tostring(form))
         if object then
-            ref = {Form = form, Id = object:GetAttribute('ReferenceId'), Object = object}
+            ref = {Form = form, Id = object.ReferenceId, Object = object}
             self.References[form] = ref
         end
     end
@@ -105,7 +105,7 @@ function Quests:RefreshTargets()
     self.Journals = self.Journals or setmetatable({}, {__mode = 'k'})
     for _, participant in self.Players:GetPlayers() do
         local actor = participant.Actor
-        if not actor:GetAttribute('CharacterName') then
+        if not actor.CharacterName then
             continue
         end
         -- Discover active markers once on join. Journal writes invalidate
@@ -139,7 +139,7 @@ function Quests:Bind(form, placement)
     local ref = self:Resolve(form)
     -- Validated activations can precede the first active-cell scan.
     if not ref and form and placement and placement.IsValid then
-        ref = {Form = form, Id = placement:GetAttribute('ReferenceId'), Object = placement}
+        ref = {Form = form, Id = placement.ReferenceId, Object = placement}
         self.References[form] = ref
     end
     if ref and ref.Object and not ref.Record then
@@ -262,7 +262,7 @@ function Quests:ShareJournal(quest, stage)
     local previous = self.Player
     for _, participant in self.Players:GetPlayers() do
         local actor = participant.Actor
-        if actor ~= previous and actor:GetAttribute('CharacterName') then
+        if actor ~= previous and actor.CharacterName then
             self.Player = actor
             self:Journal(actor, quest.Record, stage, self:Entries(quest.Record, stage, quest), quest.Completed)
         end

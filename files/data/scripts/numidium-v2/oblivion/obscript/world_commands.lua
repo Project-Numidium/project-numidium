@@ -10,8 +10,8 @@ return function(context, Register, Placement)
     Placement('EnableLinkedPathPoints', function(ref) SetLinkedPoints(ref, true) end)
     Placement('DisableLinkedPathPoints', function(ref) SetLinkedPoints(ref, false) end)
     Placement('Unlock', function(ref)
-        ref.Object:SetAttribute('Locked', false, true)
-        ref.Object:SetAttribute('LockLevel', 0, true)
+        ObjectFields.Write(ref.Object, ObjectFields.Lock.Locked, false)
+        ObjectFields.Write(ref.Object, ObjectFields.Lock.LockLevel, 0)
     end)
     Register('Activate', function(owner)
         if context.ActionTarget and owner.Form == context.ActionTarget.Form then
@@ -20,7 +20,7 @@ return function(context, Register, Placement)
     end)
     local function SetEnabled(owner, enabled)
         if owner.Form == 0x14 and context.Player then
-            context.Player:SetAttribute('Disabled', if enabled then nil else true, true)
+            ObjectFields.Write(context.Player, ObjectFields.Reference.IsDisabled, if enabled then nil else true)
             return
         end
 
@@ -60,8 +60,8 @@ return function(context, Register, Placement)
 
     Placement('SetOpenState', function(ref, state) ref.Object.IsOpen = state ~= 0 end)
     Placement('Lock', function(ref, level)
-        ref.Object:SetAttribute('Locked', true, true)
-        ref.Object:SetAttribute('LockLevel', level or 0, true)
+        ObjectFields.Write(ref.Object, ObjectFields.Lock.Locked, true)
+        ObjectFields.Write(ref.Object, ObjectFields.Lock.LockLevel, level or 0)
     end)
     Placement('PlayGroup', function(ref, group)
         if (group == 3 or group == 4) and ref.Object:IsA('Activator') then

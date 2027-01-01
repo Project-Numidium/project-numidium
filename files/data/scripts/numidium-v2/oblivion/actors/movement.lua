@@ -20,11 +20,11 @@ end
 
 function Movement:Authorized(door)
     local actor = self.Actor.Object
-    if not door:GetAttribute('Locked') then
+    if not door.Locked then
         return true
     end
-    local owner = door:GetAttribute('OwnerId')
-    local key = door:GetAttribute('KeyId')
+    local owner = door.OwnerId
+    local key = door.KeyId
 
     return (owner and (actor.Record.RecordId == owner or self.Actor.Factions:GetRank(owner) >= 0))
         or (key and self.Actor:HasItem(key))
@@ -44,7 +44,7 @@ function Movement:OpenDoor(destination)
     local hit = actor.Parent.Physics:Raycast(start, start + ahead, {Observer = actor})
     local door = hit and hit.Object
 
-    if not door or not door:IsA('Door') or door:GetAttribute('Disabled') then
+    if not door or not door:IsA('Door') or door.IsDisabled then
         return
     end
     if door.IsMoving then
@@ -52,23 +52,23 @@ function Movement:OpenDoor(destination)
     end
     if not door.IsOpen and self:Authorized(door) then
         local target = {Form = tonumber(door.Id)}
-        if door:GetAttribute('Teleport') then
-            local cell = world.Services.WorldService:GetObjectById('cell:' .. (door:GetAttribute('DestinationCellId') or ''))
-            if cell ~= actor.Parent or not door:GetAttribute('DestinationX') then
+        if door.Teleport then
+            local cell = world.Services.WorldService:GetObjectById('cell:' .. (door.DestinationCellId or ''))
+            if cell ~= actor.Parent or not door.DestinationX then
                 return
             end
-            local point = Vector3.new(door:GetAttribute('DestinationX'), door:GetAttribute('DestinationY'),
-                door:GetAttribute('DestinationZ'))
+            local point = Vector3.new(door.DestinationX, door.DestinationY,
+                door.DestinationZ)
             if (point - destination).Magnitude >= direction.Magnitude then
                 return
             end
             if world.Bridge:Activate(self.Actor, target)
-                and world.Simulation:RelocateActor(actor, point, cell, door:GetAttribute('DestinationYaw')) then
+                and world.Simulation:RelocateActor(actor, point, cell, door.DestinationYaw) then
                 return door, true
             end
         elseif world.Bridge:Activate(self.Actor, target) then
-            door:SetAttribute('Locked', false, true)
-            door:SetAttribute('LockLevel', 0, true)
+            ObjectFields.Write(door, ObjectFields.Lock.Locked, false)
+            ObjectFields.Write(door, ObjectFields.Lock.LockLevel, 0)
             door.IsOpen = true
             return door
         end
@@ -125,19 +125,19 @@ function Movement:Walk(marker, delta, point, radius, moving)
 
     -- A package walks unless the actor explicitly requests a run.
     if actor:GetAttribute('Running') == nil then
-        actor:SetAttribute('Running', false, true)
+        ObjectFields.Write(actor, ObjectFields.Movement.IsRunning, false)
     end
 
     local record = actor.Record
+    local motion = actor.Movement
     local creature = record:IsA('TES4CreatureRecord')
     local speed = world.Speed({
         Creature = creature,
-        Speed = actor:GetAttribute('Speed') or record.Speed,
+        Speed = actor.Attributes.Speed or record.Speed,
         SkillSource = actor,
         Equipment = actor.Equipment and actor.Equipment:GetRecords(),
-        Encumbrance = actor:GetAttribute('Encumbrance'),
-    }, actor:GetAttribute('Running'), actor:GetAttribute('Sneaking'), actor:GetAttribute('Stance') == 'Weapon',
-        actor:GetAttribute('Swimming'))
+        Encumbrance = motion.LoadRatio,
+    }, motion.IsRunning, motion.IsSneaking, motion.Stance == 'Weapon', motion.IsSwimming)
     if speed > 0 then
         local moved = world.Move(actor, point, delta, speed, false, speed, 3, 6, route.Pathgrid, restart)
         -- A drop between two disconnected walkable surfaces may end an authored

@@ -237,7 +237,9 @@ namespace LuaV2
                     pushFunction<move>(lua, 1);
                     if (rules->mUseOBScript)
                         OBScript::pushContext(lua);
-                    call(lua, rules->mUseOBScript ? 7 : 6, 1);
+                    if (view.mObjectActions)
+                        view.mObjectActions.push(lua);
+                    call(lua, 6 + int(rules->mUseOBScript) + int(bool(view.mObjectActions)), 1);
                 }
             }
             else

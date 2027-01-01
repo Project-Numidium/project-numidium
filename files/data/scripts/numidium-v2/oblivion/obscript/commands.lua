@@ -71,7 +71,7 @@ return function(service, context)
     end)
     Register('SetInCharGen', function(_, args)
         context.Clock:SetAttribute('InCharGen', args[1] ~= 0, true)
-        if args[1] ~= 0 and not context.Player:GetAttribute('CharacterName') then
+        if args[1] ~= 0 and not context.Player.CharacterName then
             context:ShowRaceMenu(context.Player)
         end
     end)
@@ -82,7 +82,7 @@ return function(service, context)
     Register('DisablePlayerControls', function() context:SetControls(true) end)
     Register('GetSelf', function(owner) return owner.Form end)
     Register('GetActionRef', function() return context.Action or 0 end)
-    Placement('GetCombatTarget', function(ref) return ref.Object:GetAttribute('CombatTarget') or 0 end)
+    Placement('GetCombatTarget', function(ref) return ref.Object.Combat.TargetFormId or 0 end)
     Register('IsActionRef', function(_, args)
         return if context.Action == args[1].Form then 1 else 0
     end)

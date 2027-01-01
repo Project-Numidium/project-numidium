@@ -11,13 +11,17 @@ function AI:Evaluate()
     self.ReevaluateAt = nil
 end
 
-local flags = {Ghost = 'OBGhost', Unconscious = 'OBUnconscious', IgnoreFriendlyHits = 'OBFriendlyHits'}
+local flags = {
+    Ghost = {Page = 'OBGhost', Field = ObjectFields.Life.IsGhost},
+    Unconscious = {Page = 'OBUnconscious', Field = ObjectFields.AI.IsUnconscious},
+    IgnoreFriendlyHits = {Page = 'OBFriendlyHits', Field = ObjectFields.Combat.IgnoresFriendlyHits},
+}
 
 function AI:RestoreFlags()
-    for name, page in flags do
-        local value = self.Pages:Get('World', nil, page, self.Actor.Id)
+    for _, flag in flags do
+        local value = self.Pages:Get('World', nil, flag.Page, self.Actor.Id)
         if value ~= nil then
-            self.Actor.Object:SetAttribute(name, value, true)
+            ObjectFields.Write(self.Actor.Object, flag.Field, value)
         end
     end
 end
@@ -25,10 +29,10 @@ end
 function AI:SetFlag(name, value)
     local actor = self.Actor
     if actor.Object then
-        actor.Object:SetAttribute(name, value, true)
+        ObjectFields.Write(actor.Object, flags[name].Field, value)
     end
     if actor.Form ~= 0x14 then
-        self.Pages:Set('World', nil, flags[name], actor.Id, value)
+        self.Pages:Set('World', nil, flags[name].Page, actor.Id, value)
     end
 end
 
@@ -97,8 +101,8 @@ function AI:Select()
         end
     end
     self.Package = selected
-    if actor.Object:GetAttribute('CurrentPackageId') ~= (selected and selected.RecordId) then
-        actor.Object:SetAttribute('CurrentPackageId', selected and selected.RecordId)
+    if actor.Object.AI.CurrentPackageId ~= (selected and selected.RecordId) then
+        ObjectFields.Write(actor.Object, ObjectFields.AI.CurrentPackageId, selected and selected.RecordId)
     end
     if selected and (not previous or selected.RecordId ~= previous.RecordId) then
         self.Origin = actor.Object.Position
@@ -154,7 +158,7 @@ function AI:Advance(package, delta)
     local target = package.TargetForm and self.Bridge:Resolve(package.TargetForm)
     if AI.IsGreeting(package) then
         local player = self.Bridge:Listener()
-        if self.Bridge:CanTalk(player, actor) and not player:GetAttribute('DialogueSpeaker')
+        if self.Bridge:CanTalk(player, actor) and not player.Dialogue.SpeakerFormId
             and Approach(actor, target, delta, Range(package.TargetRadius, 100)) then
             actor.Movement:Turn(player.Position, delta, 90)
             self.Bridge:Greet(actor, player, package)
@@ -194,7 +198,7 @@ function AI:Advance(package, delta)
             return
         end
     elseif kind == activate then
-        if not target or not target.Object or target.Object:GetAttribute('Disabled') then
+        if not target or not target.Object or target.Object.IsDisabled then
             return
         end
         if not point then
@@ -224,8 +228,8 @@ end
 function AI:Update(participants, delta)
     local actor = self.Actor
     local object = actor.Object
-    if actor:Get('Disabled') or actor.Life:IsDead() or actor:Get('Unconscious')
-        or actor:Get('InCombat') or actor:Get('KnockedDown') or not actor.Record.PackageIds then
+    if actor.Object.IsDisabled or actor.Life:IsDead() or actor.Object.AI.IsUnconscious
+        or actor.Object.Combat.IsInCombat or actor.Object.Life.IsKnockedDown or not actor.Record.PackageIds then
         return
     end
 
@@ -237,7 +241,7 @@ function AI:Update(participants, delta)
     local nearest, distance = nil, math.huge
     for _, participant in participants do
         local player = participant.Actor
-        if player.Parent == object.Parent and player:GetAttribute('CharacterName') then
+        if player.Parent == object.Parent and player.CharacterName then
             local range = (player.Position - object.Position).Magnitude
             if range < distance then
                 nearest, distance = player, range

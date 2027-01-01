@@ -5,8 +5,8 @@ function Dialogue:CanTalk(player, speaker)
     if not npc or not npc.IsValid or not player or not player.Parent or npc.Parent ~= player.Parent then
         return false
     end
-    return npc:IsA('NPC') and not npc:GetAttribute('InCombat') and not npc:GetAttribute('Disabled')
-        and not npc:GetAttribute('Dead') and not npc:GetAttribute('KnockedDown') and not player:GetAttribute('Dead')
+    return npc:IsA('NPC') and not npc.Combat.IsInCombat and not npc.IsDisabled
+        and not npc.Life.IsDead and not npc.Life.IsKnockedDown and not player.Life.IsDead
 end
 
 -- GREETING contains thousands of responses. Group them once by quest in authored

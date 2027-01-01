@@ -1,4 +1,5 @@
 #include "actorstats.hpp"
+#include "sessionrules.hpp"
 #include "movement.hpp"
 #include "physicsservice.hpp"
 #include "datatypes/math.hpp"
@@ -88,6 +89,23 @@ namespace LuaV2
             pushUserdata(lua, type, Object{ this, object });
             ref = RegistryRef(lua, -1);
         }
+    }
+
+    void WorldBindings::pushGameProperty(lua_State* lua, const ObjectPtr& node, std::string_view key)
+    {
+        auto& ref = mHandles.at(node.get()).mGameView;
+        if (!ref)
+        {
+            mObjectFactory.push(lua);
+            push(lua, node);
+            call(lua, 1, 1);
+            ref = RegistryRef(lua, -1);
+        }
+        else
+            ref.push(lua);
+        pushString(lua, key);
+        lua_gettable(lua, -2);
+        lua_remove(lua, -2);
     }
 
     void WorldBindings::pushMorrowindActor(lua_State* lua, const ObjectPtr& actor)
@@ -314,7 +332,7 @@ namespace LuaV2
             return 1;
         }
 
-        void stackProperty(lua_State* lua, const ItemStack& item, std::string_view key)
+        bool stackProperty(lua_State* lua, const ItemStack& item, std::string_view key)
         {
             if (key == "EquippedSlot" && !item.mSlot.empty())
                 pushString(lua, item.mSlot);
@@ -335,7 +353,25 @@ namespace LuaV2
             else if (key == "Script")
                 pushString(lua, item.mLegacy.mScript);
             else
-                lua_pushnil(lua);
+                return false;
+            return true;
+        }
+
+        // Game specializations retain the ordinary kind chain (e.g. NPC and Actor).
+        // Do not change serialized Kind values or legacy ClassName comparisons.
+        bool gameClass(World& world, const ObjectState& state, std::string_view name)
+        {
+            const auto* rules = sessionRules(world.mRecords);
+            const std::string_view prefix = rules ? std::string_view(rules->mObjectNamespace) : "Morrowind";
+            if (prefix.empty() || !name.starts_with(prefix))
+                return false;
+            name.remove_prefix(prefix.size());
+            if (!isA(state.mKind, name))
+                return false;
+            if (name == "Actor" || name == "NPC" || name == "Creature")
+                return rules || state.mMorrowind.has_value();
+            return name == "Door" || name == "Container" || name == "Activator" || name == "Item"
+                || name == "Weapon" || name == "Armor" || name == "Clothing" || name == "Equipment";
         }
 
         int index(lua_State* lua)
@@ -494,7 +530,9 @@ namespace LuaV2
             else if (key == "Transform" && isA(state.mKind, "WorldObject"))
                 Math::push(lua, Math::Transform{ Math::vector3(state.mPosition),
                                     Math::fromEulerAngles(Math::vector3(state.mRotation)) });
-            else if (key == "Morrowind" && (state.mStack || state.mKind == Kind::Container || state.mKind == Kind::Door || state.mKind == Kind::Activator))
+            else if (key == "Morrowind" && !sessionRules(view->world().mRecords)
+                && (state.mStack || state.mKind == Kind::Container || state.mKind == Kind::Door
+                    || state.mKind == Kind::Activator))
                 pushReference(lua, *node);
             else if ((state.mKind == Kind::Container || state.mKind == Kind::Door || state.mKind == Kind::Activator)
                 && (key == "Owner" || key == "Faction" || key == "DestinationCellId" || key == "Locked"
@@ -516,8 +554,17 @@ namespace LuaV2
                 lua_pushboolean(lua, state.mOpen);
             else if (key == "IsMoving" && (state.mKind == Kind::Door || state.mKind == Kind::Activator))
                 lua_pushboolean(lua, state.mMotion.has_value());
-            else if (state.mStack)
-                stackProperty(lua, *state.mStack, key);
+            else if (state.mMorrowind && isA(state.mKind, "Actor"))
+            {
+                view->pushMorrowindActor(lua, node);
+                pushString(lua, key);
+                lua_gettable(lua, -2);
+                lua_remove(lua, -2);
+            }
+            else if (state.mStack && stackProperty(lua, *state.mStack, key))
+                return 1;
+            else if (view->mObjectFactory && (isA(state.mKind, "WorldObject") || state.mKind == Kind::Equipment))
+                view->pushGameProperty(lua, node, key);
             else
                 lua_pushnil(lua);
             return 1;
@@ -534,9 +581,10 @@ namespace LuaV2
 
         int checkClass(lua_State* lua)
         {
-            const auto& node = self(lua, false).mNode;
+            const auto& [view, node] = self(lua, false);
             const auto name = checkString(lua, 2);
-            lua_pushboolean(lua, node->mDefinition ? node->mDefinition->mType->isA(name) : isA(node->mState.mKind, name));
+            lua_pushboolean(lua, node->mDefinition ? node->mDefinition->mType->isA(name)
+                : isA(node->mState.mKind, name) || gameClass(view->world(), node->mState, name));
             return 1;
         }
 
@@ -610,7 +658,23 @@ namespace LuaV2
         int propertyChanged(lua_State* lua)
         {
             const auto& [view, node] = self(lua);
-            view->signal(node, false, checkString(lua, 2)).push(lua);
+            const auto key = checkString(lua, 2);
+            // Resolve aliases once, at subscription time. Existing attribute and
+            // property listeners share the same signal and replication scope.
+            if (view->mObjectFactory && isA(node->mState.mKind, "WorldObject"))
+            {
+                view->mObjectFactory.push(lua);
+                lua_pushvalue(lua, 1);
+                lua_pushvalue(lua, 2);
+                call(lua, 2, 1);
+                if (lua_type(lua, -1) == LUA_TSTRING)
+                {
+                    view->signal(node, true, checkString(lua, -1)).push(lua);
+                    return 1;
+                }
+                lua_pop(lua, 1);
+            }
+            view->signal(node, false, key).push(lua);
             return 1;
         }
 
