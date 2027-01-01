@@ -21,7 +21,7 @@ function Rest.new()
         recovery:Advance(source, hours)
 
         if source == 'Rest' and self.Session == nil then
-            native.RequestAutosave()
+            native.Services.PersistenceService:RequestAutosave()
         end
     end)
 
@@ -248,7 +248,7 @@ function Rest:Request(player, action, revision, ...)
 
     -- Save the pre-skip world while the client fades out. No sleep scripts
     -- or clock changes run until the client has covered the scene.
-    native.RequestAutosave()
+    native.Services.PersistenceService:RequestAutosave()
     PlanEncounter(session)
     self.Channel:FireClient(player, 'Start', revision, hours)
 end
@@ -320,7 +320,7 @@ function Rest:Step(delta)
 
         if creature then
             local position = native.WanderPoint(actor, actor.Position, 256, math.random())
-            simulation:Spawn(actor.Parent, creature, position or actor.Position + Vector3.new(128, 0, 0))
+            native.ActorService:Spawn(actor.Parent, creature, position or actor.Position + Vector3.new(128, 0, 0))
         end
 
         combat.Notifications:FireClient(session.Player, '#{sSleepInterrupt}')

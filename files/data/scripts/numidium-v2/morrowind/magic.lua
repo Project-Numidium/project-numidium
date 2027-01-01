@@ -957,7 +957,7 @@ function Magic:ReleaseSpell(actor, target, source)
 
         if not actor:GetAttribute('GodMode') and math.random(0, 99) >= chance then
             self:CastMessage(actor, '#{sMagicSkillFail}')
-            combat.Simulation:PlaySound3D(actor, 'Spell Failure ' .. school)
+            combat.ActorService:PlaySound3D(actor, 'Spell Failure ' .. school)
             combat:Notify(actor, 'Failed')
             return
         end

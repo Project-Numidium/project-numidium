@@ -147,10 +147,10 @@ function Effects:Apply(actor, effect)
         end
 
         local position = actor.Position + actor.Transform.ForwardVector * (actor.CollisionRadius + 64)
-        local simulation = self.Combat.Simulation
-        local ally = simulation:Spawn(actor.Parent, record.RecordId, position)
+        local actors = self.Combat.ActorService
+        local ally = actors:Spawn(actor.Parent, record.RecordId, position)
 
-        simulation:SetPackage(ally, 'Follow', actor, nil, 128)
+        actors:SetPackage(ally, 'Follow', actor, nil, 128)
         ally:SetAttribute('Summoner', self.Native.Identity(actor))
         ally:SetAttribute('Respawns', false)
         effect.Summon = self.Native.Identity(ally)
@@ -199,7 +199,7 @@ function Effects:Flush()
         if ally.IsValid then
             self.Combat.Attacks:Cancel(ally)
             self.Combat.Engaged[ally] = nil
-            self.Combat.Simulation:Destroy(ally)
+            self.Combat.ActorService:Destroy(ally)
         end
     end
 

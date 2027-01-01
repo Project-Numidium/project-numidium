@@ -249,11 +249,11 @@ local function MeshPath(model)
 end
 
 function Targeting:SampleRelease(attack, height, firstPerson)
-    local simulation = self.Combat.Simulation
+    local AnimationService = self.Combat.Animation
     local path, keys = attack.Path, attack.Keys
     if firstPerson then
         path = 'meshes/xbase_anim.1st.kf'
-        keys = simulation:GetAnimationKeys(path, attack.Group)
+        keys = AnimationService:GetAnimationKeys(path, attack.Group)
     end
     local time = keys['shoot release']
     if not time or not path then
@@ -290,11 +290,11 @@ function Targeting:SampleRelease(attack, height, firstPerson)
     local kind = attack.Data.Type
     local function Sample(model)
         if kind == 11 then
-            return simulation:SampleAttachment(path, time, model, 'Weapon Bone')
+            return AnimationService:SampleAttachment(path, time, model, 'Weapon Bone')
         end
 
         local bone = if kind == 9 then 'Bip01 Arrow' else 'ArrowBone'
-        local point = simulation:SampleAttachment(path, time, model, bone)
+        local point = AnimationService:SampleAttachment(path, time, model, bone)
         local weapon = not point and MeshPath(attack.Weapon.Record and attack.Weapon.Record.Model)
         if weapon then
             -- Weapon mesh controllers use time relative to the first key of the group.
@@ -303,9 +303,9 @@ function Targeting:SampleRelease(attack, height, firstPerson)
                 start = math.min(start, key)
             end
             if kind == 9 then
-                point = simulation:SampleAttachment(path, time, model, 'Weapon Bone Left', weapon, 'ArrowBone', time - start)
+                point = AnimationService:SampleAttachment(path, time, model, 'Weapon Bone Left', weapon, 'ArrowBone', time - start)
             end
-            point = point or simulation:SampleAttachment(path, time, model, 'Weapon Bone', weapon, 'ArrowBone', time - start)
+            point = point or AnimationService:SampleAttachment(path, time, model, 'Weapon Bone', weapon, 'ArrowBone', time - start)
         end
         return point
     end
@@ -328,15 +328,15 @@ function Targeting:SampleRelease(attack, height, firstPerson)
         local joints = if firstPerson then {'Bip01 Neck'} else {'Bip01 Spine2', 'Bip01 Spine1'}
         local s, c = math.sin(angles.X / #joints), math.cos(angles.X / #joints)
         for _, bone in joints do
-            local pivot = simulation:SampleAttachment(path, time, model, bone)
+            local pivot = AnimationService:SampleAttachment(path, time, model, bone)
             if pivot then
                 local offset = point - pivot
                 point = pivot + self.Vector3.new(offset.X, offset.Y * c + offset.Z * s, offset.Z * c - offset.Y * s)
             end
         end
     end
-    local root = simulation:SampleAttachment(path, time, model, 'Bip01')
-        or simulation:SampleAttachment(path, time, model, 'Root Bone')
+    local root = AnimationService:SampleAttachment(path, time, model, 'Bip01')
+        or AnimationService:SampleAttachment(path, time, model, 'Root Bone')
     if root then
         point -= self.Vector3.new(root.X, root.Y, 0)
     end

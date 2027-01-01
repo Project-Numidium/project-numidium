@@ -70,16 +70,8 @@ namespace LuaV2
     }
 
     RegistryRef registerCombat(Runtime& runtime, WorldBindings& view, Role role, const RegistryRef& simulation,
-        const RegistryRef& native)
+        const RegistryRef& native, const RegistryRef& projectiles)
     {
-        RegistryRef projectiles;
-        runtime.registerService(role, "ProjectileService", [&](lua_State* lua) {
-            loadText(lua, sProjectiles, "projectiles.lua");
-            lua_pushvalue(lua, -2);
-            Math::pushVector3Library(lua);
-            call(lua, 2, 0);
-            projectiles = RegistryRef(lua, -1);
-        });
         RegistryRef controller;
         runtime.registerService(role, "CombatService", [&](lua_State* lua) {
             if (role == Role::Client)

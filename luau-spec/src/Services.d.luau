@@ -11,19 +11,32 @@ export type Services = {
     ActivationService: ActivationService?,
     PersistenceService: PersistenceService?,
     ReplicationService: ReplicationService?,
+    --- Compatibility alias for Numidium.MorrowindServices.MWScriptService.
     MWScriptService: MWScriptService?,
+    --- Compatibility alias for Numidium.OblivionServices.OBScriptService.
     OBScriptService: OBScriptService?,
     TimeService: TimeService?,
+    --- Compatibility alias for Numidium.MorrowindServices.WeatherService.
     WeatherService: WeatherService?,
+    --- Compatibility alias for Numidium.MorrowindServices.CombatService.
     CombatService: CombatService?,
+    --- Compatibility alias for Numidium.MorrowindServices.CommandService.
     CommandService: CommandService?,
     AnimationService: AnimationService?,
     SimulationService: SimulationService?,
+    NavigationService: NavigationService?,
+    ContactService: ContactService?,
+    ActorMovementService: ActorMovementService?,
+    --- Compatibility alias for Numidium.MorrowindServices.InteractionService.
     InteractionService: InteractionService?,
     InventoryService: InventoryService?,
+    --- Compatibility alias for Numidium.MorrowindServices.InteractionViewService.
     InteractionViewService: InteractionViewService?,
+    --- Compatibility alias for Numidium.MorrowindServices.MapService.
     MapService: MapService?,
+    --- Compatibility alias for Numidium.MorrowindServices.InventoryViewService.
     InventoryViewService: InventoryViewService?,
+    --- Compatibility alias for Numidium.MorrowindServices.CharacterService.
     MorrowindCharacterService: MorrowindCharacterService?,
     RenderTextureService: RenderTextureService?,
     WorldService: WorldService?,

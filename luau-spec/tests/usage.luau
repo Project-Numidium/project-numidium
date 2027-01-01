@@ -25,9 +25,29 @@ local function _windowLayout(window: TitledWindow)
     return expanded
 end
 
+local function _serverServices(actor: Actor, placement: WorldObject)
+    local navigation = Numidium.Services.NavigationService
+    if navigation and navigation:HasLinkedPoints(placement) then
+        navigation:SetLinkedPathPointsEnabled(placement, true)
+    end
+    local movement = Numidium.Services.ActorMovementService
+    if movement then
+        movement:MoveRelative(actor, Numidium.Vector3.new(0, 1, 0), 0.05)
+    end
+    local game = Numidium.MorrowindServices
+    if game and game.ActorService then
+        game.ActorService:SetPackage(actor, "Idle")
+    end
+    local oblivion = Numidium.OblivionServices
+    if oblivion then
+        local service: OBScriptService? = oblivion.OBScriptService
+        print(service)
+    end
+end
+
 local function _actorStats(actor: Actor)
     local physics = Numidium.Services.PhysicsService
-    local combat = Numidium.Services.CombatService
+    local combat = assert(Numidium.MorrowindServices).CombatService
 
     if physics then
         local options: RaycastOptions = { Observer = actor, IgnoreActors = false, Exclude = { actor } }
@@ -249,7 +269,7 @@ if players and world and records then
             print(object:IsA("Actor"), character.Id, actor.Position.X)
             local animator = actor.Animator
             local animationService = Numidium.Services.AnimationService
-            if animator and animationService and animator:HasAnimation("idle") then
+            if animator and animationService and animationService.BlendMask and animator:HasAnimation("idle") then
                 local track = animator:LoadAnimation("idle")
                 track.BlendMask = animationService.BlendMask.UpperBody
                 track.KeyReached:Connect(function(key) print(key) end)

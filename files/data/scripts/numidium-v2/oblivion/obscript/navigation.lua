@@ -1,5 +1,5 @@
 return function(vm, Move)
-    local Simulation, Vector3 = vm.Simulation, vm.Vector3
+    local Movement, Vector3 = vm.Movement, vm.Vector3
     -- Follow authored paths first. If progress stops, discard stale corners and retry
     -- against the live navigation mesh. A blocked actor must never skip a locked gate.
     local movementSpeed = MovementSpeed.Create(setmetatable({}, {
@@ -76,9 +76,9 @@ return function(vm, Move)
             if moved == nil and distance < 512 and drop > 32 and drop < 256 then
                 local lift = Vector3.new(0, 0, 48)
                 local ground = actor.Parent.Physics:Raycast(point + lift, point - lift)
-                local angle = Simulation:TurnTowards(actor, point, delta, 180)
+                local angle = Movement:TurnTowards(actor, point, delta, 180)
                 if ground and angle and angle < 0.25 then
-                    Simulation:MoveRelative(actor, Vector3.new(0, speed, 0), delta)
+                    Movement:MoveRelative(actor, Vector3.new(0, speed, 0), delta)
                 end
             end
         end

@@ -1,7 +1,7 @@
 local UI = Numidium.UI
 local LayoutVector = UI.LayoutVector
 local Theme = UI.Morrowind
-local InventoryViewService = Numidium.Services.InventoryViewService
+local InventoryViewService = Numidium.MorrowindServices.InventoryViewService
 local MapCanvas = require('scripts.numidium-v2.morrowind.ui.map.canvas')
 
 local Minimap = {}

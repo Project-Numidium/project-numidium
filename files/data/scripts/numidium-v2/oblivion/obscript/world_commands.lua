@@ -1,6 +1,6 @@
 return function(context, Register, Placement)
     local function SetLinkedPoints(ref, enabled)
-        if context.Simulation:SetLinkedPathPointsEnabled(ref.Object, enabled) then
+        if context.Navigation:SetLinkedPathPointsEnabled(ref.Object, enabled) then
             context.Pages:Set('World', nil, 'OBLinkedPoints', ref.Id, enabled)
         else
             context:Warn('unresolved linked path points for ' .. ref.Id)

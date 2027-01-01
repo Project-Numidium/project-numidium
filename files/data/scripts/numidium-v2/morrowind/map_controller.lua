@@ -1,5 +1,5 @@
 local Services = Numidium.Services
-local MapService = Services.MapService
+local MapService = Numidium.MorrowindServices.MapService
 local World = Services.WorldService
 local Records = Numidium.Morrowind.Records
 local CellNames = require('scripts.numidium-v2.morrowind.cell_names')

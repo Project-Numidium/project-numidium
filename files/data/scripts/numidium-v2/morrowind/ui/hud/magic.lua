@@ -1,5 +1,5 @@
 local Services = Numidium.Services
-local Combat = Services.CombatService
+local Combat = Numidium.MorrowindServices.CombatService
 local Records = Numidium.Morrowind.Records
 local Enum = Numidium.Morrowind.Enum
 local EquipmentSlot = require('scripts.numidium-v2.morrowind.ui.hud.equipment_slot')
@@ -81,7 +81,7 @@ function Magic:Refresh(actor)
     self.RefreshIn = 0
 
     if item then
-        self.Slot:SetIcon(Services.InventoryViewService:ResolveIcon(item.Record.Icon), true)
+        self.Slot:SetIcon(Numidium.MorrowindServices.InventoryViewService:ResolveIcon(item.Record.Icon), true)
     elseif spell then
         self.Slot:SetIcon(SpellIcon(spell))
     else

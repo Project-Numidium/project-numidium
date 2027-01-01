@@ -1,5 +1,5 @@
 local Services = Numidium.Services
-local InventoryViewService = Services.InventoryViewService
+local InventoryViewService = Numidium.MorrowindServices.InventoryViewService
 local UI = Numidium.UI
 local LayoutVector = UI.LayoutVector
 local Theme = UI.Morrowind

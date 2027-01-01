@@ -62,7 +62,7 @@ function Weapon:Update(actor)
         self.Werewolf = werewolf
 
         if record then
-            self.Slot:SetIcon(Services.InventoryViewService:ResolveIcon(record.Icon), record.Enchantment ~= nil)
+            self.Slot:SetIcon(Numidium.MorrowindServices.InventoryViewService:ResolveIcon(record.Icon), record.Enchantment ~= nil)
         else
             self.Slot:SetIcon(if werewolf then Textures.WerewolfHand else Textures.HandToHand)
         end

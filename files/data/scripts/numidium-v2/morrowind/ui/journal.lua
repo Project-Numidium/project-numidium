@@ -396,7 +396,7 @@ function Journal:Mount()
     Services.PlayerControlService.InputStep:Connect(function(state)
         local actor = Services.PlayerService.LocalPlayer.Actor
         if not self.Book and state.UiEnabled and state.Window == 'None' and not state.Dead
-            and not Services.UIService:IsInputCaptured() and not Services.InteractionService:GetCurrent()
+            and not Services.UIService:IsInputCaptured() and not Numidium.MorrowindServices.InteractionService:GetCurrent()
             and actor and actor:GetAttribute('MagicMenuEnabled') ~= false
             and Services.InputActionService:WasPressed('Journal') then
             self:Open()

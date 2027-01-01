@@ -136,7 +136,7 @@ function LevelUp:Refresh()
 
     local columns = Layout.Row(body)
     columns.Size = LayoutVector.new(1, 0, 0, 84)
-    local attributes = Services.MorrowindCharacterService:GetAttributes()
+    local attributes = Numidium.MorrowindServices.CharacterService:GetAttributes()
     local column
 
     for i, entry in attributes do

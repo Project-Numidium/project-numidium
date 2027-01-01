@@ -520,7 +520,7 @@ Register('PlaceAtPC', 'Spawn NPC, creature or container. Direction 0/1/2/3 = for
         local object
 
         for i = 1, count do
-            object = simulation:Spawn(c.Actor.Parent, string.lower(id), position + right * ((i - 1) * 64))
+            object = Combat.ActorService:Spawn(c.Actor.Parent, string.lower(id), position + right * ((i - 1) * 64))
         end
 
         return Inspect(object)

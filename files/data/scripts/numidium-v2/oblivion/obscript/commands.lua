@@ -50,7 +50,7 @@ return function(service, context)
             context:Warn('unresolved SetPlayerInSEWorld')
         end
     end)
-    Register('Autosave', function() context.Simulation:RequestAutosave() end)
+    Register('Autosave', function() context.Pages:RequestAutosave() end)
     Register('StartConversation', function(owner, args)
         local speaker = context:Bind(owner.Form)
         if speaker and args[1].Form == 0x14 then

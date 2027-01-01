@@ -4,6 +4,7 @@
 #include "call.hpp"
 #include "datatypes/math.hpp"
 #include "gameidentity.hpp"
+#include "gameservices.hpp"
 #include "signal.hpp"
 #include "worldbindings.hpp"
 
@@ -123,6 +124,7 @@ namespace LuaV2
             lua_newtable(lua);
             Math::registerTypes(lua);
             mServices.push(lua);
+            publishGameServices(lua);
             finishTable(lua, "Services");
             if (mWorld)
                 mWorld->registerGame(lua, *mScripts);
@@ -381,7 +383,8 @@ namespace LuaV2
         mImpl->mServices.push(lua);
         for (const char* name : { "PlayerService", "WorldService", "InventoryService", "InteractionService", "RecordService",
                  "TimeService", "WeatherService", "CombatService", "AnimationService", "ActivationService",
-                 "ReplicationService", "PersistenceService", "ProjectileService", "OBScriptService" })
+                 "ReplicationService", "PersistenceService", "ProjectileService", "OBScriptService",
+                 "NavigationService", "ContactService", "ActorMovementService" })
         {
             lua_getfield(lua, -1, name);
             lua_setfield(lua, -3, name);

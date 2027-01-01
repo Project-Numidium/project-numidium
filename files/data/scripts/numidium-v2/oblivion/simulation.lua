@@ -3,7 +3,7 @@ local Advance, clock, Simulation, Services, Vector3, Move, context = ...
 local Players = Services.PlayerService
 local Pages = Services.PersistenceService
 local Request = Services.ReplicationService:CreateEvent('Oblivion.Interaction')
-FallDamage.Connect(Simulation, Services.RecordService)
+FallDamage.Connect(Services.ActorMovementService, Services.RecordService)
 
 local function InitializeLoadout(actor, profile)
     local race = Services.RecordService:GetRecord(Appearance.RaceId(profile.Race))

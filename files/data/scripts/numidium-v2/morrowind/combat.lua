@@ -18,6 +18,8 @@ function Combat.new()
     self.Native = Native
     self.Settings = settings
     self.Simulation = SimulationService
+    self.ActorService = Native.ActorService
+    self.Animation = Native.Services.AnimationService
     self.WeaponSkills = combatSkills
     self.Crime = Crime
     self.Detection = Detection.new(self, settings)
@@ -26,7 +28,7 @@ function Combat.new()
     self.DamageEvent = Native.ReplicationService:CreateEvent('Numidium.Damage')
     self.LastDamageNotice = setmetatable({}, {__mode = 'k'})
     self.RecentTargets = {}
-    self.Attacks = Attacks.new(self, SimulationService)
+    self.Attacks = Attacks.new(self)
     self.Targeting = Targeting.new(self)
     self.Magic = Magic.new(self, CombatService, SimulationService)
     self.AI = Controller.new(self)
@@ -446,8 +448,8 @@ function Combat:Block(actor, target, hit)
     local cost = (settings.ffatigueblockbase or 0) + load * (settings.ffatigueblockmult or 0)
         + (hit.Weight or 0) * (hit.Strength or 0) * (settings.fweaponfatigueblockmult or 0)
 
-    SimulationService:PlaySound3D(target, Combat.ArmorClass(shield, 'CarriedLeft') .. ' Armor Hit')
-    SimulationService:PlayAnimation(target, 'shield', 0.4, nil, 3)
+    Native.ActorService:PlaySound3D(target, Combat.ArmorClass(shield, 'CarriedLeft') .. ' Armor Hit')
+    Native.ActorService:PlayAnimation(target, 'shield', 0.4, nil, 3)
     Native.Spend(shield, math.max(1, math.floor(hit.Damage)), 0, false)
     self:Change(target, 'Fatigue', -cost, actor)
     self.Progression:Use(target, 'Block', 1)
@@ -458,7 +460,7 @@ end
 function Combat:KnockDown(target)
     target:SetAttribute('KnockedDown', true, true)
     target:SetAttribute('Stagger', 2, true)
-    SimulationService:PlayAnimation(target, 'knockdown', 2, nil, 4)
+    Native.ActorService:PlayAnimation(target, 'knockdown', 2, nil, 4)
 end
 
 function Combat:Land(actor, distance)
@@ -480,7 +482,7 @@ function Combat:Land(actor, distance)
     local immune = actor:GetAttribute('GodMode')
     if not immune then
         self:ApplyDamage(actor, damage * (1 - 0.25 * fatigue))
-        SimulationService:PlaySound3D(actor, 'Health Damage')
+        Native.ActorService:PlaySound3D(actor, 'Health Damage')
         if actor:GetAttribute('Dead') then
             return
         end
@@ -560,7 +562,7 @@ function Combat:AirborneStep(actor, dz, wasGrounded, grounded, launched)
         local wet = actor.IsUnderwater or (water and (actor:GetAttribute('WaterWalking') or 0) > 0
             and math.abs(actor.Position.Z - water) < 1)
 
-        SimulationService:PlaySound3D(actor, if wet then 'DefaultLandWater' else 'DefaultLand')
+        Native.ActorService:PlaySound3D(actor, if wet then 'DefaultLandWater' else 'DefaultLand')
     end
 end
 
@@ -747,7 +749,7 @@ function Combat:ElementalShields(actor, target)
         local reduction = math.min(100, math.max(0, save - math.random(0, 99)) + resistance)
         local damage = (settings.felementalshieldmult or 0.1) * power * (1 - reduction / 100)
         self:ApplyDamage(actor, self:ScaleDamage(target, actor, damage), target, true)
-        SimulationService:PlaySound3D(actor, 'Health Damage')
+        Native.ActorService:PlaySound3D(actor, 'Health Damage')
     end
 end
 
@@ -786,7 +788,7 @@ function Combat:ResolveHit(actor, target, hit)
 
     if missed then
         if hit.Player then
-            SimulationService:PlaySound3D(target, 'miss')
+            Native.ActorService:PlaySound3D(target, 'miss')
         end
 
         self:ReportOutcome(actor, target, 'Miss')
@@ -823,13 +825,13 @@ function Combat:ResolveHit(actor, target, hit)
     end
 
     if damage > 0 and unaware and (not hit.Unarmed or down) and not (hit.Projectile and knockedDown) then
-        SimulationService:PlaySound3D(target, 'critical damage')
+        Native.ActorService:PlaySound3D(target, 'critical damage')
     end
 
     if hit.Unarmed and not down then
         local sound = if math.random(2) == 1 then 'Hand To Hand Hit' else 'Hand To Hand Hit 2'
 
-        SimulationService:PlaySound3D(target, sound)
+        Native.ActorService:PlaySound3D(target, sound)
         self:Change(target, 'Fatigue', -damage, actor)
 
         if damage >= 0.001 and target:IsA('NPC') then
@@ -856,14 +858,14 @@ function Combat:ResolveHit(actor, target, hit)
     local reduced = if damage > 0 then math.max(1, damage * multiplier) else 0
 
     if piece and damage > 0 then
-        SimulationService:PlaySound3D(target, material .. ' Armor Hit')
+        Native.ActorService:PlaySound3D(target, material .. ' Armor Hit')
         Native.Spend(piece, math.max(1, math.floor(damage - reduced)), 0, false)
     end
 
     reduced = self:ScaleDamage(actor, target, reduced)
 
     if reduced > 0 then
-        SimulationService:PlaySound3D(target, 'Health Damage')
+        Native.ActorService:PlaySound3D(target, 'Health Damage')
     end
 
     self:ApplyDamage(target, reduced, actor)
@@ -881,7 +883,7 @@ function Combat:ResolveHit(actor, target, hit)
             self:KnockDown(target)
         elseif not down and reduced > 0 then
             target:SetAttribute('Stagger', 0.5, true)
-            SimulationService:PlayAnimation(target, 'hit1', 0.5, nil, 4)
+            Native.ActorService:PlayAnimation(target, 'hit1', 0.5, nil, 4)
         end
 
         self:Notify(target, 'Hit')
@@ -1221,7 +1223,7 @@ local respawn = if not Native.IsPrivate then Respawn.new(combat, SimulationServi
 
 Crime:Initialize(combat, SimulationService, settings)
 
-SimulationService.AirborneStep:Connect(function(actor, dz, wasGrounded, grounded, launched)
+Native.Services.ActorMovementService.AirborneStep:Connect(function(actor, dz, wasGrounded, grounded, launched)
     combat:AirborneStep(actor, dz, wasGrounded, grounded, launched)
 end)
 

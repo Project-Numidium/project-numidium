@@ -220,7 +220,7 @@ function Spellmaking:ListEffects()
 
     self.Links = {}
     self.Rows = Layout.Column(self.Available.Content)
-    self.Known = Rules.SpellmakingEffects(Records, Services.CombatService:GetSpells(), self.Enchant ~= nil)
+    self.Known = Rules.SpellmakingEffects(Records, Numidium.MorrowindServices.CombatService:GetSpells(), self.Enchant ~= nil)
 
     local entries = {}
 

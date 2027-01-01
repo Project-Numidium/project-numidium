@@ -194,7 +194,7 @@ function Startup.StartWorldUI()
         console:Mount()
     end
 
-    if Numidium.Services.WeatherService then
+    if Numidium.MorrowindServices and Numidium.MorrowindServices.WeatherService then
         local WeatherController = require('scripts.numidium-v2.morrowind.weather_controller')
         local weather = WeatherController.new()
 
@@ -251,7 +251,7 @@ function Startup.StartWorldUI()
 
     dialogue:Mount()
 
-    if Numidium.Services.CombatService then
+    if Numidium.MorrowindServices and Numidium.MorrowindServices.CombatService then
         local CombatFeedback = require('scripts.numidium-v2.morrowind.combat_feedback')
         CombatFeedback.Mount()
     end

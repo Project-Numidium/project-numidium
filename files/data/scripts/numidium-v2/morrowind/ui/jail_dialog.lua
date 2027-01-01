@@ -16,7 +16,7 @@ local function ReleaseMessage(days, changes)
     local names = {}
     local lines = {string.format(header, days)}
 
-    for _, skill in Services.MorrowindCharacterService:GetSkills() do
+    for _, skill in Numidium.MorrowindServices.CharacterService:GetSkills() do
         names[skill.Id] = skill.Name
     end
 

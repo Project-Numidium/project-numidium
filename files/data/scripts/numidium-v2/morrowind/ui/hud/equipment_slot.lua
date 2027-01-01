@@ -45,7 +45,7 @@ function EquipmentSlot:OnPress(event)
         return
     end
 
-    Services.InventoryViewService:ToggleVisible(self.Panel)
+    Numidium.MorrowindServices.InventoryViewService:ToggleVisible(self.Panel)
 end
 
 function EquipmentSlot:SetIcon(path, enchanted)

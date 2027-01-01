@@ -3,7 +3,10 @@ local playerForm = 0x14
 
 function Quests.Configure(context, services, clock, simulation)
     context.PlayerId = 'oblivion.esm:0x14'
-    context.OBScript = services.OBScriptService
+    context.OBScript = services.OblivionServices.OBScriptService
+    context.Navigation = services.NavigationService
+    context.Contacts = services.ContactService
+    context.Movement = services.ActorMovementService
     context.Records = services.RecordService
     context.Pages = services.PersistenceService
     context.World = services.WorldService
@@ -25,7 +28,7 @@ function Quests.Configure(context, services, clock, simulation)
         context[name] = fn
     end
     setmetatable(context, {__index = Quests})
-    RegisterCommands(services.OBScriptService, context)
+    RegisterCommands(context.OBScript, context)
     return context
 end
 

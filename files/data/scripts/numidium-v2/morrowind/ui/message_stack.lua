@@ -96,7 +96,7 @@ function MessageStack:OnSkillIncreased(id, level, canLevelUp, advanced)
     if not self.SkillNames then
         self.SkillNames = {}
 
-        for _, skill in Services.MorrowindCharacterService:GetSkills() do
+        for _, skill in Numidium.MorrowindServices.CharacterService:GetSkills() do
             self.SkillNames[skill.Id] = skill.Name
         end
     end

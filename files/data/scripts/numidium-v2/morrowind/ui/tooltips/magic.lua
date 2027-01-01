@@ -28,7 +28,7 @@ local function Setting(key, fallback)
 end
 
 function Magic.LargeIcon(effect)
-    local icon = Services.InventoryViewService:ResolveIcon(effect.Icon)
+    local icon = Numidium.MorrowindServices.InventoryViewService:ResolveIcon(effect.Icon)
     local large = string.gsub(icon, '([^/]+)$', 'b_%1')
 
     return if Services.VFSService.FileExists(large) then large else icon
@@ -53,8 +53,8 @@ local function GetEffectName(effect, record)
     end
 
     local id = if attribute then effect.AttributeId else effect.SkillId
-    local stats = if attribute then Services.MorrowindCharacterService:GetAttributes()
-        else Services.MorrowindCharacterService:GetSkills()
+    local stats = if attribute then Numidium.MorrowindServices.CharacterService:GetAttributes()
+        else Numidium.MorrowindServices.CharacterService:GetSkills()
 
     for _, stat in stats do
         if string.lower(stat.Id) == string.lower(id) then
@@ -81,7 +81,7 @@ local function DescribeEffect(effect, noTarget)
 
     return {
         Name = GetEffectName(effect, record),
-        Icon = Services.InventoryViewService:ResolveIcon(record.Icon),
+        Icon = Numidium.MorrowindServices.InventoryViewService:ResolveIcon(record.Icon),
         MagnitudeUnit = record.MagnitudeUnit,
         MinMagnitude = effect.Min or 0,
         MaxMagnitude = effect.Max or 0,

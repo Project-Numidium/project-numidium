@@ -34,6 +34,7 @@
 #include <components/lua/binding.hpp>
 #include <components/luav2/datatypes/math.hpp>
 #include <components/luav2/runtime.hpp>
+#include <components/luav2/gameservices.hpp>
 #include <components/luav2/signal.hpp>
 #include <components/luav2/physicsservice.hpp>
 
@@ -118,6 +119,7 @@ namespace LuaV2
             runtime.mWorldInput = std::make_unique<RuntimeSignal>();
             PlayerControlService::registerWorldService(lua, *scope.worldBindings(), *runtime.mWorldInput);
         }
+        publishGameServices(lua);
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, -2, "Services");
         pushEnums(lua);

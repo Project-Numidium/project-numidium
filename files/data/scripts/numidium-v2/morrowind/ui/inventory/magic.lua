@@ -1,6 +1,6 @@
 local UI = Numidium.UI
 local Services = Numidium.Services
-local Combat = Services.CombatService
+local Combat = Numidium.MorrowindServices.CombatService
 local Theme = UI.Morrowind
 local Records = Numidium.Morrowind.Records
 local Enum = Numidium.Morrowind.Enum
@@ -71,7 +71,7 @@ function Magic:AskDelete(entry)
 end
 
 function Magic:OnInputStep(state)
-    if not state.Enabled or not state.InventoryEnabled or not Services.InventoryViewService:IsVisible('Magic') then
+    if not state.Enabled or not state.InventoryEnabled or not Numidium.MorrowindServices.InventoryViewService:IsVisible('Magic') then
         return
     end
 

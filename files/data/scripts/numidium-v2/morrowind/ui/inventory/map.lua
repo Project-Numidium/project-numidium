@@ -1,6 +1,6 @@
 local UI = Numidium.UI
 local Services = Numidium.Services
-local MapService = Services.MapService
+local MapService = Numidium.MorrowindServices.MapService
 local MapCanvas = require('scripts.numidium-v2.morrowind.ui.map.canvas')
 local Theme = UI.Morrowind
 local Layout = require('scripts.numidium-v2.ui.layout')

@@ -81,7 +81,7 @@ function RestDialog:OnInput(state)
 end
 
 function RestDialog:Request()
-    if not self.Dialog and not self.Allocation and not Services.UIService:IsInputCaptured() and not Services.InteractionService:GetCurrent() then
+    if not self.Dialog and not self.Allocation and not Services.UIService:IsInputCaptured() and not Numidium.MorrowindServices.InteractionService:GetCurrent() then
         self.Channel:FireServer('Open')
     end
 end

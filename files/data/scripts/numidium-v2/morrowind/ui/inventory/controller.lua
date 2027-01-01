@@ -5,7 +5,7 @@ local Ray = Numidium.Ray
 local placementOptions = table.freeze({ Visual = true, IgnoreActors = true })
 local pickupOptions = table.freeze({ Visual = true, IgnoreActors = false })
 local InventoryService = Services.InventoryService
-local InventoryViewService = Services.InventoryViewService
+local InventoryViewService = Numidium.MorrowindServices.InventoryViewService
 local UserInputService = Services.UserInputService
 local UIService = Services.UIService
 local Placement = require('scripts.numidium-v2.morrowind.placement')
@@ -105,7 +105,7 @@ function InventoryController:Mount()
     Services.RunService.Stopping:Connect(function() self:Hide() end)
 
     local function OnInteraction()
-        local page = Services.InteractionService:GetCurrent()
+        local page = Numidium.MorrowindServices.InteractionService:GetCurrent()
         self.UsingTool = page and (page.Data.Alchemy == true or page.Data.Repair or page.Data.SoulChoice
             or page.Data.SelfEnchant or page.Data.Recharge)
     end
@@ -384,7 +384,7 @@ function InventoryController:TraceWorld(x, y, options)
     local windows = self.Windows
 
     if self.Pending or self.Quantity.Selection or not windows.Root.Visible or not windows.Root.Enabled
-        or Services.InteractionService:GetCurrent() then
+        or Numidium.MorrowindServices.InteractionService:GetCurrent() then
         return false
     end
 
@@ -572,7 +572,7 @@ function InventoryController:OnResolved(result)
         local actor = self.Player.Actor
 
         if not item or not actor or not self.Windows.Root.Visible or not self.Windows.Root.Enabled
-            or not self.Windows.PlayerWindow.Root.Visible or Services.InteractionService:GetCurrent() then
+            or not self.Windows.PlayerWindow.Root.Visible or Numidium.MorrowindServices.InteractionService:GetCurrent() then
             return
         end
 
@@ -631,7 +631,7 @@ function InventoryController:OnKeyDown(event)
     self.Control = event.Control
 
     if event.IsRepeat or not self.Windows.Root.Visible or not self.Windows.Root.Enabled
-        or Services.InteractionService:GetCurrent() then
+        or Numidium.MorrowindServices.InteractionService:GetCurrent() then
         return
     end
 
@@ -647,7 +647,7 @@ function InventoryController:OnKeyDown(event)
 end
 
 function InventoryController:OnGamepadButton(event)
-    if not self.Windows.Root.Visible or not self.Windows.Root.Enabled or Services.InteractionService:GetCurrent() then
+    if not self.Windows.Root.Visible or not self.Windows.Root.Enabled or Numidium.MorrowindServices.InteractionService:GetCurrent() then
         return
     end
 

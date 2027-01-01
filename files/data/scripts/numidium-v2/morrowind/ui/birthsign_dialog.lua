@@ -21,7 +21,7 @@ BirthSignDialog.__index = BirthSignDialog
 function BirthSignDialog.new(submit)
     local self = setmetatable({}, BirthSignDialog)
     self.Submit = submit
-    self.Signs = Services.MorrowindCharacterService:GetBirthSigns()
+    self.Signs = Numidium.MorrowindServices.CharacterService:GetBirthSigns()
     self.Window = Picker.new('BirthSignDialog', 527, 378)
     self.List = RecordPicker.new(self.Window.Body, self.Signs, 232, 'BirthSignImage')
 

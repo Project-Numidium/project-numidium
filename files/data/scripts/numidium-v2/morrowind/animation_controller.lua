@@ -588,7 +588,7 @@ end
 
 -- Predict only the local pose. Damage, costs, sounds and remote poses always follow SERVER.
 function ActorController:PredictAttack()
-    local sequence, input, direction = Services.CombatService:GetPendingAttack()
+    local sequence, input, direction = Numidium.MorrowindServices.CombatService:GetPendingAttack()
 
     if not sequence or sequence <= (self.Actor:GetAttribute('LastCombatRequest') or 0)
         or self.Animator.Stance ~= 'Weapon' or self.Actor:GetAttribute('Stagger') then
@@ -747,7 +747,7 @@ function ActorController:UpdateAction()
 
     self.ReleaseSequence = nil
 
-    if self.Animator.IsLocal and Services.CombatService and phase ~= 'Strike' and phase ~= 'Recovery' then
+    if self.Animator.IsLocal and Numidium.MorrowindServices.CombatService and phase ~= 'Strike' and phase ~= 'Recovery' then
         local prediction, group, kind, charge, sequence = self:PredictAttack()
 
         if prediction then

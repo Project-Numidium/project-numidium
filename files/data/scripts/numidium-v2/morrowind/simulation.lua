@@ -1,4 +1,7 @@
 local SimulationService, Advance, clock, native, Vector3, UpdateWeather, Dialogue = ...
+local ActorService = {}
+local AnimationService = native.Services.AnimationService
+local ActorMovementService = native.Services.ActorMovementService
 local agents = setmetatable({}, {__mode = 'k'})
 local packages = {Idle = true, Wander = true, Travel = true, Follow = true, Escort = true}
 local settings = native.Settings
@@ -26,7 +29,7 @@ function native.AnimationPath(actor, stats)
 end
 
 local function ClipSpeed(path, group)
-    local keys = SimulationService:GetAnimationKeys(path, group)
+    local keys = AnimationService:GetAnimationKeys(path, group)
     local start = keys['loop start'] or keys.start
     local stop = keys['loop stop'] or keys.stop
 
@@ -34,10 +37,10 @@ local function ClipSpeed(path, group)
         return 0
     end
 
-    local speed = SimulationService:GetAnimationVelocity(path, 'bip01', start, stop)
+    local speed = AnimationService:GetAnimationVelocity(path, 'bip01', start, stop)
 
     if speed == 0 then
-        speed = SimulationService:GetAnimationVelocity(path, 'root bone', start, stop)
+        speed = AnimationService:GetAnimationVelocity(path, 'root bone', start, stop)
     end
 
     return speed
@@ -144,7 +147,7 @@ end
 function native.FaceTarget(actor, target, delta)
     local speed = GetMovementSpeed(actor, true)
 
-    return SimulationService:TurnTowards(actor, target.Position, delta, speed)
+    return ActorMovementService:TurnTowards(actor, target.Position, delta, speed)
 end
 
 -- Limits on the change in normalized movement per second, as in the original NPC controller.
@@ -164,7 +167,7 @@ end
 function native.Strafe(actor, right, forward, delta)
     local speed, walk, scale = GetMovementSpeed(actor, true)
     local velocity = Vector3.new(right, forward, 0) * speed
-    local moved = SimulationService:MoveRelative(actor, velocity, delta)
+    local moved = ActorMovementService:MoveRelative(actor, velocity, delta)
 
     actor:SetAttribute('StrideScale', scale, true)
     actor:SetAttribute('WalkSpeed', walk * scale, true)
@@ -222,7 +225,7 @@ local function GetGoal(actor)
     return nil
 end
 
-function SimulationService:GetActiveObjects()
+function ActorService:GetActiveObjects()
     return native.Active()
 end
 
@@ -243,15 +246,15 @@ local function GetPlacementTrace(actor, _, swimLevel)
     return lift, traceDepth, maxFloorDifference
 end
 
-function SimulationService:Spawn(cell, recordId, position, settleOnGround)
+function ActorService:Spawn(cell, recordId, position, settleOnGround)
     return native.Spawn(cell, recordId, position, settleOnGround ~= false)
 end
 
-function SimulationService:Destroy(object)
+function ActorService:Destroy(object)
     native.Destroy(object)
 end
 
-function SimulationService:SetPackage(actor, packageName, target, destination, radius)
+function ActorService:SetPackage(actor, packageName, target, destination, radius)
     assert(packages[packageName] and (actor:IsA('NPC') or actor:IsA('Creature')), 'Invalid AI package')
     assert((packageName ~= 'Follow' and packageName ~= 'Escort') or target, 'Expected a target')
     assert((packageName ~= 'Travel' and packageName ~= 'Escort') or destination, 'Expected a destination')
@@ -264,13 +267,13 @@ function SimulationService:SetPackage(actor, packageName, target, destination, r
     agents[actor] = nil
 end
 
-function SimulationService:LookAt(actor, target)
+function ActorService:LookAt(actor, target)
     assert(actor:IsA('Actor') and (not target or target:IsA('Actor')))
     actor:SetAttribute('LookTarget', if target then target.Id else nil, true)
 end
 
 -- Public, positional speech. Private MWScript dialogue travels with the listener's prompt instead.
-function SimulationService:PlayVoice(actor, path)
+function ActorService:PlayVoice(actor, path)
     assert(actor:IsA('Actor'))
     assert(type(path) == 'string' and #path > 0 and #path <= 256)
     assert(not path:find('..', 1, true) and not path:find(':', 1, true))
@@ -301,7 +304,7 @@ function native.Say(speaker, listener, topic, recipient)
     return true
 end
 
-function SimulationService:PlaySound3D(source, soundId, volume, pitch)
+function ActorService:PlaySound3D(source, soundId, volume, pitch)
     assert(source:IsA('WorldObject'))
     assert(type(soundId) == 'string' and #soundId > 0 and #soundId <= 512)
 
@@ -315,15 +318,15 @@ local function OnActivationRejected(target, reason)
     end
 
     if target:IsA('Door') then
-        SimulationService:PlaySound3D(target, 'LockedDoor')
+        ActorService:PlaySound3D(target, 'LockedDoor')
     elseif target:IsA('Container') then
-        SimulationService:PlaySound3D(target, 'LockedChest')
+        ActorService:PlaySound3D(target, 'LockedChest')
     end
 end
 
 native.ActivationRejected:Connect(OnActivationRejected)
 
-function SimulationService:PlayAnimation(actor, name, duration, marker, priority)
+function ActorService:PlayAnimation(actor, name, duration, marker, priority)
     assert(actor:IsA('Actor') and type(name) == 'string' and #name > 0 and #name <= 64)
     assert(duration > 0 and duration <= 3600 and (not marker or (marker >= 0 and marker <= duration)))
 
@@ -620,7 +623,7 @@ local function UpdateSpawn(point, byId, players, elapsed)
     point:SetAttribute('NextSpawn', elapsed + 72 * 3600)
 
     if creature then
-        local actor = SimulationService:Spawn(point.Parent, creature, point.Position)
+        local actor = ActorService:Spawn(point.Parent, creature, point.Position)
         point:SetAttribute('Spawned', actor.Id)
     end
 end
@@ -777,4 +780,10 @@ local function OnStep(delta)
     end
 end
 
-return OnStep, GetPlacementTrace
+-- Keep old add-ons working while first-party scripts use the scoped service.
+for name, method in ActorService do
+    SimulationService[name] = method
+end
+native.ActorService = ActorService
+
+return OnStep, GetPlacementTrace, ActorService

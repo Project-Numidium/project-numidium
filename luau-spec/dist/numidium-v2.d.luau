@@ -991,6 +991,7 @@ export type DialogueCondition = {
 
 -- src/classes/DialogueInfoRecord.d.luau
 declare extern type DialogueInfoRecord extends Record with
+    read ResponseFlags: number?
     read TopicId: string
     read Response: string
     read Sound: string
@@ -1021,7 +1022,7 @@ declare extern type DialogueInfoRecord extends Record with
     read QuestId: string?
     read Programs: {{Bytecode: string, Stage: number, Entry: number, Offset: number, Count: number?}}?
     read Operands: {{Id: string?, Form: number?, Variable: number?}}?
-    read TES4Conditions: {{Entry: number, Flags: number, FunctionId: number, Comparison: number, Parameter1: number, Parameter2: number, FormId: string?}}?
+    read TES4Conditions: {TES4Condition}?
 end
 
 -- src/classes/DialogueRecord.d.luau
@@ -1029,6 +1030,8 @@ declare extern type DialogueRecord extends Record with
     read Type: number
     --- TES4 child INFO record IDs after plugin overrides. Conditions determine selection.
     read InfoIds: {string}?
+    read QuestIds: {string}?
+    read TES4Conditions: {TES4Condition}?
 end
 
 -- src/classes/Door.d.luau
@@ -2007,10 +2010,25 @@ export type TES4BodyPart = {
     Texture: string,
 }
 
+-- src/classes/TES4ClassRecord.d.luau
+declare extern type TES4ClassRecord extends Record with
+end
+
+-- src/classes/TES4Condition.d.luau
+export type TES4Condition = {
+    Entry: number, Target: number, Flags: number, FunctionId: number,
+    Comparison: number?, GlobalId: string?, Global: number?,
+    Parameter1: number, Parameter2: number,
+    FormId: string?, Form: number?, SecondFormId: string?, SecondForm: number?,
+}
+
 -- src/classes/TES4CreatureRecord.d.luau
 declare extern type TES4CreatureRecord extends ActorRecord with
+    read Factions: {{Id: string, Rank: number}}?
     read Speed: number
     read Strength: number
+    read Essential: boolean
+    read BaseHealth: number
     read PackageIds: {string}?
     read BaseScale: number
     read Parts: {string}
@@ -2033,14 +2051,38 @@ declare extern type TES4EyesRecord extends Record with
     read Flags: number
 end
 
+-- src/classes/TES4GlobalRecord.d.luau
+declare extern type TES4GlobalRecord extends Record with
+    read Value: number?
+end
+
 -- src/classes/TES4HairRecord.d.luau
 declare extern type TES4HairRecord extends Record with
     read Texture: string
     read Flags: number
 end
 
+-- src/classes/TES4IdleRecord.d.luau
+declare extern type TES4IdleRecord extends Record with
+    read Motion: string?
+    read Group: number?
+    read ParentId: string?
+    read PreviousId: string?
+    read TES4Conditions: {TES4Condition}?
+end
+
+-- src/classes/TES4InteriorCellRecord.d.luau
+declare extern type TES4InteriorCellRecord extends Record with
+end
+
 -- src/classes/TES4NPCRecord.d.luau
 declare extern type TES4NPCRecord extends ActorRecord with
+    read ClassId: string?
+    read Level: number?
+    read LevelOffset: boolean?
+    read MinLevel: number?
+    read MaxLevel: number?
+    read Factions: {{Id: string, Rank: number}}?
     read Armorer: number
     read Athletics: number
     read Blade: number
@@ -2064,6 +2106,8 @@ declare extern type TES4NPCRecord extends ActorRecord with
     read Speechcraft: number
     read Speed: number
     read Strength: number
+    read Essential: boolean
+    read BaseHealth: number
     read PackageIds: {string}?
     read RaceId: string
     read SpellIds: {string}
@@ -2077,6 +2121,11 @@ end
 
 -- src/classes/TES4PackageRecord.d.luau
 declare extern type TES4PackageRecord extends Record with
+    read Month: number?
+    read Weekday: number?
+    read Date: number?
+    read Hour: number?
+    read Duration: number?
     read PackageType: number
     read PackageFlags: number
     read LocationType: number?
@@ -2087,19 +2136,25 @@ declare extern type TES4PackageRecord extends Record with
     read TargetRadius: number?
     read TargetId: string?
     read TargetForm: number?
-    read TES4Conditions: {{Entry: number, Flags: number, FunctionId: number, Comparison: number, Parameter1: number, Parameter2: number, FormId: string?}}?
+    read TES4Conditions: {TES4Condition}?
 end
 
 -- src/classes/TES4QuestRecord.d.luau
 declare extern type TES4QuestRecord extends Record with
+    read QuestIcon: string?
+    read StageEntries: {{Stage: number, Entry: number, Flags: number, Text: string?}}?
+    read Targets: {{Id: string, Form: number, Flags: number}}?
+    read QuestFlags: number?
+    read Priority: number?
     read ScriptId: string?
     read Programs: {{Bytecode: string, Stage: number, Entry: number, Offset: number, Count: number?}}?
     read Operands: {{Id: string?, Form: number?, Variable: number?}}?
-    read TES4Conditions: {{Entry: number, Flags: number, FunctionId: number, Comparison: number, Parameter1: number, Parameter2: number, FormId: string?}}?
+    read TES4Conditions: {TES4Condition}?
 end
 
 -- src/classes/TES4RaceRecord.d.luau
 declare extern type TES4RaceRecord extends Record with
+    read RaceFlags: number
     read ArmorerBonus: number
     read AthleticsBonus: number
     read BladeBonus: number
@@ -2204,6 +2259,9 @@ end
 
 -- src/classes/TES4WeaponRecord.d.luau
 declare extern type TES4WeaponRecord extends ItemRecord with
+    read BaseDamage: number
+    read AttackSpeed: number
+    read Reach: number
     read WeaponType: number
 end
 
@@ -2369,6 +2427,8 @@ export type WorldSnapshot = {
 
 -- src/classes/services/ActivationService.d.luau
 export type ActivationService = {
+    --- SERVER only. Run the game's activation script after reach validation. True consumes the action.
+    RegisterScriptHandler: ((self: ActivationService, handler: (actorId: string, targetId: string) -> boolean) -> ())?,
     --- SERVER only. Handlers run in registration order. Return nil to continue to the next rule.
     --- Standard delegates to the game rule. Explicit actions must be valid for the target.
     --- Handled consumes the activation without a default action. Errors reject it.
@@ -2386,16 +2446,39 @@ export type ActivationService = {
     Resolved: Signal<ActivationResult>?,
 }
 
+-- src/classes/services/ActorMovementService.d.luau
+--- SERVER only.
+export type ActorMovementService = {
+    --- SERVER. Step a non-player actor through collision with local velocity (right, forward, up), preserving yaw.
+    MoveRelative: (self: ActorMovementService, actor: Actor, velocity: Vector3, deltaSeconds: number) -> boolean?,
+    --- Smoothly turn a simulated NPC or creature in place. Returns remaining yaw in radians, or nil if unavailable.
+    TurnTowards: (self: ActorMovementService, actor: Actor, position: Vector3, deltaSeconds: number, movementSpeed: number) -> number?,
+    --- SERVER. Accepted airborne motion including takeoff and landing. Actor, signed vertical displacement
+    --- (excluding placement and collision recovery), grounded before, grounded after, upward launch,
+    --- and the accepted physics step duration in seconds (independent of render and server tick rates).
+    --- Sliding along a steep surface retains ground contact.
+    AirborneStep: Signal<Actor, number, boolean, boolean, boolean, number>,
+}
+
 -- src/classes/services/AnimationService.d.luau
---- CLIENT world presentation. Includes only actors with a loaded model.
+--- CLIENT presentation and SERVER keyframe sampling. Check role-specific methods before use.
 export type AnimationService = {
     --- Text keys in seconds relative to the beginning of the placed model's named clip.
-    GetSequenceEvents: (self: AnimationService, targetId: string, sequence: string) -> {{Time: number, Text: string}}?,
+    GetSequenceEvents: ((self: AnimationService, targetId: string, sequence: string) -> {{Time: number, Text: string}}?)?,
     --- Replica scenes only. Pass just the actor to release its local gaze and speech pose.
-    SetFacePose: (self: AnimationService, actor: Object, target: Vector3?, lipPath: string?, seconds: number?, expression: string?, strength: number?) -> (),
+    SetFacePose: ((self: AnimationService, actor: Object, target: Vector3?, lipPath: string?, seconds: number?, expression: string?, strength: number?) -> ())?,
     --- Combine individual body regions with bit32.bor. UpperBody includes the torso and both arms.
-    BlendMask: { LowerBody: number, Torso: number, LeftArm: number, RightArm: number, UpperBody: number, All: number },
-    GetAnimators: (self: AnimationService) -> { Animator },
+    BlendMask: ({ LowerBody: number, Torso: number, LeftArm: number, RightArm: number, UpperBody: number, All: number })?,
+    GetAnimators: ((self: AnimationService) -> { Animator })?,
+    --- SERVER only.
+    AnimationMarker: (Signal<string>)?,
+    --- SERVER. Lowercase marker names and absolute times in seconds from a VFS keyframe file.
+    GetAnimationKeys: ((self: AnimationService, path: string, group: string) -> {[string]: number})?,
+    GetAnimationEvents: ((self: AnimationService, path: string, startTime: number, endTime: number) -> {{Time: number, Text: string}})?,
+    -- Horizontal speed of a bone in model units per second.
+    GetAnimationVelocity: ((self: AnimationService, path: string, bone: string, startTime: number, endTime: number) -> number)?,
+    --- Sample a bone or attached model socket in model space at an absolute clip time.
+    SampleAttachment: ((self: AnimationService, path: string, time: number, model: string, bone: string, part: string?, socket: string?, partTime: number?) -> Vector3?)?,
 }
 
 -- src/classes/services/CameraService.d.luau
@@ -2415,6 +2498,12 @@ export type CameraService = {
     CurrentCamera: Camera?,
     --- Session scene yaw for the rendered frame in radians, or nil when no session view is active.
     GetSceneYaw: (self: CameraService) -> number?,
+    --- Replica scenes only. Frame a resident actor at a world-space height above their feet
+    --- and distance in front of them as they turn toward the local player. Optional transition
+    --- in real seconds and vertical FOV in degrees.
+    --- Defaults to an instant cut at the gameplay FOV. Their presentation continues during a private
+    --- simulation pause. Pass nil to restore the player view. Does not itself capture input or pause.
+    SetSceneFocus: ((self: CameraService, actorId: string?, height: number?, distance: number?, duration: number?, verticalFov: number?) -> ())?,
     --- Show a client-only actor using the session appearance policy. Offsets are relative to the camera in world units, yaw and optional horizontal camera orbit around the actor are in radians. Pass nil as attributes to clear both actor and light.
     SetActorPreview: (self: CameraService, attributes: {[string]: string | number | boolean}?, right: number?, forward: number?, height: number?, yaw: number?, light: PreviewLight?, orbit: number?) -> (),
     --- Receives the combined input for this frame before gameplay simulation.
@@ -2478,6 +2567,17 @@ export type CommandService = {
     }) -> (),
 }
 
+-- src/classes/services/ContactService.d.luau
+--- SERVER only.
+export type ContactService = {
+    --- SERVER. Actors overlapping the placement's non-solid sensor geometry.
+    GetActorsInTrigger: (self: ContactService, object: WorldObject) -> {Actor},
+    --- SERVER. Grounded actors supported by this placement's collision geometry.
+    GetActorsStandingOn: (self: ContactService, object: WorldObject) -> {Actor},
+    --- SERVER. Actors whose movement cylinders touch this placement's collision geometry.
+    GetActorsTouching: (self: ContactService, object: WorldObject) -> {Actor},
+}
+
 -- src/classes/services/ContentService.d.luau
 export type ContentService = {
     --- Stable save identity selected by the trusted game registry. Independent of add-ons.
@@ -2505,7 +2605,9 @@ export type FontService = {
     --- Default font name for widgets and measurements that omit Font.
     DefaultFont: string,
     --- Register a VFS .fnt or .nfont under fonts/ and return its name.
-    RegisterFont: (self: FontService, options: { Name: string, Source: string }) -> string,
+    --- Bitmap BaselineOffset shifts glyphs by a fraction of line height (-1 to 1, default 0).
+    --- Negative moves glyphs up. Line spacing, measurement and the caret are unchanged.
+    RegisterFont: (self: FontService, options: { Name: string, Source: string, BaselineOffset: number? }) -> string,
     GetFonts: (self: FontService) -> { string },
     --- Insert line breaks using the same glyph measurements as a wrapped TextLabel.
     WrapText: (self: FontService, text: string, width: number, options: { Font: string?, TextSize: number? }?) -> string,
@@ -3010,6 +3112,21 @@ export type MenuService = {
     IsMusicPlaying: () -> boolean,
 }
 
+-- src/classes/services/MorrowindActorService.d.luau
+--- SERVER only.
+export type MorrowindActorService = {
+    --- Ground actors settle on spawn by default. Pass false to keep an airborne starting position.
+    Spawn: (self: MorrowindActorService, cell: Cell, recordId: string, position: Vector3, settleOnGround: boolean?) -> WorldObject,
+    Destroy: (self: MorrowindActorService, object: WorldObject) -> (),
+    SetPackage: (self: MorrowindActorService, actor: Actor, packageName: string, target: Actor?, destination: Vector3?, radius: number?) -> (),
+    LookAt: (self: MorrowindActorService, actor: Actor, target: Actor?) -> (),
+    PlayVoice: (self: MorrowindActorService, actor: Actor, path: string) -> (),
+    --- Play a one-shot sound at the source for clients receiving that object.
+    PlaySound3D: (self: MorrowindActorService, source: WorldObject, soundId: string, volume: number?, pitch: number?) -> (),
+    PlayAnimation: (self: MorrowindActorService, actor: Actor, name: string, duration: number, marker: number?, priority: number?) -> boolean,
+    GetActiveObjects: (self: MorrowindActorService) -> {Object},
+}
+
 -- src/classes/services/MorrowindCharacterService.d.luau
 --- Available in the world UI. Appearance IDs refer to records in the active TES3 content.
 export type MorrowindCharacterService = {
@@ -3055,6 +3172,15 @@ export type MultiplayerService = {
     PlayerLeft: Signal<string>?,
     --- Fired before this session ends on normal shutdown or disconnect.
     Stopping: Signal<>,
+}
+
+-- src/classes/services/NavigationService.d.luau
+--- SERVER only.
+export type NavigationService = {
+    --- True only for active placements with authored links, including disabled links.
+    HasLinkedPoints: (self: NavigationService, placement: Object) -> boolean,
+    --- Server only. Returns false if the placement has no active linked navigation points.
+    SetLinkedPathPointsEnabled: (self: NavigationService, placement: Object, enabled: boolean) -> boolean,
 }
 
 -- src/classes/services/NetworkService.d.luau
@@ -3128,10 +3254,20 @@ export type NetworkService = {
 export type OBScriptReference = {Id: string, Form: number?}
 export type OBScriptOperand = OBScriptReference | number
 
---- Server only. Register a unique command by its full 16-bit opcode.
+export type OBScriptFunction = {
+    FunctionId: number, Opcode: number, Name: string, Alias: string,
+    --- Comma-separated parameter types. A trailing ? denotes an optional parameter.
+    Parameters: string,
+    ResultType: "Reference" | "Number" | "Unspecified",
+    IsReference: boolean, IsCondition: boolean,
+}
+
+--- Server only. Register by name, alias or full 16-bit opcode.
 --- Return a number for functions, or nil for commands without a result.
 export type OBScriptService = {
-    RegisterCommand: (self: OBScriptService, opcode: number,
+    --- Metadata lookup takes a condition/function ID (without 0x1000), name or alias.
+    GetFunction: (self: OBScriptService, idOrName: number | string) -> OBScriptFunction?,
+    RegisterCommand: (self: OBScriptService, opcode: number | string,
         handler: (OBScriptReference, {OBScriptOperand}) -> number?) -> (),
 }
 
@@ -3202,6 +3338,9 @@ export type PersistenceService = {
     -- SERVER only. Pass nil for the actor in World scope. Setting nil deletes the page.
     Get: (self: PersistenceService, scope: PersistenceScope, actor: Actor?, namespace: string, key: string) -> PersistentValue?,
     Set: (self: PersistenceService, scope: PersistenceScope, actor: Actor?, namespace: string, key: string, value: PersistentValue?) -> (),
+    --- SERVER only.
+    --- Request an autosave according to the current server's save policy.
+    RequestAutosave: ((self: PersistenceService) -> ())?,
 }
 
 -- src/classes/services/PhysicsService.d.luau
@@ -3269,6 +3408,7 @@ export type RecordService = {
     --- Use the game collection to disambiguate other duplicate IDs.
     GetRecord: (self: RecordService, recordId: string) -> Record?,
     --- Find a content record within a four-character collection by case-insensitive editor ID.
+    GetAll: (self: RecordService, collection: string) -> {Record},
     GetByEditorId: (self: RecordService, collection: string, editorId: string) -> Record?,
     --- SERVER only. Clone a carryable item under a new world-local ID.
     CreateRecord: ((self: RecordService, recordId: string, source: ItemRecord, fields: ItemRecordOverrides) -> ItemRecord)?,
@@ -3539,13 +3679,6 @@ export type ShaderService = {
 export type SimulationService = {
     --- SERVER. Resolve an active placement, creating a replicated handle for scenery on demand.
     ResolvePlacement: (self: SimulationService, id: string) -> WorldObject?,
-    --- SERVER. Lowercase marker names and absolute times in seconds from a VFS keyframe file.
-    GetAnimationKeys: (self: SimulationService, path: string, group: string) -> {[string]: number},
-    GetAnimationEvents: (self: SimulationService, path: string, startTime: number, endTime: number) -> {{Time: number, Text: string}},
-    -- Horizontal speed of a bone in model units per second.
-    GetAnimationVelocity: (self: SimulationService, path: string, bone: string, startTime: number, endTime: number) -> number,
-    --- Sample a bone or attached model socket in model space at an absolute clip time.
-    SampleAttachment: (self: SimulationService, path: string, time: number, model: string, bone: string, part: string?, socket: string?, partTime: number?) -> Vector3?,
     --- SERVER only. Keep a cell active without players until unpinned or the session ends.
     SetCellPinned: (self: SimulationService, name: string, pinned: boolean) -> boolean,
     --- SERVER. The placed marker's position and yaw in radians, even in an inactive cell.
@@ -3553,34 +3686,54 @@ export type SimulationService = {
     --- SERVER. Load the destination and move a player to a valid standing position near the requested point.
     --- Omit position to use the cell's normal entry search.
     TeleportPlayer: (self: SimulationService, player: Player, cell: string, position: Vector3?, yaw: number?) -> boolean,
-    --- Place a non-player actor near a point in its active cell, resolving ground and occupancy.
-    RelocateActor: (self: SimulationService, actor: Actor, position: Vector3) -> boolean,
+    --- Place a non-player actor near a point in an active cell (defaults to the current cell), resolving ground and occupancy.
+    RelocateActor: (self: SimulationService, actor: Actor, position: Vector3, cell: Cell?, yaw: number?) -> boolean,
     --- Placed objects within a 3D radius in the specified active cells, independent of collision shapes.
     GetObjectsInRadius: (self: SimulationService, origin: Vector3, radius: number, cells: {Cell}) -> {WorldObject},
-    --- SERVER. Grounded actors supported by this placement's collision geometry.
+    GetActiveCells: (self: SimulationService) -> {Cell},
+
+    --- Compatibility alias for NavigationService.SetLinkedPathPointsEnabled.
+    SetLinkedPathPointsEnabled: (self: SimulationService, placement: Object, enabled: boolean) -> boolean,
+    --- Compatibility alias for ContactService.GetActorsInTrigger.
+    GetActorsInTrigger: (self: SimulationService, object: WorldObject) -> {Actor},
+    --- Compatibility alias for ContactService.GetActorsStandingOn.
     GetActorsStandingOn: (self: SimulationService, object: WorldObject) -> {Actor},
-    --- SERVER. Actors whose movement cylinders touch this placement's collision geometry.
+    --- Compatibility alias for ContactService.GetActorsTouching.
     GetActorsTouching: (self: SimulationService, object: WorldObject) -> {Actor},
-    GetActiveObjects: (self: SimulationService) -> {Object},
-    --- Ground actors settle on spawn by default. Pass false to keep an airborne starting position.
-    Spawn: (self: SimulationService, cell: Cell, recordId: string, position: Vector3, settleOnGround: boolean?) -> WorldObject,
-    Destroy: (self: SimulationService, object: WorldObject) -> (),
-    SetPackage: (self: SimulationService, actor: Actor, packageName: string, target: Actor?, destination: Vector3?, radius: number?) -> (),
-    --- SERVER. Step a non-player actor through collision with local velocity (right, forward, up), preserving yaw.
+    --- Compatibility alias for ActorMovementService.MoveRelative.
     MoveRelative: (self: SimulationService, actor: Actor, velocity: Vector3, deltaSeconds: number) -> boolean?,
-    --- Smoothly turn a simulated NPC or creature in place. Returns remaining yaw in radians, or nil if unavailable.
+    --- Compatibility alias for ActorMovementService.TurnTowards.
     TurnTowards: (self: SimulationService, actor: Actor, position: Vector3, deltaSeconds: number, movementSpeed: number) -> number?,
-    LookAt: (self: SimulationService, actor: Actor, target: Actor?) -> (),
-    PlayVoice: (self: SimulationService, actor: Actor, path: string) -> (),
-    --- Play a one-shot sound at the source for clients receiving that object.
-    PlaySound3D: (self: SimulationService, source: WorldObject, soundId: string, volume: number?, pitch: number?) -> (),
-    PlayAnimation: (self: SimulationService, actor: Actor, name: string, duration: number, marker: number?, priority: number?) -> boolean,
-    AnimationMarker: Signal<string>,
-    --- SERVER. Accepted airborne motion including takeoff and landing. Actor, signed vertical displacement
-    --- (excluding placement and collision recovery), grounded before, grounded after, upward launch,
-    --- and the accepted physics step duration in seconds (independent of render and server tick rates).
-    --- Sliding along a steep surface retains ground contact.
+    --- Compatibility alias for ActorMovementService.AirborneStep.
     AirborneStep: Signal<Actor, number, boolean, boolean, boolean, number>?,
+    --- Compatibility alias for AnimationService.AnimationMarker.
+    AnimationMarker: Signal<string>,
+    --- Compatibility alias for AnimationService.GetAnimationKeys.
+    GetAnimationKeys: (self: SimulationService, path: string, group: string) -> {[string]: number},
+    --- Compatibility alias for AnimationService.GetAnimationEvents.
+    GetAnimationEvents: (self: SimulationService, path: string, startTime: number, endTime: number) -> {{Time: number, Text: string}},
+    --- Compatibility alias for AnimationService.GetAnimationVelocity.
+    GetAnimationVelocity: (self: SimulationService, path: string, bone: string, startTime: number, endTime: number) -> number,
+    --- Compatibility alias for AnimationService.SampleAttachment.
+    SampleAttachment: (self: SimulationService, path: string, time: number, model: string, bone: string, part: string?, socket: string?, partTime: number?) -> Vector3?,
+    --- Compatibility alias for MorrowindServices.ActorService.Spawn.
+    Spawn: ((self: SimulationService, cell: Cell, recordId: string, position: Vector3, settleOnGround: boolean?) -> WorldObject)?,
+    --- Compatibility alias for MorrowindServices.ActorService.Destroy.
+    Destroy: ((self: SimulationService, object: WorldObject) -> ())?,
+    --- Compatibility alias for MorrowindServices.ActorService.SetPackage.
+    SetPackage: ((self: SimulationService, actor: Actor, packageName: string, target: Actor?, destination: Vector3?, radius: number?) -> ())?,
+    --- Compatibility alias for MorrowindServices.ActorService.LookAt.
+    LookAt: ((self: SimulationService, actor: Actor, target: Actor?) -> ())?,
+    --- Compatibility alias for MorrowindServices.ActorService.PlayVoice.
+    PlayVoice: ((self: SimulationService, actor: Actor, path: string) -> ())?,
+    --- Compatibility alias for MorrowindServices.ActorService.PlaySound3D.
+    PlaySound3D: ((self: SimulationService, source: WorldObject, soundId: string, volume: number?, pitch: number?) -> ())?,
+    --- Compatibility alias for MorrowindServices.ActorService.PlayAnimation.
+    PlayAnimation: ((self: SimulationService, actor: Actor, name: string, duration: number, marker: number?, priority: number?) -> boolean)?,
+    --- Compatibility alias for MorrowindServices.ActorService.GetActiveObjects.
+    GetActiveObjects: ((self: SimulationService) -> {Object})?,
+    --- Compatibility alias for PersistenceService.RequestAutosave.
+    RequestAutosave: (self: SimulationService) -> (),
 }
 
 -- src/classes/services/SoundService.d.luau
@@ -4052,6 +4205,27 @@ export type MorrowindRecords = {
     DialogueInfos: RecordCollection<DialogueInfoRecord>,
 }
 
+-- src/MorrowindServices.d.luau
+--- Present only when this scope registers Morrowind services.
+export type MorrowindServices = {
+    ActorService: MorrowindActorService?,
+    CharacterService: MorrowindCharacterService?,
+    MWScriptService: MWScriptService?,
+    InteractionService: InteractionService?,
+    InteractionViewService: InteractionViewService?,
+    InventoryViewService: InventoryViewService?,
+    CombatService: CombatService?,
+    CommandService: CommandService?,
+    MapService: MapService?,
+    WeatherService: WeatherService?,
+}
+
+-- src/OblivionServices.d.luau
+--- Present only when this scope registers Oblivion services.
+export type OblivionServices = {
+    OBScriptService: OBScriptService?,
+}
+
 -- src/Services.d.luau
 export type Services = {
     --- Application CLIENT, from RunService.EngineReady onward.
@@ -4066,19 +4240,32 @@ export type Services = {
     ActivationService: ActivationService?,
     PersistenceService: PersistenceService?,
     ReplicationService: ReplicationService?,
+    --- Compatibility alias for Numidium.MorrowindServices.MWScriptService.
     MWScriptService: MWScriptService?,
+    --- Compatibility alias for Numidium.OblivionServices.OBScriptService.
     OBScriptService: OBScriptService?,
     TimeService: TimeService?,
+    --- Compatibility alias for Numidium.MorrowindServices.WeatherService.
     WeatherService: WeatherService?,
+    --- Compatibility alias for Numidium.MorrowindServices.CombatService.
     CombatService: CombatService?,
+    --- Compatibility alias for Numidium.MorrowindServices.CommandService.
     CommandService: CommandService?,
     AnimationService: AnimationService?,
     SimulationService: SimulationService?,
+    NavigationService: NavigationService?,
+    ContactService: ContactService?,
+    ActorMovementService: ActorMovementService?,
+    --- Compatibility alias for Numidium.MorrowindServices.InteractionService.
     InteractionService: InteractionService?,
     InventoryService: InventoryService?,
+    --- Compatibility alias for Numidium.MorrowindServices.InteractionViewService.
     InteractionViewService: InteractionViewService?,
+    --- Compatibility alias for Numidium.MorrowindServices.MapService.
     MapService: MapService?,
+    --- Compatibility alias for Numidium.MorrowindServices.InventoryViewService.
     InventoryViewService: InventoryViewService?,
+    --- Compatibility alias for Numidium.MorrowindServices.CharacterService.
     MorrowindCharacterService: MorrowindCharacterService?,
     RenderTextureService: RenderTextureService?,
     WorldService: WorldService?,
@@ -4586,4 +4773,6 @@ declare Numidium: {
     },
     Events: Events,
     Services: Services,
+    MorrowindServices: MorrowindServices?,
+    OblivionServices: OblivionServices?,
 }

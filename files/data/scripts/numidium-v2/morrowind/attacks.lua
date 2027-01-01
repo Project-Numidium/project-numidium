@@ -20,10 +20,9 @@ local fallbackGroups = {
     throwweapon = 'weapononehand',
 }
 
-function Attacks.new(combat, simulation)
+function Attacks.new(combat)
     local self = setmetatable({}, Attacks)
     self.Combat = combat
-    self.Simulation = simulation
     self.Active = {}
     self.Recovered = {}
 
@@ -116,7 +115,7 @@ function Attacks:QueueSounds(attack, start, stop)
     attack.Sounds = {}
     attack.NextSound = 1
 
-    for _, event in self.Simulation:GetAnimationEvents(attack.Path, start, stop) do
+    for _, event in self.Combat.Animation:GetAnimationEvents(attack.Path, start, stop) do
         local sound = event.Text:match('^sound: (.+)')
         local name, volume, pitch = event.Text:match('^soundgen: (%S+)%s*(%S*)%s*(%S*)')
 
@@ -140,7 +139,7 @@ function Attacks:CreatureClips(path, prefix)
 
     for index = 1, 3 do
         local group = prefix .. index
-        local keys = self.Simulation:GetAnimationKeys(path, group)
+        local keys = self.Combat.Animation:GetAnimationKeys(path, group)
 
         if keys.start and keys.stop and keys.stop > keys.start then
             table.insert(options, {Group = group, Keys = keys, Index = index})
@@ -161,16 +160,16 @@ function Attacks:NaturalClip(actor, path)
 end
 
 function Attacks:WeaponKeys(path, group)
-    local keys = self.Simulation:GetAnimationKeys(path, group)
+    local keys = self.Combat.Animation:GetAnimationKeys(path, group)
 
     if not next(keys) and path ~= 'meshes/xbase_anim.kf' then
         path = 'meshes/xbase_anim.kf'
-        keys = self.Simulation:GetAnimationKeys(path, group)
+        keys = self.Combat.Animation:GetAnimationKeys(path, group)
     end
 
     if not next(keys) and fallbackGroups[group] then
         group = fallbackGroups[group]
-        keys = self.Simulation:GetAnimationKeys(path, group)
+        keys = self.Combat.Animation:GetAnimationKeys(path, group)
     end
 
     return group, keys, path
@@ -256,7 +255,7 @@ function Attacks:BeginCast(actor, target, id)
     local stats = self.Combat.Native.Stats(actor)
     local path = self.Combat.Native.AnimationPath(actor, stats)
     local group = 'spellcast'
-    local keys = self.Simulation:GetAnimationKeys(path, group)
+    local keys = self.Combat.Animation:GetAnimationKeys(path, group)
     local first, last = range .. ' start', range .. ' stop'
     local release = keys[range .. ' release']
 
@@ -272,7 +271,7 @@ function Attacks:BeginCast(actor, target, id)
             end
         elseif path ~= 'meshes/xbase_anim.kf' then
             path = 'meshes/xbase_anim.kf'
-            keys = self.Simulation:GetAnimationKeys(path, group)
+            keys = self.Combat.Animation:GetAnimationKeys(path, group)
             release = keys[range .. ' release']
         end
     end
@@ -302,7 +301,7 @@ function Attacks:BeginCast(actor, target, id)
 
     self.Active[actor] = cast
     self:QueueSounds(cast, start, stop)
-    self.Simulation:PlayAnimation(actor, group, duration, nil, 2)
+    self.Combat.ActorService:PlayAnimation(actor, group, duration, nil, 2)
     actor:SetAttribute('CastRange', range, true)
     actor:SetAttribute('CastSpell', id, true)
     actor:SetAttribute('CastFizzle', source.Fizzle, true)
@@ -386,10 +385,10 @@ function Attacks:Begin(actor, direction, target, autoStrength)
         attack.Released = true
         actor:SetAttribute('AttackStrength', attack.Strength, true)
         actor:SetAttribute('AttackPhase', 'Strike', true)
-        self.Simulation:PlayAnimation(actor, attack.Group, attack.EndAt, nil, 2)
+        self.Combat.ActorService:PlayAnimation(actor, attack.Group, attack.EndAt, nil, 2)
     else
         actor:SetAttribute('AttackPhase', 'Windup', true)
-        self.Simulation:PlayAnimation(actor, attack.Group, 3600, nil, 2)
+        self.Combat.ActorService:PlayAnimation(actor, attack.Group, 3600, nil, 2)
     end
 
     return true
@@ -440,12 +439,12 @@ function Attacks:Strike(attack)
 
     -- Thrown weapons use projectile timing but still swish like a melee weapon.
     if not attack.Ranged or attack.Data.Type == 11 then
-        self.Simulation:PlaySound3D(actor, 'Weapon Swish', 0.98 + strength * 0.02, 0.75 + strength * 0.4)
+        self.Combat.ActorService:PlaySound3D(actor, 'Weapon Swish', 0.98 + strength * 0.02, 0.75 + strength * 0.4)
     end
 
     actor:SetAttribute('AttackStrength', strength, true)
     actor:SetAttribute('AttackPhase', 'Strike', true)
-    self.Simulation:PlayAnimation(actor, attack.Group, math.max(0.01, attack.EndAt), nil, 2)
+    self.Combat.ActorService:PlayAnimation(actor, attack.Group, math.max(0.01, attack.EndAt), nil, 2)
 end
 
 function Attacks:Cancel(actor)
@@ -514,7 +513,7 @@ function Attacks:Step(delta)
                 break
             end
 
-            self.Simulation:PlaySound3D(actor, sound.Id, sound.Volume, sound.Pitch)
+            self.Combat.ActorService:PlaySound3D(actor, sound.Id, sound.Volume, sound.Pitch)
             attack.NextSound += 1
         end
 
@@ -539,7 +538,7 @@ function Attacks:Step(delta)
 
             if not attack.Spell and not attack.Index and not attack.Ranged then
                 actor:SetAttribute('AttackPhase', 'Recovery', true)
-                self.Simulation:PlayAnimation(actor, attack.Group, math.max(0.01, attack.EndAt - attack.HitAt), nil, 2)
+                self.Combat.ActorService:PlayAnimation(actor, attack.Group, math.max(0.01, attack.EndAt - attack.HitAt), nil, 2)
             end
         end
 

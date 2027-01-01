@@ -294,7 +294,7 @@ function ServiceOffers:Choose(index)
 
         if purchased and trade.Action == 'Travel' then
             if not offer.Hours then
-                Crime.Simulation:PlaySound3D(trade.Actor, 'mysticism cast')
+                Crime.Combat.ActorService:PlaySound3D(trade.Actor, 'mysticism cast')
             elseif offer.Hours > 0 then
                 Crime.Combat.Native.TimeService:PassTime('Travel', math.min(offer.Hours, 24 * 365))
             end

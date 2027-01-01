@@ -59,7 +59,7 @@ end
 function Lifecycle:Triggers()
     for _, ref in self.Sensors or {} do
         if not ref.Suspended and not ref.Object:GetAttribute('Disabled') then
-            for _, actor in self.Simulation:GetActorsInTrigger(ref.Object) do
+            for _, actor in self.Contacts:GetActorsInTrigger(ref.Object) do
                 local form = tonumber(actor.Id)
                 local source = if form then self:Resolve(form)
                     elseif actor:GetAttribute('CharacterName') then {Id = self.PlayerId, Form = 0x14, Object = actor}
@@ -182,7 +182,7 @@ function Lifecycle:LoadReference(ref, listener)
     self.Player = listener
     local enabled = if ref.Id then self.Pages:Get('World', nil, 'OBLinkedPoints', ref.Id) else nil
     if enabled ~= nil then
-        self.Simulation:SetLinkedPathPointsEnabled(object, enabled)
+        self.Navigation:SetLinkedPathPointsEnabled(object, enabled)
     end
     if Handles(ref, self.Event.OnLoad) then
         self:Dispatch(ref, self.Event.OnLoad)

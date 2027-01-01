@@ -43,4 +43,6 @@ declare Numidium: {
     },
     Events: Events,
     Services: Services,
+    MorrowindServices: MorrowindServices?,
+    OblivionServices: OblivionServices?,
 }

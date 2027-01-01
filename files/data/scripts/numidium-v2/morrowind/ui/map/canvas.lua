@@ -1,5 +1,5 @@
 local UI = Numidium.UI
-local MapService = Numidium.Services.MapService
+local MapService = Numidium.MorrowindServices.MapService
 local LayoutVector = UI.LayoutVector
 local MapMarker = require('scripts.numidium-v2.morrowind.ui.map.marker')
 local Image = require('scripts.numidium-v2.morrowind.ui.components.image')

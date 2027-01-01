@@ -121,7 +121,7 @@ local function Pursue(vm, actor, walk, delta)
     local reach = 96 * math.max(0.6, weapon and weapon.Reach or 1)
     actor.Cooldown = math.max(0, (actor.Cooldown or 0) - delta)
     if walk(object, target.Id, delta, target.Object.Position, reach, true) then
-        vm.Simulation:TurnTowards(object, target.Object.Position, delta, 180)
+        vm.Movement:TurnTowards(object, target.Object.Position, delta, 180)
         if actor.Cooldown <= 0 then
             local height = vm.Vector3.new(0, 0, 64)
             local hit = object.Parent.Physics:Raycast(object.Position + height, target.Object.Position + height)

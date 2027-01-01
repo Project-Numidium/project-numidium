@@ -164,7 +164,7 @@ function Item.Describe(item, skills, showIcon)
     local value = record.Value
 
     if showIcon and record.Icon and record.Icon ~= '' then
-        description.Icon = Services.InventoryViewService:ResolveIcon(record.Icon)
+        description.Icon = Numidium.MorrowindServices.InventoryViewService:ResolveIcon(record.Icon)
     end
 
     if kind == 'WeaponRecord' then

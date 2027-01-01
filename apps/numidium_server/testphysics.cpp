@@ -1274,9 +1274,18 @@ namespace
         scripts->mSources.push_back({ LuaV2::ScriptKind::Server, "placement.v2.lua", R"(
             local services = Numidium.Services
             local sim = services.SimulationService
+            local game = Numidium.MorrowindServices
+            assert(game and not Numidium.OblivionServices and table.isfrozen(game))
+            assert(not services.MorrowindActorService and table.isfrozen(game.ActorService))
+            assert(game.ActorService.Spawn == sim.Spawn and game.CombatService == services.CombatService)
+            assert(services.ActorMovementService.AirborneStep == sim.AirborneStep)
+            assert(services.AnimationService.AnimationMarker == sim.AnimationMarker)
+            assert(services.ContactService.GetActorsTouching == sim.GetActorsTouching)
             local cell = services.WorldService:GetCell('Deck')
             local position = Numidium.Vector3.new(-350, 0, 135)
-            local actor = sim:Spawn(cell, 'guard', position)
+            local actor = game.ActorService:Spawn(cell, 'guard', position)
+            assert(not services.NavigationService:HasLinkedPoints(actor))
+            assert(not services.NavigationService:SetLinkedPathPointsEnabled(actor, false))
             assert(math.abs(actor.Position.Z - 1) < 0.1)
             local falling = sim:Spawn(cell, 'animal', position, false)
             assert(falling.Position.Z == position.Z)
@@ -1519,7 +1528,9 @@ namespace
                 cell:SetAttribute('Fired', true, true)
                 local leader = services.PlayerService:GetPlayers()[1].Actor
                 local follower = sim:Spawn(cell, 'test', Numidium.Vector3.new(0, -160, 1))
-                assert(not services.AnimationService and not leader.Animator)
+                local animation = services.AnimationService
+                assert(animation.GetAnimationKeys and not animation.GetAnimators and not leader.Animator)
+                assert(not animation.SetFacePose and not animation.BlendMask)
                 sim:LookAt(npc, leader)
                 assert(npc:GetAttribute('LookTarget') == leader.Id)
                 sim:LookAt(npc, nil)

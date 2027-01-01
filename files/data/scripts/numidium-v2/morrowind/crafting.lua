@@ -487,7 +487,7 @@ function Crafting:Enchant(fields)
     end
 
     local combat = Crime.Combat
-    combat.Simulation:PlaySound3D(actor, if failed then 'Enchant Fail' else 'Enchant Success')
+    combat.ActorService:PlaySound3D(actor, if failed then 'Enchant Fail' else 'Enchant Success')
 
     if failed then
         self.Tool = gem

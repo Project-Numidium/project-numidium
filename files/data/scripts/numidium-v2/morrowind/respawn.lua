@@ -22,7 +22,7 @@ function Respawn.new(combat, simulation, native, vector3)
 end
 
 function Respawn:Schedule(player, actor)
-    local keys = self.Simulation:GetAnimationKeys('meshes/xbase_anim.kf', 'death1')
+    local keys = self.Combat.Animation:GetAnimationKeys('meshes/xbase_anim.kf', 'death1')
     local duration = if keys.start and keys.stop then keys.stop - keys.start else 3
 
     self.Pending[player] = { Actor = actor, Remaining = math.max(1, duration) }

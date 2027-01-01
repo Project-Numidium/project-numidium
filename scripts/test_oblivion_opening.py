@@ -288,7 +288,7 @@ local function CheckTaunts()
                 end
                 return self.References[form]
             end
-            world.Simulation = {SetLinkedPathPointsEnabled = function(_, object, enabled)
+            world.Navigation = {SetLinkedPathPointsEnabled = function(_, object, enabled)
                 assert(object == placement and enabled == false)
                 restored = true
             end}

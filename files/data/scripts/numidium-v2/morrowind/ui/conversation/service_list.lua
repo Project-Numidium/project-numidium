@@ -90,11 +90,11 @@ function ServiceList.GetSkills()
     local attributes = {}
     local skills = {}
 
-    for _, attribute in Services.MorrowindCharacterService:GetAttributes() do
+    for _, attribute in Numidium.MorrowindServices.CharacterService:GetAttributes() do
         attributes[attribute.Id] = attribute.Name
     end
 
-    for _, skill in Services.MorrowindCharacterService:GetSkills() do
+    for _, skill in Numidium.MorrowindServices.CharacterService:GetSkills() do
         skill.AttributeName = attributes[skill.GoverningAttribute]
         skills[skill.Id] = skill
     end

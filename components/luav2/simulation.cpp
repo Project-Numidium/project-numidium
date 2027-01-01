@@ -1,4 +1,6 @@
 #include "simulation.hpp"
+#include "simulationservices.hpp"
+#include "gameservices.hpp"
 #include <components/obscript/runtime.hpp>
 #include "sessionrules.hpp"
 #include <components/misc/vector.hpp>
@@ -35,15 +37,9 @@ namespace LuaV2
         int releasePause(lua_State* lua);
         void placePendingActors(WorldBindings& view);
         void stepIdleActors(WorldBindings& view, float dt);
-        int getAnimationKeys(lua_State* lua);
-        int getAnimationEvents(lua_State* lua);
-        int getAnimationVelocity(lua_State* lua);
-        int sampleAttachment(lua_State* lua);
         int getActive(lua_State* lua);
         int getActiveCells(lua_State* lua);
         int getObjectsInRadius(lua_State* lua);
-        template <bool Standing, bool Trigger = false>
-        int getContactActors(lua_State* lua);
         int setCellPinned(lua_State* lua);
         int resolvePlacement(lua_State* lua);
         int voice(lua_State* lua);
@@ -58,7 +54,6 @@ namespace LuaV2
         int approveTime(lua_State* lua);
         int notifyTime(lua_State* lua);
         int allowRest(lua_State* lua);
-        int requestAutosave(lua_State* lua);
         int relocateActor(lua_State* lua);
         int setAdvancingTime(lua_State* lua);
         int occupied(lua_State* lua);
@@ -68,7 +63,6 @@ namespace LuaV2
         int playerForActor(lua_State* lua);
         int characterDied(lua_State* lua);
         int readGlobal(lua_State* lua);
-        int setLinkedPathPoints(lua_State* lua);
         int markerPlacement(lua_State* lua);
         int teleportPlayer(lua_State* lua);
         int mark(lua_State* lua);
@@ -164,18 +158,48 @@ namespace LuaV2
             }
             lua_pop(lua, 2);
         });
+        RegistryRef projectiles;
+        runtime.registerService(role, "ProjectileService", [&](lua_State* lua) {
+            loadText(lua, sProjectiles, "projectiles.lua");
+            lua_pushvalue(lua, -2);
+            Math::pushVector3Library(lua);
+            call(lua, 2, 0);
+            projectiles = RegistryRef(lua, -1);
+        });
         const auto weatherStep = rules ? RegistryRef{} : registerWeatherService(runtime, view, role);
         if (rules && rules->mUseOBScript)
             runtime.registerService(Role::Server, "OBScriptService", OBScript::registerService);
         RegistryRef simulation;
         RegistryRef native;
-        runtime.registerService(Role::Server, "SimulationService", [&](lua_State* lua) {
-            auto& marker = runtime.createSignal();
-            marker.push(lua);
-            lua_setfield(lua, -2, "AnimationMarker");
-            auto& airborne = runtime.createSignal();
+        RegistryRef actors;
+        auto& marker = runtime.createSignal();
+        auto& airborne = runtime.createSignal();
+        registerSimulationServices(runtime, view, marker);
+        runtime.registerService(Role::Server, "ActorMovementService", [&](lua_State* lua) {
             airborne.push(lua);
             lua_setfield(lua, -2, "AirborneStep");
+            lua_pushlightuserdata(lua, &view);
+            setFunction<turnTowards>(lua, "TurnTowards", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<moveRelative>(lua, "MoveRelative", 1);
+        });
+        runtime.registerService(Role::Server, "SimulationService", [&](lua_State* lua) {
+            // Preserve legacy add-on entry points without registering a second function or signal.
+            const auto alias = [&](const char* service, std::initializer_list<const char*> fields) {
+                lua_getfield(lua, -2, service);
+                for (const char* field : fields)
+                {
+                    lua_getfield(lua, -1, field);
+                    lua_setfield(lua, -3, field);
+                }
+                lua_pop(lua, 1);
+            };
+            alias("NavigationService", { "SetLinkedPathPointsEnabled" });
+            alias("ContactService", { "GetActorsStandingOn", "GetActorsTouching", "GetActorsInTrigger" });
+            alias("AnimationService", { "AnimationMarker", "GetAnimationKeys", "GetAnimationEvents",
+                "GetAnimationVelocity", "SampleAttachment" });
+            alias("ActorMovementService", { "AirborneStep", "TurnTowards", "MoveRelative" });
+            alias("PersistenceService", { "RequestAutosave" });
             lua_pushlightuserdata(lua, &view);
             setFunction<setCellPinned>(lua, "SetCellPinned", 1);
             lua_pushlightuserdata(lua, &view);
@@ -183,35 +207,13 @@ namespace LuaV2
             lua_pushlightuserdata(lua, &view);
             setFunction<getObjectsInRadius>(lua, "GetObjectsInRadius", 1);
             lua_pushlightuserdata(lua, &view);
-            setFunction<getContactActors<true>>(lua, "GetActorsStandingOn", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<getContactActors<false>>(lua, "GetActorsTouching", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<getContactActors<false, true>>(lua, "GetActorsInTrigger", 1);
-            lua_pushlightuserdata(lua, &view);
             setFunction<getActiveCells>(lua, "GetActiveCells", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<setLinkedPathPoints>(lua, "SetLinkedPathPointsEnabled", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<markerPlacement>(lua, "GetMarkerPlacement", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<teleportPlayer>(lua, "TeleportPlayer", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<relocateActor>(lua, "RelocateActor", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<requestAutosave>(lua, "RequestAutosave", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<getAnimationKeys>(lua, "GetAnimationKeys", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<getAnimationEvents>(lua, "GetAnimationEvents", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<getAnimationVelocity>(lua, "GetAnimationVelocity", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<sampleAttachment>(lua, "SampleAttachment", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<turnTowards>(lua, "TurnTowards", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<moveRelative>(lua, "MoveRelative", 1);
             if (rules)
             {
                 rules->pushFunction(lua, "Simulation");
@@ -227,6 +229,9 @@ namespace LuaV2
                     lua_pushvalue(lua, -4); // SimulationService under construction
                     lua_newtable(lua);
                     runtime.copyWorldServices(lua);
+                    lua_pushvalue(lua, -1);
+                    publishGameServices(lua);
+                    lua_pop(lua, 1);
                     Math::pushVector3Library(lua);
                     lua_pushlightuserdata(lua, &view);
                     pushFunction<move>(lua, 1);
@@ -253,8 +258,6 @@ namespace LuaV2
                 lua_setfield(lua, -2, "BeginTimePassage");
                 lua_pushlightuserdata(lua, &view);
                 setFunction<setAdvancingTime>(lua, "SetAdvancingTime", 1);
-                lua_pushlightuserdata(lua, &view);
-                setFunction<requestAutosave>(lua, "RequestAutosave", 1);
                 lua_pushlightuserdata(lua, &view);
                 setFunction<canInteract>(lua, "CanInteract", 1);
                 view.mActivationRejected.push(lua);
@@ -303,11 +306,16 @@ namespace LuaV2
                     }
                 }
                 lua_setfield(lua, -2, "Settings");
+                lua_newtable(lua);
+                runtime.copyWorldServices(lua);
+                lua_setfield(lua, -2, "Services");
                 native = RegistryRef(lua, -1);
                 Math::pushVector3Library(lua);
                 weatherStep.push(lua);
                 view.mDialogueEngine.push(lua);
-                call(lua, 7, 2);
+                call(lua, 7, 3);
+                actors = RegistryRef(lua, -1);
+                lua_pop(lua, 1);
                 view.mPlacementRule = RegistryRef(lua, -1);
                 lua_pop(lua, 1);
                 world.mPlaceActors = [&view] { placePendingActors(view); };
@@ -360,7 +368,11 @@ namespace LuaV2
         });
         if (rules)
             return;
-        const auto combat = registerCombat(runtime, view, role, simulation, native);
+        runtime.registerService(Role::Server, "MorrowindActorService", [&](lua_State* lua) {
+            actors.push(lua);
+            lua_replace(lua, -2);
+        });
+        const auto combat = registerCombat(runtime, view, role, simulation, native, projectiles);
         runtime.registerService(Role::Server, "CommandService", [&](lua_State* lua) {
             loadText(lua, sCommands, "commands.lua");
             lua_pushvalue(lua, -2);
@@ -435,17 +447,6 @@ namespace LuaV2
             if (!view.world().mReadGlobal)
                 return 0;
             lua_pushnumber(lua, view.world().mReadGlobal(player, std::string(checkString(lua, 2))));
-            return 1;
-        }
-
-        int setLinkedPathPoints(lua_State* lua)
-        {
-            auto& view = bindings(lua);
-            auto& world = view.world();
-            const auto object = checkObject(lua, 2, view);
-            const bool enabled = checkBoolean(lua, 3);
-            lua_pushboolean(lua, !world.mEvaluating && world.mSetLinkedPathPoints
-                    && world.mSetLinkedPathPoints(object->mState, enabled));
             return 1;
         }
 
@@ -587,12 +588,6 @@ namespace LuaV2
             return 1;
         }
 
-        int requestAutosave(lua_State* lua)
-        {
-            bindings(lua).world().mAutosaveRequested = true;
-            return 0;
-        }
-
         int setAdvancingTime(lua_State* lua)
         {
             bindings(lua).world().mAdvancingTime = checkBoolean(lua, 1);
@@ -652,95 +647,6 @@ namespace LuaV2
             const auto name = checkString(lua, 2);
             const bool pinned = checkBoolean(lua, 3);
             lua_pushboolean(lua, !world.mEvaluating && world.mPinCell && world.mPinCell(name, pinned));
-            return 1;
-        }
-
-        const World::AnimationKeys& animationFile(lua_State* lua)
-        {
-            auto& world = bindings(lua).world();
-            const std::string path(checkString(lua, 2));
-            if (path.empty() || path.size() > 512)
-                throw std::invalid_argument("Expected animation path");
-            auto [file, inserted] = world.mAnimationKeys.try_emplace(path);
-            if (inserted && world.mLoadAnimationKeys)
-                file->second = world.mLoadAnimationKeys(path);
-            return file->second;
-        }
-
-        int getAnimationKeys(lua_State* lua)
-        {
-            const auto& groups = animationFile(lua).mGroups;
-            const std::string group(checkString(lua, 3));
-            if (group.empty() || group.size() > 128)
-                throw std::invalid_argument("Expected animation group");
-            lua_newtable(lua);
-            if (auto it = groups.find(group); it != groups.end())
-                for (const auto& [name, seconds] : it->second)
-                {
-                    lua_pushnumber(lua, seconds);
-                    lua_setfield(lua, -2, name.c_str());
-                }
-            lua_setreadonly(lua, -1, true);
-            return 1;
-        }
-
-        int getAnimationEvents(lua_State* lua)
-        {
-            const auto& events = animationFile(lua).mEvents;
-            const auto start = checkNumber(lua, 3);
-            const auto stop = checkNumber(lua, 4);
-            lua_newtable(lua);
-            int index = 0;
-            for (const auto& [time, text] : events)
-            {
-                if (time < start || time > stop)
-                    continue;
-                lua_newtable(lua);
-                lua_pushnumber(lua, time);
-                lua_setfield(lua, -2, "Time");
-                pushString(lua, text);
-                lua_setfield(lua, -2, "Text");
-                lua_setreadonly(lua, -1, true);
-                lua_rawseti(lua, -2, ++index);
-            }
-            lua_setreadonly(lua, -1, true);
-            return 1;
-        }
-
-        int sampleAttachment(lua_State* lua)
-        {
-            const auto& file = animationFile(lua);
-            const float time = static_cast<float>(checkNumber(lua, 3));
-            const auto model = checkString(lua, 4);
-            const auto bone = checkString(lua, 5);
-            const auto part = lua_isnoneornil(lua, 6) ? std::string_view{} : checkString(lua, 6);
-            const auto socket = lua_isnoneornil(lua, 7) ? std::string_view{} : checkString(lua, 7);
-            const float partTime = lua_isnoneornil(lua, 8) ? time : static_cast<float>(checkNumber(lua, 8));
-            if (!std::isfinite(time) || !std::isfinite(partTime) || model.empty() || bone.empty() || part.empty() != socket.empty()
-                || model.size() > 512 || part.size() > 512 || bone.size() > 256 || socket.size() > 256)
-                throw std::invalid_argument("Invalid animation attachment");
-            if (file.mSampleAttachment)
-            {
-                if (auto point = file.mSampleAttachment(time, model, bone, part, socket, partTime))
-                {
-                    Math::push(lua, Math::vector3(*point));
-                    return 1;
-                }
-            }
-            lua_pushnil(lua);
-            return 1;
-        }
-
-        int getAnimationVelocity(lua_State* lua)
-        {
-            const auto& file = animationFile(lua);
-            const auto bone = checkString(lua, 3);
-            const float start = static_cast<float>(checkNumber(lua, 4));
-            const float stop = static_cast<float>(checkNumber(lua, 5));
-            if (!std::isfinite(start) || !std::isfinite(stop) || stop <= start)
-                throw std::invalid_argument("Expected a positive animation interval");
-            const float speed = file.mVelocity ? file.mVelocity(bone, start, stop) : 0.f;
-            lua_pushnumber(lua, std::isfinite(speed) ? speed : 0.f);
             return 1;
         }
 
@@ -849,61 +755,6 @@ namespace LuaV2
                 if ((vector(state.mPosition) - origin).length2() > radius * radius)
                     continue;
                 view.push(lua, node);
-                lua_rawseti(lua, -2, ++index);
-            }
-            return 1;
-        }
-
-        template <bool Standing, bool Trigger>
-        int getContactActors(lua_State* lua)
-        {
-            auto& view = bindings(lua);
-            auto& world = view.world();
-            const auto target = checkObject(lua, 2, view);
-            const auto& object = target->mState;
-            lua_newtable(lua);
-            if (!object.mNetworkId || isA(object.mKind, "Actor") || !world.mActiveCells.contains(object.mParent))
-                return 1;
-
-            const Physics::BodyFilter onlyTarget = [&](std::uint32_t body) { return body == object.mNetworkId; };
-            int index = 0;
-            for (const auto& [id, actor] : world.actors())
-            {
-                const auto& state = actor->mState;
-                if (!sharesSpace(state.mParent, object.mParent) || !world.mActiveCells.contains(state.mParent)
-                    || !isSolidActor(state) || !world.mReplication.interacts(actor, target)
-                    || (Standing && (!state.mGrounded || actor->mFlying)))
-                    continue;
-                const auto& cast = world.castFor(state.mParent);
-                if (!cast)
-                    continue;
-                const auto shape = world.characterSettings(state);
-                auto center = state.mPosition;
-                center.mZ += shape.mHeight / 2;
-                Physics::Query query{ center, center, shape.mRadius, shape.mHeight, !Standing, true };
-                if constexpr (Standing)
-                {
-                    // Probe the first visible supporting surface, including the gap left by movement.
-                    query.mTo.mZ -= 2 * shape.mGroundOffset + shape.mCollisionMargin;
-                    query.mMaxSlope = shape.mMaxSlope;
-                    const auto hit = world.actorCast(actor, state.mParent)(query);
-                    if (!hit || hit->mBodyId != object.mNetworkId)
-                        continue;
-                }
-                else
-                {
-                    query.mFilter = &onlyTarget;
-                    query.mRadius += shape.mCollisionMargin;
-                    query.mHeight += 2 * shape.mCollisionMargin;
-                    if constexpr (Trigger)
-                    {
-                        if (!world.mTriggerOverlap || !world.mTriggerOverlap(object.mParent, query))
-                            continue;
-                    }
-                    else if (!cast(query))
-                        continue;
-                }
-                view.push(lua, actor);
                 lua_rawseti(lua, -2, ++index);
             }
             return 1;

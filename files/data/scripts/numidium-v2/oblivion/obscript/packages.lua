@@ -176,7 +176,7 @@ function Packages.Advance(vm, actor, package, walk, delta)
         local player = vm.Player
         if vm:CanTalk(player, actor) and not player:GetAttribute('DialogueSpeaker')
             and Approach(actor, target, walk, delta, Range(package.TargetRadius, 100)) then
-            vm.Simulation:TurnTowards(actor.Object, player.Position, delta, 90)
+            vm.Movement:TurnTowards(actor.Object, player.Position, delta, 90)
             vm.OnGreeting(actor, player, package)
         end
         return
@@ -209,7 +209,7 @@ function Packages.Advance(vm, actor, package, walk, delta)
                 return
             end
         elseif separation > spacing + 48 then
-            vm.Simulation:TurnTowards(actor.Object, target.Object.Position, delta, 90)
+            vm.Movement:TurnTowards(actor.Object, target.Object.Position, delta, 90)
             return
         end
     elseif kind == activate then

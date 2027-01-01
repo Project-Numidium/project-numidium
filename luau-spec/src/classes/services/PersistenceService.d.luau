@@ -7,4 +7,7 @@ export type PersistenceService = {
     -- SERVER only. Pass nil for the actor in World scope. Setting nil deletes the page.
     Get: (self: PersistenceService, scope: PersistenceScope, actor: Actor?, namespace: string, key: string) -> PersistentValue?,
     Set: (self: PersistenceService, scope: PersistenceScope, actor: Actor?, namespace: string, key: string, value: PersistentValue?) -> (),
+    --- SERVER only.
+    --- Request an autosave according to the current server's save policy.
+    RequestAutosave: ((self: PersistenceService) -> ())?,
 }

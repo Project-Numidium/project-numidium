@@ -375,7 +375,7 @@ function Console:Mount()
     Services.RunService.PreRender:Connect(function(delta) self:Update(delta) end)
     Services.PlayerControlService.InputStep:Connect(function(state)
         if state.Private and state.UiEnabled and state.Window == 'None' and not UIService:IsInputCaptured()
-            and not Services.InteractionService:GetCurrent() and InputActionService:WasPressed('Console') then
+            and not Numidium.MorrowindServices.InteractionService:GetCurrent() and InputActionService:WasPressed('Console') then
             self:Open()
         end
     end)

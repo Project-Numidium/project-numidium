@@ -469,6 +469,7 @@ namespace
                 scripts->mSources.push_back({ LuaV2::ScriptKind::Client, "pause.lua", R"(
             local services = Numidium.Services
             assert(not services.WeatherService and not services.CombatService and services.InventoryService)
+            assert(not Numidium.MorrowindServices and not services.NavigationService and not services.ContactService)
             local pause = services.TimeService:Pause()
             assert((pause ~= nil) == services.MultiplayerService.IsPrivate)
             services.RunService.PreRender:Connect(function()
@@ -769,7 +770,19 @@ namespace
         check(alternate->mEntry && alternate->mEntry->pos[0] == 64 && alternate->mEntry->rot[2] == 1.f,
             "Plugin start marker did not override the master");
         alternate->mGeometry = data->mGeometry;
-        WorldSession custom(patched.mFingerprint, DoorState{}, {}, patched.mScripts, {}, alternate);
+        auto customScriptsBundle = std::make_shared<LuaV2::Bundle>(*patched.mScripts);
+        customScriptsBundle->mSources.push_back({ LuaV2::ScriptKind::Server, "services.v2.lua", R"(
+            local services = Numidium.Services
+            local game = Numidium.OblivionServices
+            assert(game and table.isfrozen(game) and not Numidium.MorrowindServices)
+            assert(game.OBScriptService == services.OBScriptService)
+            assert(not services.SimulationService.SetPackage and not services.MorrowindActorService)
+            assert(services.ActorMovementService.AirborneStep == services.SimulationService.AirborneStep)
+            assert(services.NavigationService.HasLinkedPoints and services.ContactService.GetActorsInTrigger)
+            assert(services.ProjectileService and not services.InteractionService)
+            assert(services.PersistenceService.RequestAutosave == services.SimulationService.RequestAutosave)
+        )" });
+        WorldSession custom(patched.mFingerprint, DoorState{}, {}, customScriptsBundle, {}, alternate);
         custom.startObjects();
         SessionScripts customScripts(custom);
         custom.prepareSpawn(customScripts.movement());

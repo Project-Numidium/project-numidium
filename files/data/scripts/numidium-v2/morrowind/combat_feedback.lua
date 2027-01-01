@@ -4,7 +4,7 @@ local CombatFeedback = {}
 
 function CombatFeedback.Mount()
     ProjectileVisuals.Mount()
-    local combat = Services.CombatService
+    local combat = Numidium.MorrowindServices.CombatService
     local selection = Services.ReplicationService:GetEvent('Numidium.MagicSelection')
 
     local function SendSelection()

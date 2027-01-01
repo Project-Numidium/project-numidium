@@ -1,6 +1,6 @@
 local WeatherLighting = require('scripts.numidium-v2.morrowind.weather_lighting')
 local Services = Numidium.Services
-local WeatherService = Services.WeatherService
+local WeatherService = Numidium.MorrowindServices.WeatherService
 local Vector3 = Numidium.Vector3
 local RenderService = Services.RenderService
 local redMountain = Vector3.new(25000, 70000, 0)

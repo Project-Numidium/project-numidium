@@ -28,7 +28,7 @@ end
 
 function Vitals.OnPress(event)
     if event.ButtonName == 'Left' then
-        Services.InventoryViewService:ToggleVisible('Stats')
+        Numidium.MorrowindServices.InventoryViewService:ToggleVisible('Stats')
     end
 end
 

@@ -178,6 +178,12 @@ namespace Network
             for (const auto& [cell, scene] : mScenes)
                 scene->setEnabled(id, !disabled);
         };
+        mObjects->mHasLinkedPathPoints = [this](const LuaV2::ObjectState& state) {
+            const auto scene = mScenes.find(state.mParent);
+            return state.mNetworkId && state.mId == std::to_string(state.mNetworkId)
+                && mObjects->mActiveCells.contains(state.mParent) && scene != mScenes.end()
+                && scene->second->hasLinkedPathPoints(state.mNetworkId);
+        };
         mObjects->mSetLinkedPathPoints = [this](const LuaV2::ObjectState& state, bool enabled) {
             return state.mNetworkId && state.mId == std::to_string(state.mNetworkId)
                 && mObjects->mActiveCells.contains(state.mParent) && loadRegion(state.mParent)

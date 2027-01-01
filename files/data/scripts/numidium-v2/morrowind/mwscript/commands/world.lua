@@ -2,7 +2,9 @@ local function SetDisabled(context, disabled)
     context:SetDisabled(disabled)
 end
 
-return function(service, simulation, Vector3, WeatherService, CombatService, clock)
+return function(service, services, Vector3, WeatherService, CombatService, clock)
+    local actors = services.MorrowindActorService
+    local contacts = services.ContactService
     local nextSound = setmetatable({}, {__mode = 'k'})
 
     local function Hurt(context, rate, query)
@@ -12,7 +14,7 @@ return function(service, simulation, Vector3, WeatherService, CombatService, clo
 
         local amount = rate * context.DeltaTime
         local now = clock:GetAttribute('Seconds') or 0
-        for _, actor in query(simulation, context.Target) do
+        for _, actor in query(contacts, context.Target) do
             if actor:GetAttribute('Dead') or actor:GetAttribute('GodMode') then
                 continue
             end
@@ -21,18 +23,18 @@ return function(service, simulation, Vector3, WeatherService, CombatService, clo
                 local health = actor.Morrowind.Stats.Health
                 health.Current = math.min(health.Maximum, health.Current - amount)
             elseif CombatService:ApplyDamage(actor, amount, nil, true) > 0 and now >= (nextSound[actor] or 0) then
-                simulation:PlaySound3D(actor, 'Health Damage')
+                actors:PlaySound3D(actor, 'Health Damage')
                 nextSound[actor] = now + 0.5
             end
         end
     end
 
     service:RegisterCommand('HurtStandingActor', function(context, rate)
-        Hurt(context, rate, simulation.GetActorsStandingOn)
+        Hurt(context, rate, contacts.GetActorsStandingOn)
     end)
 
     service:RegisterCommand('HurtCollidingActor', function(context, rate)
-        Hurt(context, rate, simulation.GetActorsTouching)
+        Hurt(context, rate, contacts.GetActorsTouching)
     end)
 
     service:RegisterFunction('GetCurrentWeather', function(context)
@@ -44,7 +46,7 @@ return function(service, simulation, Vector3, WeatherService, CombatService, clo
     end)
 
     local function PlaySound(context, sound, volume, pitch)
-        simulation:PlaySound3D(context.Target, sound, volume, pitch)
+        actors:PlaySound3D(context.Target, sound, volume, pitch)
     end
 
     local function PlayLoop(context, sound, volume, pitch)
@@ -133,14 +135,14 @@ return function(service, simulation, Vector3, WeatherService, CombatService, clo
     end)
 
     service:RegisterCommand('AITravel', function(context, x, y, z)
-        simulation:SetPackage(context.Target, 'Travel', nil, Vector3.new(x, y, z))
+        actors:SetPackage(context.Target, 'Travel', nil, Vector3.new(x, y, z))
     end)
 
     service:RegisterCommand('AIEscort', function(context, id, duration, x, y, z)
-        simulation:SetPackage(context.Target, 'Escort', context:Resolve(id), Vector3.new(x, y, z))
+        actors:SetPackage(context.Target, 'Escort', context:Resolve(id), Vector3.new(x, y, z))
     end)
 
     service:RegisterCommand('AIWander', function(context, radius)
-        simulation:SetPackage(context.Target, 'Wander', nil, nil, radius)
+        actors:SetPackage(context.Target, 'Wander', nil, nil, radius)
     end)
 end

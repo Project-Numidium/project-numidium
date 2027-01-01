@@ -177,7 +177,12 @@ namespace MWScriptServer
             loadText(lua, source, path);
             call(lua, 0, 1);
         }
-        lua_getfield(lua, services, "SimulationService");
+        lua_newtable(lua);
+        for (const auto* name : { "MorrowindActorService", "ContactService" })
+        {
+            lua_getfield(lua, services, name);
+            lua_setfield(lua, -2, name);
+        }
         mView.push(lua, mClock);
         mView.mCrime.push(lua);
         mView.mRegisterDialogue.push(lua);

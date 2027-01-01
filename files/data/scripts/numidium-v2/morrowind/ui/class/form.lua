@@ -24,7 +24,7 @@ function Form.new(submit, onBack)
 
     self:CreateNameField()
     self.Stats = ClassStats.new(self.Window, function(values, index) self:OpenPicker(values, index) end)
-    local previous = Services.MorrowindCharacterService:GetCustomClass()
+    local previous = Numidium.MorrowindServices.CharacterService:GetCustomClass()
 
     if previous then
         self.Name.Text = previous.Name

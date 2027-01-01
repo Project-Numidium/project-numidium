@@ -12,6 +12,13 @@ namespace LuaV2
         using namespace LuaUtil::Binding;
         using Data = Persistence::Value;
 
+        int requestAutosave(lua_State* lua)
+        {
+            auto& view = *static_cast<WorldBindings*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            view.world().mAutosaveRequested = true;
+            return 0;
+        }
+
         struct Reader
         {
             std::size_t mRemaining = Persistence::maxValueBytes;
@@ -187,6 +194,8 @@ namespace LuaV2
             LuaUtil::Binding::setFunction<page<false>>(lua, "Get", 1);
             lua_pushlightuserdata(lua, &view);
             LuaUtil::Binding::setFunction<page<true>>(lua, "Set", 1);
+            lua_pushlightuserdata(lua, &view);
+            LuaUtil::Binding::setFunction<requestAutosave>(lua, "RequestAutosave", 1);
             view.mPersistenceService = LuaUtil::Binding::RegistryRef(lua, -1);
         });
     }
