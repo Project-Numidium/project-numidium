@@ -2,8 +2,18 @@
 
 #include "tes4registry.hpp"
 
+#include <vector>
+
 namespace OBScript
 {
+    struct EventHeader
+    {
+        std::string_view mName;
+        unsigned mFilter;
+    };
+
+    std::vector<EventHeader> eventHeaders(std::string_view bytes);
+
     struct Signature
     {
         unsigned mFormOperands = 0;

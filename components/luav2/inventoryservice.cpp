@@ -369,12 +369,21 @@ namespace LuaV2
             return 1;
         }
 
+        int lookupRecord(lua_State* lua)
+        {
+            auto& view = *static_cast<WorldBindings*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            view.push(lua, view.world().record("record:" + std::string(checkString(lua, 1))));
+            return 1;
+        }
+
         void installRules(lua_State* lua, WorldBindings& view)
         {
             if (const auto* rules = sessionRules(view.world().mRecords))
             {
                 loadText(lua, rules->mInventory, "inventory policy");
-                call(lua, 0, 6);
+                lua_pushlightuserdata(lua, &view);
+                pushFunction<lookupRecord>(lua, 1);
+                call(lua, 1, 6);
                 if (lua_isfunction(lua, -1))
                     installCoverage(lua, view, -1);
                 lua_pop(lua, 1);
@@ -491,6 +500,9 @@ namespace LuaV2
                             result = World::InventoryDecision{ .mAction = Action::Equip, .mEquipOne = true };
                         else if (lua_type(state, -1) == LUA_TSTRING && checkString(state, -1) == "Equip")
                             result = World::InventoryDecision{ Action::Equip };
+                        else if (input.mAction == Action::Use && lua_type(state, -1) == LUA_TSTRING
+                            && checkString(state, -1) == "UseInPlace")
+                            result = World::InventoryDecision{ .mAction = Action::Use, .mUseInPlace = true };
                         else if (input.mAction == Action::Use && lua_type(state, -1) == LUA_TSTRING
                             && checkString(state, -1) == "Craft")
                             result = World::InventoryDecision{ Action::Craft };

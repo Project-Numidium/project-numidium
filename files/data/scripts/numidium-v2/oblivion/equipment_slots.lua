@@ -35,4 +35,26 @@ local function Coverage(item)
     return slots
 end
 
-return {Names = table.freeze(names), Primary = Slot, Coverage = Coverage}
+-- Slotless items can run OnEquip on use. A script containing only OnAdd
+-- (or OnEquip for another reference) must not give the player a Use action.
+local function CanUse(actor, record, lookupRecord)
+    if not record.ScriptId or Slot(record) then
+        return false
+    end
+    local script = lookupRecord(record.ScriptId)
+    if not script or not script.Events then
+        return false
+    end
+    local receiver = if actor.Id:sub(1, 6) == 'actor:' then 'oblivion.esm:0x14' else actor.ReferenceId
+    for _, block in script.Events do
+        if block.Name == 'OnEquip' then
+            local operand = block.Filter and script.Operands and script.Operands[block.Filter]
+            if not block.Filter or (operand and operand.Id and operand.Id == receiver) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+return {Names = table.freeze(names), Primary = Slot, Coverage = Coverage, CanUse = CanUse}

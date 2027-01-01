@@ -378,33 +378,9 @@ namespace OBScript
             return 0;
         }
 
-        int decode(lua_State* lua)
+        template <class Append>
+        void visitBlocks(Bytes bytes, Append append)
         {
-            auto bytes = checkString(lua, 1);
-            lua_newtable(lua);
-            int index = 0;
-            const auto append = [&](int event, unsigned filter, Bytes body) {
-                lua_newtable(lua);
-                lua_pushinteger(lua, event);
-                lua_setfield(lua, -2, "Event");
-                if (event == 1 && filter)
-                {
-                    lua_pushnumber(lua, filter);
-                    lua_setfield(lua, -2, "Filter");
-                }
-                else if (filter)
-                {
-                    lua_rawgeti(lua, 2, filter);
-                    if (!lua_istable(lua, -1))
-                        throw std::runtime_error("Invalid SCDA event filter");
-                    lua_getfield(lua, -1, "Id");
-                    lua_setfield(lua, -3, "Filter");
-                    lua_pop(lua, 1);
-                }
-                pushString(lua, body);
-                setFunction<run>(lua, "Run", 1);
-                lua_rawseti(lua, -2, ++index);
-            };
             while (!bytes.empty())
             {
                 const auto start = bytes;
@@ -439,8 +415,56 @@ namespace OBScript
                     }
                 }
             }
+        }
+
+        int decode(lua_State* lua)
+        {
+            const auto bytes = checkString(lua, 1);
+            lua_newtable(lua);
+            int index = 0;
+            const auto append = [&](int event, unsigned filter, Bytes body) {
+                lua_newtable(lua);
+                lua_pushinteger(lua, event);
+                lua_setfield(lua, -2, "Event");
+                if (event == 1 && filter)
+                {
+                    lua_pushnumber(lua, filter);
+                    lua_setfield(lua, -2, "Filter");
+                }
+                else if (filter)
+                {
+                    lua_rawgeti(lua, 2, filter);
+                    if (!lua_istable(lua, -1))
+                        throw std::runtime_error("Invalid SCDA event filter");
+                    lua_getfield(lua, -1, "Id");
+                    lua_setfield(lua, -3, "Filter");
+                    lua_pop(lua, 1);
+                }
+                pushString(lua, body);
+                setFunction<run>(lua, "Run", 1);
+                lua_rawseti(lua, -2, ++index);
+            };
+            visitBlocks(bytes, append);
             return 1;
         }
+    }
+
+    std::vector<EventHeader> eventHeaders(std::string_view bytes)
+    {
+        std::vector<EventHeader> result;
+        try
+        {
+            visitBlocks(bytes, [&](int event, unsigned filter, Bytes) {
+                if (event >= 0 && static_cast<unsigned>(event) < std::size(TES4::events))
+                    result.push_back({ TES4::events[event].mName, filter });
+            });
+        }
+        catch (const std::runtime_error&)
+        {
+            // Leave malformed scripts to the runtime decoder for contextual diagnostics.
+            return {};
+        }
+        return result;
     }
 
     void pushDecoder(lua_State* lua)

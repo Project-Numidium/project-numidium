@@ -4,6 +4,10 @@ local UI = Numidium.UI
 local Choices = require('scripts.numidium-v2.oblivion.ui.components.choices')
 local Slots = require('scripts.numidium-v2.oblivion.equipment_slots')
 
+local function LookupRecord(id)
+    return Services.RecordService:GetRecord(id)
+end
+
 local InventoryMenu = {}
 InventoryMenu.__index = InventoryMenu
 
@@ -23,7 +27,8 @@ end
 
 function InventoryMenu:ShowBag(storage, message)
     self.Menu:Close()
-    local own = Services.PlayerService.LocalPlayer.Actor.Inventory
+    local actor = Services.PlayerService.LocalPlayer.Actor
+    local own = actor.Inventory
     local bag = if storage then self.Container else own
     if not bag or not bag.IsValid then
         self:Close()
@@ -93,6 +98,8 @@ function InventoryMenu:ShowBag(storage, message)
                     table.insert(options, {Text = action, Select = function()
                         Request(action, item, item.Count, nil, slot or primary)
                     end})
+                elseif not primary and Slots.CanUse(actor, item.Record, LookupRecord) then
+                    table.insert(options, {Text = 'Use', Select = function() Request('Use', item, 1) end})
                 end
                 if self.Container and not slot and not item.Record.QuestItem then
                     table.insert(options, {Text = 'Store', Select = function()

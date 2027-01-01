@@ -322,6 +322,7 @@ namespace LuaV2
             InventoryAction mAction;
             std::optional<Point> mDropPosition;
             bool mEquipOne = false;
+            bool mUseInPlace = false;
         };
         std::function<std::optional<InventoryDecision>(
             const ObjectPtr&, const InventoryRequest&, const ObjectPtr&, const ObjectPtr&)>

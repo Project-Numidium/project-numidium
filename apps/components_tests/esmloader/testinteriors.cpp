@@ -848,17 +848,20 @@ namespace
             + lifeCommand(2, 0x108b) + lifeCommand(2, 0x108b) + lifeCommand(3, 0x108b) + lifeCommand(4, 0x108c)
             + word(0x1039) + word(10) + word(2) + "r" + word(1) + "n" + bytes(42u) + word(0x11) + word(0);
         // Each filtered block advances exactly one stage and requests the next transaction.
-        const auto itemBlock = [&](unsigned event, unsigned stage, unsigned command) {
-            std::string block = word(0x10) + word(11) + word(event) + bytes(0u) + word(1) + "r" + word(2)
-                + word(0x1039) + word(10) + word(2) + "r" + word(1) + "n" + bytes(stage);
+        const auto itemBlock = [&](unsigned event, unsigned stage, unsigned command, unsigned filter = 2) {
+            std::string block = word(0x10) + word(filter ? 11 : 8) + word(event) + bytes(0u) + word(filter ? 1 : 0);
+            if (filter)
+                block += "r" + word(filter);
+            block += word(0x1039) + word(10) + word(2) + "r" + word(1) + "n" + bytes(stage);
             if (command)
                 block += word(0x1c) + word(2) + word(0x1000 + command) + word(10) + word(2)
                     + "r" + word(3) + "n" + bytes(1u);
             return block + word(0x11) + word(0);
         };
         const auto events = itemBlock(3, 43, 238) + itemBlock(4, 44, 239) + itemBlock(5, 45, 82) + itemBlock(6, 46, 0);
+        const auto bookEvents = itemBlock(3, 47, 0, 0) + itemBlock(4, 48, 0) + itemBlock(3, 49, 0, 3);
         std::string stages;
-        for (unsigned stage = 42; stage <= 46; ++stage)
+        for (unsigned stage = 42; stage <= 49; ++stage)
             stages += sub("INDX", word(stage)) + sub("QSDT", bytes(std::uint8_t(0)));
         std::ofstream(patch, std::ios::binary) << header(true, "Oblivion.esm")
             << group("CELL", 0, children(record("REFR", 10, editor("CGPlayerStartMarker") + sub("NAME", bytes(3u))
@@ -867,7 +870,10 @@ namespace
                 + sub("SCDA", code) + sub("SCRO", bytes(0x2466eu))
                 + sub("SCRO", bytes(18u)) + sub("SCRO", bytes(19u)) + sub("SCRO", bytes(23u)))
                 + record("SCPT", 0x1000801, editor("InventoryEvents") + sub("SCDA", events)
-                    + sub("SCRO", bytes(0x2466eu)) + sub("SCRO", bytes(0x14u)) + sub("SCRO", bytes(0x1000802u))))
+                    + sub("SCRO", bytes(0x2466eu)) + sub("SCRO", bytes(0x14u)) + sub("SCRO", bytes(0x1000802u)))
+                + record("SCPT", 0x1000803, editor("BookEvents") + sub("SCDA", bookEvents)
+                    + sub("SCRO", bytes(0x2466eu)) + sub("SCRO", bytes(0x14u)) + sub("SCRO", bytes(19u))))
+            << group("BOOK", 0, record("BOOK", 0x1000804, editor("TestBook") + sub("SCRI", bytes(0x1000803u))))
             << group("WEAP", 0, record("WEAP", 0x1000802, editor("TestWeapon") + sub("SCRI", bytes(0x1000801u))))
             << group("QUST", 0, record("QUST", 0x2466e, editor("AlternateQuest")
                 + sub("SCRI", bytes(0x1000800u)) + sub("DATA", word(0)) + stages));
@@ -962,6 +968,38 @@ namespace
             customScripts.dispatchWorldEvents();
             check(questStage(*custom.graph()) == stage, "Inventory event did not reach stage " + std::to_string(stage));
         }
+        const std::string book = "record:alternatestart.esp:0x804";
+        check(custom.inventory().execute(owner, { LuaV2::InventoryAction::Create, book, {}, {}, 2 }, true),
+            "Plugin book grant failed");
+        customScripts.dispatchWorldEvents();
+        check(questStage(*custom.graph()) == 47, "Unfiltered OnAdd failed or unrelated receiver matched");
+        const auto found = std::ranges::find_if(custom.graph()->objects(), [&](const auto& pair) {
+            return pair.second->mState.mRecord == book && pair.second->mState.mParent == "inventory:" + owner;
+        });
+        check(found != custom.graph()->objects().end(), "Missing scripted book");
+        const auto stack = found->second;
+        LuaV2::InventoryRequest use{ LuaV2::InventoryAction::Use, stack->mState.mId, {}, {}, 1, stack->mState.mRevision };
+        ++use.mRevision;
+        check(!custom.inventory().execute(owner, use, false), "Stale use was accepted");
+        customScripts.dispatchWorldEvents();
+        check(questStage(*custom.graph()) == 47, "Rejected use fired OnEquip");
+        --use.mRevision;
+        check(custom.inventory().execute(owner, use, false), "Scripted book use failed");
+        customScripts.dispatchWorldEvents();
+        check(questStage(*custom.graph()) == 48 && stack->mState.mRevision == use.mRevision
+                && stack->mState.mStack->mCount == 2 && stack->mState.mStack->mSlot.empty(),
+            "Slotless OnEquip failed or changed the stack");
+        check(custom.inventory().execute("19", { LuaV2::InventoryAction::Create, book, {}, {}, 1 }, true),
+            "NPC book grant failed");
+        customScripts.dispatchWorldEvents();
+        check(questStage(*custom.graph()) == 49, "OnAdd did not match the named recipient");
+        const auto npcBook = std::ranges::find_if(custom.graph()->objects(), [&](const auto& pair) {
+            return pair.second->mState.mRecord == book && pair.second->mState.mParent == "inventory:19";
+        });
+        check(npcBook != custom.graph()->objects().end(), "Missing NPC book");
+        use.mTarget = npcBook->second->mState.mId;
+        use.mRevision = npcBook->second->mState.mRevision;
+        check(!custom.inventory().execute("19", use, true), "Player-only OnEquip allowed an NPC use");
         // The first active cell scan requires a player outside character creation.
         custom.graph()->setAttribute(custom.graph()->find(owner), "RaceMenu", std::nullopt, true);
         custom.graph()->setAttribute(custom.graph()->find(owner), "CharacterName", std::string("Visitor"), true);

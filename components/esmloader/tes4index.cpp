@@ -612,6 +612,19 @@ namespace EsmLoader
                     std::string bytes(size, 0);
                     reader.get(bytes.data(), size);
                     program = &record.mRows["Programs"].emplace_back();
+                    if (type.mCollection == "SCPT")
+                    {
+                        for (const auto& event : OBScript::eventHeaders(bytes))
+                        {
+                            auto& row = record.mRows["Events"].emplace_back();
+                            row["Name"] = std::string(event.mName);
+                            if (event.mFilter)
+                            {
+                                const auto offset = event.mName == "MenuMode" ? 0 : record.mRows["Operands"].size();
+                                row["Filter"] = double(offset + event.mFilter);
+                            }
+                        }
+                    }
                     (*program)["Bytecode"] = std::move(bytes);
                     (*program)["Stage"] = double(stage);
                     (*program)["Entry"] = double(entry);

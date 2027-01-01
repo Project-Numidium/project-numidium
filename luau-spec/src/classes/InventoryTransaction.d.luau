@@ -13,6 +13,7 @@ export type InventoryTransaction = {
     --- An empty string indicates no corresponding stack or parent, for example on creation or destruction.
     --- SERVER only. Includes automatic unequips in commit order even if the item has been destroyed.
     EquipmentChanges: { { ActorId: string, ItemId: string, RecordId: string, Action: "Equip" | "Unequip" } }?,
+    --- Server-approved in-place Use has identical source and destination IDs and preserves the stack.
     Items: { { Record: ItemRecord?, Count: number, Item: Item?, RecordId: string?, ItemId: string?,
         SourceItemId: string?, SourceId: string?, DestinationId: string? } },
 }

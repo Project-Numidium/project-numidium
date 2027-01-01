@@ -206,6 +206,7 @@ namespace LuaV2
             bool mSplitForEquip = false;
             bool mCrafting = false;
             bool mReading = false;
+            bool mUseInPlace = false;
         };
         bool stagePayment(Transaction& transaction, const ObjectPtr& customer, const ObjectPtr& merchant, int price);
         bool executeRequest(std::string_view actor, const InventoryRequest& request, bool privileged, bool taking,

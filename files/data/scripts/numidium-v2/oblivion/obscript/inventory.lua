@@ -25,9 +25,9 @@ local function ItemScript(vm, id, record)
     local item = vm.World:GetObjectById(id)
     local form = tonumber(id)
     local ref = vm.ItemScripts[id] or (form and vm.References[form])
-    if not ref then
+    if not ref or not ref.Record then
         local key = item and item.ReferenceId or 'item:' .. id
-        ref = vm:Attach({Id = key, Form = form, Object = item, Loaded = true}, record)
+        ref = vm:Attach(ref or {Id = key, Form = form, Object = item, Loaded = true}, record)
     end
 
     ref.ItemId = id
@@ -74,7 +74,13 @@ local function OnTransaction(vm, event)
     end
 
     for _, entry in event.Items do
-        if entry.SourceId == entry.DestinationId or not entry.Record then
+        if not entry.Record then
+            continue
+        end
+        if entry.SourceId == entry.DestinationId then
+            if event.Action == 'Use' and not EquipmentSlots.Primary(entry.Record) then
+                Dispatch(vm, Holder(vm, entry.SourceId), entry.ItemId, entry.Record, vm.Event.OnEquip)
+            end
             continue
         end
 
@@ -96,7 +102,17 @@ function InventoryScripts.Configure(vm, services)
     vm.Equipment = services.EquipmentService
     vm.Items:RegisterProperty(lockProperty, 'Boolean')
     vm.Inventory.TransactionCommitted:Connect(function(event)
-        OnTransaction(vm, event)
+        -- Keep Player bound to the initiating player when the recipient is a container or NPC.
+        local player, action = vm.Player, vm.Action
+        local actor = vm.World:GetObjectById(event.ActorId)
+        if Form(actor) == 0x14 then
+            vm.Player = actor
+        end
+        local ok, message = pcall(OnTransaction, vm, event)
+        vm.Player, vm.Action = player, action
+        if not ok then
+            error(message, 0)
+        end
     end)
 end
 
@@ -222,6 +238,9 @@ function InventoryScripts.Register(vm, Register)
             first = first or entry.Item
         end
         local slot = first and EquipmentSlots.Primary(first.Record)
+        if first and not slot then
+            return vm.Inventory:Execute(owner, 'Use', first, 1)
+        end
         if not slot or not vm.Equipment:Equip(owner, first, slot) then
             return false
         end

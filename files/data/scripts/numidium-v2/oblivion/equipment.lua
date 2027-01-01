@@ -1,4 +1,5 @@
 -- Server-only. The stack owns the selected slot. Coverage can span multiple slots.
+local LookupRecord = ...
 local handlers = {}
 local function RegisterHandler(_, handler)
     table.insert(handlers, handler)
@@ -12,6 +13,10 @@ local function Decide(actor, action, item, destination, slot, count)
         end
     elseif not record or not record.ItemType then
         return false
+    elseif action == 'Use' then
+        if count ~= 1 or item.Parent ~= actor.Inventory or not EquipmentSlots.CanUse(actor, record, LookupRecord) then
+            return false
+        end
     elseif action == 'Equip' or action == 'Unequip' then
         if EquipmentSlots.Primary(record) ~= slot or (action == 'Equip' and item.EquippedSlot) then
             return false
@@ -33,6 +38,9 @@ local function Decide(actor, action, item, destination, slot, count)
         end
     end
 
+    if action == 'Use' then
+        return 'UseInPlace'
+    end
     if action == 'Equip' then
         return if record.ItemType == 'AMMO' then 'Equip' else 'EquipOne'
     end

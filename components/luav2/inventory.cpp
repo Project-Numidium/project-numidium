@@ -435,6 +435,13 @@ namespace LuaV2
         for (const auto& item : items)
             if (!stage(transaction, actor, item, destination, request, taking, failure))
                 return false;
+        if (transaction.mUseInPlace)
+        {
+            // Publish the validated use to server scripts without consuming or re-equipping the stack.
+            mWorld.reportTransaction({ id, action, request.mSequence, actor->mState.mPosition, false,
+                std::move(transaction.mEntries) }, true);
+            return true;
+        }
         if (transaction.mReading)
             return mReadItem && mReadItem(actor, request);
         if (transaction.mCrafting)
@@ -662,6 +669,11 @@ namespace LuaV2
         }
         auto& entry = transaction.mEntries.emplace_back(
             InventoryEntry{ state.mRecord, count, state.mId, state.mId, source, source });
+        if (decision->mUseInPlace)
+        {
+            transaction.mUseInPlace = true;
+            return local && request.mAction == Action::Use && action == Action::Use && count == 1;
+        }
         transaction.mTouched.insert(source);
         ++state.mRevision;
         switch (action)
