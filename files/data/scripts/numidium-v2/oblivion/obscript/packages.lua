@@ -249,7 +249,8 @@ function Packages.Update(vm, players, walk, delta)
             continue
         end
         if object:GetAttribute('Disabled') or object:GetAttribute('Dead')
-            or object:GetAttribute('InCombat') or object:GetAttribute('KnockedDown') or not object.Record.PackageIds then
+            or object:GetAttribute('Unconscious') or object:GetAttribute('InCombat')
+            or object:GetAttribute('KnockedDown') or not object.Record.PackageIds then
             continue
         end
         local nearest, distance = nil, math.huge

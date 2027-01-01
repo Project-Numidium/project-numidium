@@ -47,15 +47,18 @@ local function Matches(self, record, owner, entry, target, listener)
         end
         if not matched then
             local ok, result = pcall(Evaluate, self, row, owner, listener)
-            if not ok then
-                self:Warn('condition ' .. row.FunctionId .. ' failed: ' .. tostring(result), record, owner)
-                result = false
-            end
-            if result == nil then
+            if not ok or result == nil then
                 local query = Queries[row.FunctionId]
-                self:Warn(string.format('unresolved condition %s (function %d, opcode 0x%04X) flags=0x%02X entry=%d target=%d',
-                    if query then query.Name else '<unknown>', row.FunctionId, 0x1000 + row.FunctionId,
-                    row.Flags, row.Entry, row.Target or 0), record, owner)
+                local info = self.OBScript and self.OBScript:GetFunction(row.FunctionId)
+                local name = if info then info.Name elseif query then query.Name else '<unknown>'
+                local reason = if not ok then 'failed' elseif query then 'unresolved'
+                    elseif info and info.IsCondition then 'unimplemented' elseif info then 'invalid' else 'unknown'
+
+                self:Warn(string.format('%s condition %s (function %d, opcode 0x%04X) flags=0x%02X entry=%d target=%d args=[%s,%s]%s',
+                    reason, name, row.FunctionId, 0x1000 + row.FunctionId, row.Flags, row.Entry, row.Target or 0,
+                    tostring(row.FormId or row.Parameter1), tostring(row.SecondFormId or row.Parameter2),
+                    if ok then '' else ': ' .. tostring(result)), record, owner)
+                result = false
             end
             matched = result == true
         end

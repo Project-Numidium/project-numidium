@@ -132,12 +132,12 @@ Register(14, 'GetActorValue', function(_, ref, index)
     end
 end)
 Register(18, 'GetCurrentTime', function(vm) return vm.Clock:GetAttribute('Hour') end)
-Register(32, 'GetIsInSameCell', function(vm, ref, other)
+Register(32, 'GetInSameCell', function(vm, ref, other)
     local cell = Cell(vm:Resolve(other.Form))
     return cell and Cell(ref) and Cell(ref) == cell
 end)
 Register(35, 'GetDisabled', Flag('Disabled'))
-Register(36, 'GetMenuMode', function(vm, _, menu)
+Register(36, 'MenuMode', function(vm, _, menu)
     return vm.Menu ~= nil and (not menu or menu == 0 or menu == vm.Menu)
 end)
 Register(42, 'SameFaction', function(vm, ref, other)
@@ -232,6 +232,8 @@ Register(76, 'GetDisposition', function(vm, ref, other)
         local modifier = Attribute(ref, 'Disposition:' .. other.Id) or 0
         if other.Form == 0x14 and vm.Player then
             modifier += vm.Pages:Get('CharacterWorld', vm.Player, 'OBDisposition', ref.Id) or 0
+        elseif other.Id and ref.Id then
+            modifier += vm.Pages:Get('World', nil, 'OBDisposition', ref.Id .. '/' .. other.Id) or 0
         end
         return math.clamp(base + modifier, 0, 100)
     end
@@ -259,9 +261,6 @@ end)
 Register(101, 'IsWeaponOut', function(_, ref) return Attribute(ref, 'Stance') == 'Weapon' end)
 Register(107, 'GetKnockedState', Flag('KnockedDown'))
 Register(110, 'GetCurrentAIPackage', function(_, ref) return if ref.Package then ref.Package.PackageType else -1 end)
-Register(123, 'IsGreetingPlayer', function(vm, ref)
-    return ref.Form ~= nil and Attribute(Player(vm), 'DialogueSpeaker') == ref.Form
-end)
 Register(125, 'IsGuard', function(vm, ref)
     local record = Base(ref)
     local class = record and record.ClassId and vm.Records:GetRecord(record.ClassId)
@@ -315,9 +314,8 @@ Register(277, 'GetBaseActorValue', function(_, ref, index)
 end)
 Register(286, 'IsSneaking', Flag('Sneaking'))
 Register(287, 'IsRunning', Flag('Running'))
-Register(232, 'GetCombatTarget', function(_, ref) return Attribute(ref, 'CombatTarget') or 0 end)
-Register(354, 'IsEssential', function(vm, ref, base)
-    local record = if base then vm.Records:GetRecord(base.Id) else Base(ref)
+Register(354, 'IsEssential', function(vm, ref)
+    local record = Base(ref)
     if record then
         local override = vm.Pages:Get('World', nil, 'OBEssential', record.RecordId)
         return if override == nil then record.Essential else override
@@ -329,8 +327,25 @@ Register(300, 'IsInInterior', function(_, ref)
     return cell and cell.Id:sub(1, 5) == 'cell:'
 end)
 -- TES4's IsXbox tests the platform, independent of controller bindings.
-Register(309, 'IsXbox', function() return false end)
-Register(365, 'IsChild', Flag('IsChild'))
+Register(309, 'IsXBox', function() return false end)
+Register(65, 'GetLockLevel', function(_, ref)
+    if ref.Object then
+        return Attribute(ref, 'LockLevel') or 0
+    end
+end)
+Register(237, 'GetIsGhost', Flag('Ghost'))
+Register(242, 'GetUnconscious', Flag('Unconscious'))
+Register(338, 'GetIgnoreFriendlyHits', Flag('IgnoreFriendlyHits'))
+Register(353, 'IsActor', function(_, ref)
+    if ref.Object then
+        return ref.Object:IsA('Actor')
+    end
+end)
+Register(365, 'GetPlayerInSEWorld', function(vm)
+    if vm.Player then
+        return vm.Pages:Get('CharacterWorld', vm.Player, 'OBPlayer', 'InSEWorld') == true
+    end
+end)
 
 for id, source in {[129] = 68, [130] = 69, [131] = 70, [132] = 71} do
     Register(id, 'GetPC' .. Queries[source].Name:sub(4), function(vm, _, key)

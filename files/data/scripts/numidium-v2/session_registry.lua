@@ -23,6 +23,8 @@ return {
             'FallDamage', 'oblivion/fall_damage.lua',
             'Queries', 'oblivion/obscript/queries.lua',
             'Combat', 'oblivion/obscript/combat.lua',
+            'RegisterActorCommands', 'oblivion/obscript/actor_commands.lua',
+            'RegisterWorldCommands', 'oblivion/obscript/world_commands.lua',
             'RegisterCommands', 'oblivion/obscript/commands.lua',
             'Matches', 'oblivion/obscript/conditions.lua',
             'Dialogue', 'oblivion/obscript/dialogue.lua',

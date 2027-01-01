@@ -1,0 +1,53 @@
+return function(context, Register, Placement)
+    Placement('Unlock', function(ref)
+        ref.Object:SetAttribute('Locked', false, true)
+        ref.Object:SetAttribute('LockLevel', 0, true)
+    end)
+    Register('Activate', function(owner)
+        if context.ActionTarget and owner.Form == context.ActionTarget.Form then
+            context.DefaultAction = true
+        end
+    end)
+    Placement('Enable', function(ref) ref.Object:SetAttribute('Disabled', nil, true) end)
+    Placement('MoveTo', function(ref, target)
+        local object = ref.Object
+        local cell = object.Parent.Id:sub(6)
+        local position, yaw = context.Simulation:GetMarkerPlacement(cell, target.Id)
+        position = position or context:Position(target)
+        if not position then
+            context:Warn('unresolved MoveTo destination ' .. target.Id)
+            return
+        end
+        -- Spawn preparation may already have placed the actor at the marker.
+        -- Avoid an extra travel revision for the rounded network pose.
+        if (object.Position - position).Magnitude < 1 then
+            return
+        end
+        if ref.Form == 0x14 then
+            for _, player in context.Players:GetPlayers() do
+                if player.Actor == object then
+                    context.Simulation:TeleportPlayer(player, cell, position, yaw)
+                    return
+                end
+            end
+        else
+            context.Simulation:RelocateActor(object, position)
+        end
+    end)
+
+    Placement('Disable', function(ref) ref.Object:SetAttribute('Disabled', true, true) end)
+    Placement('SetOpenState', function(ref, state) ref.Object.IsOpen = state ~= 0 end)
+    Placement('Lock', function(ref, level)
+        ref.Object:SetAttribute('Locked', true, true)
+        ref.Object:SetAttribute('LockLevel', level or 0, true)
+    end)
+    Placement('PlayGroup', function(ref, group)
+        if (group == 3 or group == 4) and ref.Object:IsA('Activator') then
+            if not ref.Object.IsMoving then
+                ref.Object.IsOpen = group == 3
+            end
+        else
+            context:Warn('unsupported PlayGroup animation ' .. tostring(group))
+        end
+    end)
+end

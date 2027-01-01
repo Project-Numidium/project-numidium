@@ -92,6 +92,9 @@ end
 
 local function Strike(vm, actor, target, weapon)
     local victim = target.Object
+    if victim:GetAttribute('Ghost') then
+        return
+    end
     local damage = math.max(1, weapon and weapon.BaseDamage or 1)
     local health = victim:GetAttribute('Health') or 1
     victim:SetAttribute('Health', math.max(0, health - damage), true)
@@ -148,7 +151,7 @@ function Combat.Update(vm, walk, delta)
             object:SetAttribute('KnockedDown', nil, true)
             object:SetAttribute('RecoverAt', nil, true)
             object:SetAttribute('Health', object:GetAttribute('MaxHealth'), true)
-        elseif object:GetAttribute('CombatTarget') then
+        elseif object:GetAttribute('CombatTarget') and not object:GetAttribute('Unconscious') then
             Pursue(vm, actor, walk, delta)
         end
     end

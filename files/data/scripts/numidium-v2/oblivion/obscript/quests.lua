@@ -3,6 +3,7 @@ local playerForm = 0x14
 
 function Quests.Configure(context, services, clock, simulation)
     context.PlayerId = 'oblivion.esm:0x14'
+    context.OBScript = services.OBScriptService
     context.Records = services.RecordService
     context.Pages = services.PersistenceService
     context.World = services.WorldService
@@ -63,6 +64,12 @@ function Quests:ObserveActor(ref)
     ref.Watching = true
     local object = ref.Object
     Combat.Initialize(self, ref)
+    for _, key in {'Ghost', 'Unconscious'} do
+        local enabled = self.Pages:Get('World', nil, 'OB' .. key, ref.Id)
+        if enabled ~= nil then
+            object:SetAttribute(key, enabled, true)
+        end
+    end
     local friendly = self.Pages:Get('World', nil, 'OBFriendlyHits', ref.Id)
     if friendly ~= nil then
         object:SetAttribute('IgnoreFriendlyHits', friendly, true)
