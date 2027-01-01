@@ -235,10 +235,10 @@ namespace Physics
         }
 
         std::map<std::pair<float, float>, std::shared_ptr<const Navigation::Navigator>> mNavigation;
-        std::shared_ptr<const ESM::Pathgrid> mGrid;
+        std::shared_ptr<const Navigation::PathNetwork> mGrid;
         std::shared_ptr<const Navigation::PathNetwork> mPathNetwork;
         std::set<std::uint32_t> mDisabledLinks;
-        std::vector<std::shared_ptr<const ESM::Pathgrid>> mNeighbours;
+        std::vector<std::shared_ptr<const Navigation::PathNetwork>> mNeighbours;
 
         std::shared_ptr<DetourNavigator::RecastMesh> buildMesh(const DetourNavigator::TileBounds& bounds) const
         {
@@ -257,8 +257,8 @@ namespace Physics
         }
     };
 
-    Scene::Scene(const Geometry& geometry, std::shared_ptr<const ESM::Pathgrid> grid,
-        std::vector<std::shared_ptr<const ESM::Pathgrid>> neighbours, InteractionMeshLoader loadMesh,
+    Scene::Scene(const Geometry& geometry, std::shared_ptr<const Navigation::PathNetwork> grid,
+        std::vector<std::shared_ptr<const Navigation::PathNetwork>> neighbours, InteractionMeshLoader loadMesh,
         std::optional<DynamicsSettings> dynamics, bool simulate)
         : mImpl(std::make_shared<Impl>())
     {
@@ -270,7 +270,7 @@ namespace Physics
         if (simulate)
             mImpl->mSimulation = dynamics;
         mImpl->mLoadMesh = std::move(loadMesh);
-        mImpl->mGrid = std::move(grid);
+        mImpl->mPathNetwork = std::move(grid);
         mImpl->mNeighbours = std::move(neighbours);
         for (const auto& body : geometry)
         {
@@ -679,17 +679,14 @@ namespace Physics
         return !hit || hit->mBodyId == target;
     }
 
-    void Scene::setPathNetwork(std::shared_ptr<const Navigation::PathNetwork> network)
+    bool Scene::hasLinkedPathPoints(std::uint32_t owner) const
     {
-        mImpl->mPathNetwork = std::move(network);
-        mImpl->mDisabledLinks.clear();
-        mImpl->mGrid.reset();
-        mImpl->mNavigation.clear();
+        return mImpl->mPathNetwork && mImpl->mPathNetwork->mLinks.contains(owner);
     }
 
     bool Scene::setLinkedPathPointsEnabled(std::uint32_t owner, bool enabled)
     {
-        if (!mImpl->mPathNetwork || !mImpl->mPathNetwork->mLinks.contains(owner))
+        if (!hasLinkedPathPoints(owner))
             return false;
         if (enabled ? mImpl->mDisabledLinks.erase(owner) != 0 : mImpl->mDisabledLinks.insert(owner).second)
         {
@@ -709,7 +706,8 @@ namespace Physics
                 return impl ? impl->buildMesh(bounds) : nullptr;
             };
             if (!mImpl->mGrid && mImpl->mPathNetwork)
-                mImpl->mGrid = mImpl->mPathNetwork->routingGrid(mImpl->mDisabledLinks);
+                mImpl->mGrid = mImpl->mDisabledLinks.empty() ? mImpl->mPathNetwork
+                    : mImpl->mPathNetwork->routingGrid(mImpl->mDisabledLinks);
             navigator = std::make_shared<Navigation::Navigator>(provider, mImpl->mGrid, mImpl->mNeighbours, shape);
         }
         return navigator;

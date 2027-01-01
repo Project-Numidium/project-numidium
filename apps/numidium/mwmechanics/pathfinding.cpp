@@ -75,7 +75,7 @@ namespace MWMechanics
         const PathgridGraph& pathgridGraph, std::back_insert_iterator<std::deque<Misc::Vec3f>> out)
     {
         Navigation::buildPathgridRoute(
-            startPoint, endPoint, pathgridGraph, Misc::makeCoordinateConverter(*mCell->getCell()),
+            startPoint, endPoint, pathgridGraph, Misc::makeCoordinateConverter(*mCell->getCell()).toWorldVec3({}),
             [](const Misc::Vec3f& from, const Misc::Vec3f& to) {
                 return !MWBase::Environment::get()
                             .getWorld()

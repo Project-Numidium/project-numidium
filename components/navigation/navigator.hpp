@@ -17,9 +17,9 @@ namespace SceneUtil
     class WorkQueue;
 }
 
-namespace ESM
+namespace Navigation
 {
-    struct Pathgrid;
+    struct PathNetwork;
 }
 
 namespace DetourNavigator
@@ -83,8 +83,8 @@ namespace Navigation
         using MeshProvider
             = std::function<std::shared_ptr<DetourNavigator::RecastMesh>(const DetourNavigator::TileBounds&)>;
 
-        Navigator(MeshProvider provider, std::shared_ptr<const ESM::Pathgrid> grid,
-            std::span<const std::shared_ptr<const ESM::Pathgrid>> neighbours, const Physics::CharacterSettings& shape);
+        Navigator(MeshProvider provider, std::shared_ptr<const PathNetwork> grid,
+            std::span<const std::shared_ptr<const PathNetwork>> neighbours, const Physics::CharacterSettings& shape);
         ~Navigator();
 
         const Physics::CharacterSettings& shape() const;

@@ -452,7 +452,7 @@ namespace LuaV2
                                   return EsmLoader::loadInteractionMesh(shape, *vfs);
                               });
         view.mQueries = std::make_unique<Physics::Scene>(content.mGeometry, nullptr,
-            std::vector<std::shared_ptr<const ESM::Pathgrid>>{}, std::move(meshes), view.mReplica->mDynamics);
+            std::vector<std::shared_ptr<const Navigation::PathNetwork>>{}, std::move(meshes), view.mReplica->mDynamics);
         const auto interior = EsmLoader::describeInterior(content, *view.mReplica->mRecords);
         auto& projection = view.mPresentation.mProjection;
         if (interior.mFogClipDistance > projection.mNear)

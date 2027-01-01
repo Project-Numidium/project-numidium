@@ -12,7 +12,7 @@
 #include <components/esm3/landrecorddata.hpp>
 #include <components/esm3/loaddial.hpp>
 #include <components/esm3/loadgmst.hpp>
-#include <components/esm3/loadpgrd.hpp>
+#include <components/navigation/pathnetwork.hpp>
 #include <components/luav2/inventory.hpp>
 #include <components/luav2/sessionrules.hpp>
 #include <components/mwscript/catalog.hpp>
@@ -65,7 +65,7 @@ namespace EsmLoader
         std::optional<float> mWaterLevel;
         std::string mCellName;
         std::shared_ptr<ESM::LandRecordData> mLand;
-        std::shared_ptr<const ESM::Pathgrid> mPathgrid;
+        std::shared_ptr<const Navigation::PathNetwork> mPathgrid;
         ESM::RefId mRegion;
         LuaV2::Attributes mEnvironment;
         std::map<std::string, LuaV2::ObjectState> mDoorRecords;

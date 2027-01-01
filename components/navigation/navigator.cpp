@@ -11,9 +11,7 @@
 #include <components/detournavigator/offmeshconnectionsmanager.hpp>
 #include <components/detournavigator/preparednavmeshdata.hpp>
 #include <components/detournavigator/raycast.hpp>
-#include <components/misc/coordinateconverter.hpp>
 #include <components/misc/mathutil.hpp>
-#include <components/misc/pathgridutils.hpp>
 #include <components/physics/character.hpp>
 #include <components/sceneutil/workqueue.hpp>
 
@@ -57,9 +55,9 @@ namespace Navigation
             return toNavMeshCoordinates(settings.mRecast, position);
         }
 
-        Misc::Vec3f linkPosition(const ESM::Pathgrid::Point& point)
+        Misc::Vec3f linkPosition(const Misc::Vec3f& point)
         {
-            auto result = toMesh(Misc::Convert::makeVec3f(point));
+            auto result = toMesh(point);
             const auto& recast = settings.mRecast;
             const auto tile = makeTileBounds(recast, getTilePosition(recast, result));
             // Recast adds and removes a voxel border. Rounding can leave a point on the
@@ -106,19 +104,19 @@ namespace Navigation
         DetourNavigator::AgentBounds mBounds;
         Misc::Vec3f mHalfExtents;
         MeshProvider mProvider;
-        std::shared_ptr<const ESM::Pathgrid> mGrid;
+        std::shared_ptr<const Navigation::PathNetwork> mGrid;
         std::unique_ptr<PathgridGraph> mGraph;
         DetourNavigator::OffMeshConnectionsManager mLinks{ settings.mRecast };
         std::set<DetourNavigator::TilePosition> mBuilt;
         dtNavMesh mNavigation;
         dtNavMeshQuery mQuery;
 
-        void addLinks(const ESM::Pathgrid& grid)
+        void addLinks(const Navigation::PathNetwork& grid)
         {
             for (const auto& edge : grid.mEdges)
             {
-                const auto start = linkPosition(grid.mPoints.at(edge.mV0));
-                const auto end = linkPosition(grid.mPoints.at(edge.mV1));
+                const auto start = linkPosition(grid.mPoints.at(edge.first));
+                const auto end = linkPosition(grid.mPoints.at(edge.second));
                 mLinks.add(DetourNavigator::ObjectId(&grid), { start, end, DetourNavigator::AreaType_pathgrid });
             }
         }
@@ -226,10 +224,20 @@ namespace Navigation
         });
     }
 
-    std::shared_ptr<const ESM::Pathgrid> PathNetwork::routingGrid(const std::set<std::uint32_t>& disabled) const
+    std::size_t PathNetwork::closestPoint(const Misc::Vec3f& position) const
+    {
+        if (mPoints.empty())
+            throw std::invalid_argument("Path network has no points");
+        const auto nearest = std::min_element(mPoints.begin(), mPoints.end(), [&](const auto& a, const auto& b) {
+            return (a - position).length2() < (b - position).length2();
+        });
+        return static_cast<std::size_t>(nearest - mPoints.begin());
+    }
+
+    std::shared_ptr<const PathNetwork> PathNetwork::routingGrid(const std::set<std::uint32_t>& disabled) const
     {
         // Remove endpoints too, otherwise nearest-point queries can select an isolated node.
-        auto grid = std::make_shared<ESM::Pathgrid>();
+        auto grid = std::make_shared<Navigation::PathNetwork>();
         const auto count = mPoints.size();
         std::vector<std::size_t> remap(count);
         for (const auto owner : disabled)
@@ -241,9 +249,8 @@ namespace Navigation
                 continue;
             remap[i] = grid->mPoints.size();
             const auto& p = mPoints[i];
-            grid->mPoints.emplace_back(std::lround(p.x()), std::lround(p.y()), std::lround(p.z()));
+            grid->mPoints.push_back(p);
         }
-        grid->mData.mPoints = static_cast<std::uint16_t>(grid->mPoints.size());
         for (const auto& [start, end] : mEdges)
         {
             const auto a = remap.at(start);
@@ -251,13 +258,12 @@ namespace Navigation
             if (a == count || b == count)
                 continue;
             grid->mEdges.push_back({ a, b });
-            ++grid->mPoints[a].mConnectionNum;
         }
         return grid;
     }
 
-    Navigator::Navigator(MeshProvider provider, std::shared_ptr<const ESM::Pathgrid> grid,
-        std::span<const std::shared_ptr<const ESM::Pathgrid>> neighbours, const Physics::CharacterSettings& shape)
+    Navigator::Navigator(MeshProvider provider, std::shared_ptr<const Navigation::PathNetwork> grid,
+        std::span<const std::shared_ptr<const Navigation::PathNetwork>> neighbours, const Physics::CharacterSettings& shape)
         : mImpl(std::make_unique<Impl>())
     {
         mImpl->mShape = shape;
@@ -268,7 +274,7 @@ namespace Navigation
         if (grid && !grid->mPoints.empty())
         {
             mImpl->mGrid = std::move(grid);
-            mImpl->mGraph = std::make_unique<PathgridGraph>(*mImpl->mGrid);
+            mImpl->mGraph = std::make_unique<PathgridGraph>(mImpl->mGrid);
             mImpl->addLinks(*mImpl->mGrid);
         }
         for (const auto& neighbour : neighbours)
@@ -321,7 +327,7 @@ namespace Navigation
         route.clear();
         if (mImpl->mGraph)
             buildPathgridRoute(
-                from, goal, *mImpl->mGraph, Misc::CoordinateConverter(0, 0),
+                from, goal, *mImpl->mGraph, {},
                 [this](const auto& a, const auto& b) { return mImpl->clear(a, b); }, std::back_inserter(route));
         return route;
     }
@@ -332,18 +338,18 @@ namespace Navigation
         if (!mImpl->mGrid)
             return {};
         const auto& grid = *mImpl->mGrid;
-        const auto start = Misc::getClosestPoint(grid, position);
+        const auto start = grid.closestPoint(position);
         std::vector<std::size_t> candidates;
         for (std::size_t i = 0; i < grid.mPoints.size(); ++i)
         {
-            if (i != start && Misc::distanceSquared(grid.mPoints[i], home) <= radius * radius
+            if (i != start && (grid.mPoints[i] - home).length2() <= radius * radius
                 && mImpl->mGraph->isPointConnected(start, i))
                 candidates.push_back(i);
         }
         if (candidates.empty())
             return home;
         const auto index = std::min(static_cast<std::size_t>(random * candidates.size()), candidates.size() - 1);
-        return Misc::Convert::makeVec3f(grid.mPoints[candidates[index]]);
+        return grid.mPoints[candidates[index]];
     }
 
     std::optional<Steering> Navigator::steer(Agent& agent, const Misc::Vec3f& position, float yaw,
@@ -409,7 +415,7 @@ namespace Navigation
                 {
                     route.emplace();
                     buildPathgridRoute(
-                        position, goal, *mImpl->mGraph, Misc::CoordinateConverter(0, 0),
+                        position, goal, *mImpl->mGraph, {},
                         [](const auto&, const auto&) { return false; }, std::back_inserter(*route));
                 }
                 if (!route || route->empty())

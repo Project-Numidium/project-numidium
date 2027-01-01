@@ -71,7 +71,6 @@ namespace EsmLoader
         std::string mDisplayName;
         ESM4::Lighting mLighting;
         std::vector<Tes4Placement> mReferences;
-        std::shared_ptr<const Navigation::PathNetwork> mPathNetwork;
         std::map<std::uint32_t, std::size_t> mOtherChildren;
     };
 

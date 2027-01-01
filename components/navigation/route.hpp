@@ -7,11 +7,6 @@
 #include <iterator>
 
 
-namespace Misc
-{
-    class CoordinateConverter;
-}
-
 namespace Navigation
 {
     class PathgridGraph;
@@ -20,7 +15,7 @@ namespace Navigation
     using ClearPath = std::function<bool(const Misc::Vec3f&, const Misc::Vec3f&)>;
 
     void buildPathgridRoute(const Misc::Vec3f& startPoint, const Misc::Vec3f& endPoint, const PathgridGraph& graph,
-        const Misc::CoordinateConverter& converter, const ClearPath& clear, std::back_insert_iterator<Route> out);
+        const Misc::Vec3f& origin, const ClearPath& clear, std::back_insert_iterator<Route> out);
 
     struct UpdateOptions
     {

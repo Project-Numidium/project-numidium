@@ -1,6 +1,7 @@
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <components/esm3/loadpgrd.hpp>
 #include <components/misc/vector.hpp>
 #include <fstream>
 #include <iostream>

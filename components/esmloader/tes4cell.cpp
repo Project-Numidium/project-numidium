@@ -216,7 +216,7 @@ namespace EsmLoader
                 if (!location.mDeleted)
                 {
                     ++data->mOtherChildren[location.mType];
-                    data->mPathNetwork = reader.pathgrid(id, location);
+                    cell.mPathgrid = reader.pathgrid(id, location);
                 }
                 continue;
             }

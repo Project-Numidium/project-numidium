@@ -25,6 +25,7 @@
 #include "actorutil.hpp"
 #include "creaturestats.hpp"
 #include "movement.hpp"
+#include <components/esmloader/tes3pathgrid.hpp>
 #include <components/navigation/pathgrid.hpp>
 #include "steering.hpp"
 
@@ -315,7 +316,7 @@ const MWMechanics::PathgridGraph& MWMechanics::AiPackage::getPathGridGraph(const
     static std::map<const ESM::Pathgrid*, std::unique_ptr<MWMechanics::PathgridGraph>> cache;
     auto found = cache.find(pathgrid);
     if (found == cache.end())
-        found = cache.emplace(pathgrid, std::make_unique<MWMechanics::PathgridGraph>(*pathgrid)).first;
+        found = cache.emplace(pathgrid, std::make_unique<MWMechanics::PathgridGraph>(EsmLoader::convertPathgrid(*pathgrid))).first;
     return *found->second.get();
 }
 

@@ -16,11 +16,6 @@ namespace Navigation
     struct PathNetwork;
 }
 
-namespace ESM
-{
-    struct Pathgrid;
-}
-
 namespace Resource
 {
     struct CollisionShape;
@@ -52,8 +47,8 @@ namespace Physics
     class Scene
     {
     public:
-        explicit Scene(const Geometry& geometry, std::shared_ptr<const ESM::Pathgrid> grid = {},
-            std::vector<std::shared_ptr<const ESM::Pathgrid>> neighbours = {}, InteractionMeshLoader loadMesh = {},
+        explicit Scene(const Geometry& geometry, std::shared_ptr<const Navigation::PathNetwork> grid = {},
+            std::vector<std::shared_ptr<const Navigation::PathNetwork>> neighbours = {}, InteractionMeshLoader loadMesh = {},
             std::optional<DynamicsSettings> dynamics = {}, bool simulate = false);
         using RigidPoses = std::map<std::uint32_t, std::vector<RigidState>>;
         const RigidPoses& rigidPoses() const;
@@ -98,7 +93,7 @@ namespace Physics
         bool hasInteractionLineOfSight(Point from, Point to, std::uint32_t target, const BodyFilter& filter = {}) const;
         bool hasLineOfSight(Point from, Point to, std::uint32_t target, const BodyFilter& filter = {}) const;
         std::shared_ptr<const Navigation::Navigator> navigation(const CharacterSettings& shape = {});
-        void setPathNetwork(std::shared_ptr<const Navigation::PathNetwork> network);
+        bool hasLinkedPathPoints(std::uint32_t owner) const;
         bool setLinkedPathPointsEnabled(std::uint32_t owner, bool enabled);
         bool overlaps(std::uint32_t id, const Transform& transform, const Occupant& actor) const;
         void setTransform(std::uint32_t id, const Transform& transform, bool settled = true);

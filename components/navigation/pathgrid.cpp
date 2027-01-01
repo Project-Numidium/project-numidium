@@ -23,9 +23,9 @@ namespace
     //
     // Approx. 514 Euclidean distance and 533 Manhattan distance.
     //
-    float manhattan(const ESM::Pathgrid::Point& a, const ESM::Pathgrid::Point& b)
+    float manhattan(const Misc::Vec3f& a, const Misc::Vec3f& b)
     {
-        return 300.0f * (abs(a.mX - b.mX) + abs(a.mY - b.mY) + abs(a.mZ - b.mZ));
+        return 300.0f * (std::abs(a.x() - b.x()) + std::abs(a.y() - b.y()) + std::abs(a.z() - b.z()));
     }
 
     // Choose a heuristics - Note that these may not be the best for directed
@@ -38,7 +38,7 @@ namespace
     //   Manhattan:
     //   - |curr.x - goal.x| + |curr.y - goal.y| + |curr.z - goal.z|
     //   - faster but not the shortest path
-    float costAStar(const ESM::Pathgrid::Point& a, const ESM::Pathgrid::Point& b)
+    float costAStar(const Misc::Vec3f& a, const Misc::Vec3f& b)
     {
         // return distance(a, b);
         return manhattan(a, b);
@@ -171,21 +171,21 @@ namespace Navigation
      *    +---------------->
      *      high cost
      */
-    PathgridGraph::PathgridGraph(const ESM::Pathgrid& pathgrid)
-        : mPathgrid(&pathgrid)
+    PathgridGraph::PathgridGraph(std::shared_ptr<const PathNetwork> pathgrid)
+        : mPathgrid(std::move(pathgrid))
     {
         mGraph.resize(mPathgrid->mPoints.size());
         for (const auto& edge : mPathgrid->mEdges)
         {
             ConnectedPoint neighbour;
-            neighbour.cost = costAStar(mPathgrid->mPoints[edge.mV0], mPathgrid->mPoints[edge.mV1]);
+            neighbour.cost = costAStar(mPathgrid->mPoints[edge.first], mPathgrid->mPoints[edge.second]);
             // forward path of the edge
-            neighbour.index = edge.mV1;
-            mGraph[edge.mV0].edges.push_back(neighbour);
+            neighbour.index = edge.second;
+            mGraph[edge.first].edges.push_back(neighbour);
             // reverse path of the edge
             // NOTE: These are redundant, ESM already contains the required reverse paths
-            // neighbour.index = edge.mV0;
-            // mGraph[edge.mV1].edges.push_back(neighbour);
+            // neighbour.index = edge.first;
+            // mGraph[edge.second].edges.push_back(neighbour);
         }
         Builder(*this);
     }
@@ -197,12 +197,12 @@ namespace Navigation
         return (mGraph[start].componentId == mGraph[end].componentId);
     }
 
-    void PathgridGraph::getNeighbouringPoints(const size_t index, ESM::Pathgrid::PointList& nodes) const
+    void PathgridGraph::getNeighbouringIndices(const size_t index, std::vector<size_t>& nodes) const
     {
         for (const auto& edge : mGraph[index].edges)
         {
             if (edge.index != index)
-                nodes.push_back(mPathgrid->mPoints[edge.index]);
+                nodes.push_back(edge.index);
         }
     }
 
@@ -233,9 +233,9 @@ namespace Navigation
      *       pathgrid points form (currently they are converted to world
      *       coordinates).  Essentially trading speed w/ memory.
      */
-    std::deque<ESM::Pathgrid::Point> PathgridGraph::aStarSearch(const size_t start, const size_t goal) const
+    std::deque<Misc::Vec3f> PathgridGraph::aStarSearch(const size_t start, const size_t goal) const
     {
-        std::deque<ESM::Pathgrid::Point> path;
+        std::deque<Misc::Vec3f> path;
         if (!isPointConnected(start, goal))
         {
             return path; // there is no path, return an empty path

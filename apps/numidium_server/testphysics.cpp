@@ -995,7 +995,7 @@ namespace
     {
         // Without a mesh the original graph search must still follow the bend and
         // never choose the disconnected node, even though it lies within the wander radius.
-        auto grid = std::make_shared<ESM::Pathgrid>();
+        auto grid = std::make_shared<Navigation::PathNetwork>();
         grid->mPoints = { { 0, 0, 0 }, { 0, 120, 0 }, { 200, 120, 0 }, { 200, 0, 0 } };
         grid->mEdges = { { 0, 1 }, { 1, 0 }, { 1, 2 }, { 2, 1 } };
         Physics::Scene scene({}, grid);
@@ -1015,7 +1015,7 @@ namespace
         const Misc::Vec3f goal(220, 0, 1);
         Physics::Scene disconnected(islands);
         require(disconnected.navigation()->findRoute(start, goal).empty(), "Ignored disconnected mesh");
-        auto bridge = std::make_shared<ESM::Pathgrid>();
+        auto bridge = std::make_shared<Navigation::PathNetwork>();
         bridge->mPoints = { { -150, 0, 1 }, { 150, 0, 1 } };
         bridge->mEdges = { { 0, 1 } };
         Physics::Scene connected(islands, bridge);
@@ -2019,12 +2019,12 @@ void verifyStreaming(Network::Content::Config config)
     WorldSave save{ "streaming-tests", config };
     auto world = Content::loadWorld(config);
     const auto& cells = world.worldContent();
-    require(cells && cells->mPathgrid && cells->mPathgrid->mPoints.at(1).mX == -8192 + 100,
+    require(cells && cells->mPathgrid && cells->mPathgrid->mPoints.at(1).x() == -8192 + 100,
         "Exterior pathgrid was not translated to world coordinates");
     const auto origin = cells->readCell("Esm3ExteriorCell:0:0");
     const auto interior = cells->readCell("Network Test Interior");
-    require(origin.mPathgrid && origin.mPathgrid->mPoints.at(1).mX == 300 && interior.mPathgrid
-            && interior.mPathgrid->mPoints.at(1).mX == 200,
+    require(origin.mPathgrid && origin.mPathgrid->mPoints.at(1).x() == 300 && interior.mPathgrid
+            && interior.mPathgrid->mPoints.at(1).x() == 200,
         "Interior pathgrid override collided with the exterior origin");
     require(!cells->readCell("Esm3ExteriorCell:5:0").mPathgrid, "Deleted pathgrid survived plugin override");
     std::optional<WorldStore> store(std::in_place, save, world);

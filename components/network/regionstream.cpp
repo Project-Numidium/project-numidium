@@ -1,5 +1,4 @@
 #include "regionstream.hpp"
-#include <components/esmloader/tes4index.hpp>
 
 #include <components/misc/streamingprofile.hpp>
 
@@ -15,7 +14,7 @@ namespace Network
         const auto* cell = load(id);
         if (!cell || cell->mGeometry.empty())
             return {};
-        std::vector<std::shared_ptr<const ESM::Pathgrid>> grids;
+        std::vector<std::shared_ptr<const Navigation::PathNetwork>> grids;
         unsigned terrain = 0xfff00000;
         // Character sweeps straddle seams before the player's center crosses.
         for (const auto& neighbor : neighbors)
@@ -37,8 +36,6 @@ namespace Network
         Misc::StreamingProfile profile("physics.build", id);
         result.mScene = std::make_shared<Physics::Scene>(
             result.mGeometry, cell->mPathgrid, std::move(grids), mesh, dynamics, true);
-        if (cell->mTes4 && cell->mTes4->mPathNetwork)
-            result.mScene->setPathNetwork(cell->mTes4->mPathNetwork);
         return result;
     }
 

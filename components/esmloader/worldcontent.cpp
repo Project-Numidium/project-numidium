@@ -1,4 +1,5 @@
 #include "worldcontent.hpp"
+#include "tes3pathgrid.hpp"
 
 #include "actorrecords.hpp"
 #include "cellindex.hpp"
@@ -334,7 +335,7 @@ namespace EsmLoader
                             for (auto& point : grid->mPoints)
                                 converter.toWorld(point);
                         }
-                        catalog->mPathgrids.insert_or_assign(key, std::move(grid));
+                        catalog->mPathgrids.insert_or_assign(key, convertPathgrid(*grid));
                     }
                 }
                 else if (name == "LAND")

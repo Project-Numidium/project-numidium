@@ -655,7 +655,7 @@ namespace MWMechanics
         const PathgridGraph& pathgridGraph = getPathGridGraph(pathgrid);
 
         const Misc::CoordinateConverter converter = Misc::makeCoordinateConverter(cell);
-        std::deque<ESM::Pathgrid::Point> path
+        std::deque<Misc::Vec3f> path
             = pathgridGraph.aStarSearch(Misc::getClosestPoint(*pathgrid, converter.toLocalVec3(start)),
                 Misc::getClosestPoint(*pathgrid, converter.toLocalVec3(randomAllowedPosition)));
 
@@ -671,7 +671,7 @@ namespace MWMechanics
 
         std::vector<Misc::Vec3f> checkpoints(path.size());
         for (std::size_t i = 0; i < path.size(); ++i)
-            checkpoints[i] = Misc::Convert::makeVec3f(converter.toWorldPoint(path[i]));
+            checkpoints[i] = converter.toWorldVec3(path[i]);
 
         const DetourNavigator::AgentBounds agentBounds = world.getPathfindingAgentBounds(actor);
         const DetourNavigator::Flags flags = getNavigatorFlags(actor);
@@ -859,7 +859,10 @@ namespace MWMechanics
 
         const size_t index = Misc::getClosestPoint(*pathgrid, dest);
 
-        getPathGridGraph(pathgrid).getNeighbouringPoints(index, points);
+        std::vector<std::size_t> neighbours;
+        getPathGridGraph(pathgrid).getNeighbouringIndices(index, neighbours);
+        for (const auto neighbour : neighbours)
+            points.push_back(pathgrid->mPoints[neighbour]);
     }
 
     void AiWander::fillAllowedPositions(const MWWorld::Ptr& actor, AiWanderStorage& storage)

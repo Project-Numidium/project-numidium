@@ -2076,7 +2076,7 @@ namespace
         check(wall && wall->mKind == LuaV2::Kind::Activator && wall->mRecord == "record:oblivion.esm:0x25e12",
             "Wall activator record");
         check(!world.mGeometry.empty(), "No headless collision entries");
-        const auto network = world.mTes4->mPathNetwork;
+        const auto network = world.mPathgrid;
         check(network && network->mLinks.at(0x3e31c) == std::vector<std::size_t>{ 151 }, "Missing TES4 PGRL");
         const auto openGrid = network->routingGrid({});
         const auto closedGrid = network->routingGrid({ 0x3e31c });
@@ -2084,9 +2084,9 @@ namespace
                 && closedGrid->mEdges.size() < openGrid->mEdges.size(),
             "Disabled point retained its edges");
         for (const auto& edge : closedGrid->mEdges)
-            check(edge.mV0 < closedGrid->mPoints.size() && edge.mV1 < closedGrid->mPoints.size(), "Bad edge remap");
-        Physics::Scene isolated({}, {});
-        isolated.setPathNetwork(network);
+            check(edge.first < closedGrid->mPoints.size() && edge.second < closedGrid->mPoints.size(), "Bad edge remap");
+        Physics::Scene isolated({}, network);
+        check(isolated.hasLinkedPathPoints(0x3e31c) && !isolated.hasLinkedPathPoints(0), "Wrong link capability");
         const auto original = isolated.navigation();
         check(isolated.setLinkedPathPointsEnabled(0x3e31c, false), "Failed to block path");
         const auto blocked = isolated.navigation();

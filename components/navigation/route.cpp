@@ -3,9 +3,7 @@
 
 #include "pathgrid.hpp"
 
-#include <components/misc/coordinateconverter.hpp>
 #include <components/misc/math.hpp>
-#include <components/misc/pathgridutils.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -15,7 +13,7 @@ namespace
 {
     // Chooses a reachable end pathgrid point.  start is assumed reachable.
     std::pair<size_t, bool> getClosestReachablePoint(
-        const ESM::Pathgrid* grid, const Navigation::PathgridGraph* graph, const Misc::Vec3f& pos, size_t start)
+        const Navigation::PathNetwork* grid, const Navigation::PathgridGraph* graph, const Misc::Vec3f& pos, size_t start)
     {
         assert(grid && !grid->mPoints.empty());
 
@@ -27,7 +25,7 @@ namespace
         //       points to a quadtree may help
         for (size_t counter = 0; counter < grid->mPoints.size(); counter++)
         {
-            float potentialDistBetween = Misc::distanceSquared(grid->mPoints[counter], pos);
+            float potentialDistBetween = (grid->mPoints[counter] - pos).length2();
             if (potentialDistBetween < closestDistanceReachable)
             {
                 // found a closer one
@@ -123,7 +121,7 @@ namespace Navigation
      *    k = @.x in world coordinates
      */
     void buildPathgridRoute(const Misc::Vec3f& startPoint, const Misc::Vec3f& endPoint,
-        const PathgridGraph& pathgridGraph, const Misc::CoordinateConverter& converter, const ClearPath& clear,
+        const PathgridGraph& pathgridGraph, const Misc::Vec3f& origin, const ClearPath& clear,
         std::back_insert_iterator<Route> out)
     {
         const auto pathgrid = pathgridGraph.getPathgrid();
@@ -141,18 +139,18 @@ namespace Navigation
         //       outside an area enclosed by walls, but there is a pathgrid
         //       point right behind the wall that is closer than any pathgrid
         //       point outside the wall
-        Misc::Vec3f startPointInLocalCoords(converter.toLocalVec3(startPoint));
-        const size_t startNode = Misc::getClosestPoint(*pathgrid, startPointInLocalCoords);
+        Misc::Vec3f startPointInLocalCoords(startPoint - origin);
+        const size_t startNode = pathgrid->closestPoint(startPointInLocalCoords);
 
-        Misc::Vec3f endPointInLocalCoords(converter.toLocalVec3(endPoint));
+        Misc::Vec3f endPointInLocalCoords(endPoint - origin);
         std::pair<size_t, bool> endNode
             = getClosestReachablePoint(pathgrid, &pathgridGraph, endPointInLocalCoords, startNode);
 
         // if it's shorter for actor to travel from start to end, than to travel from either
         // start or end to nearest pathgrid point, just travel from start to end.
         float startToEndLength2 = (endPointInLocalCoords - startPointInLocalCoords).length2();
-        float endTolastNodeLength2 = Misc::distanceSquared(pathgrid->mPoints[endNode.first], endPointInLocalCoords);
-        float startTo1stNodeLength2 = Misc::distanceSquared(pathgrid->mPoints[startNode], startPointInLocalCoords);
+        float endTolastNodeLength2 = (pathgrid->mPoints[endNode.first] - endPointInLocalCoords).length2();
+        float startTo1stNodeLength2 = (pathgrid->mPoints[startNode] - startPointInLocalCoords).length2();
         if ((startToEndLength2 < startTo1stNodeLength2) || (startToEndLength2 < endTolastNodeLength2))
         {
             *out++ = endPoint;
@@ -166,9 +164,7 @@ namespace Navigation
         //       nodes are the same
         if (startNode == endNode.first)
         {
-            ESM::Pathgrid::Point temp(pathgrid->mPoints[startNode]);
-            converter.toWorld(temp);
-            *out++ = Misc::Convert::makeVec3f(temp);
+            *out++ = pathgrid->mPoints[startNode] + origin;
         }
         else
         {
@@ -178,29 +174,21 @@ namespace Navigation
             // Especially useful for wandering actors, if the nearest node is blocked for some reason.
             if (path.size() > 1)
             {
-                ESM::Pathgrid::Point secondNode = *(++path.begin());
-                Misc::Vec3f firstNodeVec3f = Misc::Convert::makeVec3f(pathgrid->mPoints[startNode]);
-                Misc::Vec3f secondNodeVec3f = Misc::Convert::makeVec3f(secondNode);
-                Misc::Vec3f toSecondNodeVec3f = secondNodeVec3f - firstNodeVec3f;
-                Misc::Vec3f toStartPointVec3f = startPointInLocalCoords - firstNodeVec3f;
-                if (toSecondNodeVec3f * toStartPointVec3f > 0)
+                const auto& first = pathgrid->mPoints[startNode];
+                const auto& second = path[1];
+                if ((second - first) * (startPointInLocalCoords - first) > 0)
                 {
-                    ESM::Pathgrid::Point temp(secondNode);
-                    converter.toWorld(temp);
                     // Add Z offset since path node can overlap with other objects.
                     const Misc::Vec3f zOffset(0.f, 0.f, 16.f);
                     const Misc::Vec3f from = startPoint + zOffset;
-                    const Misc::Vec3f to = Misc::Convert::makeVec3f(temp) + zOffset;
+                    const Misc::Vec3f to = second + origin + zOffset;
                     if (clear(from, to))
                         path.pop_front();
                 }
             }
 
             // convert supplied path to world coordinates
-            std::transform(path.begin(), path.end(), out, [&](ESM::Pathgrid::Point& point) {
-                converter.toWorld(point);
-                return Misc::Convert::makeVec3f(point);
-            });
+            std::transform(path.begin(), path.end(), out, [&](const Misc::Vec3f& point) { return point + origin; });
         }
 
         // If endNode found is NOT the closest PathGrid point to the endPoint,
