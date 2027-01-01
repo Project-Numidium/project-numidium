@@ -63,6 +63,7 @@ namespace LuaV2
             std::optional<Physics::KinematicMotion> mMotion;
             double mElapsed = 0;
             bool mEnabled = true;
+            bool mLooseItem = false;
             float mProgress = 0;
             std::optional<std::uint32_t> mRevision;
             std::vector<Physics::RigidState> mPrevious;
@@ -309,7 +310,7 @@ namespace LuaV2
             {
                 const auto object = mReplica->find(std::to_string(id));
                 const auto* state = object ? &object->mState : nullptr;
-                bool enabled = !mReplica->mSuppressedPlacements.contains(id);
+                bool enabled = (!entry.mLooseItem || state) && !mReplica->mSuppressedPlacements.contains(id);
                 if (state)
                 {
                     const auto disabled = state->mAttributes.find("Disabled");
@@ -406,9 +407,17 @@ namespace LuaV2
         const auto& name = cell->mState.mName;
         const auto& local = session.localContent();
         std::optional<EsmLoader::CellContent> loaded;
+        std::vector<LuaV2::ObjectState> remoteObjects;
         if (!local || local->mCellName != name)
         {
-            loaded = local ? local->readCell(name) : EsmLoader::loadWorldContent(session.content(), name);
+            if (local)
+                loaded = local->readCell(name);
+            else
+            {
+                auto remote = EsmLoader::loadWorldContent(session.content(), name);
+                remoteObjects = std::move(remote.mInventory.mPlaced);
+                loaded = std::move(remote);
+            }
             EsmLoader::loadCollision(*loaded, *resources.getVFS());
         }
         const EsmLoader::CellContent& content = loaded ? *loaded : static_cast<const EsmLoader::CellContent&>(*local);
@@ -464,6 +473,12 @@ namespace LuaV2
             if (const auto open = content.mOpenDoors.find(item.mId); open != content.mOpenDoors.end())
                 placed.mOpen = open->second;
         }
+        // A looted placement may be absent from this peer's snapshot, including on late join.
+        const auto& objects = !local ? remoteObjects : loaded ? content.mObjects : local->mInventory.mPlaced;
+        for (const auto& object : objects)
+            if (object.mStack)
+                if (const auto it = view.mPlacements.find(object.mNetworkId); it != view.mPlacements.end())
+                    it->second.mLooseItem = true;
         for (const auto& light : interior.mLights)
             view.mPlacements.try_emplace(light.mId).first->second.mInitial = pose(light.mPosition);
         view.loadEmitters(content, *resources.getVFS());

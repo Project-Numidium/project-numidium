@@ -101,7 +101,7 @@ namespace LuaV2
             // Roll each entry independently, then combine identical prototypes before
             // assigning stack IDs. Scripted items need independent script state.
             const auto& prototype = item->second;
-            if (prototype.mStack->mLegacy.mScript.empty())
+            if (prototype.mStack->mLegacy.mScript.empty() && !catalog().mDistinctRecords.contains(record))
             {
                 auto [it, inserted] = roll.mStacks.try_emplace(&prototype, roll.mItems.size());
                 if (!inserted)
@@ -147,7 +147,11 @@ namespace LuaV2
             if (std::uniform_int_distribution<unsigned>(0, 99)(mRandom) < contents.mChanceNone)
                 continue;
             const auto index = std::uniform_int_distribution<std::size_t>(0, choices.size() - 1)(mRandom);
-            addContents(choices[index]->mRecord, level, contents.mEach ? 1 : count, depth + 1, roll);
+            const auto& entry = *choices[index];
+            const auto units = std::uint64_t(entry.mCount) * (contents.mEach ? 1 : count);
+            if (units > INT32_MAX)
+                throw std::runtime_error("Oversized inventory entry");
+            addContents(entry.mRecord, level, static_cast<std::uint32_t>(units), depth + 1, roll);
         }
     }
 
@@ -171,7 +175,7 @@ namespace LuaV2
     {
         const auto owner = mWorld.find(actor);
         const auto inventory = mWorld.find("inventory:" + actor);
-        if (!owner || !inventory || !mWorld.mCalculateLoad)
+        if (!owner || !isA(owner->mState.mKind, "Actor") || !inventory || !mWorld.mCalculateLoad)
             return;
         auto state = inventory->mState;
         const auto result = mWorld.mCalculateLoad(owner, mWorld.totalWeight(state.mId));
@@ -273,7 +277,8 @@ namespace LuaV2
     {
         const auto& id = actor->mState.mId;
         const auto own = mWorld.find("inventory:" + id);
-        if (!mWorld.authority() || mWorld.mEvaluating || !actor->mValid || !isA(actor->mState.mKind, "Actor")
+        if (!mWorld.authority() || mWorld.mEvaluating || !actor->mValid
+            || (!isA(actor->mState.mKind, "Actor") && actor->mState.mKind != Kind::Container)
             || !own || own->mState.mRevision == UINT32_MAX || !request.mCount || request.mCount > INT32_MAX)
             return {};
         if (!own->mState.mResolved)
@@ -377,8 +382,9 @@ namespace LuaV2
                 && target->mState.mAttributes.at("Scripted") == Value(true))
             {
                 const auto player = mWorld.find("player:" + std::to_string(actor->mState.mNetworkId));
-                if (!player || !mWorld.mScriptActivation
-                    || mWorld.mScriptActivation(player, target) || !target->mValid)
+                if (!player || (mWorld.mScriptActivation ? mWorld.mScriptActivation(player, target)
+                        : !mWorld.mInterceptPickup || mWorld.mInterceptPickup(actor, target))
+                    || !target->mValid)
                     return false;
             }
             unsigned level = 1;
@@ -480,7 +486,7 @@ namespace LuaV2
         }
 
         event.mItems = std::move(transaction.mEntries);
-        commit(transaction);
+        commit(transaction, &event);
         mWorld.reportTransaction(event);
         if (mWorld.mItemTaken)
             for (const auto& taken : transaction.mTaken)
@@ -513,7 +519,8 @@ namespace LuaV2
     bool InventorySystem::canMerge(const ObjectState& incoming, const ObjectPtr& source, const ObjectState& target,
         const Attributes& data) const
     {
-        if (!target.mStack || incoming.mRecord != target.mRecord || incoming.mKind != target.mKind
+        if (!target.mStack || catalog().mDistinctRecords.contains(incoming.mRecord)
+            || incoming.mRecord != target.mRecord || incoming.mKind != target.mKind
             || incoming.mAttributes != target.mAttributes || source->mPrivate != data || target.mRevision == UINT32_MAX
             || incoming.mStack->mCount > INT32_MAX - target.mStack->mCount)
             return false;
@@ -579,7 +586,7 @@ namespace LuaV2
             failure = ActivationFailure::Reach;
             if (!source.starts_with("cell:") || !inReach(actor->mState, state, request.mFocus))
                 return false;
-            if (!state.mStack->mLegacy.mScript.empty())
+            if (!state.mStack->mLegacy.mScript.empty() || state.mAttributes.contains("Scripted"))
             {
                 failure = ActivationFailure::Rules;
                 if (state.mRevision == UINT32_MAX || !state.mStack->mSlot.empty()
@@ -715,6 +722,8 @@ namespace LuaV2
                     state.mAttributes.erase("OwnerRank");
                     state.mAttributes.erase("OwnerGlobal");
                 }
+                if (state.mParent.starts_with("inventory:"))
+                    state.mRigidBodies.clear();
                 entry.mItem = state.mId;
                 entry.mDestination = state.mParent;
                 transaction.mTouched.insert(state.mParent);
@@ -918,11 +927,12 @@ namespace LuaV2
             if (!inventory->mState.mResolved)
                 resolve(inventory, 1);
         }
-        commit(transaction);
         const bool acquired = std::ranges::any_of(transaction.mEntries,
             [&](const auto& entry) { return entry.mDestination == bag; });
-        mWorld.reportTransaction({ actor->mState.mId, Action::Transfer, 0, actor->mState.mPosition, acquired,
-            std::move(transaction.mEntries) }, true);
+        InventoryTransaction event{ actor->mState.mId, Action::Transfer, 0, actor->mState.mPosition, acquired,
+            std::move(transaction.mEntries) };
+        commit(transaction, &event);
+        mWorld.reportTransaction(std::move(event), true);
         for (const auto& id : transaction.mTouched)
         {
             const auto holder = mWorld.find(mWorld.find(id)->mState.mParent);
@@ -932,10 +942,22 @@ namespace LuaV2
         return true;
     }
 
-    void InventorySystem::commit(Transaction& transaction)
+    void InventorySystem::commit(Transaction& transaction, InventoryTransaction* event)
     {
+        if (event && !mWorld.mInitializingInventory)
+            for (const auto& change : transaction.mEquipmentChanges)
+                event->mAssignments.push_back({ change.mActor->mState.mId, change.mItem->mState.mId,
+                    change.mItem->mState.mRecord, change.mAction });
         for (auto& [state, data] : transaction.mWrites)
+        {
+            if (state.mStack && state.mNetworkId && mWorld.mDisabledChanged)
+            {
+                const auto old = mWorld.find(state.mId);
+                if (old && old->mState.mParent != state.mParent)
+                    mWorld.mDisabledChanged(state);
+            }
             restore(std::move(state), std::move(data));
+        }
         for (const auto& [source, id] : transaction.mSplits)
             mWorld.mReplication.inherit(source, mWorld.find(id));
         for (const auto& key : transaction.mRemovals)

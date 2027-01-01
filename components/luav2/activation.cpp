@@ -18,6 +18,22 @@ namespace LuaV2
     {
         constexpr const char* scriptHandler = "Numidium.Activation.ScriptHandler";
 
+        bool runScript(lua_State* state, std::string_view actor, std::string_view target)
+        {
+            bool consumed = false;
+            runProtected(state, [&](lua_State* lua) {
+                if (lua_getfield(lua, LUA_REGISTRYINDEX, scriptHandler) == LUA_TFUNCTION)
+                {
+                    pushString(lua, actor);
+                    pushString(lua, target);
+                    call(lua, 2, 1);
+                    consumed = checkBoolean(lua, -1);
+                }
+                lua_pop(lua, 1);
+            });
+            return consumed;
+        }
+
         int registerScriptHandler(lua_State* lua)
         {
             luaL_checktype(lua, 2, LUA_TFUNCTION);
@@ -55,6 +71,12 @@ namespace LuaV2
             lua_pop(lua, 1);
             call(lua, 1, 2);
             mDecide = RegistryRef(lua, -1);
+            if (sessionRules(view.world().mRecords))
+            {
+                view.world().mInterceptPickup = [this](const ObjectPtr& actor, const ObjectPtr& target) {
+                    return runScript(mDecide.state(), actor->mState.mId, target->mState.mId);
+                };
+            }
             lua_pop(lua, 1);
             lua_setfield(lua, -2, "RegisterHandler");
         });
@@ -125,18 +147,7 @@ namespace LuaV2
         {
             // Validated requests may execute a script before the read-only policy
             // check. Consuming a request prevents the normal door or travel action.
-            bool consumed = false;
-            runProtected(mDecide.state(), [&](lua_State* lua) {
-                if (lua_getfield(lua, LUA_REGISTRYINDEX, scriptHandler) == LUA_TFUNCTION)
-                {
-                    pushString(lua, request.mActor);
-                    pushString(lua, request.mTarget);
-                    call(lua, 2, 1);
-                    consumed = checkBoolean(lua, -1);
-                }
-                lua_pop(lua, 1);
-            });
-            if (consumed)
+            if (runScript(mDecide.state(), request.mActor, request.mTarget))
                 return ActivationDecision::Handled;
             WorldEvaluation evaluation(mView->world());
             runProtected(mDecide.state(), [&](lua_State* lua) {

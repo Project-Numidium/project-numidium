@@ -183,7 +183,8 @@ namespace Network
             if (id == 0 || state.mId != std::to_string(id))
                 return;
             const auto flag = state.mAttributes.find("Disabled");
-            const bool disabled = flag != state.mAttributes.end() && flag->second == LuaV2::Value(true);
+            const bool disabled = (flag != state.mAttributes.end() && flag->second == LuaV2::Value(true))
+                || (state.mStack && !state.mParent.starts_with("cell:"));
             if (disabled)
                 mDisabledBodies.insert(id);
             else
@@ -436,7 +437,7 @@ namespace Network
 
     LuaV2::ObjectPtr WorldSession::resolveScenery(const std::string& cell, std::uint32_t id)
     {
-        if (!mObjects->mRecords || !mLiveCells.contains(cell))
+        if (!mObjects->mRecords || !mLiveCells.contains(cell) || mInitialItems.contains(id))
             return {};
         if (const auto* region = readRegion(cell))
             if (auto state = region->scenery(id, *mObjects->mRecords))
@@ -604,6 +605,11 @@ namespace Network
             for (const auto& [placement, poses] : scene->rigidPoses())
             {
                 auto node = mObjects->find(std::to_string(placement));
+                if (mInitialItems.contains(placement) && (!node || node->mState.mParent != id))
+                {
+                    scene->setEnabled(placement, false);
+                    continue;
+                }
                 if (!node)
                     node = resolveScenery(id, placement);
                 if (!node)
@@ -853,7 +859,7 @@ namespace Network
             for (const auto& [placement, poses] : scene->rigidPoses())
             {
                 const auto node = mObjects->find(std::to_string(placement));
-                if (!node || node->mState.mRigidBodies == poses || mDisabledBodies.contains(placement))
+                if (!node || node->mState.mParent != cell || node->mState.mRigidBodies == poses || mDisabledBodies.contains(placement))
                     continue;
                 auto state = node->mState;
                 state.mRigidBodies = poses;

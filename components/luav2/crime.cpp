@@ -18,7 +18,6 @@ namespace LuaV2
         void projectViewerData(World& world, ObjectState& object, const ObjectPtr& viewer);
         int globalValue(lua_State* lua);
         int findContainer(lua_State* lua);
-        int transferItems(lua_State* lua);
         int itemValue(lua_State* lua);
         void pushAcquisition(lua_State* lua, WorldBindings& view, const ObjectPtr& actor,
             const ObjectPtr& item, const ObjectPtr& holder, const ObjectState& original, unsigned count);
@@ -26,9 +25,6 @@ namespace LuaV2
 
     void installCrimeRules(lua_State* lua, WorldBindings& view)
     {
-        lua_pushlightuserdata(lua, &view);
-        setFunction<transferItems>(lua, "TransferItems", 1);
-
         loadText(lua, sCrime, "morrowind/crime.lua");
         lua_pushvalue(lua, -2);
         lua_newtable(lua);
@@ -177,32 +173,6 @@ namespace LuaV2
             Math::push(lua, Math::vector3(placement.mPosition));
             lua_pushnumber(lua, placement.mYaw);
             return 4;
-        }
-
-        int transferItems(lua_State* lua)
-        {
-            auto& view = bindings(lua);
-            const auto actor = checkObject(lua, 2, view);
-            luaL_checktype(lua, 3, LUA_TTABLE);
-            const auto size = lua_objlen(lua, 3);
-            std::vector<InventorySystem::Transfer> entries;
-            for (int i = 1; i <= size; ++i)
-            {
-                lua_rawgeti(lua, 3, i);
-                luaL_checktype(lua, -1, LUA_TTABLE);
-                lua_getfield(lua, -1, "Item");
-                lua_getfield(lua, -2, "Recipient");
-                lua_getfield(lua, -3, "Count");
-                const double count = checkNumber(lua, -1);
-                if (!(count >= 1 && count <= INT32_MAX && std::floor(count) == count))
-                    throw std::invalid_argument("Invalid transfer count");
-                entries.push_back({ checkObject(lua, -3, view),
-                    lua_isnil(lua, -2) ? nullptr : checkObject(lua, -2, view), static_cast<unsigned>(count) });
-                lua_pop(lua, 4);
-            }
-            auto* inventory = view.world().mInventorySystem;
-            lua_pushboolean(lua, inventory && inventory->transfer(actor, entries));
-            return 1;
         }
     }
 }

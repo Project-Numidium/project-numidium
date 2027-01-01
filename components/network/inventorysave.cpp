@@ -464,8 +464,9 @@ namespace Network
         Array objects;
         world.forEachSavedObject([&](const auto& id, const auto& node) {
             const auto& state = node->mState;
-            const bool scenery
-                = state.mKind == Kind::Static || state.mKind == Kind::Activator || state.mKind == Kind::WorldObject;
+            const bool scenery = state.mKind == Kind::Static || state.mKind == Kind::Activator
+                || state.mKind == Kind::WorldObject
+                || (state.mStack && state.mNetworkId && state.mParent.starts_with("cell:"));
             if (id != "simulation" && !state.mAttributes.contains("SpawnList") && state.mKind != Kind::Cell
                 && state.mKind != Kind::NPC && state.mKind != Kind::Creature && state.mKind != Kind::Container
                 && state.mKind != Kind::Door
@@ -728,6 +729,8 @@ namespace Network
         }
         else if (world.worldContent())
             savedCells.insert("cell:" + world.worldContent()->mCellName);
+        // The simulation page has the latest physics pose, even when no inventory changed that tick.
+        std::map<std::string, LuaV2::ObjectPtr> simulated;
         for (auto it = graph.objects().begin(); it != graph.objects().end();)
         {
             const auto item = (it++)->second;
@@ -741,6 +744,8 @@ namespace Network
                                 : mapping->added(state.mNetworkId))
                     continue;
             }
+            if (!state.mRigidBodies.empty())
+                simulated.emplace(state.mId, item);
             graph.remove(state.mId);
         }
         if (const auto found = data.find("merchants"); found != data.end())
@@ -763,6 +768,15 @@ namespace Network
         }
         if (!restoreStacks(store, world, { Scope::World, {}, "items" }, nullptr))
             throw std::runtime_error("Missing saved world items");
+        for (auto& [id, previousItem] : simulated)
+        {
+            const auto node = graph.find(id);
+            if (!node || node->mState.mParent != previousItem->mState.mParent)
+                continue;
+            node->mState.mPosition = previousItem->mState.mPosition;
+            node->mState.mRotation = previousItem->mState.mRotation;
+            node->mState.mRigidBodies = std::move(previousItem->mState.mRigidBodies);
+        }
     }
 
     bool restoreCharacterInventory(Persistence::Store store, WorldSession& world, const ActivePlayer& player)

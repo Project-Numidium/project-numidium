@@ -61,6 +61,7 @@ namespace LuaV2
             mWorld->mInteract = {};
             mWorld->mVoice = {};
             mWorld->mInventoryRule = {};
+            mWorld->mInterceptPickup = {};
             mWorld->mEquipmentCoverage = {};
             mWorld->mEquipmentRequested = {};
             mWorld->mEquipmentChanged = {};

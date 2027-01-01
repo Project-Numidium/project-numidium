@@ -5548,6 +5548,37 @@
             "kind": "Primitive",
             "name": "string"
           }
+        },
+        {
+          "name": "ItemType",
+          "source": {
+            "file": "src/classes/ItemRecord.d.luau",
+            "line": 6
+          },
+          "description": "TES4 item category (record signature) and base quest flag.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "QuestItem",
+          "source": {
+            "file": "src/classes/ItemRecord.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          }
         }
       ],
       "methods": [],
@@ -12499,12 +12530,67 @@
           }
         },
         {
+          "name": "EquipmentChanges",
+          "source": {
+            "file": "src/classes/InventoryTransaction.d.luau",
+            "line": 15
+          },
+          "description": "Item is the local actor's resulting stack for a take or pickup, if it still exists.\nCount is the quantity moved, even when Item already contained other units.\nSERVER includes source and resulting stack IDs and their parent inventory or cell IDs.\nAn empty string indicates no corresponding stack or parent, for example on creation or destruction.\nSERVER only. Includes automatic unequips in commit order even if the item has been destroyed.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "ActorId",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  },
+                  {
+                    "name": "ItemId",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  },
+                  {
+                    "name": "RecordId",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  },
+                  {
+                    "name": "Action",
+                    "type": {
+                      "kind": "Union",
+                      "types": [
+                        {
+                          "kind": "Literal",
+                          "value": "Equip"
+                        },
+                        {
+                          "kind": "Literal",
+                          "value": "Unequip"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
           "name": "Items",
           "source": {
             "file": "src/classes/InventoryTransaction.d.luau",
-            "line": 14
+            "line": 16
           },
-          "description": "Item is the local actor's resulting stack for a take or pickup, if it still exists.\nCount is the quantity moved, even when Item already contained other units.\nSERVER includes source and resulting stack IDs and their parent inventory or cell IDs.\nAn empty string indicates no corresponding stack or parent, for example on creation or destruction.",
           "type": {
             "kind": "Array",
             "element": {
@@ -28489,8 +28575,17 @@
                 {
                   "name": "actor",
                   "type": {
-                    "kind": "Reference",
-                    "name": "Actor"
+                    "kind": "Union",
+                    "types": [
+                      {
+                        "kind": "Reference",
+                        "name": "Actor"
+                      },
+                      {
+                        "kind": "Reference",
+                        "name": "Container"
+                      }
+                    ]
                   }
                 },
                 {
@@ -28802,8 +28897,17 @@
                 {
                   "name": "actor",
                   "type": {
-                    "kind": "Reference",
-                    "name": "Actor"
+                    "kind": "Union",
+                    "types": [
+                      {
+                        "kind": "Reference",
+                        "name": "Actor"
+                      },
+                      {
+                        "kind": "Reference",
+                        "name": "Container"
+                      }
+                    ]
                   }
                 },
                 {

@@ -95,6 +95,15 @@ namespace LuaV2
         std::vector<InventoryEntry> mItems;
         // SERVER only. Observers must already know this world placement.
         std::string mPlacement;
+        // Ordered, server-only snapshots include implicit removals and destroyed stacks.
+        struct Assignment
+        {
+            std::string mActor;
+            std::string mItem;
+            std::string mRecord;
+            InventoryAction mAction;
+        };
+        std::vector<Assignment> mAssignments;
     };
 
     struct InventoryResult

@@ -11,6 +11,8 @@ export type InventoryTransaction = {
     --- Count is the quantity moved, even when Item already contained other units.
     --- SERVER includes source and resulting stack IDs and their parent inventory or cell IDs.
     --- An empty string indicates no corresponding stack or parent, for example on creation or destruction.
+    --- SERVER only. Includes automatic unequips in commit order even if the item has been destroyed.
+    EquipmentChanges: { { ActorId: string, ItemId: string, RecordId: string, Action: "Equip" | "Unequip" } }?,
     Items: { { Record: ItemRecord?, Count: number, Item: Item?, RecordId: string?, ItemId: string?,
         SourceItemId: string?, SourceId: string?, DestinationId: string? } },
 }

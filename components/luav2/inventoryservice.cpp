@@ -84,6 +84,7 @@ namespace LuaV2
 
         int request(lua_State* lua);
         int execute(lua_State* lua);
+        int transferItems(lua_State* lua);
         int createItem(lua_State* lua);
         int setItemState(lua_State* lua);
         int resolve(lua_State* lua);
@@ -141,6 +142,27 @@ namespace LuaV2
             }
             lua_setreadonly(lua, -1, true);
             lua_setfield(lua, -2, "Items");
+            if (world().authority())
+            {
+                lua_createtable(lua, static_cast<int>(event.mAssignments.size()), 0);
+                int assignment = 1;
+                for (const auto& change : event.mAssignments)
+                {
+                    lua_newtable(lua);
+                    pushString(lua, change.mActor);
+                    lua_setfield(lua, -2, "ActorId");
+                    pushString(lua, change.mItem);
+                    lua_setfield(lua, -2, "ItemId");
+                    pushString(lua, change.mRecord.starts_with("record:") ? change.mRecord.substr(7) : change.mRecord);
+                    lua_setfield(lua, -2, "RecordId");
+                    pushString(lua, actions[static_cast<unsigned>(change.mAction)]);
+                    lua_setfield(lua, -2, "Action");
+                    lua_setreadonly(lua, -1, true);
+                    lua_rawseti(lua, -2, assignment++);
+                }
+                lua_setreadonly(lua, -1, true);
+                lua_setfield(lua, -2, "EquipmentChanges");
+            }
             lua_setreadonly(lua, -1, true);
         };
         mInventoryCommitted.emit(pushEvent);
@@ -173,6 +195,8 @@ namespace LuaV2
             setFunction<execute>(lua, "Execute", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<createItem>(lua, "CreateItem", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<transferItems>(lua, "TransferItems", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<setItemState>(lua, "SetItemState", 1);
             view.mInventoryCommitted.push(lua);
@@ -274,6 +298,32 @@ namespace LuaV2
                 world.mInventoryDirty = true;
             }
             return 0;
+        }
+
+        int transferItems(lua_State* lua)
+        {
+            auto& view = *static_cast<WorldBindings*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            const auto actor = checkObject(lua, 2, view);
+            luaL_checktype(lua, 3, LUA_TTABLE);
+            const auto size = lua_objlen(lua, 3);
+            std::vector<InventorySystem::Transfer> entries;
+            for (int i = 1; i <= size; ++i)
+            {
+                lua_rawgeti(lua, 3, i);
+                luaL_checktype(lua, -1, LUA_TTABLE);
+                lua_getfield(lua, -1, "Item");
+                lua_getfield(lua, -2, "Recipient");
+                lua_getfield(lua, -3, "Count");
+                const double count = checkNumber(lua, -1);
+                if (!(count >= 1 && count <= INT32_MAX && std::floor(count) == count))
+                    throw std::invalid_argument("Invalid transfer count");
+                entries.push_back({ checkObject(lua, -3, view),
+                    lua_isnil(lua, -2) ? nullptr : checkObject(lua, -2, view), static_cast<unsigned>(count) });
+                lua_pop(lua, 4);
+            }
+            auto* inventory = view.world().mInventorySystem;
+            lua_pushboolean(lua, inventory && inventory->transfer(actor, entries));
+            return 1;
         }
 
         int createItem(lua_State* lua)

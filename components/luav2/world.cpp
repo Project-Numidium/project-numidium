@@ -192,6 +192,7 @@ namespace LuaV2
                     inbox->mTransactions.push_back(event);
             if (serverOnly)
                 return;
+            event.mAssignments.clear();
             for (auto& entry : event.mItems)
             {
                 if (entry.mDestination != "inventory:" + event.mActor || !event.mAcquired)

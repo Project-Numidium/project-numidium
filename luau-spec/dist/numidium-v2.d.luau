@@ -536,6 +536,9 @@ declare extern type ItemRecord extends WorldObjectRecord with
     read Weight: number
     read Value: number
     read Icon: string
+    --- TES4 item category (record signature) and base quest flag.
+    read ItemType: string?
+    read QuestItem: boolean?
 end
 
 -- src/classes/Actor.d.luau
@@ -1279,6 +1282,8 @@ export type InventoryTransaction = {
     --- Count is the quantity moved, even when Item already contained other units.
     --- SERVER includes source and resulting stack IDs and their parent inventory or cell IDs.
     --- An empty string indicates no corresponding stack or parent, for example on creation or destruction.
+    --- SERVER only. Includes automatic unequips in commit order even if the item has been destroyed.
+    EquipmentChanges: { { ActorId: string, ItemId: string, RecordId: string, Action: "Equip" | "Unequip" } }?,
     Items: { { Record: ItemRecord?, Count: number, Item: Item?, RecordId: string?, ItemId: string?,
         SourceItemId: string?, SourceId: string?, DestinationId: string? } },
 }
@@ -2696,7 +2701,7 @@ export type ItemState = { Condition: number?, Charge: number?, Soul: string?, [s
 
 export type InventoryService = {
     --- SERVER only. Create a stack with instance properties before publishing it.
-    CreateItem: ((self: InventoryService, actor: Actor, recordId: string, count: number, properties: ItemState?) -> Item?)?,
+    CreateItem: ((self: InventoryService, actor: Actor | Container, recordId: string, count: number, properties: ItemState?) -> Item?)?,
     --- SERVER only. Change an entire inventory stack and advance both revisions.
     SetItemState: ((self: InventoryService, item: Item, properties: ItemState) -> ())?,
     --- Maximum distance from the top centre of the actor to a world item or placement surface, including active reach bonuses.
@@ -2714,7 +2719,7 @@ export type InventoryService = {
     --- Item is nil if the stack no longer exists. ItemId always identifies the original stack.
     EquipmentChanged: Signal<{ Actor: Actor, Item: Item?, ItemId: string, Slot: string, Action: "Equip" | "Unequip" }>?,
     --- SERVER only. Move stacks atomically, bypassing ordinary access rules. Omit Recipient to remove items.
-    TransferItems: ((self: InventoryService, actor: Actor,
+    TransferItems: ((self: InventoryService, actor: Actor | Container,
         transfers: { { Item: Item, Recipient: Inventory?, Count: number } }) -> boolean)?,
 
     --- CLIENT only. Returns a sequence for Resolved. Opening targets a holder, TakeAll targets an inventory.

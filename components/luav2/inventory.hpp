@@ -98,6 +98,8 @@ namespace LuaV2
     {
         std::map<std::string, ObjectState> mRecords;
         std::map<std::string, Contents> mContents;
+        // Stacks with independent script state must retain their identity across transfers.
+        std::set<std::string> mDistinctRecords;
         std::map<std::string, Attributes> mCombatStats;
         std::map<std::string, MagicSource> mMagic;
         std::map<std::string, Attributes> mEffects;
@@ -214,7 +216,7 @@ namespace LuaV2
         bool canMerge(const ObjectState& incoming, const ObjectPtr& source, const ObjectState& target,
             const Attributes& data) const;
         bool mergeTransfer(Transaction& transaction, const ObjectState& incoming, const ObjectPtr& source);
-        void commit(Transaction& transaction);
+        void commit(Transaction& transaction, InventoryTransaction* event = nullptr);
         bool inReach(const ObjectState& actor, const ObjectState& target, const InteractionFocus& focus = {}) const;
         void view(const std::string& actor, std::string inventory);
         struct InventoryRoll;
