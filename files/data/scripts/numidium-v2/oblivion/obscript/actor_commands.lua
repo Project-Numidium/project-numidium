@@ -1,69 +1,72 @@
 return function(context, Register, Placement)
+    local actors = context.Actors
+
     Register('SetEssential', function(_, args)
-        Combat.SetEssential(context, args[1].Id, args[2] ~= 0)
+        ActorLife.SetEssential(actors, args[1].Id, args[2] ~= 0)
     end)
     Register('SetFactionReaction', function(_, args)
-        Combat.SetReaction(context, args[1].Id, args[2].Id, args[3])
+        ActorFactions.SetReaction(actors, args[1].Id, args[2].Id, args[3])
     end)
+
     local function SetValue(owner, args)
-        local ref = context:Resolve(owner.Form)
+        local actor = actors:Resolve(owner)
         local name = if args[1] == 33 then 'Aggression' elseif args[1] == 8 then 'Health' else nil
-        if ref and name then
-            ref.Object:SetAttribute(name, args[2], true)
-        else
+        if not actor or not name or not actor.Attributes:Set(name, args[2]) then
             context:Warn('unsupported SetActorValue ' .. tostring(args[1]))
         end
     end
+
     Register('SetActorValue', SetValue)
     Register('ForceActorValue', SetValue)
     Placement('StartCombat', function(ref, target)
-        Combat.Start(context, ref, context:Resolve(target.Form))
+        local actor = actors:Resolve(ref)
+        if actor then
+            actor.Combat:Start(actors:Resolve(target))
+        end
     end)
-    Placement('StopCombat', function(ref) Combat.Stop(ref) end)
+    Placement('StopCombat', function(ref)
+        local actor = actors:Resolve(ref)
+        if actor then
+            actor.Combat:Stop()
+        end
+    end)
     Register('KillActor', function(owner, args)
-        if not Combat.ChangeLife(context, owner, true, args[1]) then
+        local actor = actors:Resolve(owner)
+        if not actor or not actor.Life:Kill(args[1]) then
             context:Warn('unresolved KillActor reference ' .. owner.Id)
         end
     end)
     Register('ResurrectActor', function(owner)
-        if not Combat.ChangeLife(context, owner, false) then
+        local actor = actors:Resolve(owner)
+        if not actor or not actor.Life:Resurrect() then
             context:Warn('unresolved ResurrectActor reference ' .. owner.Id)
         end
     end)
     Placement('SetAlert', function(ref, value) ref.Object:SetAttribute('Alerted', value ~= 0, true) end)
-    Register('SetIgnoreFriendlyHits', function(owner, args)
-        -- A startup fragment can address an actor before its cell is active.
-        local enabled = args[1] ~= 0
-        local ref = context:Resolve(owner.Form)
-        if ref then
-            ref.Object:SetAttribute('IgnoreFriendlyHits', enabled, true)
-        end
-        context.Pages:Set('World', nil, 'OBFriendlyHits', owner.Id, enabled)
-    end)
     Placement('Look', function(ref, target) ref.Object:SetAttribute('LookTarget', target.Form, true) end)
     Placement('StopLook', function(ref) ref.Object:SetAttribute('LookTarget', nil, true) end)
     Placement('PickIdle', function(ref) context:PickIdle(ref) end)
-    Placement('EvaluatePackage', function(ref) ref.ReevaluateAt = nil end)
+    Placement('EvaluatePackage', function(ref)
+        local actor = actors:Resolve(ref)
+        if actor then
+            actor.AI:Evaluate()
+        end
+    end)
+
     local function SetFlag(name, key)
         Register(name, function(owner, args)
-            if args[1] == nil then
-                context:Warn('missing flag for ' .. name)
-                return
-            end
-            local enabled = args[1] ~= 0
-            local ref = context:Resolve(owner.Form)
-
-            if ref and ref.Object then
-                ref.Object:SetAttribute(key, enabled, true)
-            end
-            if owner.Form ~= 0x14 then
-                context.Pages:Set('World', nil, 'OB' .. key, owner.Id, enabled)
+            local actor = actors:Resolve(owner)
+            if actor and args[1] ~= nil then
+                actor.AI:SetFlag(key, args[1] ~= 0)
+            else
+                context:Warn('invalid actor or flag for ' .. name)
             end
         end)
     end
 
     SetFlag('SetGhost', 'Ghost')
     SetFlag('SetUnconscious', 'Unconscious')
+    SetFlag('SetIgnoreFriendlyHits', 'IgnoreFriendlyHits')
     Register('ModDisposition', function(owner, args)
         local target, delta = args[1], args[2]
 
@@ -71,14 +74,7 @@ return function(context, Register, Placement)
             context:Warn('unresolved ModDisposition')
             return
         end
-        if target.Form == 0x14 and context.Player then
-            local value = context.Pages:Get('CharacterWorld', context.Player, 'OBDisposition', owner.Id) or 0
-            context.Pages:Set('CharacterWorld', context.Player, 'OBDisposition', owner.Id, value + delta)
-        elseif target.Form ~= 0x14 then
-            local key = owner.Id .. '/' .. target.Id
-            local value = context.Pages:Get('World', nil, 'OBDisposition', key) or 0
-            context.Pages:Set('World', nil, 'OBDisposition', key, value + delta)
-        else
+        if not ActorFactions.ModifyDisposition(actors, owner, target, delta) then
             context:Warn('unresolved ModDisposition player')
         end
     end)

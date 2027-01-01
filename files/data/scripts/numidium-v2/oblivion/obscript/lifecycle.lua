@@ -214,7 +214,7 @@ end
 
 function Lifecycle:ScanCells(cells)
     local active = {}
-    self.Active = {}
+    self.Actors.Active = {}
     self.Sensors = {}
     self.LoadedCells = cells
     for _, player in self.Players:GetPlayers() do
@@ -241,8 +241,9 @@ function Lifecycle:ScanCells(cells)
                     table.insert(self.Sensors, ref)
                 end
                 if actor then
-                    self:ObserveActor(ref)
-                    table.insert(self.Active, ref)
+                    local instance = self.Actors:Resolve(ref)
+                    instance:Observe()
+                    table.insert(self.Actors.Active, instance)
                 end
             end
         end

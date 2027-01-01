@@ -783,6 +783,8 @@ namespace
             return word(0x1c) + word(target) + word(opcode) + word(0);
         };
         const auto code = word(0x10) + word(6) + word(0) + bytes(0u)
+            // SetGhost on the remote creature must survive its resurrection and first activation.
+            + word(0x1c) + word(4) + word(0x10ec) + word(7) + word(1) + "n" + bytes(1u)
             + lifeCommand(2, 0x108b) + lifeCommand(2, 0x108b) + lifeCommand(3, 0x108b) + lifeCommand(4, 0x108c)
             + word(0x1039) + word(10) + word(2) + "r" + word(1) + "n" + bytes(42u) + word(0x11) + word(0);
         // Each filtered block advances exactly one stage and requests the next transaction.
@@ -881,6 +883,14 @@ namespace
             customScripts.dispatchWorldEvents();
             check(questStage(*custom.graph()) == stage, "Inventory event did not reach stage " + std::to_string(stage));
         }
+        // The first active cell scan requires a player outside character creation.
+        custom.graph()->setAttribute(custom.graph()->find(owner), "RaceMenu", std::nullopt, true);
+        custom.graph()->setAttribute(custom.graph()->find(owner), "CharacterName", std::string("Visitor"), true);
+        custom.graph()->mActiveCells.insert("cell:RemoteRoom");
+        custom.graph()->mSimulate(1.0 / 60);
+        check(custom.graph()->find("23")->mState.mAttributes.contains("Ghost")
+                && !custom.graph()->find("18")->mState.mAttributes.contains("Ghost"),
+            "Actor flags did not follow the targeted creature across cell activation");
         check(!custom.graph()->equipped(owner, "CarriedRight"), "Removed inventory item remained equipped");
 
         verifyRoster(session);

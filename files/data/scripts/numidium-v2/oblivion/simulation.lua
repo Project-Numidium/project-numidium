@@ -3,32 +3,16 @@ local Advance, clock, Simulation, Services, Vector3, Move, context = ...
 local Players = Services.PlayerService
 local Pages = Services.PersistenceService
 local Request = Services.ReplicationService:CreateEvent('Oblivion.Interaction')
-FallDamage.Connect(Services.ActorMovementService, Services.RecordService)
+local vm = Quests.Configure(context, Services, clock, Simulation, Move, Vector3)
+vm.Vector3 = Vector3
+FallDamage.Connect(Services.ActorMovementService, Services.RecordService, vm.Actors)
 
 local function InitializeLoadout(actor, profile)
     local race = Services.RecordService:GetRecord(Appearance.RaceId(profile.Race))
-    if race then
-        local values = if profile.Sex == 'Female' then race.FemaleAttributes else race.MaleAttributes
-        local strength, intelligence, willpower, agility, endurance = values[1], values[2], values[3], values[4], values[6]
-        local bonus = if profile.Race == 'High Elf' then 100 elseif profile.Race == 'Breton' then 50 else 0
-        local maxima = {
-            Health = 2 * endurance,
-            Magicka = 2 * intelligence + bonus,
-            Fatigue = strength + willpower + agility + endurance,
-        }
-
-        for stat, base in maxima do
-            local maximum = actor:GetAttribute('Max' .. stat) or base
-            actor:SetAttribute('Max' .. stat, maximum, true)
-            actor:SetAttribute(stat, actor:GetAttribute(stat) or maximum, true)
-        end
-
-        actor:SetAttribute('Speed', actor:GetAttribute('Speed') or values[5], true)
-        actor:SetAttribute('Strength', actor:GetAttribute('Strength') or strength, true)
-    end
-
+    local instance = vm.Actors:Player(actor)
+    instance.Attributes:InitializePlayer(race, profile)
+    instance.Skills:Initialize(race)
     local player = actor.Record
-    Skills.InitializePlayer(actor, race)
     if actor:GetAttribute('SelectedSpellId') == nil and player and player.SpellIds then
         actor:SetAttribute('SelectedSpellId', player.SpellIds[1] or '', true)
     end
@@ -46,8 +30,6 @@ local function Apply(actor, profile)
     end
 end
 
-local vm = Quests.Configure(context, Services, clock, Simulation)
-vm.Vector3 = Vector3
 
 -- The server owns the speaker and response. Only a topic and the revision
 -- displayed to this listener can be submitted by a client.
@@ -137,7 +119,10 @@ local function Answer(actor, choice, revision)
         vm:Dispatch(speaker, vm.Event.Result, nil, info)
         Pages:Set('CharacterWorld', actor, 'OBConversations', speaker.Id, nil)
         if session.Package then
-            Packages.Finish(vm, speaker, session.Package)
+            local participant = vm.Actors:Resolve(speaker)
+            if participant and participant.Object then
+                participant.AI:Finish(session.Package)
+            end
         end
     else
         for _, option in choices do
@@ -247,7 +232,6 @@ Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
     vm:SyncJournal(actor)
 end)
 
-local Walk = Navigation(vm, Move)
 return function(delta)
     Advance(delta)
     for _, participant in Players:GetPlayers() do
@@ -260,7 +244,6 @@ return function(delta)
         end
     end
     vm:Tick(delta)
-    Packages.Update(vm, Players, Walk, delta)
-    Combat.Update(vm, Walk, delta)
+    vm.Actors:Update(delta)
     vm:RefreshTargets()
 end

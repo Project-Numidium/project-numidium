@@ -1,7 +1,7 @@
 local Quests = {}
 local playerForm = 0x14
 
-function Quests.Configure(context, services, clock, simulation)
+function Quests.Configure(context, services, clock, simulation, move, vector)
     context.PlayerId = 'oblivion.esm:0x14'
     context.OBScript = services.OblivionServices.OBScriptService
     context.ReferenceService = services.ReferenceService
@@ -16,7 +16,7 @@ function Quests.Configure(context, services, clock, simulation)
     context.Players = services.PlayerService
     context.Simulation = simulation
     context.QuestChanged = services.ReplicationService:CreateEvent('Oblivion.QuestChanged')
-    context.Active = {}
+    context.Actors = Actors.new(services, ActorBridge.new(context), clock, simulation, move, vector)
     context.Playback = {}
     for name, fn in Lifecycle do
         context[name] = fn
@@ -56,7 +56,7 @@ function Quests:Snapshot(ref)
         return nil
     end
     local object = if ref.Form == playerForm then self.Player else ref.Object
-    if object then
+    if object and object.IsValid then
         return self.ReferenceService:Resolve(object.Id, self.Player)
     elseif ref.Form and ref.Form ~= playerForm and ref.Form ~= 0 then
         return self.ReferenceService:Resolve(tostring(ref.Form), self.Player)
@@ -75,25 +75,6 @@ function Quests:Position(ref)
     end
     local cell = self.Player and self.Player.Parent
     return cell and self.Simulation:GetMarkerPlacement(cell.Id:sub(6), ref.Id)
-end
-
-function Quests:ObserveActor(ref)
-    if ref.Watching then
-        return
-    end
-    ref.Watching = true
-    local object = ref.Object
-    Combat.Initialize(self, ref)
-    for _, key in {'Ghost', 'Unconscious'} do
-        local enabled = self.Pages:Get('World', nil, 'OB' .. key, ref.Id)
-        if enabled ~= nil then
-            object:SetAttribute(key, enabled, true)
-        end
-    end
-    local friendly = self.Pages:Get('World', nil, 'OBFriendlyHits', ref.Id)
-    if friendly ~= nil then
-        object:SetAttribute('IgnoreFriendlyHits', friendly, true)
-    end
 end
 
 function Quests:UpdateTargets(player, record)

@@ -15,18 +15,6 @@ local function Base(ref)
     return ref and (ref.Record or (ref.Object and ref.Object.Record))
 end
 
-local function Actor(vm, ref)
-    if not ref or ref.Object or ref.Record then
-        return ref
-    end
-
-    local snapshot = vm:Snapshot(ref)
-    if snapshot and snapshot.Dead ~= nil then
-        return {Record = vm.Records:GetRecord(snapshot.RecordId), Snapshot = snapshot}
-    end
-    return ref
-end
-
 local function Attribute(ref, key)
     if ref and ref.Object then
         return ref.Object:GetAttribute(key)
@@ -40,39 +28,6 @@ local function Flag(key)
             return Attribute(ref, key) == true
         end
     end
-end
-
-local function Race(ref)
-    local record = Base(ref)
-    return Appearance.RaceId(Attribute(ref, 'Race')) or (record and record.RaceId)
-end
-
-local function Sex(ref)
-    local sex = Attribute(ref, 'Sex')
-    if sex then
-        return if sex == 'Female' then 1 else 0
-    end
-    local record = Base(ref)
-    if record then
-        return if record.IsFemale then 1 else 0
-    end
-end
-
-local function Rank(ref, id)
-    if not ref then
-        return nil
-    end
-    local rank = Attribute(ref, 'FactionRank:' .. id)
-    if rank ~= nil then
-        return rank
-    end
-    local record = Base(ref)
-    for _, membership in (record and record.Factions or {}) do
-        if membership.Id == id then
-            return membership.Rank
-        end
-    end
-    return -1
 end
 
 local function Player(vm)
@@ -138,27 +93,18 @@ local actorValues = {
 local function ActorValueName(index)
     return if index >= 12 then Skills.Names[index - 11] else actorValues[index]
 end
-Register(14, 'GetActorValue', function(vm, ref, index)
+local function ActorValue(vm, ref, index, base)
+    local actor = vm.Actors:Resolve(ref)
     local name = ActorValueName(index)
-    if name and not ref.Object then
-        local actor = Actor(vm, ref)
-        if name == 'Health' and actor.Snapshot then
-            if actor.Snapshot.Dead then
-                return 0
-            end
-            return actor.Snapshot.Health or (actor.Record and actor.Record.BaseHealth)
-        end
-        return actor.Record and actor.Record[name]
-    end
-    if name and ref.Object then
+    if actor and name then
         if index >= 12 then
-            return Skills.GetLevel(ref.Object, name)
-        elseif name == 'Encumbrance' and ref.Object.Inventory then
-            return ref.Object.Inventory.TotalWeight
+            return if base then actor.Skills:GetBaseLevel(name) else actor.Skills:GetLevel(name)
         end
-        return Attribute(ref, name) or (Base(ref) and Base(ref)[name])
+        return actor.Attributes:Get(name, base)
     end
-end)
+end
+
+Register(14, 'GetActorValue', function(vm, ref, index) return ActorValue(vm, ref, index, false) end)
 Register(18, 'GetCurrentTime', function(vm) return vm.Clock:GetAttribute('Hour') end)
 Spatial(32, 'GetInSameCell', function(vm, ref, other)
     local a, b = vm:Snapshot(ref), vm:Snapshot(other)
@@ -172,31 +118,21 @@ Register(36, 'MenuMode', function(vm, _, menu)
     return vm.Menu ~= nil and (not menu or menu == 0 or menu == vm.Menu)
 end)
 Register(42, 'SameFaction', function(vm, ref, other)
-    local target = Actor(vm, vm:Resolve(other.Form) or other)
-    ref = Actor(vm, ref)
-    local record = Base(ref)
-    if Base(target) and record then
-        for _, membership in record.Factions or {} do
-            if Rank(ref, membership.Id) >= 0 and Rank(target, membership.Id) >= 0 then
-                return true
-            end
-        end
-        return false
-    end
+    local actor, target = vm.Actors:Resolve(ref), vm.Actors:Resolve(other)
+    return actor and target and actor.Factions:SharesWith(target)
 end)
 Register(43, 'SameRace', function(vm, ref, other)
-    local race = Race(Actor(vm, vm:Resolve(other.Form) or other))
-    local own = Race(Actor(vm, ref))
-    return race and own and own == race
+    local actor, target = vm.Actors:Resolve(ref), vm.Actors:Resolve(other)
+    local race = actor and actor.Attributes:Race()
+    return race and target and race == target.Attributes:Race()
 end)
 Register(44, 'SameSex', function(vm, ref, other)
-    local sex = Sex(Actor(vm, vm:Resolve(other.Form) or other))
-    local own = Sex(Actor(vm, ref))
-    return sex and own and own == sex
+    local actor, target = vm.Actors:Resolve(ref), vm.Actors:Resolve(other)
+    local sex = actor and actor.Attributes:Sex()
+    return sex and target and sex == target.Attributes:Sex()
 end)
 Spatial(46, 'GetDead', function(vm, ref)
-    local snapshot = vm:Snapshot(ref)
-    return snapshot and snapshot.Dead
+    return ActorLife.ReadDead(vm.Actors, ref)
 end)
 Register(47, 'GetItemCount', function(vm, ref, item)
     local count = 0
@@ -244,70 +180,60 @@ Register(59, 'GetStageDone', function(vm, _, key, stage)
     return (quest and quest.Stage == stage) or history[tostring(stage)] == true
 end)
 Register(60, 'GetFactionRankDifference', function(vm, ref, key, other)
-    local target = if other and other.Form ~= 0 then Actor(vm, vm:Resolve(other.Form) or other) else Player(vm)
-    local rank = Rank(target, key.Id)
-    return rank and Rank(Actor(vm, ref), key.Id) - rank
+    local actor = vm.Actors:Resolve(ref)
+    local target = vm.Actors:Resolve(if other and other.Form ~= 0 then other else Player(vm))
+    return actor and target and actor.Factions:GetRank(key.Id) - target.Factions:GetRank(key.Id)
 end)
 Register(64, 'GetIsCreature', function(vm, ref)
-    local record = Base(Actor(vm, ref))
-    return record and record:IsA('TES4CreatureRecord')
+    local actor = vm.Actors:Resolve(ref)
+    return actor and actor.Record and actor.Record:IsA('TES4CreatureRecord')
 end)
 Register(65, 'GetLockLevel', function(_, ref) return Attribute(ref, 'LockLevel') or 0 end)
 Spatial(67, 'GetInCell', InCell)
 Register(68, 'GetIsClass', function(vm, ref, key)
-    ref = Actor(vm, ref)
-    local record = Base(ref)
-    return (Attribute(ref, 'ClassId') or (record and record.ClassId)) == key.Id
+    local actor = vm.Actors:Resolve(ref)
+    return actor and actor.Attributes:Get('ClassId') == key.Id
 end)
 Register(69, 'GetIsRace', function(vm, ref, key)
-    ref = Actor(vm, ref)
-    local race = Race(ref)
+    local actor = vm.Actors:Resolve(ref)
+    local race = actor and actor.Attributes:Race()
     return race and race == key.Id
 end)
 Register(70, 'GetIsSex', function(vm, ref, sex)
-    ref = Actor(vm, ref)
-    local actual = Sex(ref)
+    local actor = vm.Actors:Resolve(ref)
+    local actual = actor and actor.Attributes:Sex()
     return actual and actual == sex
 end)
-Register(71, 'GetInFaction', function(vm, ref, key) return Rank(Actor(vm, ref), key.Id) >= 0 end)
+Register(71, 'GetInFaction', function(vm, ref, key)
+    local actor = vm.Actors:Resolve(ref)
+    return actor and actor.Factions:GetRank(key.Id) >= 0
+end)
 Spatial(72, 'GetIsID', function(vm, ref, key)
     local record = Base(ref) or vm:Snapshot(ref)
     return record and record.RecordId == key.Id
 end)
-Register(73, 'GetFactionRank', function(vm, ref, key) return Rank(Actor(vm, ref), key.Id) end)
+Register(73, 'GetFactionRank', function(vm, ref, key)
+    local actor = vm.Actors:Resolve(ref)
+    return actor and actor.Factions:GetRank(key.Id)
+end)
 Register(74, 'GetGlobalValue', Global)
 Register(76, 'GetDisposition', function(vm, ref, other)
     if not other or other.Form == 0 then
         other = Player(vm)
     end
-    local record = Base(ref)
-    -- Neutral fallback until the actor system supplies derived disposition.
-    local base = Attribute(ref, 'Disposition') or (record and 50)
-    if base then
-        local modifier = Attribute(ref, 'Disposition:' .. other.Id) or 0
-        if other.Form == 0x14 and vm.Player then
-            modifier += vm.Pages:Get('CharacterWorld', vm.Player, 'OBDisposition', ref.Id) or 0
-        elseif other.Id and ref.Id then
-            modifier += vm.Pages:Get('World', nil, 'OBDisposition', ref.Id .. '/' .. other.Id) or 0
-        end
-        return math.clamp(base + modifier, 0, 100)
+    local actor = vm.Actors:Resolve(ref)
+    if actor and actor.Id and other.Id then
+        return actor.Factions:GetDisposition(other)
     end
 end)
 Register(77, 'GetRandomPercent', function() return math.random(0, 99) end)
 Register(79, 'GetQuestVariable', function(vm, _, key, slot) return vm:Read(vm.Quests[key.Id] or key, slot) end)
 Register(80, 'GetLevel', function(vm, ref)
-    local record = Base(ref)
-    local level = Attribute(ref, 'Level')
-    if not level and record and record.LevelOffset then
-        level = math.max(record.MinLevel, record.Level + (Attribute(Player(vm), 'Level') or 1))
-        if record.MaxLevel > 0 then
-            level = math.min(level, record.MaxLevel)
-        end
-    end
-    return level or (record and record.Level)
+    local actor = vm.Actors:Resolve(ref)
+    return actor and actor.Attributes:Level(vm.Player)
 end)
 Register(84, 'GetDeadCount', function(vm, _, key)
-    return vm.Pages:Get('World', nil, 'OBDeathCounts', key.Id) or 0
+    return ActorLife.DeathCount(vm.Actors, key.Id)
 end)
 Register(91, 'GetIsAlerted', Flag('Alerted'))
 Register(98, 'GetPlayerControlsDisabled', function(vm)
@@ -315,7 +241,10 @@ Register(98, 'GetPlayerControlsDisabled', function(vm)
 end)
 Register(101, 'IsWeaponOut', function(_, ref) return Attribute(ref, 'Stance') == 'Weapon' end)
 Register(107, 'GetKnockedState', Flag('KnockedDown'))
-Register(110, 'GetCurrentAIPackage', function(_, ref) return if ref.Package then ref.Package.PackageType else -1 end)
+Register(110, 'GetCurrentAIPackage', function(vm, ref)
+    local actor = vm.Actors:Resolve(ref)
+    return if actor and actor.AI.Package then actor.AI.Package.PackageType else -1
+end)
 Register(125, 'IsGuard', function(vm, ref)
     local record = Base(ref)
     local class = record and record.ClassId and vm.Records:GetRecord(record.ClassId)
@@ -334,8 +263,9 @@ Register(157, 'GetOpenState', function(_, ref)
         return if object.IsOpen then (if object.IsMoving then 2 else 1) elseif object.IsMoving then 4 else 3
     end
 end)
-Register(161, 'GetIsCurrentPackage', function(_, ref, key)
-    return ref.Package ~= nil and ref.Package.RecordId == key.Id
+Register(161, 'GetIsCurrentPackage', function(vm, ref, key)
+    local actor = vm.Actors:Resolve(ref)
+    return actor ~= nil and actor.AI.Package ~= nil and actor.AI.Package.RecordId == key.Id
 end)
 Register(170, 'GetDayOfWeek', function(vm) return (vm.Clock:GetAttribute('DaysPassed') - 1) % 7 end)
 Register(182, 'GetEquipped', function(_, ref, key)
@@ -352,30 +282,17 @@ Register(185, 'IsSwimming', Flag('Swimming'))
 Register(172, 'GetTalkedToPCParam', function(vm, _, other) return Talked(vm, vm:Resolve(other.Form)) end)
 Spatial(230, 'GetInCellParam', function(vm, _, cell, other) return InCell(vm, other, cell) end)
 Register(254, 'GetIsPlayableRace', function(vm, ref)
-    local id = Race(ref)
+    local actor = vm.Actors:Resolve(ref)
+    local id = actor and actor.Attributes:Race()
     local race = id and vm.Records:GetRecord(id)
     return race and bit32.band(race.RaceFlags, 1) ~= 0
 end)
-Register(277, 'GetBaseActorValue', function(_, ref, index)
-    local name = ActorValueName(index)
-    if name and ref.Object then
-        if index >= 12 then
-            return Skills.GetBaseLevel(ref.Object, name)
-        elseif name == 'Encumbrance' and ref.Object.Inventory then
-            return ref.Object.Inventory.Capacity
-        end
-        return Attribute(ref, 'Max' .. name) or (Base(ref) and Base(ref)[name])
-    end
-end)
+Register(277, 'GetBaseActorValue', function(vm, ref, index) return ActorValue(vm, ref, index, true) end)
 Register(286, 'IsSneaking', Flag('Sneaking'))
 Register(287, 'IsRunning', Flag('Running'))
 Register(354, 'IsEssential', function(vm, ref)
-    ref = Actor(vm, ref)
-    local record = Base(ref)
-    if record then
-        local override = vm.Pages:Get('World', nil, 'OBEssential', record.RecordId)
-        return if override == nil then record.Essential else override
-    end
+    local actor = vm.Actors:Resolve(ref)
+    return actor and actor.Life:IsEssential()
 end)
 Register(289, 'IsInCombat', Flag('InCombat'))
 Spatial(300, 'IsInInterior', function(vm, ref)

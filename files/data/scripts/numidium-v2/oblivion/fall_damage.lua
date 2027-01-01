@@ -2,7 +2,7 @@
 -- from the simulation tick, particularly when advancing a local character.
 local FallDamage = {}
 
-function FallDamage.Connect(simulation, records)
+function FallDamage.Connect(simulation, records, actors)
     local function Number(id, default)
         local record = records:GetRecord(id)
         return if record and type(record.Value) == 'number' then record.Value else default
@@ -45,12 +45,13 @@ function FallDamage.Connect(simulation, records)
             return
         end
 
-        local skill = math.clamp(Skills.GetLevel(actor, 'Acrobatics'), 0, 255)
+        local instance = actors:Player(actor)
+        local skill = math.clamp(instance.Skills:GetLevel('Acrobatics'), 0, 255)
         local base = timeBase + timeMult * (fall.Seconds - minimumTime)
         local damage = math.max(0, base) * math.max(0, skillBase + skillMult * skill / 100)
 
         if damage > 0 then
-            actor:SetAttribute('Health', math.max(0, health - damage), true)
+            instance.Life:Damage(damage)
         end
     end)
 end

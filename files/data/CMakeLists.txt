@@ -450,6 +450,7 @@ set(BUILTIN_DATA_FILES
 file(GLOB SESSION_POLICIES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
     "scripts/numidium-v2/session_registry.lua" "scripts/numidium-v2/*/simulation.lua" "scripts/numidium-v2/*/obscript/*.lua"
     "scripts/numidium-v2/*/skills/*.lua" "scripts/numidium-v2/*/skills/perks/*.lua"
+    "scripts/numidium-v2/*/actors/*.lua"
     "scripts/numidium-v2/*/actors.lua" "scripts/numidium-v2/*/equipment.lua"
     "scripts/numidium-v2/*/animation_controller.lua" "scripts/numidium-v2/*/fall_damage.lua")
 foreach (f IN LISTS SESSION_POLICIES)
