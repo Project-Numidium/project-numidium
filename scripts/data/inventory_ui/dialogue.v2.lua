@@ -11,7 +11,7 @@ local function ShowResponse(text)
         Revision = frame,
         CanClose = true,
         Text = text,
-        Options = {'Buy', 'Sell', 'Travel', 'little advice', 'ring', 'Persuasion'},
+        Options = {'Barter', 'Spells', 'Travel', 'little advice', 'ring', 'Persuasion'},
         Data = {
             Disposition = 45, Services = 3, Persuasion = 6,
             TopicStyles = 'Normal,Read',
@@ -50,7 +50,7 @@ local function CheckLayout()
         local buttons = root:FindAllDescendantsByName('DialogueTopic')
         local links = root:FindAllDescendantsByName('TopicLink')
 
-        assert(#buttons == 5 and #links >= 2, 'Missing topic buttons or keyword links')
+        assert(#buttons == 6 and #links >= 2, 'Missing topic buttons or keyword links')
         assert(buttons[1].AbsoluteSize.Y >= 14 and links[1].AbsoluteSize.X > 0, 'Collapsed buttons')
         assert(root:FindFirstDescendantByName('ServicesDivider'))
         local scroll = window.Topics.Scroll
