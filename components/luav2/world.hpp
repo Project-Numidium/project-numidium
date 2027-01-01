@@ -312,8 +312,13 @@ namespace LuaV2
         std::function<Load(const ObjectPtr&, double)> mCalculateLoad;
         std::function<void(const std::string&, std::string_view)> mActorAttributeChanged;
 
-        std::function<void(const ObjectPtr&, const ObjectPtr&)> mScriptPickup;
-        std::function<void(const ObjectPtr&, const ObjectPtr&)> mScriptDrop;
+        // A policy can intercept the default pickup before staging, then observe committed changes.
+        std::function<bool(const ObjectPtr&, const ObjectPtr&)> mInterceptPickup;
+        std::function<bool(const ObjectPtr&, const ObjectPtr&, InventoryAction)> mAllowAcquisition;
+        std::function<void(const ObjectPtr&, const InventoryTransaction&)> mAfterInventory;
+        std::function<std::set<std::string>(const ObjectPtr&, const std::string&)> mEquipmentCoverage;
+        std::set<std::string> equipmentCoverage(const ObjectPtr& item, const std::string& slot) const;
+        bool mInitializingInventory = false;
         std::function<void(double)> mSimulate;
         std::function<void()> mUpdateRegions;
         // Authored actors wait for collision in their cell. An unloaded cell may still have pending actors.
@@ -399,7 +404,7 @@ namespace LuaV2
         const auto& objects() const { return mObjects; }
         ObjectPtr resolve(std::string_view id) const;
         ObjectPtr find(std::string_view id) const;
-        ObjectPtr put(ObjectState state);
+        ObjectPtr put(ObjectState state, bool updateItemProperties = false);
         void updateActorMotion(const ObjectPtr& actor, Point position, float yaw, Point inertia,
             const Physics::RecoveryState& recovery, bool grounded);
         void remove(std::string_view id);
@@ -456,7 +461,7 @@ namespace LuaV2
         void activated(const ObjectState& target, std::string actor, std::string action, Point position);
         std::vector<ActivationEvent> mOutgoingActivations;
         std::vector<InventoryTransaction> mOutgoingTransactions;
-        void reportTransaction(InventoryTransaction event);
+        void reportTransaction(InventoryTransaction event, bool serverOnly = false);
         void reportResult(InventoryResult result);
 
     private:

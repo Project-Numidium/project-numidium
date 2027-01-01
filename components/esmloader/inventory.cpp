@@ -227,15 +227,15 @@ namespace EsmLoader
                 catalog.mMagic[key] = readMagic(record.mEffects);
             auto& stack = state.mStack.emplace();
             stack.mWeight = record.mData.mWeight;
-            stack.mScript = id(record.mScript);
+            stack.mLegacy.mScript = id(record.mScript);
             if constexpr (requires { record.mData.mHealth; })
-                stack.mCondition = record.mData.mHealth;
+                stack.mLegacy.mCondition = record.mData.mHealth;
             if constexpr (requires { record.mData.mUses; })
-                stack.mCondition = record.mData.mUses;
+                stack.mLegacy.mCondition = record.mData.mUses;
             if constexpr (std::is_same_v<T, ESM::Weapon>)
-                stack.mType = ESM::Weapon::refIdToIndex(record.mData.mType);
+                stack.mLegacy.mType = ESM::Weapon::refIdToIndex(record.mData.mType);
             else if constexpr (requires { record.mData.mType; })
-                stack.mType = record.mData.mType;
+                stack.mLegacy.mType = record.mData.mType;
             catalog.mRecords.emplace(key, std::move(state));
             return true;
         }
@@ -402,12 +402,12 @@ namespace EsmLoader
                 if (ref.mCount == 1 && amount != catalog.mValues.end() && amount->second > 0)
                     stack.mCount = amount->second;
             }
-            stack.mOwner = id(ref.mOwner);
-            stack.mFaction = id(ref.mFaction);
-            stack.mSoul = id(ref.mSoul);
-            stack.mCharge = ref.mEnchantmentCharge;
+            stack.mLegacy.mOwner = id(ref.mOwner);
+            stack.mLegacy.mFaction = id(ref.mFaction);
+            stack.mLegacy.mSoul = id(ref.mSoul);
+            stack.mLegacy.mCharge = ref.mEnchantmentCharge;
             if (ref.mChargeInt >= 0 && state.mKind != Kind::Light)
-                stack.mCondition = ref.mChargeInt;
+                stack.mLegacy.mCondition = ref.mChargeInt;
         }
         else
         {

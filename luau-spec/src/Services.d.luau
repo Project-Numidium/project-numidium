@@ -30,6 +30,8 @@ export type Services = {
     ActorMovementService: ActorMovementService?,
     --- Compatibility alias for Numidium.MorrowindServices.InteractionService.
     InteractionService: InteractionService?,
+    EquipmentService: EquipmentService?,
+    ItemService: ItemService?,
     InventoryService: InventoryService?,
     --- Compatibility alias for Numidium.MorrowindServices.InteractionViewService.
     InteractionViewService: InteractionViewService?,

@@ -53,9 +53,35 @@ namespace MWScriptServer
             return saved == values.end() ? double(it->second.mValue) : std::get<double>(saved->second);
         };
         mWorld.mScriptActivation = [this](const auto& player, const auto& owner) { return activate(player, owner); };
-        mWorld.mScriptPickup = [this](const auto& player, const auto& item) { pickedUp(player, item); };
-        mWorld.mScriptDrop = [this](const auto& player, const auto& item) {
-            objectLocal(player, item, "onpcdrop", 1.);
+        const auto playerFor = [this](const ObjectPtr& actor) {
+            const auto player = mWorld.find("player:" + std::to_string(actor->mState.mNetworkId));
+            return player && player->mState.mActor == actor->mState.mId ? player : nullptr;
+        };
+        mWorld.mInterceptPickup = [this, playerFor](const ObjectPtr& actor, const ObjectPtr& item) {
+            const auto player = playerFor(actor);
+            return !player || activate(player, item);
+        };
+        mWorld.mAllowAcquisition = [this, playerFor](const auto& actor, const auto& target, LuaV2::InventoryAction action) {
+            const auto player = playerFor(actor);
+            return player && (action == LuaV2::InventoryAction::Pickup
+                || mWorld.allowsActivation(player, target, action == LuaV2::InventoryAction::TakeAll ? "TakeAll" : "Transfer"));
+        };
+        mWorld.mAfterInventory = [this, playerFor](const auto& actor, const LuaV2::InventoryTransaction& event) {
+            if (!event.mAcquired && event.mAction != LuaV2::InventoryAction::Drop)
+                return;
+            const auto player = playerFor(actor);
+            if (!player)
+                return;
+            for (const auto& entry : event.mItems)
+            {
+                const auto item = mWorld.find(entry.mItem);
+                if (!item || !item->mState.mStack || item->mState.mStack->mLegacy.mScript.empty())
+                    continue;
+                if (event.mAction == LuaV2::InventoryAction::Drop)
+                    objectLocal(player, item, "onpcdrop", 1.);
+                else
+                    pickedUp(player, item);
+            }
         };
         mWorld.mScriptResponse = [this](const auto& player, const auto& response) { respond(player, response); };
     }
@@ -82,8 +108,9 @@ namespace MWScriptServer
         mWorld.mReadGlobal = {};
         mWorld.mScriptActivation = {};
         mWorld.mScriptResponse = {};
-        mWorld.mScriptPickup = {};
-        mWorld.mScriptDrop = {};
+        mWorld.mInterceptPickup = {};
+        mWorld.mAllowAcquisition = {};
+        mWorld.mAfterInventory = {};
     }
 
     char Runtime::getGlobalType(const std::string& name) const

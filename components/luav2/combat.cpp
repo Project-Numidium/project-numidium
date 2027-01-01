@@ -648,11 +648,11 @@ namespace LuaV2
             const auto maximum = checkNumber(lua, 3);
             if (!item->mState.mStack || !(amount > 0 && maximum > 0) || !std::isfinite(maximum))
                 return 0;
-            const float charge = item->mState.mStack->mCharge;
+            const float charge = item->mState.mStack->mLegacy.mCharge;
             if (charge < 0 || charge >= maximum)
                 return 0;
             auto state = item->mState;
-            state.mStack->mCharge = static_cast<float>(std::min<double>(maximum, charge + amount));
+            state.mStack->mLegacy.mCharge = static_cast<float>(std::min<double>(maximum, charge + amount));
             ++state.mRevision;
             view.world().put(std::move(state));
             view.world().mInventoryDirty = true;
@@ -700,17 +700,17 @@ namespace LuaV2
         {
             if (maximum < 0)
                 maximum = maxCharge(item);
-            const float available = stack.mCharge < 0 ? static_cast<float>(maximum) : stack.mCharge;
+            const float available = stack.mLegacy.mCharge < 0 ? static_cast<float>(maximum) : stack.mLegacy.mCharge;
             if (available < charge)
                 return false;
-            stack.mCharge = available - charge;
+            stack.mLegacy.mCharge = available - charge;
         }
-        if (wear && stack.mCondition > 0)
-            stack.mCondition = std::max(0, stack.mCondition - wear);
+        if (wear && stack.mLegacy.mCondition > 0)
+            stack.mLegacy.mCondition = std::max(0, stack.mLegacy.mCondition - wear);
         if (consume)
             --stack.mCount;
         const auto previousSlot = stack.mSlot;
-        if (!stack.mSlot.empty() && (!stack.mCount || (wear && stack.mCondition == 0)))
+        if (!stack.mSlot.empty() && (!stack.mCount || (wear && stack.mLegacy.mCondition == 0)))
         {
             auto equipment = mWorld.find("equipment:" + bag->mState.mParent)->mState;
             equipment.mSlots.erase(stack.mSlot);

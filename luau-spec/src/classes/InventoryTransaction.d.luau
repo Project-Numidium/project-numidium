@@ -9,5 +9,8 @@ export type InventoryTransaction = {
     Acquired: boolean,
     --- Item is the local actor's resulting stack for a take or pickup, if it still exists.
     --- Count is the quantity moved, even when Item already contained other units.
-    Items: { { Record: ItemRecord?, Count: number, Item: Item? } },
+    --- SERVER includes source and resulting stack IDs and their parent inventory or cell IDs.
+    --- An empty string indicates no corresponding stack or parent, for example on creation or destruction.
+    Items: { { Record: ItemRecord?, Count: number, Item: Item?, RecordId: string?, ItemId: string?,
+        SourceItemId: string?, SourceId: string?, DestinationId: string? } },
 }

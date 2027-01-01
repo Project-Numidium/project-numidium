@@ -344,7 +344,8 @@ end
             throw std::runtime_error("Speech override or default activation rule failed");
         inventory.addActor("actor:1", "record:player", true);
         const auto blade = inventory.place({ .mId = "blade1", .mKind = Kind::Weapon, .mParent = "inventory:actor:1",
-            .mRecord = "record:blade", .mStack = ItemStack{ .mCondition = 10, .mScript = "intercept", .mType = 0 } });
+            .mRecord = "record:blade",
+            .mStack = ItemStack{ .mLegacy = { .mCondition = 10, .mScript = "intercept", .mType = 0 } } });
         const InventoryRequest use{ InventoryAction::Use, "blade1", {}, "CarriedRight", 1, blade->mState.mRevision };
         if (!interpreter.objectLocal(first, blade, "PCSkipEquip", 1.)
             || !inventory.execute("actor:1", use, false) || !blade->mState.mStack->mSlot.empty()

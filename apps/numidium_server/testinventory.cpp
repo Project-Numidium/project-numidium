@@ -60,7 +60,7 @@ namespace
         catalog.mRecords["record:hat"] = { .mKind = Kind::Armor,
             .mName = "Hat",
             .mRecord = "record:hat",
-            .mStack = ItemStack{ .mWeight = 4, .mCondition = 100, .mType = 0 } };
+            .mStack = ItemStack{ .mWeight = 4, .mLegacy = { .mCondition = 100, .mType = 0 } } };
         catalog.mRecords["record:plant"] = { .mKind = Kind::Ingredient,
             .mName = "Plant",
             .mRecord = "record:plant",
@@ -81,23 +81,23 @@ namespace
         catalog.mRecords["record:retort"] = { .mKind = Kind::Apparatus,
             .mName = "Retort",
             .mRecord = "record:retort",
-            .mStack = ItemStack{ .mType = 3 } };
+            .mStack = ItemStack{ .mLegacy = { .mType = 3 } } };
         catalog.mRecords["record:mortar"] = { .mKind = Kind::Apparatus,
             .mName = "Mortar",
             .mRecord = "record:mortar",
-            .mStack = ItemStack{ .mType = 0 } };
+            .mStack = ItemStack{ .mLegacy = { .mType = 0 } } };
         catalog.mRecords["record:hammer"] = { .mKind = Kind::Repair,
             .mName = "Hammer",
             .mRecord = "record:hammer",
-            .mStack = ItemStack{ .mCondition = 2 } };
+            .mStack = ItemStack{ .mLegacy = { .mCondition = 2 } } };
         catalog.mRecords["record:gem"] = { .mKind = Kind::Miscellaneous,
             .mName = "Gem",
             .mRecord = "record:gem",
-            .mStack = ItemStack{ .mSoul = "rat" } };
+            .mStack = ItemStack{ .mLegacy = { .mSoul = "rat" } } };
         catalog.mRecords["record:misc_soulgem_azura"] = { .mKind = Kind::Miscellaneous,
             .mName = "Star",
             .mRecord = "record:misc_soulgem_azura",
-            .mStack = ItemStack{ .mSoul = "rat" } };
+            .mStack = ItemStack{ .mLegacy = { .mSoul = "rat" } } };
         catalog.mRecords["record:leaf"] = { .mKind = Kind::Ingredient,
             .mName = "Leaf",
             .mRecord = "record:leaf",
@@ -266,6 +266,7 @@ namespace
             auto& graph = *world.graph();
             graph.remove("1"); // Already looted.
             graph.find("16777217")->mState.mStack->mCount = 7;
+            graph.find("16777217")->mState.mAttributes["ItemProperty:Test.Quality"] = 42.;
             graph.find("33554433")->mState.mStack->mCount = 9;
             graph.find("16777218")->mState.mAttributes["Opened"] = true;
             auto& services = graph.find("inventory:actor:" + std::to_string(player->mActor.mId))->mPrivate;
@@ -307,6 +308,8 @@ namespace
             require(graph.find("16777217") && graph.find("16777217")->mState.mStack->mCount == 1
                     && graph.find("33554433") && graph.find("33554433")->mState.mStack->mCount == 7,
                 "Applied a removed plugin's stack to another plugin");
+            require(graph.find("33554433")->mState.mAttributes.at("ItemProperty:Test.Quality") == Value(42.),
+                "Stack property lost during SQLite save and plugin remapping");
             require(graph.find("33554434")->mState.mAttributes.contains("Opened")
                     && graph.find("inventory:33554434")->mState.mResolved,
                 "Lost container state after load order change");
@@ -406,6 +409,46 @@ namespace
             "Lost NPC skill or stat audience after restart");
     }
 
+    void verifyEquipmentCoverage(const Content::Config& config)
+    {
+        auto world = fixture(config);
+        world.startObjects();
+        const auto* player = world.createCharacter(AccountId::generate(), "Equipment");
+        world.addPlayer(*player);
+        auto& graph = *world.graph();
+        const auto actor = "actor:" + std::to_string(player->mActor.mId);
+        auto& inventory = world.inventory();
+        inventory.resolve(graph.find("inventory:" + actor), 1);
+        graph.mInventoryRule = [](const auto&, const InventoryRequest& request, const auto&, const auto&) {
+            return World::InventoryDecision{ request.mAction };
+        };
+        graph.mEquipmentCoverage = [](const auto&, const std::string& slot) {
+            if (slot == "Both")
+                return std::set<std::string>{ "Both", "Left", "Right" };
+            return std::set<std::string>{ slot };
+        };
+        const auto equip = [&](const std::string& slot) {
+            const auto id = "stack:" + slot;
+            if (!graph.find(id))
+            {
+                auto item = inventory.prototype("record:hat");
+                item.mId = id;
+                item.mParent = "inventory:" + actor;
+                inventory.restore(std::move(item));
+            }
+            return inventory.execute(actor, { Action::Equip, id, {}, slot, 1 }, true);
+        };
+        require(equip("Left") && equip("Right"), "Independent equipment slots");
+        graph.mEquipmentRequested = [](const auto& change) {
+            return change.mSlot == "Right" ? World::EquipmentDecision::Deny : World::EquipmentDecision::Allow;
+        };
+        require(!equip("Both") && graph.equipped(actor, "Left") && graph.equipped(actor, "Right")
+                && !graph.equipped(actor, "Both"), "Equipment veto partially changed the loadout");
+        graph.mEquipmentRequested = {};
+        require(equip("Both") && !graph.equipped(actor, "Left") && !graph.equipped(actor, "Right")
+                && graph.equipped(actor, "Both"), "Multi-slot replacement did not commit atomically");
+    }
+
     void verifyScriptInventory(const Content::Config& config)
     {
         auto scripts = recordFixture();
@@ -498,6 +541,26 @@ namespace
 
             local bag = actor.Inventory
             assert(service.Execute and not service.Request and bag:IsA("Inventory"))
+            local items, equipment = services.ItemService, services.EquipmentService
+            items:RegisterProperty("Test.Quality", "Number")
+            items:RegisterProperty("Test.Flag", "Boolean")
+            assert(not pcall(function() items:RegisterProperty("Test.Quality", "Boolean") end))
+            equipment:SetCoverageResolver(function(item, primary)
+                return if primary == "Helmet" then {"Face"} else {}
+            end)
+            service.TransactionCommitted:Connect(function(event)
+                local entry = event.Items[1]
+                if event.Action == "Create" and entry.RecordId == "plant" then
+                    assert(entry.Count == 3 and entry.SourceId == "" and entry.DestinationId == bag.Id)
+                    assert(entry.ItemId == entry.Item.Id)
+                    actor:SetAttribute("grant", true)
+                elseif event.Action == "Split" then
+                    assert(entry.SourceItemId ~= entry.ItemId and entry.SourceId == entry.DestinationId)
+                    actor:SetAttribute("split", true)
+                elseif event.Action == "Drop" then
+                    actor:SetAttribute("failedDrop", true)
+                end
+            end)
             assert(actor.Equipment:IsA("Equipment") and actor.Equipment.Parent == actor)
             bag.ItemAdded:Connect(function(item)
                 if item.IsValid then
@@ -514,7 +577,7 @@ namespace
                     return false
                 end
             end)
-            assert(service:Execute(actor, "Create", "plant", 3))
+            assert(service:CreateItem(actor, "plant", 3, {["Test.Quality"] = 3.5}))
             local item = bag:GetItems()[1]
             assert(item.Parent == bag and item.Count == 3 and bag.TotalWeight == 3)
             local capacity = bag.Capacity
@@ -529,6 +592,13 @@ namespace
             assert(not service:Execute(actor,"Drop",item))
             assert(service:Execute(actor,"Split",item,1))
             local other = bag:GetItems()[2]
+            assert(items:GetProperty(other, "Test.Quality") == 3.5)
+            assert(not pcall(function() items:SetProperty(item, "Test.Quality", false) end))
+            assert(not pcall(function() item:SetAttribute("ItemProperty:Test.Flag", 42, true) end))
+            items:SetProperty(other, "Test.Flag", true)
+            assert(not service:Execute(actor, "Merge", other, 1, item))
+            items:SetProperty(other, "Test.Flag", nil)
+            assert(items:GetProperty(other, "Test.Flag") == nil)
             service.ItemConsumed:Connect(function(result)
                 assert(result.Actor == actor and result.Record.RecordId == "plant")
                 actor:SetAttribute("uses", (actor:GetAttribute("uses") or 0) + 1)
@@ -559,8 +629,10 @@ namespace
             assert(attempts == 2 and changes == 0 and not hat.EquippedSlot and hat.Count == 1)
             policy = true
             assert(service:Execute(actor, "Use", hat, nil, nil, "Helmet"))
-            assert(service:Execute(actor, "Unequip", hat, nil, nil, "Helmet"))
-            assert(service:Execute(actor, "Equip", hat, nil, nil, "Helmet"))
+            assert(equipment:GetOccupant(actor, "Face") == hat)
+            assert(equipment:Unequip(actor, hat))
+            assert(not equipment:GetOccupant(actor, "Face"))
+            assert(equipment:Equip(actor, hat, "Helmet"))
             assert(attempts == 5 and changes == 3)
             assert(actor.Equipment:GetItem("Helmet") == hat)
             assert(actor.Equipment:GetRecord("Helmet") == hat.Record and hat.Record == base)
@@ -583,6 +655,8 @@ namespace
             "Private time passage or disconnect policy failed");
         server.step(0.05);
         const auto actor = world.graph()->find("actor:" + std::to_string(player->mActor.mId));
+        require(actor->mPrivate.contains("grant") && actor->mPrivate.contains("split")
+                && !actor->mPrivate.contains("failedDrop"), "Committed inventory events");
         require(std::get<double>(actor->mPrivate.at("uses")) == 1, "Consumption event count");
         require(actor->mPrivate.contains("added") && actor->mPrivate.contains("removed")
                 && std::get<double>(actor->mPrivate.at("count")) == 2,
@@ -712,7 +786,7 @@ namespace
             "Lost console stat changes on restart");
         require(std::ranges::any_of(loaded.objects(), [](const auto& entry) {
             const auto& stack = entry.second->mState.mStack;
-            return stack && stack->mSoul == "rat";
+            return stack && stack->mLegacy.mSoul == "rat";
         }), "Lost filled soul gem on restart");
     }
 
@@ -1067,37 +1141,37 @@ namespace
             "Could not create a stack of tools");
         create("hat");
         const auto hat = findItem(graph, firstBag, "Hat");
-        hat->mState.mStack->mCondition = 75;
+        hat->mState.mStack->mLegacy.mCondition = 75;
         use("Hammer");
         const auto hammer = findItem(graph, firstBag, "Hammer");
         require(shop && shop->mTarget == firstBag && shop->mData.at("Tool") == Value(hammer->mState.mId),
             "Using a hammer did not open inventory repair");
         choose(first, 2, {}, { hammer->mState.mId });
-        require(hammer->mState.mStack->mCondition == 2, "Invalid repair spent a tool use");
+        require(hammer->mState.mStack->mLegacy.mCondition == 2, "Invalid repair spent a tool use");
         choose(first, 2, {}, { hat->mState.mId });
-        require(hat->mState.mStack->mCondition > 75 && hat->mState.mStack->mCondition <= 100
-                && hammer->mState.mStack->mCondition == 1 && shop->mData.at("Result") == Value(std::string("Success")),
+        require(hat->mState.mStack->mLegacy.mCondition > 75 && hat->mState.mStack->mLegacy.mCondition <= 100
+                && hammer->mState.mStack->mLegacy.mCondition == 1 && shop->mData.at("Result") == Value(std::string("Success")),
             "Player repair failed");
-        hat->mState.mStack->mCondition = 99;
+        hat->mState.mStack->mLegacy.mCondition = 99;
         choose(first, 2, {}, { hat->mState.mId });
         const auto spare = findItem(graph, firstBag, "Hammer");
-        require(hat->mState.mStack->mCondition == 100 && !hammer->mValid && shop && spare
-                && spare->mState.mStack->mCondition == 2 && shop->mData.contains("Broken")
+        require(hat->mState.mStack->mLegacy.mCondition == 100 && !hammer->mValid && shop && spare
+                && spare->mState.mStack->mLegacy.mCondition == 2 && shop->mData.contains("Broken")
                 && shop->mData.at("Tool") == Value(spare->mState.mId), "Failed to select the unused spare hammer");
         choose(first, 1);
 
-        hat->mState.mStack->mCondition = 99;
+        hat->mState.mStack->mLegacy.mCondition = 99;
         const CraftRequest miss{ .mAction = "Condition", .mActor = graph.find(actor), .mTool = spare, .mFirst = hat,
             .mRevision = graph.find(firstBag)->mState.mRevision, .mAmount = 0 };
-        require(inventory.craft(miss) && !inventory.craft(miss) && spare->mState.mStack->mCondition == 1
-                && hat->mState.mStack->mCondition == 99, "A failed attempt must spend exactly one use");
+        require(inventory.craft(miss) && !inventory.craft(miss) && spare->mState.mStack->mLegacy.mCondition == 1
+                && hat->mState.mStack->mLegacy.mCondition == 99, "A failed attempt must spend exactly one use");
         use("Hammer");
         choose(first, 2, {}, { hat->mState.mId });
         require(!spare->mValid && shop && shop->mData.contains("Broken") && shop->mData.at("Tool") == Value(std::string{}),
             "Exhausting the last hammer should leave the tool picker available");
         choose(first, 1);
 
-        hat->mState.mStack->mCondition = 99;
+        hat->mState.mStack->mLegacy.mCondition = 99;
         hat->mState.mStack->mSlot = "Helmet";
         require(world.activate(first, { 988, 0, 5 }, scripts.activation()) == ActivationDecision::Standard,
             "Could not visit repair merchant");
@@ -1106,9 +1180,9 @@ namespace
                 && shop->mData.at("Price2") == Value(1.), "Incorrect merchant repair quote");
         ++hat->mState.mRevision;
         choose(first, 2);
-        require(hat->mState.mStack->mCondition == 99 && goldCount(firstBag) == 9, "Accepted stale repair quote");
+        require(hat->mState.mStack->mLegacy.mCondition == 99 && goldCount(firstBag) == 9, "Accepted stale repair quote");
         choose(first, 2);
-        require(shop && shop->mOptions.size() == 1 && hat->mState.mStack->mCondition == 100
+        require(shop && shop->mOptions.size() == 1 && hat->mState.mStack->mLegacy.mCondition == 100
                 && hat->mState.mStack->mSlot == "Helmet" && goldCount(firstBag) == 8,
             "Merchant repair changed equipment or charged incorrectly");
         hat->mState.mStack->mSlot.clear();
@@ -1136,15 +1210,15 @@ namespace
         choose(first, 2, {}, { "Healing Hat", "0", hat->mState.mId, gem->mState.mId, "2", heal });
         const auto enchanted = hat->mState.mRecord;
         require(enchanted != "record:hat" && inventory.catalog().mEnchantments.contains(enchanted)
-                && hat->mState.mName == "Healing Hat" && hat->mState.mStack->mCharge == 10
+                && hat->mState.mName == "Healing Hat" && hat->mState.mStack->mLegacy.mCharge == 10
                 && !findItem(graph, firstBag, "Gem"), "Enchant failed");
-        hat->mState.mStack->mCharge = 1;
+        hat->mState.mStack->mLegacy.mCharge = 1;
         create("gem");
         use("Gem");
         choose(first, 1);
         require(shop && shop->mData.contains("Recharge"), "Missing recharge window");
         choose(first, 2, {}, { hat->mState.mId });
-        require(hat->mState.mStack->mCharge >= 1 && hat->mState.mStack->mCharge <= 10
+        require(hat->mState.mStack->mLegacy.mCharge >= 1 && hat->mState.mStack->mLegacy.mCharge <= 10
                 && !findItem(graph, firstBag, "Gem") && shop && shop->mData.contains("Result"), "Recharge failed");
         choose(first, 1);
 
@@ -1159,10 +1233,10 @@ namespace
             "Missing merchant enchanting service");
         const auto balance = goldCount(firstBag);
         choose(first, 2, {}, { "Unpaid", "0", secondHat->mState.mId, star->mState.mId, "2", heal });
-        require(shop && star->mState.mStack->mSoul == "rat" && secondHat->mState.mRecord == "record:hat"
+        require(shop && star->mState.mStack->mLegacy.mSoul == "rat" && secondHat->mState.mRecord == "record:hat"
                 && goldCount(firstBag) == balance, "Merchant accepted a forged price");
         choose(first, 2, {}, { "Commission", "1", secondHat->mState.mId, star->mState.mId, "2", heal });
-        require(shop && !shop->mData.contains("Enchanting") && star->mValid && star->mState.mStack->mSoul.empty()
+        require(shop && !shop->mData.contains("Enchanting") && star->mValid && star->mState.mStack->mLegacy.mSoul.empty()
                 && secondHat->mState.mName == "Commission" && goldCount(firstBag) == balance - 1
                 && inventory.catalog().mEnchantments.at(secondHat->mState.mRecord)
                     == inventory.catalog().mEnchantments.at(enchanted),
@@ -1188,7 +1262,7 @@ namespace
         auto loot = inventory.prototype("record:plant");
         loot.mId = "guild-plant";
         loot.mParent = "cell:" + config.mCell;
-        loot.mStack->mFaction = "guild";
+        loot.mStack->mLegacy.mFaction = "guild";
         inventory.place(std::move(loot));
         require(inventory.execute(actor, { Action::Pickup, "guild-plant" }, false), "Failed faction pickup");
 
@@ -1228,7 +1302,7 @@ namespace
         const auto savedStar = findItem(*restored.graph(), firstBag, "Star");
         require(findItem(*restored.graph(), firstBag, "Commission")
                 && findItem(*restored.graph(), firstBag, "Healing Hat")
-                && savedStar && savedStar->mState.mStack && savedStar->mState.mStack->mSoul.empty(),
+                && savedStar && savedStar->mState.mStack && savedStar->mState.mStack->mLegacy.mSoul.empty(),
             "Lost commissioned item or refilled reusable gem during restore");
         require(profile.contains("Spell:heal") && profile.contains("Spell:" + *made)
                 && restored.inventory().catalog().mMagic.at("spell:" + *made).mEffects.size() == 2
@@ -1363,7 +1437,7 @@ namespace
         auto loot = world.inventory().prototype("record:hat");
         loot.mId = "guarded";
         loot.mParent = actor->mState.mParent;
-        loot.mStack->mOwner = "merchant";
+        loot.mStack->mLegacy.mOwner = "merchant";
         world.inventory().place(std::move(loot));
         require(world.inventory().execute(actor->mState.mId, { Action::Pickup, "guarded", {}, {}, 1 }, false),
             "Sneak test pickup failed");
@@ -1394,7 +1468,7 @@ namespace
             auto loot = inventory.prototype("record:hat");
             loot.mId = key;
             loot.mParent = cell;
-            loot.mStack->mOwner = owner;
+            loot.mStack->mLegacy.mOwner = owner;
             inventory.place(std::move(loot));
             InventoryRequest request{ Action::Pickup, key };
             if (direct)
@@ -1661,6 +1735,7 @@ void verifyInventory(const Network::Content::Config& config)
     verifyServiceTime(config, SessionMode::Multiplayer);
     verifyCommerce(config);
     verifyActorStats(config);
+    verifyEquipmentCoverage(config);
     verifyScriptInventory(config);
     Transport transport;
     WorldSave save{ "network-test-inventory", config };

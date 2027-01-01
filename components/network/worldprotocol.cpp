@@ -235,14 +235,14 @@ namespace Network
             const auto& item = state.mStack.value();
             out.integer(item.mCount);
             out.integer(std::bit_cast<std::uint32_t>(item.mWeight));
-            out.integer(std::bit_cast<std::uint32_t>(item.mCondition));
-            out.integer(std::bit_cast<std::uint32_t>(item.mCharge));
-            out.text(item.mSoul);
-            out.text(item.mOwner);
-            out.text(item.mFaction);
-            out.text(item.mScript);
+            out.integer(std::bit_cast<std::uint32_t>(item.mLegacy.mCondition));
+            out.integer(std::bit_cast<std::uint32_t>(item.mLegacy.mCharge));
+            out.text(item.mLegacy.mSoul);
+            out.text(item.mLegacy.mOwner);
+            out.text(item.mLegacy.mFaction);
+            out.text(item.mLegacy.mScript);
             out.text(item.mSlot);
-            out.integer(std::bit_cast<std::uint32_t>(item.mType));
+            out.integer(std::bit_cast<std::uint32_t>(item.mLegacy.mType));
         }
         out.integer(static_cast<std::uint8_t>(state.mAttributes.size()));
         for (const auto& [key, value] : state.mAttributes)
@@ -643,17 +643,17 @@ namespace Network
                     auto& item = state.mStack.emplace();
                     item.mCount = in.integer<std::uint32_t>();
                     item.mWeight = std::bit_cast<float>(in.integer<std::uint32_t>());
-                    item.mCondition = std::bit_cast<int>(in.integer<std::uint32_t>());
-                    item.mCharge = std::bit_cast<float>(in.integer<std::uint32_t>());
+                    item.mLegacy.mCondition = std::bit_cast<int>(in.integer<std::uint32_t>());
+                    item.mLegacy.mCharge = std::bit_cast<float>(in.integer<std::uint32_t>());
                     if (!item.mCount || !std::isfinite(item.mWeight) || item.mWeight < 0
-                        || !std::isfinite(item.mCharge))
+                        || !std::isfinite(item.mLegacy.mCharge))
                         return {};
-                    item.mSoul = in.text();
-                    item.mOwner = in.text();
-                    item.mFaction = in.text();
-                    item.mScript = in.text();
+                    item.mLegacy.mSoul = in.text();
+                    item.mLegacy.mOwner = in.text();
+                    item.mLegacy.mFaction = in.text();
+                    item.mLegacy.mScript = in.text();
                     item.mSlot = in.text();
-                    item.mType = std::bit_cast<int>(in.integer<std::uint32_t>());
+                    item.mLegacy.mType = std::bit_cast<int>(in.integer<std::uint32_t>());
                 }
                 const auto count = in.integer<std::uint8_t>();
                 if (count > 96)

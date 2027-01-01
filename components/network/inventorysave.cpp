@@ -126,11 +126,11 @@ namespace Network
                 data["reference"] = Value{ std::int64_t(state.mNetworkId) };
             }
             data["count"] = Value{ std::int64_t(stack.mCount) };
-            data["condition"] = Value{ std::int64_t(stack.mCondition) };
-            data["charge"] = Value{ double(stack.mCharge) };
-            data["owner"] = Value{ stack.mOwner };
-            data["faction"] = Value{ stack.mFaction };
-            data["soul"] = Value{ stack.mSoul };
+            data["condition"] = Value{ std::int64_t(stack.mLegacy.mCondition) };
+            data["charge"] = Value{ double(stack.mLegacy.mCharge) };
+            data["owner"] = Value{ stack.mLegacy.mOwner };
+            data["faction"] = Value{ stack.mLegacy.mFaction };
+            data["soul"] = Value{ stack.mLegacy.mSoul };
             data["slot"] = Value{ stack.mSlot };
             data["attributes"] = attributes(state.mAttributes);
             data["private"] = attributes(node.mPrivate);
@@ -181,11 +181,11 @@ namespace Network
             }
             auto& stack = *state.mStack;
             stack.mCount = number("count");
-            stack.mCondition = static_cast<int>(std::get<std::int64_t>(data.at("condition").mData));
-            stack.mCharge = static_cast<float>(std::get<double>(data.at("charge").mData));
-            stack.mOwner = text("owner");
-            stack.mFaction = text("faction");
-            stack.mSoul = text("soul");
+            stack.mLegacy.mCondition = static_cast<int>(std::get<std::int64_t>(data.at("condition").mData));
+            stack.mLegacy.mCharge = static_cast<float>(std::get<double>(data.at("charge").mData));
+            stack.mLegacy.mOwner = text("owner");
+            stack.mLegacy.mFaction = text("faction");
+            stack.mLegacy.mSoul = text("soul");
             stack.mSlot = text("slot");
             if (!stack.mSlot.empty())
             {

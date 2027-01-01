@@ -1,4 +1,5 @@
-export type ItemState = { Condition: number?, Charge: number?, Soul: string? }
+--- Built-in fields and extensions registered with ItemService.
+export type ItemState = { Condition: number?, Charge: number?, Soul: string?, [string]: ItemProperty? }
 
 export type InventoryService = {
     --- SERVER only. Create a stack with instance properties before publishing it.
@@ -29,10 +30,11 @@ export type InventoryService = {
     --- Drop accepts a proposed world surface point. Omit it to drop at the actor's feet. Supply the slot for equipped items.
     Request: ((self: InventoryService, action: InventoryAction, target: Object?, count: number?, destination: Object?, slot: string?, point: Vector3?) -> number?)?,
     Resolved: Signal<InventoryResult>?,
-    --- CLIENT only. Includes local stack changes and visible world pickups and drops by other actors.
+    --- SERVER receives committed inventory operations with private stack and holder IDs.
+    --- CLIENT receives local changes and visible world pickups and drops by other actors.
     --- Delivered before the corresponding Resolved event. A read prompt only commits on Take.
     TransactionCommitted: Signal<InventoryTransaction>?,
-    --- CLIENT only. The subset of transactions that added items, including scripted Create grants.
+    --- The subset of transactions that added items, including scripted Create grants.
     ItemsAcquired: Signal<InventoryTransaction>?,
     --- CLIENT only. Fires when another inventory becomes accessible. Check IsValid and IsResolved while viewing it.
     Opened: Signal<Inventory>?,

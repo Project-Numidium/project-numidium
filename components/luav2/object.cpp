@@ -323,17 +323,17 @@ namespace LuaV2
             else if (key == "Weight")
                 lua_pushnumber(lua, item.mWeight);
             else if (key == "Condition")
-                lua_pushinteger(lua, item.mCondition);
+                lua_pushinteger(lua, item.mLegacy.mCondition);
             else if (key == "Charge")
-                lua_pushnumber(lua, item.mCharge);
+                lua_pushnumber(lua, item.mLegacy.mCharge);
             else if (key == "Soul")
-                pushString(lua, item.mSoul);
+                pushString(lua, item.mLegacy.mSoul);
             else if (key == "Owner")
-                pushString(lua, item.mOwner);
+                pushString(lua, item.mLegacy.mOwner);
             else if (key == "Faction")
-                pushString(lua, item.mFaction);
+                pushString(lua, item.mLegacy.mFaction);
             else if (key == "Script")
-                pushString(lua, item.mScript);
+                pushString(lua, item.mLegacy.mScript);
             else
                 lua_pushnil(lua);
         }
@@ -596,6 +596,8 @@ namespace LuaV2
             }
             auto& world = view->world();
             const std::string name(checkString(lua, 2));
+            if (name.starts_with("ItemProperty:"))
+                throw std::invalid_argument("Use ItemService for registered stack properties");
             const auto scope = lua_isnumber(lua, 4) ? readScope(lua, 4)
                 : (!lua_isnoneornil(lua, 4) && checkBoolean(lua, 4)) ? ReplicationScope::Default
                                                                    : ReplicationScope::ServerOnly;

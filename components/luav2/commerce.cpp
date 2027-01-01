@@ -162,7 +162,7 @@ namespace LuaV2
                 break;
             const auto& state = item->mState;
             if (state.mParent != customer->mState.mId || state.mRecord != gold || !state.mStack
-                || !state.mStack->mSlot.empty() || !state.mStack->mScript.empty())
+                || !state.mStack->mSlot.empty() || !state.mStack->mLegacy.mScript.empty())
                 continue;
             const auto paid = std::min(due, state.mStack->mCount);
             due -= paid;

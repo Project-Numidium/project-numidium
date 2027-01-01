@@ -26,6 +26,15 @@ local function _windowLayout(window: TitledWindow)
 end
 
 local function _serverServices(actor: Actor, placement: WorldObject)
+    local equipment, items = Numidium.Services.EquipmentService, Numidium.Services.ItemService
+    if equipment and items and items.RegisterProperty and items.SetProperty then
+        items:RegisterProperty("Example.Quality", "Number")
+        local item = equipment:GetOccupant(actor, "Helmet")
+        if item then
+            items:SetProperty(item, "Example.Quality", 1)
+            local _quality: ItemProperty? = items:GetProperty(item, "Example.Quality")
+        end
+    end
     local references = Numidium.Services.ReferenceService
     if references then
         local snapshot: ReferenceSnapshot? = references:Resolve(placement.Id, actor)

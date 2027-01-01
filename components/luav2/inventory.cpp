@@ -38,12 +38,12 @@ namespace LuaV2
         if (!state.mRecord.empty() && !mWorld.find(state.mRecord))
         {
             ObjectState record{ .mId = state.mRecord, .mKind = Kind::Record, .mName = state.mName, .mModel = state.mModel };
-            if (state.mStack && state.mStack->mType >= 0)
-                record.mAttributes["Type"] = double(state.mStack->mType);
+            if (state.mStack && state.mStack->mLegacy.mType >= 0)
+                record.mAttributes["Type"] = double(state.mStack->mLegacy.mType);
             if (const auto value = catalog().mValues.find(state.mRecord); value != catalog().mValues.end())
                 record.mAttributes["Value"] = double(value->second);
             if (isItemRecord(state.mRecord))
-                record.mAttributes["Health"] = double(prototype(state.mRecord).mStack->mCondition);
+                record.mAttributes["Health"] = double(prototype(state.mRecord).mStack->mLegacy.mCondition);
             mWorld.put(std::move(record));
         }
     }
@@ -101,7 +101,7 @@ namespace LuaV2
             // Roll each entry independently, then combine identical prototypes before
             // assigning stack IDs. Scripted items need independent script state.
             const auto& prototype = item->second;
-            if (prototype.mStack->mScript.empty())
+            if (prototype.mStack->mLegacy.mScript.empty())
             {
                 auto [it, inserted] = roll.mStacks.try_emplace(&prototype, roll.mItems.size());
                 if (!inserted)
@@ -268,7 +268,8 @@ namespace LuaV2
         return applied;
     }
 
-    ObjectPtr InventorySystem::createItem(const ObjectPtr& actor, const InventoryRequest& request, ItemStack stack)
+    ObjectPtr InventorySystem::createItem(const ObjectPtr& actor, const InventoryRequest& request, ItemStack stack,
+        Attributes properties)
     {
         const auto& id = actor->mState.mId;
         const auto own = mWorld.find("inventory:" + id);
@@ -281,6 +282,9 @@ namespace LuaV2
         const auto key = allocateId();
         state.mId = key;
         state.mParent = own->mState.mId;
+        state.mAttributes.merge(properties);
+        if (state.mAttributes.size() > 96)
+            throw std::invalid_argument("Too many stack properties");
         state.mStack = std::move(stack);
         state.mStack->mCount = request.mCount;
         restore(std::move(state));
@@ -289,7 +293,7 @@ namespace LuaV2
         mWorld.put(std::move(changed));
         updateLoad(id);
         mWorld.reportTransaction({ id, Action::Create, request.mSequence, actor->mState.mPosition, true,
-            { { request.mTarget, request.mCount } } });
+            { { request.mTarget, request.mCount, key, {}, {}, own->mState.mId } } });
         return mWorld.find(key);
     }
 
@@ -429,21 +433,10 @@ namespace LuaV2
             return mReadItem && mReadItem(actor, request);
         if (transaction.mCrafting)
             return mUseTool && mUseTool(actor, target);
-        std::vector<std::string> scripted;
-        if (action == Action::Pickup || action == Action::TakeAll || (action == Action::Transfer && destination == own))
-            for (const auto& [state, data] : transaction.mWrites)
-                if (state.mParent == bag && state.mStack && !state.mStack->mScript.empty())
-                    scripted.push_back(state.mId);
-
-        ObjectPtr player;
-        if (!scripted.empty())
-        {
-            player = mWorld.find("player:" + std::to_string(actor->mState.mNetworkId));
-            if (!player || !mWorld.mScriptPickup)
+        for (const auto& taken : transaction.mTaken)
+            if (!taken.mOriginal.mStack->mLegacy.mScript.empty()
+                && (!mWorld.mAllowAcquisition || !mWorld.mAllowAcquisition(actor, target, action)))
                 return false;
-            if (action != Action::Pickup && !mWorld.allowsActivation(player, target, action == Action::TakeAll ? "TakeAll" : "Transfer"))
-                return false;
-        }
         // Resolve Use first. Invalid slots and stale stacks must never trigger script requests.
         const bool equipping = !transaction.mEquipmentChanges.empty()
             && transaction.mEquipmentChanges.back().mAction == Action::Equip;
@@ -486,23 +479,9 @@ namespace LuaV2
             event.mPosition = transaction.mWrites.back().first.mPosition;
         }
 
-        for (const auto& item : items)
-        {
-            const auto count = action == Action::TakeAll ? item->mState.mStack->mCount
-                : transaction.mSplitForEquip ? 1u : request.mCount;
-            const auto index = event.mItems.size();
-            event.mItems.push_back({ item->mState.mRecord, count,
-                index < transaction.mTaken.size() ? transaction.mTaken[index].mId : std::string{} });
-        }
-
+        event.mItems = std::move(transaction.mEntries);
         commit(transaction);
-        if (action == Action::Drop && mWorld.mScriptDrop && !target->mState.mStack->mScript.empty())
-        {
-            const auto owner = mWorld.find("player:" + std::to_string(actor->mState.mNetworkId));
-            if (owner && owner->mState.mActor == id)
-                mWorld.mScriptDrop(owner, mWorld.find(event.mPlacement));
-        }
-        mWorld.reportTransaction(std::move(event));
+        mWorld.reportTransaction(event);
         if (mWorld.mItemTaken)
             for (const auto& taken : transaction.mTaken)
             {
@@ -513,9 +492,8 @@ namespace LuaV2
                             mWorld.setAttribute(item, key, std::nullopt, true);
                 mWorld.mItemTaken(actor, item, taken.mHolder, taken.mOriginal, taken.mCount);
             }
-        for (const auto& key : scripted)
-            if (auto item = mWorld.find(key))
-                mWorld.mScriptPickup(player, item);
+        if (mWorld.mAfterInventory && !mWorld.mInitializingInventory)
+            mWorld.mAfterInventory(actor, event);
         if (action == Action::Use && !equipping)
         {
             if (mWorld.mCombatEnabled)
@@ -551,9 +529,10 @@ namespace LuaV2
     bool InventorySystem::mergeTransfer(Transaction& transaction, const ObjectState& incoming, const ObjectPtr& source)
     {
         // Scripted references must retain their identity for pickup callbacks.
-        if (!incoming.mStack->mScript.empty())
+        if (!incoming.mStack->mLegacy.mScript.empty())
             return false;
         const auto merge = [&](ObjectState& target) {
+            transaction.mEntries.back().mItem = target.mId;
             target.mStack->mCount += incoming.mStack->mCount;
             if (incoming.mId == source->mState.mId)
                 transaction.mRemovals.push_back(incoming.mId);
@@ -600,15 +579,11 @@ namespace LuaV2
             failure = ActivationFailure::Reach;
             if (!source.starts_with("cell:") || !inReach(actor->mState, state, request.mFocus))
                 return false;
-            if (!state.mStack->mScript.empty())
+            if (!state.mStack->mLegacy.mScript.empty())
             {
                 failure = ActivationFailure::Rules;
-                // OnActivate may consume the action or change permissions before the default pickup.
-                const auto player = mWorld.find("player:" + std::to_string(actor->mState.mNetworkId));
-                if (!player || !mWorld.mScriptActivation || !mWorld.mScriptPickup
-                    || state.mRevision == UINT32_MAX || !state.mStack->mSlot.empty())
-                    return false;
-                if (!taking && mWorld.mScriptActivation(player, item))
+                if (state.mRevision == UINT32_MAX || !state.mStack->mSlot.empty()
+                    || (!taking && (!mWorld.mInterceptPickup || mWorld.mInterceptPickup(actor, item))))
                     return false;
                 if (!actor->mValid || !item->mValid || item->mState.mRevision != request.mRevision
                     || !mWorld.mReplication.interacts(actor, item) || !inReach(actor->mState, item->mState, request.mFocus))
@@ -678,6 +653,8 @@ namespace LuaV2
             transaction.mCrafting = true;
             return local && request.mAction == Action::Use && count == 1;
         }
+        auto& entry = transaction.mEntries.emplace_back(
+            InventoryEntry{ state.mRecord, count, state.mId, state.mId, source, source });
         transaction.mTouched.insert(source);
         ++state.mRevision;
         switch (action)
@@ -703,7 +680,11 @@ namespace LuaV2
                 else if (action == Action::Destroy || action == Action::Use)
                     transaction.mRemovals.push_back(state.mId);
                 if (action == Action::Destroy || action == Action::Use)
+                {
+                    entry.mItem.clear();
+                    entry.mDestination.clear();
                     return true;
+                }
                 state.mStack->mSlot.clear();
                 if (action == Action::Drop)
                 {
@@ -729,11 +710,13 @@ namespace LuaV2
                         ? mWorld.find(inventory->mState.mParent) : nullptr;
                     transaction.mTaken.push_back({ state.mId, holder, item->mState, count });
                     // Placement ownership does not travel with a carried stack or its later drops.
-                    state.mStack->mOwner.clear();
-                    state.mStack->mFaction.clear();
+                    state.mStack->mLegacy.mOwner.clear();
+                    state.mStack->mLegacy.mFaction.clear();
                     state.mAttributes.erase("OwnerRank");
                     state.mAttributes.erase("OwnerGlobal");
                 }
+                entry.mItem = state.mId;
+                entry.mDestination = state.mParent;
                 transaction.mTouched.insert(state.mParent);
                 if ((action == Action::Transfer || action == Action::TakeAll)
                     && mergeTransfer(transaction, state, item))
@@ -748,6 +731,7 @@ namespace LuaV2
                     || count != state.mStack->mCount
                     || !canMerge(state, item, destination->mState, destination->mPrivate))
                     return false;
+                entry.mItem = destination->mState.mId;
                 auto merged = destination->mState;
                 merged.mStack->mCount += count;
                 ++merged.mRevision;
@@ -768,28 +752,41 @@ namespace LuaV2
                 {
                     if (decision->mEquipOne && state.mStack->mCount > 1)
                     {
+                        entry.mCount = 1;
                         transaction.mSplitForEquip = true;
                         state.mStack->mCount = 1;
                     }
                     else if (count != state.mStack->mCount)
                         return false;
-                    // Authorize both changes before publishing either stack or the new loadout.
-                    if (const auto slot = slots.mSlots.find(request.mSlot); slot != slots.mSlots.end())
+                    // Stage every conflicting primary assignment before requesting any vetoes.
+                    const auto coverage = mWorld.equipmentCoverage(item, request.mSlot);
+                    if (coverage.empty())
+                        return false;
+                    for (const auto& [primary, record] : gear->mState.mSlots)
                     {
-                        const auto previous = mWorld.equipped(id, request.mSlot);
-                        if (!previous || previous->mState.mRecord != slot->second
-                            || previous->mState.mRevision == UINT32_MAX)
+                        if (!mWorld.mEquipmentCoverage && primary != request.mSlot)
+                            continue;
+                        const auto previous = mWorld.equipped(id, primary);
+                        if (!previous || previous->mState.mRecord != record)
+                            return false;
+                        const auto occupied = mWorld.equipmentCoverage(previous, primary);
+                        if (occupied.empty())
+                            return false;
+                        if (!std::ranges::any_of(occupied, [&](const auto& slot) { return coverage.contains(slot); }))
+                            continue;
+                        if (previous == item || previous->mState.mRevision == UINT32_MAX)
                             return false;
                         auto replaced = previous->mState;
-                        const InventoryRequest remove{ Action::Unequip, replaced.mId, {}, request.mSlot,
+                        const InventoryRequest remove{ Action::Unequip, replaced.mId, {}, primary,
                             replaced.mStack->mCount, replaced.mRevision };
                         const auto allowed = mWorld.mInventoryRule(actor, remove, previous, {});
                         if (!allowed || allowed->mAction != Action::Unequip)
                             return false;
                         replaced.mStack->mSlot.clear();
                         ++replaced.mRevision;
+                        slots.mSlots.erase(primary);
                         transaction.mWrites.emplace_back(std::move(replaced), previous->mPrivate);
-                        transaction.mEquipmentChanges.push_back({ actor, previous, request.mSlot, Action::Unequip });
+                        transaction.mEquipmentChanges.push_back({ actor, previous, primary, Action::Unequip });
                     }
                     slots.mSlots.insert_or_assign(request.mSlot, state.mRecord);
                     state.mStack->mSlot = request.mSlot;
@@ -870,14 +867,16 @@ namespace LuaV2
                 equipment->mSlots.erase(state.mStack->mSlot);
                 state.mStack->mSlot.clear();
             }
+            transaction.mEntries.push_back({ state.mRecord, count, recipient ? state.mId : std::string{},
+                item->mState.mId, source, recipient ? recipient->mState.mId : std::string{} });
             if (recipient)
             {
                 if (!recipient->mValid || recipient->mState.mKind != Kind::Inventory || recipient->mState.mId == source)
                     return false;
                 if (vendor)
                 {
-                    state.mStack->mOwner.clear();
-                    state.mStack->mFaction.clear();
+                    state.mStack->mLegacy.mOwner.clear();
+                    state.mStack->mLegacy.mFaction.clear();
                     state.mAttributes.erase("OwnerGlobal");
                     state.mAttributes.erase("OwnerRank");
                 }
@@ -920,6 +919,10 @@ namespace LuaV2
                 resolve(inventory, 1);
         }
         commit(transaction);
+        const bool acquired = std::ranges::any_of(transaction.mEntries,
+            [&](const auto& entry) { return entry.mDestination == bag; });
+        mWorld.reportTransaction({ actor->mState.mId, Action::Transfer, 0, actor->mState.mPosition, acquired,
+            std::move(transaction.mEntries) }, true);
         for (const auto& id : transaction.mTouched)
         {
             const auto holder = mWorld.find(mWorld.find(id)->mState.mParent);
@@ -950,7 +953,7 @@ namespace LuaV2
                 mWorld.put(std::move(state));
             }
         }
-        if (mWorld.mEquipmentChanged)
+        if (mWorld.mEquipmentChanged && !mWorld.mInitializingInventory)
             for (const auto& change : transaction.mEquipmentChanges)
                 mWorld.mEquipmentChanged(change);
     }

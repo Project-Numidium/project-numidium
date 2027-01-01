@@ -1150,13 +1150,14 @@ namespace
             .mParent = "container",
             .mPosition = { 1.25f, 2, -3 },
             .mAttributes = { { "active", true }, { "cost", 2.5 }, { "name", std::string("item") } } };
-        state.mStack = LuaV2::ItemStack{.mCount=3,.mWeight=1.25f,.mCondition=45,.mCharge=23.f,.mSoul="rat"};
+        state.mStack = LuaV2::ItemStack{.mCount=3,.mWeight=1.25f,.mLegacy = { .mCondition=45,.mCharge=23.f,.mSoul="rat" } };
         LuaV2::World baseline(false);
         baseline.apply(state, false);
         auto next = state;
         next.mPosition.mX += 5;
         next.mAttributes.erase("name");
         next.mAttributes["active"] = false;
+        next.mAttributes["ItemProperty:Test.Quality"] = 42.;
         const auto delta = makeObjectDelta(state, next, {});
         const auto changed = readObjectUpdate(delta, &baseline);
         if (!changed || changed->mState != next || readObjectUpdate(delta) || !makeObjectDelta(next, next, {}).empty())
@@ -1992,7 +1993,7 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
         loot.mParent = actor->mState.mParent;
         loot.mPosition = actor->mState.mPosition;
         loot.mPosition.mZ += 48;
-        loot.mStack->mOwner = "socucius ergalla";
+        loot.mStack->mLegacy.mOwner = "socucius ergalla";
         world.inventory().place(std::move(loot));
         if (!world.inventory().execute(actor->mState.mId, { LuaV2::InventoryAction::Pickup, key, {}, {}, 1 }, false)
             || actor->mState.mAttributes.at("Bounty") == LuaV2::Value(0.))

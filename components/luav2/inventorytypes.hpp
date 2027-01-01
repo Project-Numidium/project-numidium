@@ -16,18 +16,26 @@ namespace LuaV2
         return activationDistance > 0 ? activationDistance + radius : 0.f;
     }
 
-    struct ItemStack
+    // Fixed fields from the original save and network codecs. New games register
+    // typed stack properties through ItemService instead of extending this layout.
+    struct LegacyItemState
     {
-        std::uint32_t mCount = 1;
-        float mWeight = 0;
         int mCondition = -1;
         float mCharge = -1;
         std::string mSoul;
         std::string mOwner;
         std::string mFaction;
         std::string mScript;
-        std::string mSlot;
         int mType = -1;
+        bool operator==(const LegacyItemState&) const = default;
+    };
+
+    struct ItemStack
+    {
+        std::uint32_t mCount = 1;
+        float mWeight = 0;
+        std::string mSlot;
+        LegacyItemState mLegacy;
         bool operator==(const ItemStack&) const = default;
     };
 
@@ -71,6 +79,10 @@ namespace LuaV2
         std::uint32_t mCount;
         // The resulting stack after a take or pickup. Private to the acquiring actor.
         std::string mItem;
+        // Authority only. Never serialize private source or destination identities to observers.
+        std::string mSourceItem;
+        std::string mSource;
+        std::string mDestination;
     };
 
     struct InventoryTransaction

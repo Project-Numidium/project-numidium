@@ -3,6 +3,8 @@
 #include "crime.hpp"
 #include "datatypes/math.hpp"
 #include "inventory.hpp"
+#include "itemservice.hpp"
+#include "equipmentservice.hpp"
 #include "sessionrules.hpp"
 #include "morrowindrecords.hpp"
 #include "worldbindings.hpp"
@@ -112,6 +114,19 @@ namespace LuaV2
                 lua_setfield(lua, -2, "Record");
                 lua_pushnumber(lua, item.mCount);
                 lua_setfield(lua, -2, "Count");
+                if (world().authority())
+                {
+                    pushString(lua, item.mRecord.starts_with("record:") ? item.mRecord.substr(7) : item.mRecord);
+                    lua_setfield(lua, -2, "RecordId");
+                    pushString(lua, item.mItem);
+                    lua_setfield(lua, -2, "ItemId");
+                    pushString(lua, item.mSourceItem);
+                    lua_setfield(lua, -2, "SourceItemId");
+                    pushString(lua, item.mSource);
+                    lua_setfield(lua, -2, "SourceId");
+                    pushString(lua, item.mDestination);
+                    lua_setfield(lua, -2, "DestinationId");
+                }
                 if (!item.mItem.empty())
                 {
                     const auto stack = world().find(item.mItem);
@@ -135,6 +150,8 @@ namespace LuaV2
 
     void registerInventoryService(Runtime& runtime, WorldBindings& view)
     {
+        registerItemService(runtime, view);
+        registerEquipmentService(runtime, view);
         runtime.registerService(Role::Client, "InventoryService", [&](lua_State* lua) {
             lua_pushlightuserdata(lua, &view);
             setFunction<getItemReach>(lua, "GetItemReach", 1);
@@ -158,6 +175,10 @@ namespace LuaV2
             setFunction<createItem>(lua, "CreateItem", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<setItemState>(lua, "SetItemState", 1);
+            view.mInventoryCommitted.push(lua);
+            lua_setfield(lua, -2, "TransactionCommitted");
+            view.mItemsAcquired.push(lua);
+            lua_setfield(lua, -2, "ItemsAcquired");
             view.mItemConsumed.push(lua);
             lua_setfield(lua, -2, "ItemConsumed");
             view.mItemTaken.push(lua);
@@ -255,36 +276,6 @@ namespace LuaV2
             return 0;
         }
 
-        void applyProperties(lua_State* lua, int index, ItemStack& stack)
-        {
-            luaL_checktype(lua, index, LUA_TTABLE);
-            lua_pushnil(lua);
-            while (lua_next(lua, index))
-            {
-                const auto key = checkString(lua, -2);
-                if (key == "Soul")
-                {
-                    const auto id = checkString(lua, -1);
-                    if (id.size() > 255 || id.find('\0') != id.npos)
-                        throw std::invalid_argument("Invalid soul ID");
-                    stack.mSoul = id;
-                }
-                else if (key == "Condition" || key == "Charge")
-                {
-                    const auto value = checkNumber(lua, -1);
-                    if (!(value >= 0 && value <= INT32_MAX) || (key == "Condition" && value != std::floor(value)))
-                        throw std::invalid_argument("Invalid item condition or charge");
-                    if (key == "Condition")
-                        stack.mCondition = static_cast<int>(value);
-                    else
-                        stack.mCharge = static_cast<float>(value);
-                }
-                else
-                    throw std::invalid_argument("Unknown item property");
-                lua_pop(lua, 1);
-            }
-        }
-
         int createItem(lua_State* lua)
         {
             auto& view = *static_cast<WorldBindings*>(lua_touserdata(lua, lua_upvalueindex(1)));
@@ -296,9 +287,10 @@ namespace LuaV2
                 return 0;
             request.mCount = static_cast<std::uint32_t>(count);
             auto stack = *inventory->catalog().mRecords.at(request.mTarget).mStack;
+            Attributes properties;
             if (!lua_isnoneornil(lua, 5))
-                applyProperties(lua, 5, stack);
-            view.push(lua, inventory->createItem(actor, request, std::move(stack)));
+                readItemProperties(lua, 5, view, stack, properties);
+            view.push(lua, inventory->createItem(actor, request, std::move(stack), std::move(properties)));
             return 1;
         }
 
@@ -308,20 +300,10 @@ namespace LuaV2
             auto& world = view.world();
             const auto item = checkObject(lua, 2, view);
             auto state = item->mState;
-            const auto bag = world.find(state.mParent);
-            if (world.mEvaluating || !world.authority() || !state.mStack || !bag || bag->mState.mKind != Kind::Inventory
-                || bag->mState.mRevision == UINT32_MAX || state.mRevision == UINT32_MAX)
-                throw std::invalid_argument("Expected an inventory stack on SERVER");
-            applyProperties(lua, 3, *state.mStack);
-            if (state.mStack != item->mState.mStack)
-            {
-                ++state.mRevision;
-                auto parent = bag->mState;
-                ++parent.mRevision;
-                world.put(std::move(state));
-                world.put(std::move(parent));
-                world.mInventoryDirty = true;
-            }
+            if (!state.mStack)
+                throw std::invalid_argument("Expected an item");
+            readItemProperties(lua, 3, view, *state.mStack, state.mAttributes);
+            updateItem(world, item, std::move(state));
             return 0;
         }
 
@@ -342,7 +324,10 @@ namespace LuaV2
             if (const auto* rules = sessionRules(view.world().mRecords))
             {
                 loadText(lua, rules->mInventory, "inventory policy");
-                call(lua, 0, 5);
+                call(lua, 0, 6);
+                if (lua_isfunction(lua, -1))
+                    installCoverage(lua, view, -1);
+                lua_pop(lua, 1);
                 // A policy can declare which actor attributes invalidate its load calculation.
                 if (lua_istable(lua, -1))
                 {

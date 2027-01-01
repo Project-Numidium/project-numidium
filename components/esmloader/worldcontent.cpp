@@ -407,8 +407,8 @@ namespace EsmLoader
                 }
                 result.mInventory.mCombatStats[key]["BaseInventoryWeight"] = weight;
             }
-            if (record.mStack && !record.mStack->mScript.empty())
-                scripts.mAttachments[key.substr(7)] = Misc::StringUtils::lowerCase(record.mStack->mScript);
+            if (record.mStack && !record.mStack->mLegacy.mScript.empty())
+                scripts.mAttachments[key.substr(7)] = Misc::StringUtils::lowerCase(record.mStack->mLegacy.mScript);
         }
         for (auto& [id, entry] : result.mDialogues)
             entry.setUp();

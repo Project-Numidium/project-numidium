@@ -1277,7 +1277,10 @@ export type InventoryTransaction = {
     Acquired: boolean,
     --- Item is the local actor's resulting stack for a take or pickup, if it still exists.
     --- Count is the quantity moved, even when Item already contained other units.
-    Items: { { Record: ItemRecord?, Count: number, Item: Item? } },
+    --- SERVER includes source and resulting stack IDs and their parent inventory or cell IDs.
+    --- An empty string indicates no corresponding stack or parent, for example on creation or destruction.
+    Items: { { Record: ItemRecord?, Count: number, Item: Item?, RecordId: string?, ItemId: string?,
+        SourceItemId: string?, SourceId: string?, DestinationId: string? } },
 }
 
 -- src/classes/ItemDraft.d.luau
@@ -2602,6 +2605,20 @@ export type DisplayService = {
     SupportsGammaCorrection: boolean,
 }
 
+-- src/classes/services/EquipmentService.d.luau
+--- SERVER only. InventoryService.Request remains the client request path.
+export type EquipmentService = {
+    --- The active game may supply a single pure resolver for additional occupied slots.
+    --- The primary slot is always included. Coverage is recomputed from the equipped instance.
+    SetCoverageResolver: (self: EquipmentService, resolve: (item: Item, primary: string) -> {string}) -> (),
+    GetOccupant: (self: EquipmentService, actor: Actor, slot: string) -> Item?,
+    --- Conflicting removals and the new assignment are authorized and committed together.
+    Equip: (self: EquipmentService, actor: Actor, item: Item, primary: string) -> boolean,
+    Unequip: (self: EquipmentService, actor: Actor, item: Item) -> boolean,
+    Requested: EquipmentRequest,
+    Changed: Signal<{ Actor: Actor, Item: Item?, ItemId: string, Slot: string, Action: "Equip" | "Unequip" }>,
+}
+
 -- src/classes/services/FontService.d.luau
 export type FontService = {
     --- Default font name for widgets and measurements that omit Font.
@@ -2674,7 +2691,8 @@ export type InteractionViewService = {
 }
 
 -- src/classes/services/InventoryService.d.luau
-export type ItemState = { Condition: number?, Charge: number?, Soul: string? }
+--- Built-in fields and extensions registered with ItemService.
+export type ItemState = { Condition: number?, Charge: number?, Soul: string?, [string]: ItemProperty? }
 
 export type InventoryService = {
     --- SERVER only. Create a stack with instance properties before publishing it.
@@ -2705,10 +2723,11 @@ export type InventoryService = {
     --- Drop accepts a proposed world surface point. Omit it to drop at the actor's feet. Supply the slot for equipped items.
     Request: ((self: InventoryService, action: InventoryAction, target: Object?, count: number?, destination: Object?, slot: string?, point: Vector3?) -> number?)?,
     Resolved: Signal<InventoryResult>?,
-    --- CLIENT only. Includes local stack changes and visible world pickups and drops by other actors.
+    --- SERVER receives committed inventory operations with private stack and holder IDs.
+    --- CLIENT receives local changes and visible world pickups and drops by other actors.
     --- Delivered before the corresponding Resolved event. A read prompt only commits on Take.
     TransactionCommitted: Signal<InventoryTransaction>?,
-    --- CLIENT only. The subset of transactions that added items, including scripted Create grants.
+    --- The subset of transactions that added items, including scripted Create grants.
     ItemsAcquired: Signal<InventoryTransaction>?,
     --- CLIENT only. Fires when another inventory becomes accessible. Check IsValid and IsResolved while viewing it.
     Opened: Signal<Inventory>?,
@@ -2736,6 +2755,19 @@ export type InventoryViewService = {
     SetPinned: (self: InventoryViewService, pinned: boolean, window: string?) -> (),
     GetArmorRating: (self: InventoryViewService) -> number,
     ResolveIcon: (self: InventoryViewService, icon: string) -> string,
+}
+
+-- src/classes/services/ItemService.d.luau
+export type ItemProperty = boolean | number | string
+
+--- Registered extensions are persisted and replicated with the stack. Different values prevent merging.
+export type ItemService = {
+    --- SERVER only. Register once per session before setting values. RecordId requires an existing record.
+    RegisterProperty: ((self: ItemService, name: string, kind: "Boolean" | "Number" | "String" | "RecordId") -> ())?,
+    --- SERVER only. Set a registered property on the whole inventory stack. Nil clears it.
+    SetProperty: ((self: ItemService, item: Item, name: string, value: ItemProperty?) -> ())?,
+    --- Read a registered extension on a visible stack. Unset values return nil.
+    GetProperty: (self: ItemService, item: Item, name: string) -> ItemProperty?,
 }
 
 -- src/classes/services/L10NService.d.luau
@@ -4282,6 +4314,8 @@ export type Services = {
     ActorMovementService: ActorMovementService?,
     --- Compatibility alias for Numidium.MorrowindServices.InteractionService.
     InteractionService: InteractionService?,
+    EquipmentService: EquipmentService?,
+    ItemService: ItemService?,
     InventoryService: InventoryService?,
     --- Compatibility alias for Numidium.MorrowindServices.InteractionViewService.
     InteractionViewService: InteractionViewService?,

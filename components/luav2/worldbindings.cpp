@@ -61,6 +61,7 @@ namespace LuaV2
             mWorld->mInteract = {};
             mWorld->mVoice = {};
             mWorld->mInventoryRule = {};
+            mWorld->mEquipmentCoverage = {};
             mWorld->mEquipmentRequested = {};
             mWorld->mEquipmentChanged = {};
             mWorld->mItemTaken = {};
@@ -296,6 +297,12 @@ namespace LuaV2
         {
             // World and character restores finish before dispatch. Never reroll a saved bag.
             const auto pending = std::exchange(mWorld->mPendingInventories, {});
+            struct Initialization
+            {
+                World& mWorld;
+                ~Initialization() { mWorld.mInitializingInventory = false; }
+            } guard{ *mWorld };
+            mWorld->mInitializingInventory = true;
             runProtected(mInitializeInventory.state(), [&](lua_State* lua) {
                 for (const auto& id : pending)
                 {

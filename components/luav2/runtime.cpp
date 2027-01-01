@@ -381,8 +381,9 @@ namespace LuaV2
         if (!mImpl->mWorld)
             return;
         mImpl->mServices.push(lua);
-        for (const char* name : { "PlayerService", "WorldService", "InventoryService", "InteractionService", "RecordService",
-                 "TimeService", "WeatherService", "CombatService", "AnimationService", "ActivationService",
+        for (const char* name : { "PlayerService", "WorldService", "InventoryService", "EquipmentService", "ItemService",
+                 "InteractionService", "RecordService", "TimeService", "WeatherService", "CombatService",
+                 "AnimationService", "ActivationService",
                  "ReplicationService", "PersistenceService", "ProjectileService", "OBScriptService",
                  "ReferenceService", "NavigationService", "ContactService", "ActorMovementService" })
         {

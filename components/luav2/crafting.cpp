@@ -154,26 +154,26 @@ namespace LuaV2
         {
             // Apply one unit's condition change and its cost in the same transaction.
             // A zero delta still spends the consumable use selected by the server.
-            if (!owned(first) || tool == first || (tool && (!owned(tool) || tool->mState.mStack->mCondition <= 0)))
+            if (!owned(first) || tool == first || (tool && (!owned(tool) || tool->mState.mStack->mLegacy.mCondition <= 0)))
                 return false;
-            const int current = first->mState.mStack->mCondition;
-            const int maximum = prototype(first->mState.mRecord).mStack->mCondition;
+            const int current = first->mState.mStack->mLegacy.mCondition;
+            const int maximum = prototype(first->mState.mRecord).mStack->mLegacy.mCondition;
             if (current < 0 || current >= maximum || request.mAmount < 0)
                 return false;
 
             const auto changeOne = [&](const ObjectPtr& item, int condition, bool restack) {
                 auto state = split(item, 1);
-                state.mStack->mCondition = condition;
+                state.mStack->mLegacy.mCondition = condition;
                 write(item, std::move(state), restack);
             };
             if (request.mAmount)
                 changeOne(first, current + std::min(request.mAmount, maximum - current), true);
             if (tool)
             {
-                if (tool->mState.mStack->mCondition == 1)
+                if (tool->mState.mStack->mLegacy.mCondition == 1)
                     consume(tool);
                 else
-                    changeOne(tool, tool->mState.mStack->mCondition - 1, false);
+                    changeOne(tool, tool->mState.mStack->mLegacy.mCondition - 1, false);
             }
         }
         else if (action == "Transform" || action == "Charge")
@@ -185,7 +185,7 @@ namespace LuaV2
             if (request.mEmptyTool)
             {
                 auto empty = split(tool, 1);
-                empty.mStack->mSoul.clear();
+                empty.mStack->mLegacy.mSoul.clear();
                 write(tool, std::move(empty));
             }
             else
@@ -225,7 +225,7 @@ namespace LuaV2
                     }
                     state.mRecord = product.mId;
                     state.mName = product.mName;
-                    state.mStack->mCharge = static_cast<float>(std::get<double>(enchantment.mAttributes.at("Charge")));
+                    state.mStack->mLegacy.mCharge = static_cast<float>(std::get<double>(enchantment.mAttributes.at("Charge")));
                     definitions.push_back(std::move(enchantment));
                     definitions.push_back(std::move(product));
                 }
@@ -233,7 +233,7 @@ namespace LuaV2
                 {
                     if (!std::isfinite(request.mCharge) || request.mCharge < 0)
                         return false;
-                    state.mStack->mCharge = request.mCharge;
+                    state.mStack->mLegacy.mCharge = request.mCharge;
                 }
                 write(first, std::move(state));
             }

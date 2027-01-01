@@ -12502,9 +12502,9 @@
           "name": "Items",
           "source": {
             "file": "src/classes/InventoryTransaction.d.luau",
-            "line": 12
+            "line": 14
           },
-          "description": "Item is the local actor's resulting stack for a take or pickup, if it still exists.\nCount is the quantity moved, even when Item already contained other units.",
+          "description": "Item is the local actor's resulting stack for a take or pickup, if it still exists.\nCount is the quantity moved, even when Item already contained other units.\nSERVER includes source and resulting stack IDs and their parent inventory or cell IDs.\nAn empty string indicates no corresponding stack or parent, for example on creation or destruction.",
           "type": {
             "kind": "Array",
             "element": {
@@ -12534,6 +12534,56 @@
                     "value": {
                       "kind": "Reference",
                       "name": "Item"
+                    }
+                  }
+                },
+                {
+                  "name": "RecordId",
+                  "type": {
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  }
+                },
+                {
+                  "name": "ItemId",
+                  "type": {
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  }
+                },
+                {
+                  "name": "SourceItemId",
+                  "type": {
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  }
+                },
+                {
+                  "name": "SourceId",
+                  "type": {
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  }
+                },
+                {
+                  "name": "DestinationId",
+                  "type": {
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Primitive",
+                      "name": "string"
                     }
                   }
                 }
@@ -26929,6 +26979,239 @@
       }
     },
     {
+      "name": "EquipmentService",
+      "kind": "Service",
+      "exported": true,
+      "properties": [
+        {
+          "name": "Requested",
+          "source": {
+            "file": "src/classes/services/EquipmentService.d.luau",
+            "line": 10
+          },
+          "type": {
+            "kind": "Reference",
+            "name": "EquipmentRequest"
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "SetCoverageResolver",
+          "source": {
+            "file": "src/classes/services/EquipmentService.d.luau",
+            "line": 5
+          },
+          "description": "The active game may supply a single pure resolver for additional occupied slots.\nThe primary slot is always included. Coverage is recomputed from the equipped instance.",
+          "parameters": [
+            {
+              "name": "resolve",
+              "type": {
+                "kind": "Function",
+                "parameters": [
+                  {
+                    "name": "item",
+                    "type": {
+                      "kind": "Reference",
+                      "name": "Item"
+                    }
+                  },
+                  {
+                    "name": "primary",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  }
+                ],
+                "returns": [
+                  {
+                    "kind": "Array",
+                    "element": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "GetOccupant",
+          "source": {
+            "file": "src/classes/services/EquipmentService.d.luau",
+            "line": 6
+          },
+          "parameters": [
+            {
+              "name": "actor",
+              "type": {
+                "kind": "Reference",
+                "name": "Actor"
+              }
+            },
+            {
+              "name": "slot",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "Item"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Equip",
+          "source": {
+            "file": "src/classes/services/EquipmentService.d.luau",
+            "line": 8
+          },
+          "description": "Conflicting removals and the new assignment are authorized and committed together.",
+          "parameters": [
+            {
+              "name": "actor",
+              "type": {
+                "kind": "Reference",
+                "name": "Actor"
+              }
+            },
+            {
+              "name": "item",
+              "type": {
+                "kind": "Reference",
+                "name": "Item"
+              }
+            },
+            {
+              "name": "primary",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "Unequip",
+          "source": {
+            "file": "src/classes/services/EquipmentService.d.luau",
+            "line": 9
+          },
+          "parameters": [
+            {
+              "name": "actor",
+              "type": {
+                "kind": "Reference",
+                "name": "Actor"
+              }
+            },
+            {
+              "name": "item",
+              "type": {
+                "kind": "Reference",
+                "name": "Item"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        }
+      ],
+      "functions": [],
+      "events": [
+        {
+          "name": "Changed",
+          "source": {
+            "file": "src/classes/services/EquipmentService.d.luau",
+            "line": 11
+          },
+          "type": {
+            "kind": "Reference",
+            "name": "Signal",
+            "arguments": [
+              {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "Actor",
+                    "type": {
+                      "kind": "Reference",
+                      "name": "Actor"
+                    }
+                  },
+                  {
+                    "name": "Item",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Reference",
+                        "name": "Item"
+                      }
+                    }
+                  },
+                  {
+                    "name": "ItemId",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  },
+                  {
+                    "name": "Slot",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  },
+                  {
+                    "name": "Action",
+                    "type": {
+                      "kind": "Union",
+                      "types": [
+                        {
+                          "kind": "Literal",
+                          "value": "Equip"
+                        },
+                        {
+                          "kind": "Literal",
+                          "value": "Unequip"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "source": {
+        "file": "src/classes/services/EquipmentService.d.luau",
+        "line": 2
+      },
+      "description": "SERVER only. InventoryService.Request remains the client request path."
+    },
+    {
       "name": "FontService",
       "kind": "Service",
       "exported": true,
@@ -28115,8 +28398,9 @@
           "name": "Condition",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 1
+            "line": 2
           },
+          "description": "Built-in fields and extensions registered with ItemService.",
           "type": {
             "kind": "Optional",
             "value": {
@@ -28129,8 +28413,9 @@
           "name": "Charge",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 1
+            "line": 2
           },
+          "description": "Built-in fields and extensions registered with ItemService.",
           "type": {
             "kind": "Optional",
             "value": {
@@ -28143,8 +28428,9 @@
           "name": "Soul",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 1
+            "line": 2
           },
+          "description": "Built-in fields and extensions registered with ItemService.",
           "type": {
             "kind": "Optional",
             "value": {
@@ -28157,10 +28443,24 @@
       "methods": [],
       "functions": [],
       "events": [],
+      "indexer": {
+        "key": {
+          "kind": "Primitive",
+          "name": "string"
+        },
+        "value": {
+          "kind": "Optional",
+          "value": {
+            "kind": "Reference",
+            "name": "ItemProperty"
+          }
+        }
+      },
       "source": {
         "file": "src/classes/services/InventoryService.d.luau",
-        "line": 1
-      }
+        "line": 2
+      },
+      "description": "Built-in fields and extensions registered with ItemService."
     },
     {
       "name": "InventoryService",
@@ -28171,7 +28471,7 @@
           "name": "CreateItem",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 5
+            "line": 6
           },
           "description": "SERVER only. Create a stack with instance properties before publishing it.",
           "type": {
@@ -28234,7 +28534,7 @@
           "name": "SetItemState",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 7
+            "line": 8
           },
           "description": "SERVER only. Change an entire inventory stack and advance both revisions.",
           "type": {
@@ -28272,7 +28572,7 @@
           "name": "Resolve",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 12
+            "line": 13
           },
           "description": "SERVER only. Populate a lazy inventory once without opening it for a player.",
           "type": {
@@ -28313,7 +28613,7 @@
           "name": "ItemTaken",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 14
+            "line": 15
           },
           "description": "SERVER only. Fired for each acquired stack after the entire transaction succeeds.",
           "type": {
@@ -28400,7 +28700,7 @@
           "name": "EquipmentRequested",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 18
+            "line": 19
           },
           "description": "SERVER only. Called after validation, before an equip, unequip or full drop of equipped gear.\nReturn false to deny or \"Handled\" to finish without changing equipment. Errors veto the request.",
           "type": {
@@ -28415,7 +28715,7 @@
           "name": "EquipmentChanged",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 21
+            "line": 22
           },
           "description": "SERVER only. Fires after slot changes, including forced removal, breakage and consumption.\nItem is nil if the stack no longer exists. ItemId always identifies the original stack.",
           "type": {
@@ -28484,7 +28784,7 @@
           "name": "TransferItems",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 23
+            "line": 24
           },
           "description": "SERVER only. Move stacks atomically, bypassing ordinary access rules. Omit Recipient to remove items.",
           "type": {
@@ -28555,7 +28855,7 @@
           "name": "Request",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 30
+            "line": 31
           },
           "description": "CLIENT only. Returns a sequence for Resolved. Opening targets a holder, TakeAll targets an inventory.\nPickup accepts a world hit point for reach validation. In Morrowind, pass the actor's inventory\nas destination to take the stack directly, including books. Omit it for ordinary activation.\nDrop accepts a proposed world surface point. Omit it to drop at the actor's feet. Supply the slot for equipped items.",
           "type": {
@@ -28644,7 +28944,7 @@
           "name": "Resolved",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 31
+            "line": 32
           },
           "type": {
             "kind": "Optional",
@@ -28664,9 +28964,9 @@
           "name": "TransactionCommitted",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 34
+            "line": 36
           },
-          "description": "CLIENT only. Includes local stack changes and visible world pickups and drops by other actors.\nDelivered before the corresponding Resolved event. A read prompt only commits on Take.",
+          "description": "SERVER receives committed inventory operations with private stack and holder IDs.\nCLIENT receives local changes and visible world pickups and drops by other actors.\nDelivered before the corresponding Resolved event. A read prompt only commits on Take.",
           "type": {
             "kind": "Optional",
             "value": {
@@ -28685,9 +28985,9 @@
           "name": "ItemsAcquired",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 36
+            "line": 38
           },
-          "description": "CLIENT only. The subset of transactions that added items, including scripted Create grants.",
+          "description": "The subset of transactions that added items, including scripted Create grants.",
           "type": {
             "kind": "Optional",
             "value": {
@@ -28706,7 +29006,7 @@
           "name": "Opened",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 38
+            "line": 40
           },
           "description": "CLIENT only. Fires when another inventory becomes accessible. Check IsValid and IsResolved while viewing it.",
           "type": {
@@ -28727,7 +29027,7 @@
           "name": "ItemConsumed",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 40
+            "line": 42
           },
           "description": "Multiplayer SERVER only. Fires once after consuming one item. Single-player uses native effects.",
           "type": {
@@ -28763,7 +29063,7 @@
           "name": "Execute",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 42
+            "line": 44
           },
           "description": "SERVER only. Create takes a record ID. Other actions take live objects.",
           "type": {
@@ -28878,7 +29178,7 @@
           "name": "RegisterHandler",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 44
+            "line": 46
           },
           "description": "SERVER only. Returning false or raising an error rejects the action.",
           "type": {
@@ -28969,7 +29269,7 @@
           "name": "GetItemReach",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 10
+            "line": 11
           },
           "description": "Maximum distance from the top centre of the actor to a world item or placement surface, including active reach bonuses.\nVisibility and inventory permissions are checked separately on the server.",
           "parameters": [
@@ -28993,7 +29293,7 @@
       "events": [],
       "source": {
         "file": "src/classes/services/InventoryService.d.luau",
-        "line": 3
+        "line": 4
       }
     },
     {
@@ -29236,6 +29536,184 @@
         "line": 2
       },
       "description": "Presentation bridge for the bundled world UI."
+    },
+    {
+      "name": "ItemProperty",
+      "kind": "Service",
+      "exported": true,
+      "type": {
+        "kind": "Union",
+        "types": [
+          {
+            "kind": "Primitive",
+            "name": "boolean"
+          },
+          {
+            "kind": "Primitive",
+            "name": "number"
+          },
+          {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        ]
+      },
+      "source": {
+        "file": "src/classes/services/ItemService.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "ItemService",
+      "kind": "Service",
+      "exported": true,
+      "properties": [
+        {
+          "name": "RegisterProperty",
+          "source": {
+            "file": "src/classes/services/ItemService.d.luau",
+            "line": 6
+          },
+          "description": "SERVER only. Register once per session before setting values. RecordId requires an existing record.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Function",
+              "parameters": [
+                {
+                  "name": "self",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "ItemService"
+                  }
+                },
+                {
+                  "name": "name",
+                  "type": {
+                    "kind": "Primitive",
+                    "name": "string"
+                  }
+                },
+                {
+                  "name": "kind",
+                  "type": {
+                    "kind": "Union",
+                    "types": [
+                      {
+                        "kind": "Literal",
+                        "value": "Boolean"
+                      },
+                      {
+                        "kind": "Literal",
+                        "value": "Number"
+                      },
+                      {
+                        "kind": "Literal",
+                        "value": "String"
+                      },
+                      {
+                        "kind": "Literal",
+                        "value": "RecordId"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "returns": []
+            }
+          }
+        },
+        {
+          "name": "SetProperty",
+          "source": {
+            "file": "src/classes/services/ItemService.d.luau",
+            "line": 8
+          },
+          "description": "SERVER only. Set a registered property on the whole inventory stack. Nil clears it.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Function",
+              "parameters": [
+                {
+                  "name": "self",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "ItemService"
+                  }
+                },
+                {
+                  "name": "item",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "Item"
+                  }
+                },
+                {
+                  "name": "name",
+                  "type": {
+                    "kind": "Primitive",
+                    "name": "string"
+                  }
+                },
+                {
+                  "name": "value",
+                  "type": {
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Reference",
+                      "name": "ItemProperty"
+                    }
+                  }
+                }
+              ],
+              "returns": []
+            }
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "GetProperty",
+          "source": {
+            "file": "src/classes/services/ItemService.d.luau",
+            "line": 10
+          },
+          "description": "Read a registered extension on a visible stack. Unset values return nil.",
+          "parameters": [
+            {
+              "name": "item",
+              "type": {
+                "kind": "Reference",
+                "name": "Item"
+              }
+            },
+            {
+              "name": "name",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "ItemProperty"
+              }
+            }
+          ]
+        }
+      ],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/services/ItemService.d.luau",
+        "line": 4
+      },
+      "description": "Registered extensions are persisted and replicated with the stack. Different values prevent merging."
     },
     {
       "name": "L10NService",
@@ -47241,10 +47719,38 @@
           }
         },
         {
-          "name": "InventoryService",
+          "name": "EquipmentService",
           "source": {
             "file": "src/Services.d.luau",
             "line": 33
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "EquipmentService"
+            }
+          }
+        },
+        {
+          "name": "ItemService",
+          "source": {
+            "file": "src/Services.d.luau",
+            "line": 34
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "ItemService"
+            }
+          }
+        },
+        {
+          "name": "InventoryService",
+          "source": {
+            "file": "src/Services.d.luau",
+            "line": 35
           },
           "type": {
             "kind": "Optional",
@@ -47258,7 +47764,7 @@
           "name": "InteractionViewService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 35
+            "line": 37
           },
           "description": "Compatibility alias for Numidium.MorrowindServices.InteractionViewService.",
           "type": {
@@ -47273,7 +47779,7 @@
           "name": "MapService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 37
+            "line": 39
           },
           "description": "Compatibility alias for Numidium.MorrowindServices.MapService.",
           "type": {
@@ -47288,7 +47794,7 @@
           "name": "InventoryViewService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 39
+            "line": 41
           },
           "description": "Compatibility alias for Numidium.MorrowindServices.InventoryViewService.",
           "type": {
@@ -47303,7 +47809,7 @@
           "name": "MorrowindCharacterService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 41
+            "line": 43
           },
           "description": "Compatibility alias for Numidium.MorrowindServices.CharacterService.",
           "type": {
@@ -47318,7 +47824,7 @@
           "name": "RenderTextureService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 42
+            "line": 44
           },
           "type": {
             "kind": "Optional",
@@ -47332,7 +47838,7 @@
           "name": "WorldService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 43
+            "line": 45
           },
           "type": {
             "kind": "Optional",
@@ -47346,7 +47852,7 @@
           "name": "RecordService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 44
+            "line": 46
           },
           "type": {
             "kind": "Optional",
@@ -47360,7 +47866,7 @@
           "name": "PlayerService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 45
+            "line": 47
           },
           "type": {
             "kind": "Optional",
@@ -47374,7 +47880,7 @@
           "name": "RunService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 46
+            "line": 48
           },
           "type": {
             "kind": "Reference",
@@ -47385,7 +47891,7 @@
           "name": "LoadingService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 48
+            "line": 50
           },
           "description": "Only available to application CLIENT scripts.",
           "type": {
@@ -47400,7 +47906,7 @@
           "name": "ContentService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 49
+            "line": 51
           },
           "type": {
             "kind": "Reference",
@@ -47411,7 +47917,7 @@
           "name": "VFSService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 50
+            "line": 52
           },
           "type": {
             "kind": "Reference",
@@ -47422,7 +47928,7 @@
           "name": "L10NService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 52
+            "line": 54
           },
           "description": "CLIENT scripts can read fallback strings before RunService.ContentLoaded.",
           "type": {
@@ -47437,7 +47943,7 @@
           "name": "FontService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 53
+            "line": 55
           },
           "type": {
             "kind": "Reference",
@@ -47448,7 +47954,7 @@
           "name": "SettingsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 54
+            "line": 56
           },
           "type": {
             "kind": "Reference",
@@ -47459,7 +47965,7 @@
           "name": "SaveService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 55
+            "line": 57
           },
           "type": {
             "kind": "Optional",
@@ -47473,7 +47979,7 @@
           "name": "UserInputService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 56
+            "line": 58
           },
           "type": {
             "kind": "Reference",
@@ -47484,7 +47990,7 @@
           "name": "InputActionService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 57
+            "line": 59
           },
           "type": {
             "kind": "Reference",
@@ -47495,7 +48001,7 @@
           "name": "PlayerControlService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 59
+            "line": 61
           },
           "description": "Bundled CLIENT input controllers.",
           "type": {
@@ -47510,7 +48016,7 @@
           "name": "CameraService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 60
+            "line": 62
           },
           "type": {
             "kind": "Optional",
@@ -47524,7 +48030,7 @@
           "name": "MovementService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 62
+            "line": 64
           },
           "description": "Available to admitted world clients and servers.",
           "type": {
@@ -47539,7 +48045,7 @@
           "name": "PhysicsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 64
+            "line": 66
           },
           "description": "CLIENT and SERVER worlds with collision geometry.",
           "type": {
@@ -47554,7 +48060,7 @@
           "name": "ProjectileService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 65
+            "line": 67
           },
           "type": {
             "kind": "Optional",
@@ -47568,7 +48074,7 @@
           "name": "ScriptSettingsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 66
+            "line": 68
           },
           "type": {
             "kind": "Optional",
@@ -47582,7 +48088,7 @@
           "name": "CursorService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 67
+            "line": 69
           },
           "type": {
             "kind": "Reference",
@@ -47593,7 +48099,7 @@
           "name": "DisplayService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 68
+            "line": 70
           },
           "type": {
             "kind": "Reference",
@@ -47604,7 +48110,7 @@
           "name": "RenderService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 69
+            "line": 71
           },
           "type": {
             "kind": "Optional",
@@ -47618,7 +48124,7 @@
           "name": "LightingService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 71
+            "line": 73
           },
           "description": "CLIENT. Available in an admitted world with a scene presenter.",
           "type": {
@@ -47633,7 +48139,7 @@
           "name": "ShaderService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 72
+            "line": 74
           },
           "type": {
             "kind": "Optional",
@@ -47647,7 +48153,7 @@
           "name": "SoundService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 74
+            "line": 76
           },
           "description": "Available to application scripts after RunService.ContentLoaded.",
           "type": {

@@ -72,9 +72,9 @@ namespace LuaV2
             lua_setfield(lua, -2, "Source");
             lua_pushnumber(lua, count);
             lua_setfield(lua, -2, "Count");
-            pushString(lua, original.mStack->mOwner);
+            pushString(lua, original.mStack->mLegacy.mOwner);
             lua_setfield(lua, -2, "Owner");
-            pushString(lua, original.mStack->mFaction);
+            pushString(lua, original.mStack->mLegacy.mFaction);
             lua_setfield(lua, -2, "Faction");
             const auto& attributes = original.mAttributes;
             if (const auto rank = attributes.find("OwnerRank"); rank != attributes.end())

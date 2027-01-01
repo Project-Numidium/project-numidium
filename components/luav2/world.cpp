@@ -174,12 +174,32 @@ namespace LuaV2
         return inbox;
     }
 
-    void World::reportTransaction(InventoryTransaction event)
+    std::set<std::string> World::equipmentCoverage(const ObjectPtr& item, const std::string& slot) const
     {
-        if (event.mItems.empty())
+        if (mEquipmentCoverage)
+            return mEquipmentCoverage(item, slot);
+        return { slot };
+    }
+
+    void World::reportTransaction(InventoryTransaction event, bool serverOnly)
+    {
+        if (event.mItems.empty() || mInitializingInventory)
             return;
         if (mAuthority)
         {
+            for (const auto& observer : mObservers)
+                if (auto inbox = observer.lock())
+                    inbox->mTransactions.push_back(event);
+            if (serverOnly)
+                return;
+            for (auto& entry : event.mItems)
+            {
+                if (entry.mDestination != "inventory:" + event.mActor || !event.mAcquired)
+                    entry.mItem.clear();
+                entry.mSourceItem.clear();
+                entry.mSource.clear();
+                entry.mDestination.clear();
+            }
             if (mOutgoingTransactions.size() < 256)
                 mOutgoingTransactions.push_back(std::move(event));
             return;
@@ -390,7 +410,7 @@ namespace LuaV2
         changed(actor);
     }
 
-    ObjectPtr World::put(ObjectState state)
+    ObjectPtr World::put(ObjectState state, bool updateItemProperties)
     {
         if (state.mId.empty())
             throw std::invalid_argument("Missing world object ID");
@@ -412,7 +432,18 @@ namespace LuaV2
             if (old.mKind != state.mKind)
                 throw std::runtime_error("World object changed class");
             if (mAuthority && state.mKind != Kind::Record)
-                state.mAttributes = old.mAttributes;
+            {
+                if (updateItemProperties && state.mStack)
+                {
+                    // Keep unrelated attributes authoritative while committing all property edits as one revision.
+                    std::erase_if(state.mAttributes, [](const auto& pair) { return !pair.first.starts_with("ItemProperty:"); });
+                    for (const auto& [name, value] : old.mAttributes)
+                        if (!name.starts_with("ItemProperty:"))
+                            state.mAttributes.emplace(name, value);
+                }
+                else
+                    state.mAttributes = old.mAttributes;
+            }
             if (old == state)
                 return object;
 
@@ -432,12 +463,12 @@ namespace LuaV2
                 property("Morrowind.Stats", old.mMorrowind->mStats != state.mMorrowind->mStats);
             if (old.mStack && state.mStack)
             {
-                property("Owner", old.mStack->mOwner != state.mStack->mOwner);
-                property("Faction", old.mStack->mFaction != state.mStack->mFaction);
+                property("Owner", old.mStack->mLegacy.mOwner != state.mStack->mLegacy.mOwner);
+                property("Faction", old.mStack->mLegacy.mFaction != state.mStack->mLegacy.mFaction);
                 property("Count", old.mStack->mCount != state.mStack->mCount);
                 property("EquippedSlot", old.mStack->mSlot != state.mStack->mSlot);
-                property("Condition", old.mStack->mCondition != state.mStack->mCondition);
-                property("Charge", old.mStack->mCharge != state.mStack->mCharge);
+                property("Condition", old.mStack->mLegacy.mCondition != state.mStack->mLegacy.mCondition);
+                property("Charge", old.mStack->mLegacy.mCharge != state.mStack->mLegacy.mCharge);
                 if (old.mParent != state.mParent)
                 {
                     itemEvent(object, old.mParent, false);

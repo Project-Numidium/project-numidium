@@ -65,7 +65,7 @@ namespace
         catalog.mRecords["record:medicine"] = { .mKind = Kind::Potion, .mName = "Medicine", .mRecord = "record:medicine",
             .mStack = ItemStack{} };
         catalog.mRecords["record:ring"] = { .mKind = Kind::Clothing, .mName = "Ring", .mRecord = "record:ring",
-            .mStack = ItemStack{ .mCharge = 6 } };
+            .mStack = ItemStack{ .mLegacy = { .mCharge = 6 } } };
         catalog.mEnchantments["record:ring"] = "burst";
         catalog.mMagic["enchantment:burst"] = { 2, 6, { { "DamageHealth", {}, 1, 5, 0, 3, 3 } } };
         catalog.mContents["record:player"].mEntries = { { "record:medicine", 1 }, { "record:ring", 1 } };
@@ -230,7 +230,7 @@ namespace
             auto content = arena();
             auto& catalog = content->mInventory;
             catalog.mRecords["record:blade"] = { .mKind = Kind::Weapon, .mRecord = "record:blade",
-                .mStack = ItemStack{ .mCondition = 100, .mType = 1 } };
+                .mStack = ItemStack{ .mLegacy = { .mCondition = 100, .mType = 1 } } };
             catalog.mCombatStats["record:blade"] = { { "Type", 1. }, { "Reach", reach }, { "Condition", 100. },
                 { "Min", 1. }, { "Max", 5. } };
             catalog.mContents["record:player"].mEntries = { { "record:blade", 1 } };
@@ -1369,7 +1369,7 @@ namespace
         target.mAttributes["PlayerFightingDisabled"] = true;
         catalog.mRecords[target.mRecord] = target;
         catalog.mRecords["record:blade"] = { .mKind = Kind::Weapon, .mRecord = "record:blade",
-            .mStack = ItemStack{ .mCondition = 100, .mType = 1 } };
+            .mStack = ItemStack{ .mLegacy = { .mCondition = 100, .mType = 1 } } };
         catalog.mCombatStats["record:blade"] = { { "Type", 1. }, { "Condition", 100. }, { "Min", 10. }, { "Max", 10. } };
         catalog.mContents["record:player"].mEntries = { { "record:blade", 1 } };
 
@@ -1423,9 +1423,9 @@ namespace
         npc.mRotation.mZ = -east;
         npc.mAttributes = { { "Fight", 100. }, { "Health", 5. }, { "FortifyAttack", 200. } };
         catalog.mRecords["record:blade"] = { .mKind = Kind::Weapon, .mRecord = "record:blade",
-            .mStack = ItemStack{ .mCondition = 100, .mType = 1 } };
+            .mStack = ItemStack{ .mLegacy = { .mCondition = 100, .mType = 1 } } };
         catalog.mRecords["record:worn"] = { .mKind = Kind::Weapon, .mRecord = "record:worn",
-            .mStack = ItemStack{ .mCondition = 1, .mType = 1 } };
+            .mStack = ItemStack{ .mLegacy = { .mCondition = 1, .mType = 1 } } };
         catalog.mCombatStats["record:blade"] = { { "Type", 1. }, { "Condition", 100. }, { "Min", 2. }, { "Max", 2. } };
         catalog.mCombatStats["record:worn"] = { { "Type", 1. }, { "Condition", 100. }, { "Min", 8. }, { "Max", 20. } };
         catalog.mMagic["record:medicine"].mEffects = { { "RestoreHealth", {}, 0, 0, 0, 90, 90 } };
@@ -1514,7 +1514,7 @@ namespace
         catalog.mRecords[caster.mRecord] = caster;
         catalog.mRecords["record:scamp"] = { .mKind = Kind::Creature, .mRecord = "record:scamp" };
         catalog.mRecords["record:dagger"] = { .mKind = Kind::Weapon, .mRecord = "record:dagger",
-            .mStack = ItemStack{ .mCondition = 100, .mType = 0 } };
+            .mStack = ItemStack{ .mLegacy = { .mCondition = 100, .mType = 0 } } };
         catalog.mCombatStats["record:dagger"] = { { "Type", 0. }, { "Condition", 100. }, { "Min", 1. }, { "Max", 5. } };
         catalog.mMagic["spell:conjure"] = { 0, 5,
             { { "SummonScamp", {}, 0, 0, 2, 1, 1 }, { "BoundDagger", {}, 0, 0, 2, 1, 1 } } };
@@ -1560,7 +1560,7 @@ namespace
         auto& catalog = content.mInventory;
         const auto key = "record:" + name;
         catalog.mRecords[key]
-            = { .mKind = Kind::Weapon, .mRecord = key, .mStack = ItemStack{ .mCondition = 100, .mType = type } };
+            = { .mKind = Kind::Weapon, .mRecord = key, .mStack = ItemStack{ .mLegacy = { .mCondition = 100, .mType = type } } };
         catalog.mCombatStats[key]
             = { { "Type", double(type) }, { "Condition", 100. }, { "Min", damage }, { "Max", damage } };
         catalog.mContents[catalog.mPlaced.front().mRecord].mEntries.push_back({ key, 1 });
@@ -1661,7 +1661,8 @@ namespace
         if (spear)
         {
             catalog.mRecords["record:spear"] = {
-                .mKind = Kind::Weapon, .mRecord = "record:spear", .mStack = ItemStack{ .mCondition = 100, .mType = 6 }
+                .mKind = Kind::Weapon, .mRecord = "record:spear",
+                .mStack = ItemStack{ .mLegacy = { .mCondition = 100, .mType = 6 } }
             };
             catalog.mCombatStats["record:spear"] = { { "Type", 6. }, { "Reach", 1.5 }, { "Condition", 100. } };
         }
@@ -1939,10 +1940,10 @@ namespace
             "Gravity did not pull the arrow below the aim line");
         const auto target = graph.find("500");
         target->mState.mPosition = { 260 * aim.mX, 260 * aim.mY, 30 + 260 * aim.mZ };
-        require(bow->mState.mStack->mCondition == 100, "Launcher wore out before impact");
+        require(bow->mState.mStack->mLegacy.mCondition == 100, "Launcher wore out before impact");
         scripts.step(0.05);
         require(!fighter->mMechanics.contains("Pending1") && number(target, "Health") < 100
-                && bow->mState.mStack->mCondition == 99 && spare->mState.mStack->mCondition == 100,
+                && bow->mState.mStack->mLegacy.mCondition == 99 && spare->mState.mStack->mLegacy.mCondition == 100,
             "A target moving into the flight path should intercept the arrow and wear the launcher once");
         require(std::ranges::any_of(graph.objects(), [](const auto& pair) {
             const auto& state = pair.second->mState;
@@ -2088,7 +2089,7 @@ namespace
         auto records = std::make_shared<RecordCatalog>();
         // The bow wins only with the range bonus. Keep spare arrows throughout the test.
         addCombatWeapon(*content, *records, "bow", 9, 4);
-        catalog.mRecords["record:bow"].mStack->mScript = "scripted";
+        catalog.mRecords["record:bow"].mStack->mLegacy.mScript = "scripted";
         addCombatWeapon(*content, *records, "arrow", 12, 1);
         catalog.mContents[archer.mRecord].mEntries.back().mCount = 10;
         addCombatWeapon(*content, *records, "sword", 1, 12);
@@ -2198,7 +2199,8 @@ namespace
         else
         {
             catalog.mRecords["record:blade"] = {
-                .mKind = Kind::Weapon, .mRecord = "record:blade", .mStack = ItemStack{ .mCondition = 100, .mType = 1 }
+                .mKind = Kind::Weapon, .mRecord = "record:blade",
+                .mStack = ItemStack{ .mLegacy = { .mCondition = 100, .mType = 1 } }
             };
             catalog.mCombatStats["record:blade"] = { { "Type", 1. }, { "Min", 5. }, { "Max", 5. }, { "Reach", 1. },
                 { "Condition", 100. }, { "Speed", 1. } };
@@ -2297,7 +2299,7 @@ namespace
         catalog.mCombatStats[corpse.mRecord]["MaxHealth"] = 0.;
         catalog.mRecords["record:coin"] = { .mKind = Kind::Miscellaneous, .mRecord = "record:coin", .mStack = ItemStack{} };
         catalog.mRecords["record:token"] = { .mKind = Kind::Miscellaneous, .mRecord = "record:token",
-            .mStack = ItemStack{ .mScript = "quest" } };
+            .mStack = ItemStack{ .mLegacy = { .mScript = "quest" } } };
         catalog.mContents["record:random coins"]
             = { .mEntries = { { "record:coin", 1 } }, .mLeveled = true, .mEach = true };
         catalog.mContents[corpse.mRecord].mEntries
@@ -2545,7 +2547,7 @@ namespace
         auto content = arena();
         auto& catalog = content->mInventory;
         catalog.mRecords["record:blade"] = { .mKind = Kind::Weapon, .mRecord = "record:blade",
-            .mStack = ItemStack{ .mWeight = 2, .mCondition = 100, .mType = 1 } };
+            .mStack = ItemStack{ .mWeight = 2, .mLegacy = { .mCondition = 100, .mType = 1 } } };
         catalog.mCombatStats["record:blade"] = { { "Type", 1.0 }, { "Condition", 100.0 }, { "Min", 1.0 },
             { "Max", 2.0 }, { "SlashMin", 8.0 }, { "SlashMax", 19.0 }, { "Speed", 1.0 } };
         catalog.mContents["record:player"].mEntries = { { "record:blade", 1 } };
@@ -2902,7 +2904,7 @@ namespace
             "Enchanted area effect missed its target or bystander");
         advance(21);
         invoke(CombatAction::Enchantment, "stack:2");
-        require(number(mage, "Health") == 97 && graph->find("stack:2")->mState.mStack->mCharge == 0,
+        require(number(mage, "Health") == 97 && graph->find("stack:2")->mState.mStack->mLegacy.mCharge == 0,
             "Depleted item was used twice");
 
         graph->setAttribute(mage, "FortifyAttack", 100.0, true);
