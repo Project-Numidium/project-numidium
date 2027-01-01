@@ -92,7 +92,6 @@ namespace LuaV2
         bool operator==(const RecordData&) const = default;
     };
 
-    // A spatial query never grants a mutable handle or activates a streamed cell.
     // Flattened content dependency. A zero root means the placement controls itself.
     struct EnableLink
     {
@@ -101,6 +100,14 @@ namespace LuaV2
         bool mDisabled = false;
     };
 
+    struct ActorLife
+    {
+        bool mDead = false;
+        std::optional<double> mHealth;
+        std::optional<double> mRecoverAt;
+    };
+
+    // A spatial query never grants a mutable handle or activates a streamed cell.
     struct ReferenceSnapshot
     {
         std::string mId;
@@ -112,6 +119,7 @@ namespace LuaV2
         bool mDisabled = false;
         bool mActive = false;
         EnableLink mEnableLink;
+        std::optional<ActorLife> mActorLife;
     };
 
     struct ObjectState
@@ -248,6 +256,10 @@ namespace LuaV2
         std::string mPhysicsCell;
         Physics::Cast mCast;
         ClientRaycast mClientRaycast;
+        // Only placements without an object need separate storage. Once materialized,
+        // their ordinary object attributes own the state, including during suspension.
+        std::map<std::uint32_t, ActorLife> mPendingActorLife;
+        bool setActorLife(std::uint32_t id, const ActorLife& life, const ObjectPtr& viewer = {});
         std::function<bool(std::uint32_t, bool)> mSetPlacementEnabled;
         std::function<ObjectPtr(std::string_view)> mResolvePlacement;
         std::map<std::string, std::weak_ptr<Node>, std::less<>> mDormantReferences;

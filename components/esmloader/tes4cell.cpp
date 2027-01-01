@@ -250,9 +250,16 @@ namespace EsmLoader
         if (!ref.mBaseObj.mIndex)
             return {};
         const auto link = reader.enableLink(ref);
-        return LuaV2::ReferenceSnapshot{ std::to_string(id.toUint32()), key(ref.mBaseObj), cell, space,
+        LuaV2::ReferenceSnapshot result{ std::to_string(id.toUint32()), key(ref.mBaseObj), cell, space,
             { ref.mPos.pos[0], ref.mPos.pos[1], ref.mPos.pos[2] },
             { ref.mPos.rot[0], ref.mPos.rot[1], ref.mPos.rot[2] }, link.mDisabled, false, link };
+        if (it->second.mType == ESM4::REC_ACHR || it->second.mType == ESM4::REC_ACRE)
+            if (const auto* base = mRecords->find(result.mRecord); base && base->mType->isA("ActorRecord"))
+            {
+                const bool dead = (ref.mFlags & ESM4::Rec_StartDead) != 0;
+                result.mActorLife = LuaV2::ActorLife{ dead, dead ? 0.0 : std::get<double>(base->mFields.at("BaseHealth")) };
+            }
+        return result;
     }
 
     CellContent Tes4Index::readCell(std::string_view name) const
@@ -319,6 +326,11 @@ namespace EsmLoader
                         .mNetworkId = id.toUint32() };
                     if (std::isfinite(ref.mScale) && ref.mScale > 0 && ref.mScale != 1)
                         actor.mAttributes["Scale"] = double(ref.mScale);
+                    if (ref.mFlags & ESM4::Rec_StartDead)
+                    {
+                        actor.mAttributes["Dead"] = true;
+                        actor.mAttributes["Health"] = 0.0;
+                    }
                     actor.mAttributes["ReferenceId"] = item.mKey;
                     actor.mAttributes["EditorId"] = ref.mEditorId;
                     cell.mObjects.push_back(std::move(actor));

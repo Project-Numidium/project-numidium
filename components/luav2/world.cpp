@@ -4,6 +4,7 @@
 
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <stdexcept>
 #include <utility>
 
@@ -356,9 +357,19 @@ namespace LuaV2
             const auto disabled = state.mAttributes.find("Disabled");
             const auto& cell = state.mParent;
             const auto record = state.mRecord.starts_with("record:") ? state.mRecord.substr(7) : state.mRecord;
-            return ReferenceSnapshot{ state.mId, record,
+            ReferenceSnapshot result{ state.mId, record,
                 cell, cell.starts_with("cell:Esm3ExteriorCell:") ? "exterior" : cell, state.mPosition, state.mRotation,
                 disabled != state.mAttributes.end() && disabled->second == Value(true), live && mActiveCells.contains(cell) };
+            if (isA(state.mKind, "Actor"))
+            {
+                auto& life = result.mActorLife.emplace();
+                const auto dead = state.mAttributes.find("Dead");
+                life.mDead = dead != state.mAttributes.end() && dead->second == Value(true);
+                if (const auto it = state.mAttributes.find("Health"); it != state.mAttributes.end())
+                    if (const auto* value = std::get_if<double>(&it->second))
+                        life.mHealth = *value;
+            }
+            return result;
         }
         std::uint32_t number;
         const auto [end, error] = std::from_chars(id.data(), id.data() + id.size(), number);
@@ -368,12 +379,60 @@ namespace LuaV2
         auto placement = mReadPlacement(number);
         if (placement)
         {
+            if (const auto it = mPendingActorLife.find(number); it != mPendingActorLife.end() && placement->mActorLife)
+                placement->mActorLife = it->second;
             placement->mActive = mActiveCells.contains(placement->mCell);
             if (player && !mReplication.mPolicies.empty()
                 && !mReplication.permitted(ObjectState{ .mId = placement->mId, .mParent = placement->mCell }, player))
                 return {};
         }
         return placement;
+    }
+
+    namespace
+    {
+        template <class Set>
+        void applyLife(const ActorLife& life, Set set)
+        {
+            set("Health", *life.mHealth);
+            set("KnockedDown", life.mRecoverAt ? std::optional<Value>(true) : std::nullopt);
+            set("RecoverAt", life.mRecoverAt ? std::optional<Value>(*life.mRecoverAt) : std::nullopt);
+            set("InCombat", std::nullopt);
+            set("CombatTarget", std::nullopt);
+            set("Dead", life.mDead ? std::optional<Value>(true) : std::nullopt);
+        }
+
+        void applyLifeAttributes(const ActorLife& life, Attributes& attributes)
+        {
+            applyLife(life, [&](const char* name, std::optional<Value> value) {
+                if (value)
+                    attributes[name] = *value;
+                else
+                    attributes.erase(name);
+            });
+        }
+    }
+
+    bool World::setActorLife(std::uint32_t id, const ActorLife& life, const ObjectPtr& viewer)
+    {
+        if (!mAuthority || mEvaluating || !id || !life.mHealth || !std::isfinite(*life.mHealth)
+            || (life.mDead ? *life.mHealth != 0 : *life.mHealth <= 0)
+            || (life.mRecoverAt && (life.mDead || !std::isfinite(*life.mRecoverAt))))
+            return false;
+        const auto key = std::to_string(id);
+        const auto snapshot = lookupReference(key, viewer);
+        if (!snapshot || !snapshot->mActorLife)
+            return false;
+        if (const auto node = find(key))
+            applyLife(life, [&](const char* name, std::optional<Value> value) {
+                setAttribute(node, name, std::move(value), true);
+            });
+        else if (const auto it = mDormantReferences.find(key); it != mDormantReferences.end() && !it->second.expired())
+            applyLifeAttributes(life, it->second.lock()->mState.mAttributes);
+        else
+            mPendingActorLife[id] = life;
+        mSimulationDirty = true;
+        return true;
     }
 
     Physics::CharacterSettings World::characterSettings(const ObjectState& actor) const
@@ -418,6 +477,10 @@ namespace LuaV2
         auto& object = mObjects[state.mId];
         if (!object)
         {
+            if (mAuthority && !mPendingActorLife.empty() && isA(state.mKind, "Actor")
+                && state.mId == std::to_string(state.mNetworkId))
+                if (auto pending = mPendingActorLife.extract(state.mNetworkId))
+                    applyLifeAttributes(pending.mapped(), state.mAttributes);
             if (mActorBounds && isA(state.mKind, "Actor"))
                 state.mBounds = mActorBounds(state, mRecords.get());
             object = std::make_shared<Node>();
