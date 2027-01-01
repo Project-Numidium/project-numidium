@@ -122,6 +122,10 @@ function HUD:Activate(state)
         self.Inventory:ShowBag(false)
         return
     end
+    if state.Stance == 'Weapon' and Services.InputActionService:WasPressed('Oblivion.Attack') then
+        self.Interaction.Request:FireServer('Attack')
+        return
+    end
     if not Services.InputActionService:WasPressed('Activate') then
         return
     end

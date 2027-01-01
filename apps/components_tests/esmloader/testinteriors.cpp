@@ -38,6 +38,9 @@
 #include <components/luav2/replicacell.hpp>
 #include <components/render/actormotion.hpp>
 #include <components/resource/collisionshape.hpp>
+#include <components/resource/imagemanager.hpp>
+#include <components/resource/niffilemanager.hpp>
+#include <components/resource/scenecontrollers.hpp>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -1424,6 +1427,10 @@ namespace
         check(chains.mParts.size() == 32 && chains.mJoints.size() == 28
                 && std::ranges::count(chains.mParts, true, &Resource::RigidPart::mMovable) == 28,
             "Prison chain anchors or constraints missing");
+        const auto& collapse = dedicated.worldContent()->mSequences.at(0x3e31c).at("Unequip");
+        check(collapse.mTrack && body(0x3e31c).mTrack && collapse.mSeconds == 1.f
+                && collapse.mTrack(0).size() == 13 && collapse.mTrack(0) != collapse.mTrack(1),
+            "Missing animated loose brick collision");
         const auto& gate = body(0x1fc44);
         check(gate.mTrack && gate.mReturnTrack, "Gate has no independent open and close tracks");
         const auto& mechanism = dedicated.worldContent()->mMechanisms.at(0x1fc44);
@@ -1975,10 +1982,11 @@ namespace
 
         // Follow the Blades into the chamber. The authored warning requires a
         // nearby player. Staying at the passage leaves Baurus out of range.
-        const auto completedFind = [&](std::string_view rat) {
-            const auto it = graph->mWorldPages.find("OBPackages/oblivion.esm:" + std::string(rat));
-            return it != graph->mWorldPages.end()
-                && std::get<std::string>(it->second.mData) == "oblivion.esm:0x7303d";
+        bool observedMotion = false;
+        const auto& bricks = graph->find(std::to_string(0x3e31c))->mState;
+        const auto collapsed = [&] {
+            return bricks.mAttributes.contains("Destroyed") && !bricks.mMotion
+                && graph->find(std::to_string(0x492ec))->mState.mAttributes.contains("AnimationSequence");
         };
         std::vector<int> postCombat;
         const auto& feet = actor->mState.mPosition;
@@ -1986,6 +1994,7 @@ namespace
         {
             scripts.step(movementSeconds);
             session.stepKinematics(movementSeconds);
+            session.stepDynamics(movementSeconds);
             if (tick > 100 && feet.mY < 2860)
             {
                 const float yaw = std::atan2(-90.f - feet.mX, 2870.f - feet.mY);
@@ -1995,7 +2004,15 @@ namespace
             }
             if (postCombat.empty() || postCombat.back() != stage())
                 postCombat.push_back(stage());
-            if (completedFind("0x37e41") && completedFind("0x37e42"))
+            if (!observedMotion && bricks.mMotion && bricks.mMotion->sample(session.motionTime()) > 0.25f)
+            {
+                const auto join = readObjectUpdate(makeObjectUpdate(bricks, false, {}, false, session.motionTime()));
+                check(join && join->mState.mMotion && join->mState.mMotion->mFrom > 0.25f
+                        && join->mState.mAttributes.contains("AnimationSequence"),
+                    "Mid-collapse snapshot lost the clip or restarted its motion");
+                observedMotion = true;
+            }
+            if (collapsed())
                 break;
         }
         check(postCombat == std::vector<int>{ 26, 27, 28, 29 }, "Post-combat conversation stalled or skipped stages");
@@ -2020,7 +2037,101 @@ namespace
         check(exchange
                 == std::vector<std::string>{ "oblivion.esm:0x4ea44", "oblivion.esm:0x4ea45", "oblivion.esm:0x5144a" },
             "Expected one HELLO, reply and GOODBYE for both players");
-        check(completedFind("0x37e41") && completedFind("0x37e42"), "Rats did not complete Find at the loose bricks");
+        const auto tutorialDone = [&](std::string_view key) {
+            const auto& value = graph->mWorldPages.at("OBStageHistory/oblivion.esm:0x1e723");
+            return std::get<Persistence::Value::Map>(value.mData).contains(std::string(key));
+        };
+        check(tutorialDone("24") && std::get<bool>(graph->mWorldPages.at("OBLinkedPoints/oblivion.esm:0x3e31c").mData),
+            "Wall activation did not advance MQ01 or reopen the path");
+        check(observedMotion && collapsed() && std::get<std::string>(bricks.mAttributes.at("AnimationSequence")) == "Unequip",
+            "Loose bricks did not collapse");
+        for (const auto id : { 0x492ea, 0x492eb, 0x492ec })
+        {
+            const auto& dust = graph->find(std::to_string(id))->mState;
+            check(dust.mMotion && std::get<std::string>(dust.mAttributes.at("AnimationSequence")) == "Forward",
+                "Missing dust sequence");
+        }
+        for (const auto id : { 0x37e41, 0x37e42 })
+        {
+            const auto& rat = graph->find(std::to_string(id))->mState;
+            check(rat.mAttributes.contains("CombatTarget") && std::get<double>(rat.mAttributes.at("CombatTarget")) == 0x14,
+                "Rat did not target the player");
+            check(std::abs(rat.mBounds.mHeight - 40.f) < .01f
+                    && readObjectUpdate(makeObjectUpdate(rat, false, {}, false, session.motionTime())),
+                "Rat skeleton bounds missing or rejected by peer");
+        }
+
+        const auto late = readObjectUpdate(makeObjectUpdate(bricks, false, {}, false, session.motionTime()));
+        check(late && late->mState.mAttributes.contains("Destroyed")
+                && late->mState.mAttributes.contains("AnimationSequence") && !late->mState.mMotion
+                && std::ranges::equal(late->mState.mRigidBodies, bricks.mRigidBodies, {},
+                    &Physics::RigidState::mPose, &Physics::RigidState::mPose),
+            "Late join lost the collapsed wall");
+
+        // Descend the stairs, then approach with normal movement input.
+        // The attack request contains neither a target nor a damage value.
+        for (int tick = 0; tick < 6 * physicsHz && feet.mY < 3190; ++tick)
+        {
+            const float yaw = std::atan2(-feet.mX, 3200.f - feet.mY);
+            session.stepPlayer(player->mActor.mId,
+                MovementIntent{ ++playerSequence, { .mForward = 1, .mRun = true, .mYaw = yaw, .mHasFacing = true } },
+                scripts.movement(), movementSeconds);
+            scripts.step(movementSeconds);
+            session.stepKinematics(movementSeconds);
+            session.stepDynamics(movementSeconds);
+        }
+        check(bricks.mRigidBodies.size() == 13, "Keyframed bricks were not released to Jolt");
+        for (const auto id : { 0x37e42, 0x37e41 })
+        {
+            const auto rat = graph->find(std::to_string(id));
+            for (int tick = 0; tick < 40 * physicsHz && !rat->mState.mAttributes.contains("Dead"); ++tick)
+            {
+                const auto& point = rat->mState.mPosition;
+                const float yaw = std::atan2(point.mX - feet.mX, point.mY - feet.mY);
+                const float forward = std::hypot(point.mX - feet.mX, point.mY - feet.mY) > 64 ? 1.f : 0.f;
+                session.stepPlayer(player->mActor.mId,
+                    MovementIntent{ ++playerSequence, { .mForward = forward, .mYaw = yaw, .mHasFacing = true,
+                        .mStance = LuaV2::Stance::Weapon } }, scripts.movement(), movementSeconds);
+                if (tick % (physicsHz / 4) == 0)
+                    send({ "Attack" });
+                scripts.step(movementSeconds);
+                session.stepKinematics(movementSeconds);
+                session.stepDynamics(movementSeconds);
+            }
+            check(rat->mState.mAttributes.contains("Dead"), "Rat never reached melee range or attack failed");
+            check(!tutorialDone("15"), "Rat tutorial bypassed its authored delay");
+        }
+        check(std::get<double>(graph->mWorldPages.at("OBDeathCounts/oblivion.esm:0x4e870").mData) == 2,
+            "Missing rat death count");
+        for (int tick = 0; tick < 15 * physicsHz && !tutorialDone("15"); ++tick)
+        {
+            scripts.step(movementSeconds);
+            session.stepKinematics(movementSeconds);
+            session.stepDynamics(movementSeconds);
+        }
+        check(tutorialDone("15"), "Rat death script did not advance the tutorial");
+        writeSimulation(store, session);
+        writeInventories(store, session);
+        WorldSession after(session.fingerprint(), session.door(), session.identity(), session.scripts(),
+            session.saveFingerprint(), session.worldContent());
+        after.startObjects();
+        restoreInventories(store, after);
+        SessionScripts loaded(after);
+        after.prepareSpawn(loaded.movement());
+        const auto* returning = after.selectCharacter(player->mAccount, player->mCharacter);
+        check(returning != nullptr, "Missing returning player");
+        after.addPlayer(*returning, false);
+        restoreCharacterInventory(store, after, *returning);
+        loaded.dispatchWorldEvents();
+        loaded.step(movementSeconds);
+        const auto& saved = after.graph()->find(bricks.mId)->mState;
+        check(saved.mRigidBodies == bricks.mRigidBodies && saved.mAttributes.contains("Destroyed")
+                && after.worldContent()->sequence(saved)
+                && !saved.mMotion && std::get<double>(
+                    after.graph()->mWorldPages.at("OBDeathCounts/oblivion.esm:0x4e870").mData) == 2,
+            "Save lost collapsed wall or replayed deaths");
+        check(std::get<bool>(after.graph()->mWorldPages.at("OBLinkedPoints/oblivion.esm:0x3e31c").mData),
+            "Save lost the reopened path");
 
         // Interrupt the initiator in the restored session. The other NPC must
         // be released and the package must remain eligible for another attempt.
@@ -2382,7 +2493,31 @@ namespace
         ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);
         VFS::Manager vfs;
         Files::Collections files({ path.parent_path() });
+        config.mArchives.push_back("Oblivion - Textures - Compressed.bsa");
         VFS::registerArchives(&vfs, files, config.mArchives, true, {}, &encoder.getStatelessEncoder());
+
+        Resource::NifFileManager models(&vfs, &encoder.getStatelessEncoder());
+        Resource::ImageManager images(&vfs, 0);
+        for (const auto id : { 0x492eau, 0x492ebu, 0x492ecu })
+        {
+            const auto item = std::ranges::find(world.mPlacements, id, &EsmLoader::Placement::mId);
+            check(item != world.mPlacements.end(), "Missing effect placement");
+            const VFS::Path::Normalized mesh("meshes/" + std::string(item->mModel.value()));
+            const auto file = models.get(mesh);
+            const auto source = Resource::buildSceneModel(file, mesh, images);
+            check(bool(source), "Could not import dust model");
+            auto instance = source->instantiate();
+            check(Resource::bindParticleSequence(*instance, *file, "Forward"), "Missing dust emitter keys");
+            bool emitted = false;
+            for (int frame = 0; frame < 180 && !emitted; ++frame)
+                for (auto& channel : instance->mControllers)
+                {
+                    auto& node = instance->mScene.mNodes.at(channel.mIndex);
+                    channel.mSample(node, frame / 60.f, frame / 60., glm::dmat4(1.));
+                    emitted |= !node.mParticles->empty();
+                }
+            check(emitted, "Dust sequence produced no particles");
+        }
 
         const auto& records = *session.scripts()->mRecords;
         const auto& replies = records.collection("INFO");

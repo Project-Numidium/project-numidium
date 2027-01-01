@@ -175,7 +175,7 @@ function PauseMenu:ShowBindings(set)
     local actions = Services.InputActionService
     local rows = {}
 
-    for _, name in {'Ready', 'Block', 'View', 'Inventory'} do
+    for _, name in {'Ready', 'Attack', 'Block', 'View', 'Inventory'} do
         local id = 'Oblivion.' .. name
         local binding = actions:GetActionBinding(id, set)
 
@@ -194,7 +194,7 @@ function PauseMenu:ShowBindings(set)
     table.insert(rows, {
         Text = Localize('BindReset'),
         Select = function()
-            for _, name in {'Ready', 'Block', 'View', 'Inventory'} do
+            for _, name in {'Ready', 'Attack', 'Block', 'View', 'Inventory'} do
                 actions:SetActionBinding('Oblivion.' .. name, set, nil)
             end
             self:ShowBindings(set)

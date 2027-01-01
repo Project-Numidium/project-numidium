@@ -116,6 +116,8 @@ function Actors:Update(delta)
     for id, actor in self.Players do
         if not actor.Object.IsValid then
             self.Players[id] = nil
+        elseif actor.Combat.Cooldown then
+            actor.Combat.Cooldown = math.max(0, actor.Combat.Cooldown - delta)
         end
     end
     for _, actor in self.Active do

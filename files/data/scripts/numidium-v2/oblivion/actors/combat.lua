@@ -48,6 +48,40 @@ function Combat:Strike(target, weapon)
     end
 end
 
+-- An attack request carries no target or damage. Choose the nearest visible
+-- opponent in the server pose's forward arc, using the same strike as NPCs.
+function Combat:Attack()
+    local actor = self.Actor
+    local object = actor.Object
+    if object.Movement.Stance ~= 'Weapon' or object.Movement.IsBlocking
+        or actor.Life:IsDead() or object.Life.IsKnockedDown or (self.Cooldown or 0) > 0 then
+        return
+    end
+    local weapon = object.Equipment and object.Equipment:GetRecord('CarriedRight')
+    self.Cooldown = 1 / math.max(0.1, weapon and weapon.AttackSpeed or 1)
+    local reach = 96 * math.max(0.6, weapon and weapon.Reach or 1)
+    local yaw = object.Rotation:ToEulerAngles().Z
+    local height = actor.World.Vector.new(0, 0, 48)
+    local target
+    for _, other in actor.World.Active do
+        local candidate = other.Object
+        if not candidate.IsValid or candidate.Parent ~= object.Parent or candidate.IsDisabled
+            or candidate == object or other.Life:IsDead() or candidate.Life.IsGhost then
+            continue
+        end
+        local delta = candidate.Position - object.Position
+        local distance = delta.Magnitude
+        if distance <= reach and delta.X * math.sin(yaw) + delta.Y * math.cos(yaw) >= distance * 0.5
+            and not object.Parent.Physics:Raycast(object.Position + height, candidate.Position + height) then
+            target = other
+            reach = distance
+        end
+    end
+    if target then
+        self:Strike(target, weapon)
+    end
+end
+
 function Combat:Update(delta)
     local actor = self.Actor
     local object = actor.Object

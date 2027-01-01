@@ -8,6 +8,7 @@
 #include <components/debug/debuglog.hpp>
 #include <components/luav2/recordcatalog.hpp>
 #include <components/misc/resourcehelpers.hpp>
+#include <components/nif/extra.hpp>
 #include <components/resource/collisionshapemanager.hpp>
 #include <components/resource/niffilemanager.hpp>
 #include <components/toutf8/toutf8.hpp>
@@ -22,6 +23,31 @@ namespace EsmLoader
         {
             const VFS::Manager& mVfs;
             std::map<VFS::Path::Normalized, Misc::Vec3f> mExtents;
+
+            Misc::Vec3f skeletonBounds(std::string_view model)
+            {
+                const auto path = Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(model));
+                auto [it, inserted] = mExtents.try_emplace(path);
+                if (!inserted || !mVfs.exists(path))
+                    return it->second;
+                try
+                {
+                    ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);
+                    Resource::NifFileManager files(&mVfs, &encoder.getStatelessEncoder());
+                    const auto file = files.get(path);
+                    for (const auto& record : file->mRecords)
+                        if (const auto* box = dynamic_cast<const Nif::BSBound*>(record.get()))
+                        {
+                            it->second = box->mExtents;
+                            break;
+                        }
+                }
+                catch (const std::exception& error)
+                {
+                    Log(Debug::Warning) << "Cannot read skeleton bounds from " << path.value() << ": " << error.what();
+                }
+                return it->second;
+            }
 
             Misc::Vec3f read(std::string_view model, bool fallback = true)
             {
@@ -71,7 +97,28 @@ namespace EsmLoader
             return Physics::Point{ half.x(), half.y(), half.z() };
         };
         if (LuaV2::sessionRules(content.mRecords))
+        {
+            content.mActorBounds = [models = std::move(models)](
+                                       const LuaV2::ObjectState& actor, const LuaV2::RecordCatalog* records) mutable {
+                if (actor.mKind != LuaV2::Kind::Creature || !records || !actor.mRecord.starts_with("record:"))
+                    return actor.mBounds;
+                const auto* record = records->find(std::string_view(actor.mRecord).substr(7), "CREA");
+                if (!record || record->mModel.empty())
+                    return actor.mBounds;
+                float scale = scaleOf(actor.mAttributes);
+                if (const auto it = record->mFields.find("BaseScale"); it != record->mFields.end())
+                    if (const auto* base = std::get_if<double>(&it->second))
+                        scale *= static_cast<float>(*base);
+                const auto half = models.skeletonBounds(record->mModel) * scale;
+                // The forward extent can include a tail. Both movement and interaction
+                // must fit the upright cylinder defined by the width and height.
+                const float radius = std::min(half.x(), half.z());
+                if (radius > 0 && radius <= 256 && half.y() > 0 && half.y() <= 512 && half.z() <= 512)
+                    return Physics::ActorBounds{ radius, 2 * half.z(), std::min(radius, half.y()) };
+                return actor.mBounds;
+            };
             return;
+        }
         const auto humanoid = models.read("base_anim.nif");
         const auto beast = models.read("base_animkna.nif");
         if (humanoid.z() > 0)
@@ -103,7 +150,7 @@ namespace EsmLoader
             half *= scale;
             const float radius = std::max(half.x(), half.y());
             if (radius > 0 && radius <= 256 && half.y() > 0 && half.z() > 0 && half.z() <= 512)
-                return Physics::ActorBounds{ radius, 2 * half.z(), half.y() };
+                return Physics::ActorBounds{ radius, 2 * half.z(), std::min(radius, half.y()) };
             return actor.mBounds;
         };
     }

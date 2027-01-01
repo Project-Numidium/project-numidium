@@ -70,6 +70,7 @@ end
 function PlayerControls:Mount()
     Actions:RegisterAction('Oblivion.Ready', 'Key:F', 'Button:west')
     Actions:RegisterAction('Oblivion.View', 'Mouse:2', 'Button:rightstick')
+    Actions:RegisterAction('Oblivion.Attack', 'Mouse:1', 'Axis:righttrigger')
     Actions:RegisterAction('Oblivion.Block', 'Mouse:3', 'Axis:lefttrigger')
     Camera.LookInput:Connect(Look)
     Controls.InputStep:Connect(function(state) self:OnInputStep(state) end)

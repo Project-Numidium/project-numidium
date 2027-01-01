@@ -200,6 +200,12 @@ end)
 Request.OnServerEvent:Connect(function(player, action, name, race, sex, payload)
     local actor = player.Actor
 
+    if action == 'Attack' then
+        if not actor.IsCreatingCharacter and not actor.ControlsDisabled and not conversations[actor.Id] then
+            vm.Actors:Player(actor).Combat:Attack()
+        end
+        return
+    end
     if action == 'Answer' and type(name) == 'string' then
         Answer(actor, name, race)
         return
