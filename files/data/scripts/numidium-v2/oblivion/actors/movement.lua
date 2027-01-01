@@ -47,10 +47,20 @@ function Movement:OpenDoor(destination)
     if not door or not door:IsA('Door') or door.IsDisabled then
         return
     end
-    if door.IsMoving then
+    return self:UseDoor(door, destination)
+end
+
+-- A route only uses a teleport if it shortens the trip. A package may
+-- instead explicitly name the door as its interaction target.
+function Movement:UseDoor(door, destination)
+    local actor = self.Actor.Object
+    local world = self.Actor.World
+    local Vector3 = world.Vector
+
+    if door.IsMoving or door.IsOpen then
         return door
     end
-    if not door.IsOpen and self:Authorized(door) then
+    if self:Authorized(door) then
         local target = {Form = tonumber(door.Id)}
         if door.Teleport then
             local cell = world.Services.WorldService:GetObjectById('cell:' .. (door.DestinationCellId or ''))
@@ -59,14 +69,18 @@ function Movement:OpenDoor(destination)
             end
             local point = Vector3.new(door.DestinationX, door.DestinationY,
                 door.DestinationZ)
-            if (point - destination).Magnitude >= direction.Magnitude then
+            if destination and (point - destination).Magnitude >= (destination - actor.Position).Magnitude then
                 return
             end
-            if world.Bridge:Activate(self.Actor, target)
-                and world.Simulation:RelocateActor(actor, point, cell, door.DestinationYaw) then
+            if not world.Bridge:Activate(self.Actor, target) then
+                return door
+            end
+            if world.Simulation:RelocateActor(actor, point, cell, door.DestinationYaw) then
                 return door, true
             end
-        elseif world.Bridge:Activate(self.Actor, target) then
+        elseif not world.Bridge:Activate(self.Actor, target) then
+            return door
+        else
             ObjectFields.Write(door, ObjectFields.Lock.Locked, false)
             ObjectFields.Write(door, ObjectFields.Lock.LockLevel, 0)
             door.IsOpen = true
@@ -95,8 +109,12 @@ function Movement:Walk(marker, delta, point, radius, moving)
     local restart = not route or route.Marker ~= marker
 
     if restart then
-        route = {Marker = marker, Position = actor.Position, Wait = 0, Pathgrid = not moving}
+        route = {Marker = marker, Position = actor.Position, Goal = point, Wait = 0, Pathgrid = not moving}
         self.Route = route
+    elseif moving and (point - route.Goal).Magnitude > math.max(32, (radius or 46) * 0.5) then
+        route.Goal = point
+        route.Probe = 0
+        restart = true
     end
 
     route.Wait += delta

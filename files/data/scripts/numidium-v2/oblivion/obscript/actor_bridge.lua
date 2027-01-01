@@ -61,6 +61,10 @@ function Bridge:InExchange(actor)
     return self.Context:InExchange(actor.Reference)
 end
 
+function Bridge:AwaitExchange(actor, target)
+    return self.Context:AwaitExchange(actor.Reference, target)
+end
+
 function Bridge:CanTalk(player, actor)
     return self.Context:CanTalk(player, actor.Reference)
 end
@@ -76,7 +80,14 @@ end
 function Bridge:RunPackage(ai, listener, delta)
     local previous = self.Context.Player
     self.Context.Player = listener
-    ai:Advance(ai:Select(), delta)
+    local ref = ai.Actor.Reference
+    if ref.Pair then
+        if self.Context:UpdateExchange(ref) then
+            ai:Finish(ai.Package)
+        end
+    else
+        ai:Advance(ai:Select(), delta)
+    end
     self.Context.Player = previous
 end
 

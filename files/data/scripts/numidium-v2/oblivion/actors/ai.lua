@@ -149,6 +149,22 @@ function AI:Finish(package)
     end
 end
 
+function AI:Interact(target)
+    local actor = self.Actor
+    local object = target.Object
+
+    if object:IsA('Door') then
+        return actor.Movement:UseDoor(object) ~= nil
+    elseif object:IsA('Item') then
+        -- The inventory service checks reach and dispatches OnActivate before pickup.
+        return actor.World.Services.InventoryService:Execute(actor.Object, 'Pickup', object, object.Count)
+    elseif self.Bridge:Activate(actor, target) and object.IsValid and object:IsA('Activator')
+        and object.DefaultAction == 'Open' and not object.IsMoving then
+        object.IsOpen = true
+    end
+    return true
+end
+
 function AI:Advance(package, delta)
     local actor = self.Actor
     if not package or self.Pages:Get('World', nil, 'OBPackages', actor.Id) == package.RecordId then
@@ -169,13 +185,28 @@ function AI:Advance(package, delta)
     local point = self:Destination(package)
     local radius = Range(package.LocationRadius, 46)
     local spacing = Range(package.TargetRadius, 128)
-    if kind == find and target and target.Object:IsA('Actor') then
-        local other = actor.World:Resolve(target)
-        if other.Life:IsDead() then
-            self:Finish(package)
-        elseif actor.Factions:IsHostileTo(other) then
-            actor.Combat:Start(other)
-        elseif Approach(actor, target, delta, spacing) then
+    if kind == find then
+        if not target or not target.Object or target.Object.IsDisabled or target.Object.Parent ~= actor.Object.Parent then
+            return
+        end
+
+        if target.Object:IsA('Actor') then
+            local other = actor.World:Resolve(target)
+            if other.Life:IsDead() then
+                self:Finish(package)
+            elseif actor.Factions:IsHostileTo(other) then
+                actor.Combat:Start(other)
+            elseif Approach(actor, target, delta, spacing) then
+                if actor.Object:IsA('NPC') and target.Object:IsA('NPC') and target.Form ~= 0x14 then
+                    -- Busy partners retry. A matching greeting keeps Find active
+                    -- until the last linked response finishes.
+                    if self.Bridge:AwaitExchange(actor, target) then
+                        return
+                    end
+                end
+                self:Finish(package)
+            end
+        elseif Approach(actor, target, delta, spacing) and self:Interact(target) then
             self:Finish(package)
         end
         return
@@ -216,10 +247,9 @@ function AI:Advance(package, delta)
         return
     end
     if kind == activate then
-        if not Approach(actor, target, delta, 160) then
+        if not Approach(actor, target, delta, 160) or not self:Interact(target) then
             return
         end
-        self.Bridge:Activate(actor, target)
     end
     self:Finish(package)
 end

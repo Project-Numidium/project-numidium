@@ -154,6 +154,10 @@ Services.ActivationService:RegisterScriptHandler(function(actorId, targetId)
             return not vm:Interact(vm:Bind(tonumber(targetId), object), source, vm.Event.OnActivate)
         end
     end
+    local source = vm:Resolve(tonumber(actorId))
+    if source and source.Object and source.Object:IsA('Actor') then
+        return not vm:Interact(vm:Bind(tonumber(targetId), object), source, vm.Event.OnActivate)
+    end
     return true
 end)
 

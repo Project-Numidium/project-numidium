@@ -1966,11 +1966,86 @@ namespace
         }
         check(questStage(*restored.graph()) == 26, "Restored ambush stalled at "
                 + std::to_string(questStage(*restored.graph())));
+        const auto firstMessage = messages.size();
         advance(26);
         for (const auto id : { 0x178c4, 0x178c3, 0x14a30, 0x14a2c, 0x32a15 })
             for (const auto& world : { graph, restored.graph() })
                 check(world->find(std::to_string(id))->mState.mAttributes.contains("Dead"),
                     "Ambush death missing for " + std::to_string(id));
+
+        // Follow the Blades into the chamber. The authored warning requires a
+        // nearby player. Staying at the passage leaves Baurus out of range.
+        const auto completedFind = [&](std::string_view rat) {
+            const auto it = graph->mWorldPages.find("OBPackages/oblivion.esm:" + std::string(rat));
+            return it != graph->mWorldPages.end()
+                && std::get<std::string>(it->second.mData) == "oblivion.esm:0x7303d";
+        };
+        std::vector<int> postCombat;
+        const auto& feet = actor->mState.mPosition;
+        for (int tick = 0; tick < 120 * physicsHz; ++tick)
+        {
+            scripts.step(movementSeconds);
+            session.stepKinematics(movementSeconds);
+            if (tick > 100 && feet.mY < 2860)
+            {
+                const float yaw = std::atan2(-90.f - feet.mX, 2870.f - feet.mY);
+                session.stepPlayer(player->mActor.mId,
+                    MovementIntent{ ++playerSequence, { .mForward = 1, .mRun = true, .mYaw = yaw, .mHasFacing = true } },
+                    scripts.movement(), movementSeconds);
+            }
+            if (postCombat.empty() || postCombat.back() != stage())
+                postCombat.push_back(stage());
+            if (completedFind("0x37e41") && completedFind("0x37e42"))
+                break;
+        }
+        check(postCombat == std::vector<int>{ 26, 27, 28, 29 }, "Post-combat conversation stalled or skipped stages");
+        std::vector<std::string> exchange;
+        for (auto i = firstMessage; i < messages.size(); ++i)
+        {
+            const auto& message = messages[i];
+            if (message.mName != "Oblivion.Speech")
+                continue;
+            const auto& args = message.mArguments;
+            const auto speaker = std::get<double>(args.at(0));
+            const auto listener = std::get<double>(args.at(1));
+            const auto& info = std::get<std::string>(args.at(3));
+            if (info == "oblivion.esm:0x4ea44" || info == "oblivion.esm:0x5144a")
+                check(speaker == 0x32a17 && listener == 0x32a18, "Baurus addressed the wrong listener");
+            else if (info == "oblivion.esm:0x4ea45")
+                check(speaker == 0x32a18 && listener == 0x32a17, "The Emperor addressed the wrong listener");
+            else
+                continue;
+            exchange.push_back(info);
+        }
+        check(exchange
+                == std::vector<std::string>{ "oblivion.esm:0x4ea44", "oblivion.esm:0x4ea45", "oblivion.esm:0x5144a" },
+            "Expected one HELLO, reply and GOODBYE for both players");
+        check(completedFind("0x37e41") && completedFind("0x37e42"), "Rats did not complete Find at the loose bricks");
+
+        // Interrupt the initiator in the restored session. The other NPC must
+        // be released and the package must remain eligible for another attempt.
+        auto& replay = restored.graph()->mReplication.mOutgoing;
+        const auto greetings = [&] {
+            return std::ranges::count_if(replay, [](const auto& message) {
+                return message.mName == "Oblivion.Speech"
+                    && std::get<std::string>(message.mArguments.at(3)) == "oblivion.esm:0x4ea44";
+            });
+        };
+        const auto waitForGreeting = [&](int count) {
+            for (int tick = 0; tick < 30 * physicsHz && greetings() < count; ++tick)
+            {
+                resumed.step(movementSeconds);
+                restored.stepKinematics(movementSeconds);
+            }
+            check(greetings() == count, "Restored Find conversation failed to start or resume");
+        };
+        waitForGreeting(1);
+        const auto guard = restored.graph()->find(std::to_string(0x32a17));
+        restored.graph()->setAttribute(guard, "Unconscious", true, true);
+        resumed.step(movementSeconds);
+        restored.graph()->setAttribute(guard, "Unconscious", std::nullopt, true);
+        waitForGreeting(2);
+        check(questStage(*restored.graph()) == 26, "Interrupted speech advanced the quest");
 
         // Run the original nested GetDead checks. Mazoga did not initiate combat,
         // so the authored result is stage 55, and only after the fourth death.
@@ -2310,6 +2385,14 @@ namespace
         VFS::registerArchives(&vfs, files, config.mArchives, true, {}, &encoder.getStatelessEncoder());
 
         const auto& records = *session.scripts()->mRecords;
+        const auto& replies = records.collection("INFO");
+        const auto& hello = replies.at("oblivion.esm:0x4ea44");
+        const auto& reply = replies.at("oblivion.esm:0x4ea45");
+        const auto& goodbye = replies.at("oblivion.esm:0x5144a");
+        check(reply.mArrays.at("PreviousTopicIds").at(0) == hello.mFields.at("TopicId")
+                && reply.mArrays.at("ChoiceTopicIds").at(0) == goodbye.mFields.at("TopicId")
+                && goodbye.mArrays.at("PreviousTopicIds").at(0) == reply.mFields.at("TopicId"),
+            "Missing incoming or outgoing dialogue links");
         const auto& skills = records.collection("SKIL");
         check(skills.size() == 21, "Missing Oblivion skills");
         const auto& playerRecord = records.collection("NPC_").at("oblivion.esm:0x7");

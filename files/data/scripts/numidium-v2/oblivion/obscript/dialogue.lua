@@ -11,14 +11,17 @@ end
 
 -- GREETING contains thousands of responses. Group them once by quest in authored
 -- order, then check running state and conditions afresh for each listener.
-function Dialogue:Greeting(speaker)
-    local topic = self.Records:GetByEditorId('DIAL', 'GREETING')
-    if not topic or not self:Matches(topic, speaker) then
+function Dialogue:Opening(name, speaker, listener)
+    local topic = self.Records:GetByEditorId('DIAL', name)
+    if not topic or not self:Matches(topic, speaker, nil, nil, listener) then
         return nil
     end
 
-    if not self.Greetings then
-        self.Greetings = {}
+    self.Openings = self.Openings or {}
+    local openings = self.Openings[name]
+    if not openings then
+        openings = {}
+        self.Openings[name] = openings
         local groups = {}
         for index, id in topic.InfoIds or {} do
             local info = self.Records:GetRecord(id)
@@ -36,29 +39,34 @@ function Dialogue:Greeting(speaker)
 
                 group = {Quest = record, Priority = record.Priority or 0, Order = index, InfoIds = {}}
                 groups[key] = group
-                table.insert(self.Greetings, group)
+                table.insert(openings, group)
             end
             table.insert(group.InfoIds, id)
         end
-        table.sort(self.Greetings, function(a, b)
+        table.sort(openings, function(a, b)
             return a.Priority > b.Priority or (a.Priority == b.Priority and a.Order < b.Order)
         end)
     end
 
-    for _, group in self.Greetings do
+    for _, group in openings do
         local quest = group.Quest
         if self:IsRunning(quest) then
-            local info = self:Response(group, speaker)
+            local info = self:Response(group, speaker, nil, listener, nil, listener ~= nil)
             if info and info.Responses then
-                return info
+                return info, topic
             end
         end
     end
 end
 
+function Dialogue:Greeting(speaker)
+    local info = self:Opening('GREETING', speaker)
+    return info
+end
+
 -- DIAL records can be shared by several quests. Test the quest associated with
 -- each INFO, never an arbitrary quest from the topic's list.
-function Dialogue:Response(topic, speaker, questId, listener)
+function Dialogue:Response(topic, speaker, questId, listener, previous, exchange)
     if not topic or not self:Matches(topic, speaker, nil, nil, listener) then
         return nil
     end
@@ -70,10 +78,15 @@ function Dialogue:Response(topic, speaker, questId, listener)
             continue
         end
 
+        if exchange and info.PreviousTopicIds and (not previous or not table.find(info.PreviousTopicIds, previous)) then
+            continue
+        end
+
         local id = info.QuestId
         if id and allowed[id] == nil then
             local quest = self.Records:GetRecord(id)
-            allowed[id] = quest ~= nil and self:Matches(quest, speaker, nil, nil, listener)
+            allowed[id] = quest ~= nil and (not exchange or self:IsRunning(quest))
+                and self:Matches(quest, speaker, nil, nil, listener)
         end
 
         if (not id or allowed[id]) and self:Matches(info, speaker, nil, nil, listener) then
@@ -117,6 +130,81 @@ function Dialogue:Say(owner, target, topic)
     return duration
 end
 
+-- NPC exchanges alternate speakers through the outgoing links on each INFO.
+-- Only the initiating package advances the exchange, independent of player count.
+local function Speak(self, pair, topic, info)
+    local duration, serial = self.OnSpeech(pair.Speaker, pair.Listener, topic, info)
+    pair.Topic = topic
+    pair.Info = info
+    pair.Seen[info.RecordId] = true
+    self.Playback[serial] = {
+        Speaker = pair.Speaker, Started = self.Clock:GetAttribute('Seconds'), Duration = duration,
+        Recipient = self.Player, Pair = pair,
+    }
+    pair.Serial = serial
+    pair.Speaker.Pair = pair
+    pair.Listener.Pair = pair
+end
+
+local function Available(self, speaker, listener)
+    return speaker.Object.IsValid and listener.Object.IsValid
+        and not speaker.Object.AI.IsUnconscious and not listener.Object.AI.IsUnconscious
+        and not speaker.Conversation and not listener.Conversation
+        and self:CanTalk(listener.Object, speaker) and self:CanTalk(speaker.Object, listener)
+end
+
+function Dialogue:AwaitExchange(owner, listener)
+    if owner.Pair or listener.Pair or not Available(self, owner, listener)
+        or self:InExchange(listener) or self:InExchange(owner) then
+        return true
+    end
+
+    local info, topic = self:Opening('HELLO', owner, listener)
+    if not info then
+        return false
+    end
+
+    local pair = {Owner = owner, Speaker = owner, Listener = listener, Seen = {}}
+    Speak(self, pair, topic, info)
+    return true
+end
+
+local function EndExchange(self, pair)
+    self.Playback[pair.Serial] = nil
+    pair.Speaker.Pair = nil
+    pair.Listener.Pair = nil
+end
+
+function Dialogue:UpdateExchange(owner)
+    local pair = owner.Pair
+    if not pair or owner ~= pair.Owner then
+        return false
+    end
+
+    local speaker, listener = pair.Speaker, pair.Listener
+    local playback = self.Playback[pair.Serial]
+
+    if not playback or not playback.Finished then
+        return false
+    end
+
+    EndExchange(self, pair)
+    self:Dispatch(speaker, self.Event.Result, nil, pair.Info)
+    if Available(self, speaker, listener) and not bit32.btest(pair.Info.ResponseFlags or 0, 1) then
+        for _, id in pair.Info.ChoiceTopicIds or {} do
+            local topic = self.Records:GetRecord(id)
+            local info = self:Response(topic, listener, nil, speaker, pair.Topic.RecordId, true)
+            if info and info.Responses and not pair.Seen[info.RecordId] then
+                pair.Speaker, pair.Listener = listener, speaker
+                Speak(self, pair, topic, info)
+                return false
+            end
+        end
+    end
+
+    return true
+end
+
 -- A travel fragment can replace the variables driving an exchange. Let
 -- the current speakers finish before reporting arrival. Other actors and
 -- movement continue independently, including during unrelated dialogue.
@@ -143,13 +231,18 @@ end
 -- within a bounded window but cannot supply a speaker, variable, stage or result.
 function Dialogue:Complete(serial, recipient)
     local playback = self.Playback[serial]
-    if not playback or playback.Recipient ~= recipient or not playback.Owner then
+    if not playback or playback.Recipient ~= recipient or not (playback.Owner or playback.Pair) then
         return
     end
     local elapsed = self.Clock:GetAttribute('Seconds') - playback.Started
     if elapsed < playback.Duration * 0.25 then
         return
     end
+    if playback.Pair then
+        playback.Finished = true
+        return
+    end
+
     self.Playback[serial] = nil
     local remaining = self:Read(playback.Owner, playback.Slot)
     local adjustment = math.max(0, playback.Duration - elapsed)
@@ -184,8 +277,16 @@ end
 function Dialogue:ExpirePlayback()
     local now = self.Clock:GetAttribute('Seconds')
     for serial, playback in self.Playback do
-        if now - playback.Started >= playback.Duration then
-            self.Playback[serial] = nil
+        local pair = playback.Pair
+        if pair and not Available(self, pair.Speaker, pair.Listener) then
+            -- The owner may have died or entered combat and stopped ticking its AI.
+            EndExchange(self, pair)
+        elseif now - playback.Started >= playback.Duration then
+            if pair then
+                playback.Finished = true
+            else
+                self.Playback[serial] = nil
+            end
         end
     end
 end
