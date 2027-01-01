@@ -15,6 +15,18 @@ local function Base(ref)
     return ref and (ref.Record or (ref.Object and ref.Object.Record))
 end
 
+local function Actor(vm, ref)
+    if not ref or ref.Object or ref.Record then
+        return ref
+    end
+
+    local snapshot = vm:Snapshot(ref)
+    if snapshot and snapshot.Dead ~= nil then
+        return {Record = vm.Records:GetRecord(snapshot.RecordId), Snapshot = snapshot}
+    end
+    return ref
+end
+
 local function Attribute(ref, key)
     if ref and ref.Object then
         return ref.Object:GetAttribute(key)
@@ -126,8 +138,18 @@ local actorValues = {
 local function ActorValueName(index)
     return if index >= 12 then Skills.Names[index - 11] else actorValues[index]
 end
-Register(14, 'GetActorValue', function(_, ref, index)
+Register(14, 'GetActorValue', function(vm, ref, index)
     local name = ActorValueName(index)
+    if name and not ref.Object then
+        local actor = Actor(vm, ref)
+        if name == 'Health' and actor.Snapshot then
+            if actor.Snapshot.Dead then
+                return 0
+            end
+            return actor.Snapshot.Health or (actor.Record and actor.Record.BaseHealth)
+        end
+        return actor.Record and actor.Record[name]
+    end
     if name and ref.Object then
         if index >= 12 then
             return Skills.GetLevel(ref.Object, name)
@@ -150,9 +172,10 @@ Register(36, 'MenuMode', function(vm, _, menu)
     return vm.Menu ~= nil and (not menu or menu == 0 or menu == vm.Menu)
 end)
 Register(42, 'SameFaction', function(vm, ref, other)
-    local target = vm:Resolve(other.Form)
+    local target = Actor(vm, vm:Resolve(other.Form) or other)
+    ref = Actor(vm, ref)
     local record = Base(ref)
-    if target and record then
+    if Base(target) and record then
         for _, membership in record.Factions or {} do
             if Rank(ref, membership.Id) >= 0 and Rank(target, membership.Id) >= 0 then
                 return true
@@ -162,14 +185,19 @@ Register(42, 'SameFaction', function(vm, ref, other)
     end
 end)
 Register(43, 'SameRace', function(vm, ref, other)
-    local race = Race(vm:Resolve(other.Form))
-    return race and Race(ref) and Race(ref) == race
+    local race = Race(Actor(vm, vm:Resolve(other.Form) or other))
+    local own = Race(Actor(vm, ref))
+    return race and own and own == race
 end)
 Register(44, 'SameSex', function(vm, ref, other)
-    local sex = Sex(vm:Resolve(other.Form))
-    return sex and Sex(ref) and Sex(ref) == sex
+    local sex = Sex(Actor(vm, vm:Resolve(other.Form) or other))
+    local own = Sex(Actor(vm, ref))
+    return sex and own and own == sex
 end)
-Register(46, 'GetDead', Flag('Dead'))
+Spatial(46, 'GetDead', function(vm, ref)
+    local snapshot = vm:Snapshot(ref)
+    return snapshot and snapshot.Dead
+end)
 Register(47, 'GetItemCount', function(vm, ref, item)
     local count = 0
     if ref.Object and ref.Object.Inventory then
@@ -216,30 +244,37 @@ Register(59, 'GetStageDone', function(vm, _, key, stage)
     return (quest and quest.Stage == stage) or history[tostring(stage)] == true
 end)
 Register(60, 'GetFactionRankDifference', function(vm, ref, key, other)
-    local rank = Rank(if other and other.Form ~= 0 then vm:Resolve(other.Form) else Player(vm), key.Id)
-    return rank and Rank(ref, key.Id) - rank
+    local target = if other and other.Form ~= 0 then Actor(vm, vm:Resolve(other.Form) or other) else Player(vm)
+    local rank = Rank(target, key.Id)
+    return rank and Rank(Actor(vm, ref), key.Id) - rank
 end)
-Register(64, 'GetIsCreature', function(_, ref) return Base(ref) and Base(ref):IsA('TES4CreatureRecord') end)
+Register(64, 'GetIsCreature', function(vm, ref)
+    local record = Base(Actor(vm, ref))
+    return record and record:IsA('TES4CreatureRecord')
+end)
 Register(65, 'GetLockLevel', function(_, ref) return Attribute(ref, 'LockLevel') or 0 end)
 Spatial(67, 'GetInCell', InCell)
-Register(68, 'GetIsClass', function(_, ref, key)
+Register(68, 'GetIsClass', function(vm, ref, key)
+    ref = Actor(vm, ref)
     local record = Base(ref)
     return (Attribute(ref, 'ClassId') or (record and record.ClassId)) == key.Id
 end)
-Register(69, 'GetIsRace', function(_, ref, key)
+Register(69, 'GetIsRace', function(vm, ref, key)
+    ref = Actor(vm, ref)
     local race = Race(ref)
     return race and race == key.Id
 end)
-Register(70, 'GetIsSex', function(_, ref, sex)
+Register(70, 'GetIsSex', function(vm, ref, sex)
+    ref = Actor(vm, ref)
     local actual = Sex(ref)
     return actual and actual == sex
 end)
-Register(71, 'GetInFaction', function(_, ref, key) return Rank(ref, key.Id) >= 0 end)
+Register(71, 'GetInFaction', function(vm, ref, key) return Rank(Actor(vm, ref), key.Id) >= 0 end)
 Spatial(72, 'GetIsID', function(vm, ref, key)
     local record = Base(ref) or vm:Snapshot(ref)
     return record and record.RecordId == key.Id
 end)
-Register(73, 'GetFactionRank', function(_, ref, key) return Rank(ref, key.Id) end)
+Register(73, 'GetFactionRank', function(vm, ref, key) return Rank(Actor(vm, ref), key.Id) end)
 Register(74, 'GetGlobalValue', Global)
 Register(76, 'GetDisposition', function(vm, ref, other)
     if not other or other.Form == 0 then
@@ -335,6 +370,7 @@ end)
 Register(286, 'IsSneaking', Flag('Sneaking'))
 Register(287, 'IsRunning', Flag('Running'))
 Register(354, 'IsEssential', function(vm, ref)
+    ref = Actor(vm, ref)
     local record = Base(ref)
     if record then
         local override = vm.Pages:Get('World', nil, 'OBEssential', record.RecordId)

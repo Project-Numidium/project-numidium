@@ -94,13 +94,6 @@ function Quests:ObserveActor(ref)
     if friendly ~= nil then
         object:SetAttribute('IgnoreFriendlyHits', friendly, true)
     end
-    object:GetAttributeChangedSignal('Dead'):Connect(function()
-        if object:GetAttribute('Dead') and object.Record then
-            local key = object.Record.RecordId
-            local count = self.Pages:Get('World', nil, 'OBDeathCounts', key) or 0
-            self.Pages:Set('World', nil, 'OBDeathCounts', key, count + 1)
-        end
-    end)
 end
 
 function Quests:UpdateTargets(player, record)

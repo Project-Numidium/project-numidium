@@ -2,17 +2,37 @@
 -- reference, including the player FormID for player-attributed events.
 local Combat = {}
 
+local function Essential(vm, record)
+    local override = vm.Pages:Get('World', nil, 'OBEssential', record.RecordId)
+    return if override == nil then record.Essential else override
+end
+
+local function CountDeath(vm, key)
+    local count = vm.Pages:Get('World', nil, 'OBDeathCounts', key) or 0
+    vm.Pages:Set('World', nil, 'OBDeathCounts', key, count + 1)
+end
+
 function Combat.Initialize(vm, actor)
     local object = actor.Object
     local record = object.Record
-    local override = vm.Pages:Get('World', nil, 'OBEssential', record.RecordId)
-
-    object:SetAttribute('Essential', if override == nil then record.Essential else override, true)
-    if not object:GetAttribute('Health') and not object:GetAttribute('Dead') then
-        local health = math.max(1, record.BaseHealth or 1)
-        object:SetAttribute('MaxHealth', health, true)
-        object:SetAttribute('Health', health, true)
+    local maximum = object:GetAttribute('MaxHealth') or math.max(1, record.BaseHealth or 1)
+    object:SetAttribute('Essential', Essential(vm, record), true)
+    object:SetAttribute('MaxHealth', maximum, true)
+    if not object:GetAttribute('Health') then
+        object:SetAttribute('Health', if object:GetAttribute('Dead') then 0 else maximum, true)
     end
+
+    -- Restoring a corpse or encountering one for the first time isn't a kill.
+    actor.WasDead = object:GetAttribute('Dead') == true
+    object:GetAttributeChangedSignal('Dead'):Connect(function()
+        if object.IsValid then
+            local dead = object:GetAttribute('Dead') == true
+            if dead and not actor.WasDead then
+                CountDeath(vm, record.RecordId)
+            end
+            actor.WasDead = dead
+        end
+    end)
 end
 
 function Combat.SetEssential(vm, id, enabled)
@@ -82,12 +102,72 @@ function Combat.Kill(vm, actor, killer)
     if object:GetAttribute('Essential') then
         object:SetAttribute('Health', 1, true)
         object:SetAttribute('KnockedDown', true, true)
-        object:SetAttribute('RecoverAt', vm.Clock:GetAttribute('Seconds') + 5, true)
+        object:SetAttribute('RecoverAt', (vm.Clock:GetAttribute('Seconds') or 0) + 5, true)
         return
     end
+    object:SetAttribute('RecoverAt', nil, true)
+    object:SetAttribute('KnockedDown', nil, true)
     object:SetAttribute('Health', 0, true)
     object:SetAttribute('Dead', true, true)
+    if actor.Watching and not actor.WasDead then
+        actor.WasDead = true
+        CountDeath(vm, object.Record.RecordId)
+    end
     vm:Dispatch(actor, vm.Event.OnDeath, Filter(vm, killer))
+end
+
+-- A distant kill is visible to quests immediately. Run the affected actor's
+-- script once it has a valid receiver, without streaming the destination cell.
+function Combat.ChangeLife(vm, owner, dead, killer)
+    local actor = vm:Resolve(owner.Form)
+    if actor and actor.Object and actor.Object:IsA('Actor') then
+        local object = actor.Object
+        if owner.Form ~= 0x14 then
+            if object.Record.ScriptId then
+                actor = vm:Bind(owner.Form, object)
+            end
+            vm:ObserveActor(actor)
+        end
+        if dead then
+            Combat.Kill(vm, actor, killer)
+        elseif object:GetAttribute('Dead') then
+            Combat.Stop(actor)
+            object:SetAttribute('Health', object:GetAttribute('MaxHealth') or math.max(1, object.Record.BaseHealth or 1), true)
+            object:SetAttribute('KnockedDown', nil, true)
+            object:SetAttribute('RecoverAt', nil, true)
+            object:SetAttribute('Dead', nil, true)
+            actor.WasDead = false
+        end
+        return true
+    end
+
+    local snapshot = vm:Snapshot(owner)
+    if not snapshot or snapshot.Dead == nil then
+        return false
+    end
+    if snapshot.Dead == dead then
+        return true
+    end
+
+    local record = vm.Records:GetRecord(snapshot.RecordId)
+    if not record then
+        return false
+    end
+    local recover = dead and Essential(vm, record)
+    local health = if recover then 1 elseif dead then 0 else math.max(1, record.BaseHealth or 1)
+    local deadline = if recover then (vm.Clock:GetAttribute('Seconds') or 0) + 5 else nil
+    if not vm.ReferenceService:SetActorLife(snapshot.Id, dead and not recover, health, deadline, vm.Player) then
+        return false
+    end
+    if dead and not recover then
+        CountDeath(vm, record.RecordId)
+        if record.ScriptId then
+            vm.Pages:Set('World', nil, 'OBPendingDeath', owner.Id, Filter(vm, killer) or '')
+        end
+    elseif not dead and record.ScriptId then
+        vm.Pages:Set('World', nil, 'OBPendingDeath', owner.Id, nil)
+    end
+    return true
 end
 
 local function Strike(vm, actor, target, weapon)

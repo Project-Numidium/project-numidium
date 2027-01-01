@@ -470,6 +470,9 @@ namespace
                         && actor->mState.mParent == "cell:ImperialDungeon01" && actor->mState.mRotation.mZ == 1.25f,
                     "Wrong replicated player base or transform");
 
+                const auto corpse = graph->find("22");
+                check(corpse && corpse->mState.mAttributes.contains("Dead") && !graph->find("18"),
+                    "Replica lost an authored corpse or included a remote actor");
                 const auto hidden = graph->find("13");
                 check(hidden && hidden->mState.mAttributes.contains("Disabled") && !graph->find("16"),
                     "Initial replica lost disabled scenery or exposed an unloaded reference");
@@ -727,14 +730,21 @@ namespace
         std::ofstream(file, std::ios::binary)
             << header() << group("STAT", 0, record("STAT", 3, sub("MODL", std::string("MarkerX.nif") + '\0'))
                 + record("STAT", 4, sub("MODL", std::string("test.nif") + '\0')))
-            << group("NPC_", 0, record("NPC_", 7, editor("Player")))
+            << group("NPC_", 0, record("NPC_", 7, editor("Player")) + record("NPC_", 8, editor("TestActor"))
+                + record("NPC_", 9, editor("ProtectedActor") + sub("ACBS", bytes(2u) + std::string(12, '\0'))))
+            << group("CREA", 0, record("CREA", 11, editor("TestCreature")))
             << group("QUST", 0, record("QUST", 0x2466e, editor("Charactergen") + sub("DATA", bytes(std::uint16_t(0)))))
             << group("CELL", 0, cell + children(marker + placement(12, 3, {}, ESM4::Rec_Disabled)
                 + placement(13, 4, sub("XESP", bytes(12u) + bytes(0u)))
-                + placement(14, 4, sub("XESP", bytes(13u) + bytes(1u))))
+                + placement(14, 4, sub("XESP", bytes(13u) + bytes(1u)))
+                + record("ACHR", 22, sub("NAME", bytes(8u)) + sub("DATA", bytes(ESM::Position{})), ESM4::Rec_StartDead))
                 + record("CELL", 15, editor("RemoteRoom") + sub("DATA", bytes(std::uint8_t(1))))
                 + group(bytes(15u), 6, group(bytes(15u), 9, placement(16, 4)
-                    + placement(17, 4, sub("XESP", bytes(12u) + bytes(0u))))));
+                    + placement(17, 4, sub("XESP", bytes(12u) + bytes(0u)))
+                    + record("ACHR", 18, sub("NAME", bytes(8u)) + sub("DATA", bytes(ESM::Position{})))
+                    + record("ACHR", 19, sub("NAME", bytes(9u)) + sub("DATA", bytes(ESM::Position{})))
+                    + record("ACRE", 23, sub("NAME", bytes(11u)) + sub("DATA", bytes(ESM::Position{})), ESM4::Rec_StartDead)
+                    + record("ACHR", 21, sub("NAME", bytes(8u)) + sub("DATA", bytes(ESM::Position{}))))));
         const auto server = Content::prepare({ file });
         const auto client = Content::prepare({ file });
         check(server.mFingerprint == Content::fingerprint({ file })
@@ -769,7 +779,11 @@ namespace
         // Its new editor ID and stage must win without any prison-specific setup.
         const auto patch = dir / "AlternateStart.esp";
         const auto word = [](unsigned n) { return bytes(static_cast<std::uint16_t>(n)); };
+        const auto lifeCommand = [&](unsigned target, unsigned opcode) {
+            return word(0x1c) + word(target) + word(opcode) + word(0);
+        };
         const auto code = word(0x10) + word(6) + word(0) + bytes(0u)
+            + lifeCommand(2, 0x108b) + lifeCommand(2, 0x108b) + lifeCommand(3, 0x108b) + lifeCommand(4, 0x108c)
             + word(0x1039) + word(10) + word(2) + "r" + word(1) + "n" + bytes(42u) + word(0x11) + word(0);
         // Each filtered block advances exactly one stage and requests the next transaction.
         const auto itemBlock = [&](unsigned event, unsigned stage, unsigned command) {
@@ -788,7 +802,8 @@ namespace
             << group("CELL", 0, children(record("REFR", 10, editor("CGPlayerStartMarker") + sub("NAME", bytes(3u))
                 + sub("DATA", bytes(ESM::Position{ { 64, 16, 8 }, { 0, 0, 1.f } })))))
             << group("SCPT", 0, record("SCPT", 0x1000800, editor("AlternateScript")
-                + sub("SCDA", code) + sub("SCRO", bytes(0x2466eu)))
+                + sub("SCDA", code) + sub("SCRO", bytes(0x2466eu))
+                + sub("SCRO", bytes(18u)) + sub("SCRO", bytes(19u)) + sub("SCRO", bytes(23u)))
                 + record("SCPT", 0x1000801, editor("InventoryEvents") + sub("SCDA", events)
                     + sub("SCRO", bytes(0x2466eu)) + sub("SCRO", bytes(0x14u)) + sub("SCRO", bytes(0x1000802u))))
             << group("WEAP", 0, record("WEAP", 0x1000802, editor("TestWeapon") + sub("SCRI", bytes(0x1000801u))))
@@ -810,6 +825,9 @@ namespace
             assert(services.ActorMovementService.AirborneStep == services.SimulationService.AirborneStep)
             local references = services.ReferenceService
             assert(references and not references:Resolve("missing"))
+            assert(references:Resolve("18").Dead == false and references:Resolve("23").Dead)
+            assert(references:Resolve("22").Dead and references:Resolve("10").Dead == nil)
+            assert(not references:SetActorLife("10", true, 0) and not references:SetActorLife("18", true, 10))
             assert(not references:SetEnabled("missing", true) and not references:SetEnabled("0012", true))
             assert(references:Resolve("13").Disabled and not references:Resolve("14").Disabled)
             assert(not references:SetEnabled("13", true))
@@ -828,6 +846,20 @@ namespace
         SessionScripts customScripts(custom);
         check(custom.setPlacementEnabled(16, false) && !custom.graph()->find("16")
                 && custom.graph()->lookupReference("16", {})->mDisabled, "Unloaded change streamed its cell");
+        custom.prepareSpawn(customScripts.movement());
+        const auto* customPlayer = custom.createCharacter(AccountId::generate(), "Visitor");
+        custom.addPlayer(*customPlayer);
+        customScripts.dispatchWorldEvents();
+        check(questStage(*custom.graph()) == 42, "Plugin quest script did not control new-game progression");
+
+        const auto life = [&](const char* id) { return custom.graph()->lookupReference(id, {})->mActorLife.value(); };
+        check(!custom.graph()->find("18") && life("18").mDead && !life("21").mDead,
+            "KillActor must affect only the targeted unloaded placement");
+        check(!life("19").mDead && life("19").mHealth == 1 && life("19").mRecoverAt,
+            "Essential actor should recover instead of dying");
+        check(!life("23").mDead && life("23").mHealth > 0, "ResurrectActor did not revive a remote creature");
+        check(std::get<double>(custom.graph()->mWorldPages.at("OBDeathCounts/oblivion.esm:0x8").mData) == 1,
+            "Repeated kill counted twice or an authored corpse was counted");
         check(custom.loadCellObjects("cell:RemoteRoom"), "Failed to load remote room");
         const auto disabled = [&](const char* id) {
             const auto node = custom.graph()->find(id);
@@ -836,12 +868,10 @@ namespace
         check(disabled("16") && disabled("17"), "Unloaded changes missing on first load");
         check(custom.setPlacementEnabled(12, true) && !disabled("13") && disabled("14") && !disabled("17"),
             "Cross-cell enable parent failed to update resident children");
-        custom.prepareSpawn(customScripts.movement());
-        const auto* customPlayer = custom.createCharacter(AccountId::generate(), "Visitor");
-        custom.addPlayer(*customPlayer);
-        customScripts.dispatchWorldEvents();
-        check(questStage(*custom.graph()) == 42, "Plugin quest script did not control new-game progression");
-
+        check(custom.graph()->find("18")->mState.mAttributes.contains("Dead")
+                && custom.graph()->find("19")->mState.mAttributes.contains("KnockedDown")
+                && !custom.graph()->find("23")->mState.mAttributes.contains("Dead")
+                && custom.graph()->mPendingActorLife.empty(), "Remote actor state did not transfer on first load");
         const auto owner = "actor:" + std::to_string(customPlayer->mActor.mId);
         const std::string weapon = "record:alternatestart.esp:0x802";
         check(custom.inventory().execute(owner, { LuaV2::InventoryAction::Create, weapon, {}, {}, 1 }, true),
@@ -1556,6 +1586,14 @@ namespace
             }
         };
         verifyRemote(session);
+        // MS91 checks these disabled actors in sequence while the player is in prison.
+        for (const auto id : { 0x85955u, 0x85957u, 0x85958u, 0x85959u })
+        {
+            const auto ref = graph->lookupReference(std::to_string(id), actor);
+            check(ref && ref->mActorLife && !ref->mActorLife->mDead && ref->mDisabled && !ref->mActive,
+                "MS91 actor must be disabled and alive before the encounter");
+        }
+        check(graph->setActorLife(0x85955, { true, 0.0 }, actor), "Cannot change the distant MS91 actor");
         // Simulate missing navigation for longer than the old teleport timeout.
         const auto navigation = graph->mNavigation;
         graph->mNavigation = {};
@@ -1783,6 +1821,10 @@ namespace
         resumed.step(movementSeconds);
         verifyStopped(restored.graph()->mWorldPages);
         verifyRemote(restored);
+        const auto savedMogens = restored.graph()->lookupReference(std::to_string(0x85955), {});
+        check(savedMogens && savedMogens->mActorLife && savedMogens->mActorLife->mDead
+                && !savedMogens->mActive && !restored.graph()->find(savedMogens->mId),
+            "SQLite restore lost the distant actor's death or streamed its cell");
         check(questStage(*restored.graph()) == checkpoint
                 && !restored.graph()->find(wall->mState.mId)->mState.mOpen
                 && restored.graph()->find(std::to_string(0x32a18))->mState.mPosition.mY > 2000,
@@ -1799,6 +1841,18 @@ namespace
             for (const auto& world : { graph, restored.graph() })
                 check(world->find(std::to_string(id))->mState.mAttributes.contains("Dead"),
                     "Ambush death missing for " + std::to_string(id));
+
+        // Run the original nested GetDead checks. Mazoga did not initiate combat,
+        // so the authored result is stage 55, and only after the fourth death.
+        const auto& history = restored.graph()->mWorldPages;
+        const std::string ms91 = "OBStages/oblivion.esm:0x8596c";
+        check(!history.contains(ms91), "MS91 advanced after just one death");
+        for (const auto id : { 0x85957u, 0x85958u, 0x85959u })
+            check(restored.graph()->setActorLife(id, { true, 0.0 }), "Missing remote MS91 actor");
+        for (int tick = 0; tick < 900 && !history.contains(ms91); ++tick)
+            resumed.step(movementSeconds);
+        check(history.contains(ms91) && std::get<double>(history.at(ms91).mData) == 55,
+            "MS91 did not observe all four remote deaths");
     }
 
     void testPassage(Network::WorldSession session)

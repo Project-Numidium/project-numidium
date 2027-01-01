@@ -185,6 +185,15 @@ function Lifecycle:LoadReference(ref, listener)
     if enabled ~= nil then
         self.Navigation:SetLinkedPathPointsEnabled(object, enabled)
     end
+    if ref.Id and object:IsA('Actor') then
+        local killer = self.Pages:Get('World', nil, 'OBPendingDeath', ref.Id)
+        if killer ~= nil then
+            self.Pages:Set('World', nil, 'OBPendingDeath', ref.Id, nil)
+            if object:GetAttribute('Dead') then
+                self:Dispatch(ref, self.Event.OnDeath, if killer == '' then nil else killer)
+            end
+        end
+    end
     if Handles(ref, self.Event.OnLoad) then
         self:Dispatch(ref, self.Event.OnLoad)
     end

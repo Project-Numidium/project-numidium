@@ -20,8 +20,15 @@ return function(context, Register, Placement)
         Combat.Start(context, ref, context:Resolve(target.Form))
     end)
     Placement('StopCombat', function(ref) Combat.Stop(ref) end)
-    Placement('Kill', function(ref, killer)
-        Combat.Kill(context, ref, killer and context:Resolve(killer.Form))
+    Register('KillActor', function(owner, args)
+        if not Combat.ChangeLife(context, owner, true, args[1]) then
+            context:Warn('unresolved KillActor reference ' .. owner.Id)
+        end
+    end)
+    Register('ResurrectActor', function(owner)
+        if not Combat.ChangeLife(context, owner, false) then
+            context:Warn('unresolved ResurrectActor reference ' .. owner.Id)
+        end
     end)
     Placement('SetAlert', function(ref, value) ref.Object:SetAttribute('Alerted', value ~= 0, true) end)
     Register('SetIgnoreFriendlyHits', function(owner, args)
