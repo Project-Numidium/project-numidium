@@ -300,6 +300,7 @@ namespace OBScript
                 {
                     if (!budget--)
                         throw std::runtime_error("SCDA instruction limit");
+                    const auto remaining = bytes.size();
                     auto instruction = next(bytes);
                     const auto op = instruction.mOp;
                     auto data = instruction.mData;
@@ -307,6 +308,13 @@ namespace OBScript
                     {
                         if (op == 0x16)
                             branches.push_back({ active, false });
+                        // Like MWScript's ScriptParser, skip a surplus endif. Only a bare
+                        // four-byte instruction is harmless, never a receiver or payload.
+                        if (op == 0x19 && branches.empty() && remaining - bytes.size() == 4)
+                        {
+                            report(lua, "SCDA compatibility: ignoring endif without matching if");
+                            continue;
+                        }
                         if (branches.empty())
                             throw std::runtime_error("Unbalanced SCDA branch");
                         auto& branch = branches.back();

@@ -106,7 +106,10 @@ namespace
                 function context:Warn(text) table.insert(warnings, text) end
                 vm.Decode(instruction(0x1fff, word(1) .. '?') .. instruction(0x999, ''), refs)[1].Run(context, b, refs)
                 assert(#warnings == 2 and warnings[1]:find('0x1FFF') and warnings[2]:find('0x0999'))
-                assert(not pcall(vm.Decode(instruction(0x19, ''), refs)[1].Run, context, b, refs))
+                for _, invalid in {instruction(0x17, ''), instruction(0x18, ''), instruction(0x19, '?'),
+                    word(0x1c) .. word(1) .. instruction(0x19, ''), instruction(0x16, word(0) .. expression(' 1'))} do
+                    assert(not pcall(vm.Decode(invalid, refs)[1].Run, context, b, refs))
+                end
                 local calls = 0
                 local function handler(owner, args)
                     assert(owner.Id == a.Id or owner.Id == b.Id)
@@ -158,6 +161,8 @@ namespace
                     end,
                 }
                 local tick = instruction(16, word(0) .. word(0) .. word(0))
+                    .. instruction(0x16, word(0) .. expression(' 0')) .. instruction(0x1020, '')
+                    .. instruction(0x19, '') .. instruction(0x19, '')
                     .. instruction(0x1020, '') .. instruction(17, '')
                 local script = {RecordId = 'sample', Variables = {{Name = 'Temp', Index = 2}},
                     Programs = {{Bytecode = code .. tick, Count = 1, Offset = 0, Stage = -1}}, Operands = refs}
@@ -195,8 +200,12 @@ namespace
                 session:Warn('test warning', script)
                 session:Warn('test warning', script)
                 local count = 0
-                for _ in session.Warnings do count += 1 end
-                assert(count == 1)
+                local recovered = false
+                for message in session.Warnings do
+                    count += 1
+                    if message:find('ignoring endif without matching if') then recovered = true end
+                end
+                assert(count == 2 and recovered)
             )", "obscript-test");
             OBScript::pushDecoder(lua);
             lua_newtable(lua);
