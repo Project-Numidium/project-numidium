@@ -31,18 +31,8 @@ local function Decide(actor, action, item, destination, slot, count)
         return false
     end
 
-    if action == 'Equip' then
-        if item.EquippedSlot then
-            return false
-        end
-
-        if record:IsA('TES4WearableRecord') then
-            for other, worn in actor.Equipment:GetRecords() do
-                if other ~= slot and worn:IsA('TES4WearableRecord') and bit32.btest(worn.Slots, record.Slots) then
-                    return false
-                end
-            end
-        end
+    if action == 'Equip' and item.EquippedSlot then
+        return false
     end
 
     for _, handler in handlers do
@@ -52,6 +42,22 @@ local function Decide(actor, action, item, destination, slot, count)
     end
 
     return if action == 'Equip' then 'EquipOne' else true
+end
+
+-- Save one primary assignment. Reconstruct coverage from the winning record after restore.
+local function Coverage(item)
+    local record = item.Record
+    local slots = {}
+
+    if record and record:IsA('TES4WearableRecord') then
+        for index, name in names do
+            if bit32.btest(record.Slots, bit32.lshift(1, index - 1)) then
+                table.insert(slots, name)
+            end
+        end
+    end
+
+    return slots
 end
 
 local function Initialize(actor, inventory)
@@ -75,9 +81,36 @@ local function Initialize(actor, inventory)
         return a.Id < b.Id
     end)
 
+    -- A lower-priority starting item must never displace an earlier choice.
+    local occupied = {}
+    for _, item in actor.Inventory:GetItems() do
+        if item.EquippedSlot then
+            occupied[item.EquippedSlot] = true
+            for _, slot in Coverage(item) do
+                occupied[slot] = true
+            end
+        end
+    end
+
     for _, candidate in candidates do
-        if not actor.Equipment:GetRecord(candidate.Slot) then
-            inventory:Execute(actor, 'Equip', candidate.Item, 1, nil, candidate.Slot)
+        if occupied[candidate.Slot] then
+            continue
+        end
+
+        local slots = Coverage(candidate.Item)
+        local available = true
+        for _, slot in slots do
+            if occupied[slot] then
+                available = false
+                break
+            end
+        end
+
+        if available and inventory:Execute(actor, 'Equip', candidate.Item, 1, nil, candidate.Slot) then
+            occupied[candidate.Slot] = true
+            for _, slot in slots do
+                occupied[slot] = true
+            end
         end
     end
 end
@@ -87,4 +120,4 @@ local function Load(actor, weight)
     return math.max(0, 5 * strength), math.max(0, weight)
 end
 
-return RegisterHandler, Decide, Initialize, Load, {'Strength'}
+return RegisterHandler, Decide, Initialize, Load, {'Strength'}, Coverage
