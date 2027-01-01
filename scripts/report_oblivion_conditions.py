@@ -100,6 +100,49 @@ def instruction(data, pos):
     return op, data[pos:pos + length], pos + length
 
 
+def branch_issues(code):
+    """Check SCDA byte offsets independently of the path taken at runtime."""
+    branches = []
+    event = None
+    pos = 0
+    while pos < len(code):
+        offset = pos
+        op, body, pos = instruction(code, pos)
+        if op in (0x10, 0x11):
+            for start, _ in branches:
+                yield start, "unclosed if at event boundary"
+            branches.clear()
+            if op == 0x10:
+                if event is not None:
+                    yield event, "event missing end before next event"
+                event = offset
+            else:
+                if event is None:
+                    yield offset, "end without event"
+                event = None
+        elif op == 0x16:
+            branches.append((offset, False))
+        elif op == 0x19:
+            if pos - offset != 4:
+                yield offset, "malformed endif"
+            elif not branches:
+                yield offset, "surplus endif (recoverable)"
+            if branches:
+                branches.pop()
+        elif op in (0x17, 0x18):
+            name = "else" if op == 0x17 else "elseif"
+            if not branches:
+                yield offset, f"{name} without if"
+            elif branches[-1][1]:
+                yield offset, f"{name} after else"
+            elif op == 0x17:
+                branches[-1] = (branches[-1][0], True)
+    for start, _ in branches:
+        yield start, "unclosed if"
+    if event is not None:
+        yield event, "unclosed event"
+
+
 def calls(code):
     pos = 0
     while pos < len(code):
@@ -171,6 +214,8 @@ def report(plugin, compare_source=False):
     counts = {kind: Counter() for kind in registered}
     tags, scopes, handled_scopes, audit = Counter(), Counter(), Counter(), Counter()
     examples = {}
+    programs = Counter()
+    issues = []
     with plugin.open("rb") as stream:
         for scope, key, value in records(stream):
             if scope != "program":
@@ -181,7 +226,10 @@ def report(plugin, compare_source=False):
                     handled_scopes[scope] += 1
                 continue
             code, source = value
+            programs[key] += 1
             try:
+                for offset, problem in branch_issues(code):
+                    issues.append(f"{key:08X} program {programs[key]} byte {offset}: {problem}")
                 decoded = list(calls(code))
             except (struct.error, ValueError) as error:
                 audit[f"undecoded program {key:08X} ({error})"] += 1
@@ -194,6 +242,9 @@ def report(plugin, compare_source=False):
             elif not source:
                 audit["programs without SCTX"] += 1
     print(f"\n{plugin.name} - static handler coverage, not execution success")
+    print(f"SCDA programs {sum(programs.values())}, structural issues {len(issues)}")
+    for issue in issues:
+        print(f"  SCDA {issue}")
     print(f"CTDA {tags[b'CTDA']}, CTDT {tags[b'CTDT']}")
     for scope, count in sorted(scopes.items()):
         print(f"  {scope:14} {handled_scopes[scope]:6}/{count}")
