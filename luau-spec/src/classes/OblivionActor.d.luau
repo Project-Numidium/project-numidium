@@ -3,6 +3,7 @@
 --- Mutating methods marked SERVER are absent on clients. Optional values depend on replication and initialization.
 declare extern type OblivionActor extends Actor with
     read ReferenceId: string?
+    read IsDestroyed: boolean
     read IsDisabled: boolean
     read OwnerId: string?
     read IsScripted: boolean

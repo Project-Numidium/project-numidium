@@ -1,5 +1,6 @@
 declare extern type OblivionDoor extends Door with
     read ReferenceId: string?
+    read IsDestroyed: boolean
     read IsDisabled: boolean
     read OwnerId: string?
     read IsScripted: boolean

@@ -24,6 +24,7 @@ local Fields = {
         IsSwimming = {Key = 'Swimming', Type = 'boolean'},
         IsRunning = {Key = 'Running', Type = 'boolean'},
         IsSneaking = {Key = 'Sneaking', Type = 'boolean'},
+        IsBlocking = {Key = 'Blocking', Type = 'boolean'},
         Stance = {Key = 'Stance', Type = 'string'},
     },
     AI = {
@@ -71,6 +72,7 @@ local Fields = {
     },
     Reference = {
         ReferenceId = {Key = 'ReferenceId', Type = 'string'},
+        IsDestroyed = {Key = 'Destroyed', Type = 'boolean'},
         IsDisabled = {Key = 'Disabled', Type = 'boolean'},
         OwnerId = {Key = 'OwnerId', Type = 'string'},
         IsScripted = {Key = 'Scripted', Type = 'boolean'},

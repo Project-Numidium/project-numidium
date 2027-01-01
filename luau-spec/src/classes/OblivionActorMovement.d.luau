@@ -4,6 +4,7 @@ declare extern type OblivionActorMovement with
     read IsSwimming: boolean
     read IsRunning: boolean
     read IsSneaking: boolean
+    read IsBlocking: boolean
     read Stance: string?
     --- Observe one live field on this component.
     function GetPropertyChangedSignal(self, property: string): Signal<>

@@ -22,7 +22,7 @@ return function(service, context)
                 context:Warn(string.format('unresolved reference %s for %s (opcode 0x%04X)', owner.Id, name, service:GetFunction(name).Opcode))
                 return nil
             end
-            return handler(ref, args[1])
+            return handler(ref, args[1], args[2])
         end)
     end
 

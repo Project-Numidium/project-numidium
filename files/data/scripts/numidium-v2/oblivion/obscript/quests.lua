@@ -5,6 +5,7 @@ function Quests.Configure(context, services, clock, simulation, move, vector)
     context.PlayerId = 'oblivion.esm:0x14'
     context.OBScript = services.OblivionServices.OBScriptService
     context.ReferenceService = services.ReferenceService
+    context.Animation = services.AnimationService
     context.Navigation = services.NavigationService
     context.Contacts = services.ContactService
     context.Movement = services.ActorMovementService

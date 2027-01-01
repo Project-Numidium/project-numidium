@@ -167,6 +167,13 @@ function Lifecycle:StartWorld()
     end
 end
 
+function Lifecycle:ApplyDestroyed(object, destroyed)
+    ObjectFields.Write(object, ObjectFields.Reference.IsDestroyed, if destroyed then true else nil)
+    if object:IsA('Activator') then
+        self.Animation:SetReleaseAfterSequence(object, destroyed)
+    end
+end
+
 -- The server owns a single loaded lifetime per placement. Binding a script for
 -- a remote variable read is not itself an activation. Bind the whole cell first.
 function Lifecycle:LoadReference(ref, listener)
@@ -181,6 +188,10 @@ function Lifecycle:LoadReference(ref, listener)
     ref.Loaded = true
     local previous = self.Player
     self.Player = listener
+    local destroyed = if ref.Id then self.Pages:Get('World', nil, 'OBDestroyed', ref.Id) else nil
+    if destroyed ~= nil then
+        self:ApplyDestroyed(object, destroyed)
+    end
     local enabled = if ref.Id then self.Pages:Get('World', nil, 'OBLinkedPoints', ref.Id) else nil
     if enabled ~= nil then
         self.Navigation:SetLinkedPathPointsEnabled(object, enabled)
@@ -196,6 +207,13 @@ function Lifecycle:LoadReference(ref, listener)
     end
     if Handles(ref, self.Event.OnLoad) then
         self:Dispatch(ref, self.Event.OnLoad)
+        -- Destroyed scenery retains its last route across reloads even when
+        -- OnLoad repeats the initial intact object's path setup.
+        if object.IsValid and object.IsDestroyed and enabled ~= nil
+            and self.Pages:Get('World', nil, 'OBLinkedPoints', ref.Id) ~= enabled
+            and self.Navigation:SetLinkedPathPointsEnabled(object, enabled) then
+            self.Pages:Set('World', nil, 'OBLinkedPoints', ref.Id, enabled)
+        end
     end
     self.Player = previous
 end

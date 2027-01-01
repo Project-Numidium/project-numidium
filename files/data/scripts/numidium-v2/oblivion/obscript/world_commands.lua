@@ -63,13 +63,26 @@ return function(context, Register, Placement)
         ObjectFields.Write(ref.Object, ObjectFields.Lock.Locked, true)
         ObjectFields.Write(ref.Object, ObjectFields.Lock.LockLevel, level or 0)
     end)
-    Placement('PlayGroup', function(ref, group)
-        if (group == 3 or group == 4) and ref.Object:IsA('Activator') then
-            if not ref.Object.IsMoving then
-                ref.Object.IsOpen = group == 3
-            end
-        else
-            context:Warn('unsupported PlayGroup animation ' .. tostring(group))
+    Register('SetDestroyed', function(owner, args)
+        local destroyed = args[1] ~= 0
+        context.Pages:Set('World', nil, 'OBDestroyed', owner.Id, destroyed)
+        local ref = context:Resolve(owner.Form)
+        if ref and ref.Object then
+            context:ApplyDestroyed(ref.Object, destroyed)
+        end
+    end)
+
+    -- TES4 AnimationGroup operands found in the master. Names are local to each NIF.
+    local groups = {
+        [0] = 'Idle', [2] = 'SpecialIdle', [3] = 'Forward', [4] = 'Backward',
+        [5] = 'Left', [6] = 'Right', [7] = 'FastForward', [8] = 'FastBackward',
+        [17] = 'Equip', [18] = 'Unequip',
+    }
+    Placement('PlayGroup', function(ref, group, mode)
+        local name = groups[group]
+        if not name or not ref.Object or not ref.Object:IsA('Activator')
+            or not context.Animation:PlaySequence(ref.Object, name, mode ~= nil and mode ~= 0) then
+            context:Warn('unavailable PlayGroup animation ' .. tostring(name or group) .. ' on ' .. ref.Id)
         end
     end)
 end
