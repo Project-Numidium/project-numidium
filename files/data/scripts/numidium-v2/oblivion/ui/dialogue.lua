@@ -84,6 +84,7 @@ end
 
 function Dialogue:CreateTopic(index)
     local button = TopicButton.new('Topic' .. index, '')
+    button.ClickSound = nil
     button.Root.Parent = self.List
     button.Label.TextAlignH = Alignment.Start
     button.Label.TextAlignV = Alignment.Center

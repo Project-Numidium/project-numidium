@@ -422,6 +422,7 @@ def finish_creation(profile, *, shared=False):
                 dialog:Show(speaker, topics, Close, Close)
                 assert(dialog.Capture and not dialog.Pause and not dialog.Scroll.Thumb.Visible)
                 assert(dialog.Buttons[1].Label.TextColor ~= dialog.Buttons[2].Label.TextColor)
+                assert(dialog.Buttons[1].ClickSound == nil and dialog.Buttons[2].ClickSound == nil)
                 for i = 3, 13 do
                     table.insert(topics, {Text = 'Topic ' .. i, Select = Close})
                 end
