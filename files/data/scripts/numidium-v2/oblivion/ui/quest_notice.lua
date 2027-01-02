@@ -67,6 +67,8 @@ function QuestNotice.new(owner)
     self.Body.TextWrapped = true
     self.Body.TextAlignV = Alignment.Start
     self.Continue = Button.new('Continue', 'Continue')
+    -- Composite the focus paper and caption together above the quest parchment.
+    self.Continue.Root.Overlay = true
     self.Continue.Root.ZIndex = 1
     self.Continue.Root.Parent = self.Content
     self.Continue.Activated:Connect(function() self:Close() end)

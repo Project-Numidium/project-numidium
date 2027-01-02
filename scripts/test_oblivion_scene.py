@@ -401,6 +401,7 @@ def finish_creation(profile, *, shared=False):
                 print('QUEST_UNPAUSED')
             end
             local button = hud.Interaction.Notice.Continue
+            assert(button.Root.Overlay)
             local color = button.Label.TextColor
             button.Focused = false
             button.Hovered = true
@@ -443,6 +444,7 @@ def finish_creation(profile, *, shared=False):
         assert(creation.Capture and creation.Root.Visible and not hud.Root.Visible)
         creation.Entry.Text = 'Prisoner'
         creation.Footer:FireActivated()
+        assert(creation.Alert.Prompt == 'Are you sure you want to be an Imperial?')
         creation.Alert.Confirm:FireActivated()
         assert(creation.Capture)
     end)

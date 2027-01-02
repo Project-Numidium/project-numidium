@@ -387,8 +387,9 @@ function CharacterCreation:Return()
         return
     end
 
+    local article = if self.Race:match('^[AEIOU]') then 'an' else 'a'
     self.Pending = 'Done'
-    self.Alert:Open('Finish creating ' .. name .. '?', 'Yes')
+    self.Alert:Open('Are you sure you want to be ' .. article .. ' ' .. self.Race .. '?', 'Yes')
 end
 
 function CharacterCreation:Resolve(accepted)
