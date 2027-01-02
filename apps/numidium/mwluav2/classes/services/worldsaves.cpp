@@ -5,6 +5,7 @@
 #include "../../../mwbase/world.hpp"
 #include "../../../mwgui/windowmanagerimp.hpp"
 #include "../../../mwrender/maprenderer.hpp"
+#include "../../../mwrender/screenshotmanager.hpp"
 #include "../../datatypes/imageresource.hpp"
 
 #include <components/debug/debuglog.hpp>
@@ -33,6 +34,8 @@ namespace LuaV2
         setFunction<play>(lua, "PlayWorld", 1);
         lua_pushlightuserdata(lua, this);
         setFunction<canSave>(lua, "CanSnapshot", 1);
+        lua_pushlightuserdata(lua, this);
+        setFunction<isAutosaving>(lua, "IsAutosaving", 1);
         lua_pushlightuserdata(lua, this);
         pushUserdata(lua, screenType, screen);
         setFunction<save>(lua, "SaveSnapshot", 2);
@@ -277,6 +280,13 @@ namespace LuaV2
         return 1;
     }
 
+    int WorldSaves::isAutosaving(lua_State* lua)
+    {
+        const auto& save = self(lua).mSave;
+        lua_pushboolean(lua, save && save->mKind == "Auto");
+        return 1;
+    }
+
     int WorldSaves::save(lua_State* lua)
     {
         auto& saves = self(lua);
@@ -322,7 +332,7 @@ namespace LuaV2
         return failed(lua, "SaveNotFound");
     }
 
-    void WorldSaves::update(bool atTitle, bool nativeScene)
+    void WorldSaves::update(bool atTitle, SceneUtil::FrameLoop* replicaViewer)
     {
         if (mLoad && atTitle && !mSession.isConnected() && !mSession.isConnecting())
         {
@@ -343,6 +353,9 @@ namespace LuaV2
         }
         if (!mSave)
             return;
+        // Present one frame with the pending autosave visible before the synchronous checkpoint.
+        if (mSave->mKind == "Auto" && !std::exchange(mSave->mAnnounced, true))
+            return;
         auto save = std::exchange(mSave, {});
         try
         {
@@ -351,12 +364,19 @@ namespace LuaV2
                 *save->mResult = Result::Denied;
                 return;
             }
-            // Replica views have neither a native render camera nor a local map atlas.
-            const auto jpeg
-                = nativeScene ? MWBase::Environment::get().getWorld()->screenshot(518, 266) : std::vector<char>{};
+            std::vector<char> jpeg;
+            try
+            {
+                jpeg = replicaViewer ? MWRender::ScreenshotManager(replicaViewer).screenshot(512, 288)
+                                     : MWBase::Environment::get().getWorld()->screenshot(518, 266);
+            }
+            catch (const std::exception& error)
+            {
+                Log(Debug::Warning) << "Save thumbnail unavailable: " << error.what();
+            }
             const int limit = save->mKind == "Quick" ? Settings::saves().mMaxQuicksaves.get() : 1;
             mSession.saveSnapshot(save->mDescription, save->mKind, save->mOverwrite, jpeg, limit);
-            if (nativeScene)
+            if (!replicaViewer)
             {
                 auto& windows = static_cast<MWGui::WindowManager&>(*MWBase::Environment::get().getWindowManager());
                 windows.mapRenderer().saveAtlas();

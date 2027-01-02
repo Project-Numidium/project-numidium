@@ -10,6 +10,7 @@ export type InputEvent = {
     KeyCode: number?,
     KeyName: string?,
     IsRepeat: boolean?,
+    --- Shift modifier for key and pointer button events.
     Shift: boolean?,
     Control: boolean?,
     Alt: boolean?,

@@ -12,6 +12,7 @@
 
 #include <components/esm3/loadcell.hpp>
 #include <components/esm3/loadgmst.hpp>
+#include <components/esm4/loadcell.hpp>
 #include <components/luav2/gameidentity.hpp>
 
 namespace LuaV2
@@ -67,7 +68,11 @@ namespace LuaV2
         }
         else
             cell = cells.search(id);
-        return cell ? std::string(world.getCellName(MWWorld::Cell(*cell))) : std::string(id);
+        if (cell)
+            return std::string(world.getCellName(MWWorld::Cell(*cell)));
+        if (const auto* location = store.get<ESM4::Cell>().searchCellName(id); location && !location->mFullName.empty())
+            return location->mFullName;
+        return std::string(id);
     }
 
     namespace

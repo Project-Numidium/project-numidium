@@ -302,6 +302,7 @@ end
 
 function PauseMenu:Mount()
     self.Root.Parent = UI.Root
+    self.AutosaveNotice = Saves.MountNotice()
     Run.WorldEntered:Connect(function() self.InWorld = true end)
     Run.WorldLeft:Connect(function()
         self.InWorld = false

@@ -28,6 +28,7 @@ Run.EngineReady:Connect(function()
     local cancelled = false
     local queued = false
     local timeout = 35
+    local sawAutosave = false
 
     assert(title.Network == network and title.Actions.ByName.New.Root.Enabled)
     assert(Services.CameraService and not Services.CameraService.CurrentCamera)
@@ -54,6 +55,7 @@ Run.EngineReady:Connect(function()
     Run.WorldEntered:Connect(function()
         entered += 1
         assert(entered == prepared and not title.Root.Visible)
+        sawAutosave = false
         elapsed = 0
     end)
     Run.WorldLeft:Connect(function()
@@ -89,6 +91,10 @@ Run.EngineReady:Connect(function()
         elseif entered > left and not leaving then
             local previous = elapsed
             elapsed += dt
+            if Services.SaveService:IsAutosaving() then
+                assert(pause.AutosaveNotice.Visible and pause.AutosaveNotice.Text == 'Autosaving...')
+                sawAutosave = true
+            end
 
             if previous < 0.5 and elapsed >= 0.5 then
                 print('SCENE_MARKER', entered)
@@ -116,10 +122,30 @@ Run.EngineReady:Connect(function()
                 print('SCENE_GATE', entered)
             elseif previous < 4 and elapsed >= 4 then
                 pause:Open()
+                pause.Buttons.Save:FireActivated()
+                local browser = pause.Menu.SaveBrowser
+                assert(browser.Capture and browser.Saving)
+                browser.Rows[1]:FireActivated()
+                pause.Menu.Form.Entry.Text = 'Before the ambush ' .. entered
+                pause.Menu.Form.Confirm:FireActivated()
+            elseif previous < 5 and elapsed >= 5 then
+                assert(sawAutosave and not pause.AutosaveNotice.Visible)
+                pause.Menu.Alert.Confirm:FireActivated()
+                pause.Buttons.Load:FireActivated()
+                local browser = pause.Menu.SaveBrowser
+                assert(browser.Capture and not browser.Saving and browser.Image.Visible)
+                assert(browser.Slots[1].Description == 'Before the ambush ' .. entered)
+                assert(browser.Details[1].Text == 'Prisoner' and browser.Details[3].Text == 'Imperial Prison')
+                browser.Rows[1]:FireActivated({Shift = true})
+                assert(pause.Menu.Alert.Root.Visible)
+                pause:OnInput('Escape')
+                assert(browser.Capture and browser.Image.Visible)
+            elseif previous < 5.5 and elapsed >= 5.5 then
+                pause:OnInput('Escape')
                 pause.Buttons.Quit:FireActivated()
                 pause.Menu.Buttons[1]:FireActivated()
                 assert(pause.Dialog.Root.Visible)
-            elseif elapsed >= 4.5 then
+            elseif elapsed >= 6 then
                 leaving = true
                 pause.Dialog.Confirm:FireActivated()
             end
@@ -131,6 +157,19 @@ Run.EngineReady:Connect(function()
                 title:OnInput('Escape')
             elseif left == 2 then
                 assert(Run.GetGameState() == 'NoGame')
+                title.Actions.ByName.Load:FireActivated()
+                local browser = title.Menu.SaveBrowser
+                assert(#browser.Worlds == 2)
+                browser.Picker:FireActivated()
+                assert(browser.Picking)
+                browser.Rows[2]:FireActivated()
+                assert(not browser.Picking and browser.World == browser.Worlds[2])
+                local count = #browser.Slots
+                assert(browser.Slots[2].WorldId == browser.World.Id and browser.Slots[2].Kind == 'Manual')
+                browser.Rows[2]:FireActivated({Shift = true})
+                title.Menu.Alert.Confirm:FireActivated()
+                assert(#browser.Slots == count - 1 and browser.Slots[1].Kind == 'Current')
+                browser:Close()
                 print('OBLIVION_SCENE_PASSED')
                 Services.MenuService.Quit()
             else

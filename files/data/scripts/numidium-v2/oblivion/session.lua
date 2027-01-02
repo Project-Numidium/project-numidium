@@ -189,6 +189,8 @@ local function Date(seconds)
     }
 end
 
+Session.Date = Date
+
 function Session.Calendar(timeService, clock)
     function timeService:GetTime()
         return Date(clock:GetAttribute('Seconds') or 0)

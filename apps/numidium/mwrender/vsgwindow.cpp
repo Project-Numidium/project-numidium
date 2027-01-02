@@ -809,8 +809,13 @@ namespace MWRender
                     for (auto& request : mMapRequests)
                         mBatches.push_back({ .mTexture = request.first });
                 const bool previewsChanged = mPreviews.update(*mAdapter, scene.get(), mBatches, frameTime.mFrame);
+                // A scene thumbnail should not inherit the menu's monochrome overlay.
+                std::optional<Render::LightingProfile> captureProfile;
+                if (mSceneCapture && mLightingProfile.mMonochromeTint)
+                    captureProfile.emplace(mLightingProfile).mMonochromeTint.reset();
                 const bool passesChanged = scene
-                    && scene->prepareEffects(mAdapter->extent2D(), mPreviews.needsMap(), slot, mLightingProfile, mEffectsChain, frameTime.mReference, stats);
+                    && scene->prepareEffects(mAdapter->extent2D(), mPreviews.needsMap(), slot,
+                        captureProfile ? *captureProfile : mLightingProfile, mEffectsChain, frameTime.mReference, stats);
                 mFrames->mark(VsgFrames::Scene);
                 const bool rebuild
                     = passesChanged || previewsChanged || mDisplayed.get() != (scene ? scene->root().get() : nullptr);

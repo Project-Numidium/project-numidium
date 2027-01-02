@@ -9,6 +9,8 @@ export type SaveService = {
     --- Restore the world and its only character together. Omit snapshot to resume the latest save.
     PlayWorld: (self: SaveService, world: string, character: string, snapshot: string?) -> (boolean, string?),
     CanSnapshot: (self: SaveService) -> boolean,
+    --- True while an accepted automatic snapshot is pending, including the frame before the write.
+    IsAutosaving: (self: SaveService) -> boolean,
     SaveSnapshot: (self: SaveService, name: string, kind: "Manual" | "Quick" | "Auto", overwrite: string?) -> (SaveRequest | false, string?),
     DeleteSnapshot: (self: SaveService, world: string, character: string, snapshot: string) -> (boolean, string?),
     GetSuggestedName: (self: SaveService) -> string?,

@@ -4,6 +4,11 @@
 #include "../../bindingcontext.hpp"
 #include <components/network/session.hpp>
 
+namespace SceneUtil
+{
+    class FrameLoop;
+}
+
 namespace LuaV2
 {
     class WorldSaves
@@ -15,7 +20,7 @@ namespace LuaV2
         {
         }
         void registerService(lua_State* lua, const std::shared_ptr<UiRuntime::Screen>& screen);
-        void update(bool atTitle, bool nativeScene);
+        void update(bool atTitle, SceneUtil::FrameLoop* replicaViewer);
 
     private:
         using Result = MWBase::StateManager::SaveResult;
@@ -25,6 +30,7 @@ namespace LuaV2
             std::string mKind;
             std::optional<Network::SnapshotId> mOverwrite;
             std::shared_ptr<Result> mResult;
+            bool mAnnounced = false;
         };
         static WorldSaves& self(lua_State* lua);
         static int worlds(lua_State* lua);
@@ -35,6 +41,7 @@ namespace LuaV2
         static int save(lua_State* lua);
         static int erase(lua_State* lua);
         static int canSave(lua_State* lua);
+        static int isAutosaving(lua_State* lua);
         bool available() const;
 
         Network::Session& mSession;

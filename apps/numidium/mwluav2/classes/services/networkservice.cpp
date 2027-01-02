@@ -675,7 +675,7 @@ namespace LuaV2
         if (!mImpl)
             return;
         auto& session = mImpl->mSession;
-        mImpl->mSaves.update(!mImpl->hasView() && !state.hasWorldSession(), !usesReplicaScene());
+        mImpl->mSaves.update(!mImpl->hasView() && !state.hasWorldSession(), mImpl->mViewer);
         if (mImpl->hasView() && (!state.hasWorldSession() || phase() == Phase::Leaving))
         {
             mImpl->mNotifyPrepared = false;

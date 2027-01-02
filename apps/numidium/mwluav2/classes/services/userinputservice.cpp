@@ -329,6 +329,7 @@ namespace LuaV2
                 setPosition(lua, raw.button.x, raw.button.y);
                 setButton(lua, raw.button.button, pointerButtonName(raw.button.button));
                 setNumber(lua, "Clicks", raw.button.clicks);
+                setBool(lua, "Shift", (SDL_GetModState() & SDL_KMOD_SHIFT) != 0);
                 setBool(lua, "Emulated", raw.button.which == SDL_TOUCH_MOUSEID);
                 break;
             case SDL_EVENT_MOUSE_MOTION:

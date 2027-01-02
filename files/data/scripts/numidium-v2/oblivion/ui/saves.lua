@@ -2,6 +2,9 @@ local Services = Numidium.Services
 local Save = Services.SaveService
 local Network = Services.NetworkService
 local Localize = Services.L10NService.GetContext('LuaV2Title')
+local Browser = require('scripts.numidium-v2.oblivion.ui.save_browser')
+local Artwork = require('scripts.numidium-v2.oblivion.ui.components.artwork')
+local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
 local Saves = {}
 
 local function Profile(world)
@@ -24,7 +27,7 @@ function Saves.Latest(worlds)
     return nil
 end
 
-local function Play(menu, slot, title)
+local function Play(menu, slot, title, back)
     if not slot then
         menu:Prompt(Localize('SaveNotFound'))
         return
@@ -34,7 +37,7 @@ local function Play(menu, slot, title)
         local ok, reason = Save:PlayWorld(slot.WorldId, slot.CharacterId, slot.Id)
 
         if not ok then
-            menu:Prompt(Localize(reason))
+            menu:Prompt(Localize(reason), nil, back)
         elseif title then
             title:BeginSession('Loading')
         end
@@ -43,50 +46,51 @@ local function Play(menu, slot, title)
     if title then
         Start()
     else
-        menu:Prompt(Localize('LoadSnapshotPrompt'), Localize('Load'), Start)
+        menu:Prompt(Localize('LoadSnapshotPrompt'), Localize('Load'), Start, nil, back)
     end
 end
 
-local function Description(slot)
-    return (slot.Description or Localize('LatestWorld')) .. '   ' .. (slot.TimestampText or '')
+local function GetBrowser(menu)
+    if not menu.SaveBrowser then
+        menu.SaveBrowser = Browser.new(menu)
+    end
+    return menu.SaveBrowser
 end
 
 function Saves.Load(menu, title)
-    local rows = {}
+    local worlds = Save:GetWorlds()
+    if #worlds == 0 then
+        menu:Prompt(Localize('NoSavedGames'))
+        return
+    end
 
-    for _, world in Save:GetWorlds() do
-        local function Open()
-            if world.Status ~= '' then
-                menu:Prompt(Localize('MPContentMismatch'))
-                return
-            end
+    local browser = GetBrowser(menu)
+    local active = Network:GetWorldId()
+    local initial = worlds[1]
 
-            local character = Profile(world)
-            if not character then
-                menu:Prompt(Localize('SaveNotFound'))
-                return
-            end
+    for _, world in worlds do
+        if world.Id == active then
+            initial = world
+        end
+    end
 
-            local slots = {}
-            if title or world.Id ~= Network:GetWorldId() then
-                table.insert(slots, {Text = Localize('LatestWorld'), Select = function() Play(menu, character.Current, title) end})
-            end
+    browser.Saving = false
+    browser.Worlds = worlds
+    browser.SelectWorld = function(world, offset)
+        local character = Profile(world)
+        local slots = if character then Save:GetSnapshots(world.Id, character.Id) else {}
 
-            for _, slot in Save:GetSnapshots(world.Id, character.Id) do
-                table.insert(slots, {Text = Description(slot), Select = function() Play(menu, slot, title) end})
-            end
-
-            menu:Show(world.Name, slots, function() Saves.Load(menu, title) end)
+        if character and (title or world.Id ~= active) then
+            table.insert(slots, 1, character.Current)
         end
 
-        table.insert(rows, {Text = world.Name .. '   ' .. (world.LastPlayedText or ''), Select = Open})
+        browser.Slots = slots
+        browser:Open(world, offset)
     end
-
-    if #rows == 0 then
-        menu:Prompt(Localize('NoSavedGames'))
-    else
-        menu:Show(Localize('LoadGame'), rows)
+    browser.Accept = function(slot)
+        Play(menu, slot, title, function() browser:Open(browser.World, browser.Offset) end)
     end
+    browser.SelectWorld(initial)
 end
 
 local function Write(menu, name, id)
@@ -105,34 +109,92 @@ local function Write(menu, name, id)
 end
 
 function Saves.Save(menu)
-    local function Create()
-        menu:Prompt(Localize('SaveName'), Localize('Save'), function(name) Write(menu, name) end, {
-            Default = Localize('NewSave'),
-            Validate = function(text) return #text <= 256 and text:find('%S') ~= nil end,
-            Invalid = 'EmptySaveNameError',
-        })
-    end
-
     if not Save:CanSnapshot() then
         menu:Prompt(Localize('SaveGameDenied'))
         return
     end
 
-    local rows = {{Text = Localize('NewSave'), Select = Create}}
+    local id = Network:GetWorldId()
+    local browser = GetBrowser(menu)
 
-    for _, slot in Save:GetSnapshots(Network:GetWorldId(), Network:GetCharacterId()) do
-        if slot.Kind == 'Manual' then
-            local function Replace()
-                menu:Prompt(Description(slot), Localize('OverwriteSave'), function()
-                    Write(menu, slot.Description, slot.Id)
-                end)
+    browser.Saving = true
+    browser.SelectWorld = function(world, offset)
+        browser.Slots = {{Description = Localize('NewSave')}}
+        for _, slot in Save:GetSnapshots(id, Network:GetCharacterId()) do
+            if slot.Kind == 'Manual' then
+                table.insert(browser.Slots, slot)
             end
+        end
+        browser:Open(world, offset)
+    end
+    browser.Accept = function(slot)
+        local action = if slot.Id then 'OverwriteSave' else 'Save'
+        local function Back()
+            browser:Open(browser.World, browser.Offset)
+        end
 
-            table.insert(rows, {Text = Description(slot), Select = Replace})
+        menu:Prompt(Localize('SaveName'), Localize(action), function(name) Write(menu, name, slot.Id) end, {
+            Default = if slot.Id then slot.Description else '',
+            Validate = function(text) return #text <= 256 and text:find('%S') ~= nil end,
+            Invalid = 'EmptySaveNameError',
+        }, Back)
+    end
+    for _, world in Save:GetWorlds() do
+        if world.Id == id then
+            browser.SelectWorld(world)
+            return
         end
     end
+    browser.SelectWorld({Name = Localize('SaveGame'), Status = ''})
+end
 
-    menu:Show(Localize('SaveGame'), rows)
+function Saves.MountNotice()
+    local run = Services.RunService
+    local notice = Numidium.UI.TextLabel.new()
+    local remaining = 0
+    local inWorld = false
+    local lastWidth, lastHeight
+
+    notice.Name = 'AutosaveNotice'
+    notice.Text = Localize('Autosaving')
+    notice.TextAlignH = Numidium.Enum.Alignment.Start
+    notice.TextAlignV = Numidium.Enum.Alignment.Center
+    notice.TextColor = Theme.Highlight
+    notice.Font = 'Oblivion.Shadowed'
+    notice.Visible = false
+    notice.ZIndex = 6
+    notice.Parent = Numidium.UI.Root
+
+    run.WorldEntered:Connect(function() inWorld = true end)
+    run.WorldLeft:Connect(function()
+        inWorld = false
+        remaining = 0
+        notice.Visible = false
+    end)
+    run.PreRender:Connect(function(dt)
+        if not inWorld then
+            return
+        end
+        if Save:IsAutosaving() then
+            remaining = 1.5
+        elseif remaining > 0 then
+            remaining = math.max(0, remaining - dt)
+        else
+            return
+        end
+
+        local width, height = Numidium.UI.GetViewportSize()
+        if width ~= lastWidth or height ~= lastHeight then
+            local scale = math.min(width / 1280, height / 960)
+            notice.TextSize = math.max(1, math.round(32 * scale))
+            Artwork.Place(notice, 30 * scale, 22 * scale, width - 60 * scale, 48 * scale)
+            lastWidth, lastHeight = width, height
+        end
+        if notice.Visible ~= (remaining > 0) then
+            notice.Visible = remaining > 0
+        end
+    end)
+    return notice
 end
 
 function Saves.Bind(title)
