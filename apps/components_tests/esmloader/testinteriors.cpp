@@ -1540,6 +1540,59 @@ namespace
             loadText(lua, rules->mSource, rules->mPath.c_str());
             call(lua, 0, 1);
             call(lua, 1, 0);
+
+            loadText(lua, R"(
+                local policy = ...
+                for _, clips in {policy.Poses, policy.ViewPoses} do
+                    local pose = policy.SelectPose
+                    assert(pose('Weapon', false, -1, '', false, clips) == 'handtohandequip')
+                    assert(pose('Weapon', false, -1, 'handtohandidle', false, clips, 1) == 'handtohandattackright')
+                    assert(pose('Weapon', false, -1, 'handtohandattackright', true, clips, 2) == 'handtohandattackleft')
+                    assert(pose('Weapon', false, 2, 'onehandidle', false, clips, 1) == 'onehandattackright')
+                    assert(pose('Nothing', false, 2, 'onehandattackright', false, clips) == 'onehandattackright')
+                    assert(pose('Weapon', false, 2, 'onehandattackright', false, clips, nil, true) == nil)
+                end
+                local function touchdown(previous, speed, run, view, clips)
+                    return policy.SelectMotion(speed, 0, previous, run, 1, 0, false, true, 0, 0, false,
+                        clips, 'Weapon', -1, view)
+                end
+                for _, previous in {'Jump', 'Fall:handtohand', 'Land:handtohand'} do
+                    assert(touchdown(previous, 90, false, false, policy.Motions) == 'Walkforward')
+                    assert(touchdown(previous, 250, true, false, policy.Motions) == 'Runforward')
+                    assert(touchdown(previous, 0, true, false, policy.Motions) == 'Land:handtohand')
+                    assert(touchdown(previous, 90, false, true, policy.ViewMotions) == 'Idle')
+                    assert(touchdown(previous, 0, false, true, policy.ViewMotions) == 'Land:handtohand')
+                end
+                local function creature()
+                    return {Model = 'creatures/rat/skeleton.nif', BaseScale = 1, Parts = {'rat.nif'}}
+                end
+                local outfit = policy.Resolve('rat', 'placed', creature, {}, false, {})
+                local rig = outfit.ActorRig
+                assert(touchdown('Fall', 90, false, false, rig.Motions) == 'Land:creature')
+                assert(rig.Skeleton == 'creatures/rat/skeleton.nif')
+                assert(rig.Poses.handtohandattackpower == 'creatures/rat/handtohandattackpower.kf')
+                for _, running in {false, true} do
+                    for _, stance in {'Nothing', 'Weapon'} do
+                        local motion, driven, cycle, priority = policy.SelectMotion(90, 0, 'Idle', running, 1, 0,
+                            false, true, 0, 0, false, rig.Motions, stance, -1, false)
+                        local prefix = if stance == 'Weapon' then 'handtohand' else ''
+                        local file = if running then 'fastforward.kf' else 'forward.kf'
+                        assert(rig.Motions[motion] == 'creatures/rat/' .. prefix .. file and driven and cycle)
+                        assert(stance ~= 'Weapon' or priority > 1)
+                    end
+                end
+                local rat = {handtohandattackpower = true}
+                local action, loop, _, mask = policy.SelectPose('Weapon', false, -1, '', true, rat, 1)
+                assert(action == 'handtohandattackpower' and not loop and mask == 'Full')
+                for _, done in {false, true} do
+                    local motion, _, cycle = policy.SelectMotion(0, 0, 'DeathIdle', false, 0, 0, false, true,
+                        0, 0, done, {DeathIdle = true}, 'Nothing', -1, false, nil, true)
+                    assert(motion == 'DeathIdle' and not cycle)
+                end
+            )", "combat-poses");
+            loadText(lua, rules->mActorModels, "actor-models");
+            call(lua, 0, 1);
+            call(lua, 1, 0);
         });
     }
 
@@ -1616,6 +1669,8 @@ namespace
             {
                 scripts.step(movementSeconds);
                 session.stepKinematics(movementSeconds);
+                if (target == 26)
+                    session.stepDynamics(movementSeconds);
                 for (int id : { 0x1fc43, 0x32a15, 0x32a16, 0x32a17, 0x32a18 })
                 {
                     const auto node = graph->find(std::to_string(id));
@@ -1909,6 +1964,21 @@ namespace
             session.stepKinematics(movementSeconds);
         }
         check(fighting() && stage() < 26, "Missing live combat checkpoint");
+        for (const auto id : { 0x178c4, 0x178c3, 0x14a30, 0x14a2c })
+        {
+            const auto key = std::to_string(id);
+            const auto& state = graph->find(key)->mState;
+            if (!state.mAttributes.contains("CombatTarget"))
+                continue;
+            check(std::get<bool>(state.mAttributes.at("Running")), "Combat pursuit did not request running");
+            check(state.mAttributes.at("Stance") == LuaV2::Value(std::string("Weapon")), "Missing combat stance");
+            for (const auto& [slot, record] : std::map<std::string, std::string>{
+                     { "Head", "51b47" }, { "UpperBody", "33525" }, { "CarriedRight", "26274" } })
+            {
+                const auto item = graph->equipped(key, slot);
+                check(item && item->mState.mRecord.ends_with(record), "Missing bound equipment in " + slot);
+            }
+        }
         const auto checkpoint = stage();
         auto db = Persistence::openDatabase(":memory:");
         Persistence::Store store(*db);
@@ -1979,6 +2049,9 @@ namespace
             for (const auto& world : { graph, restored.graph() })
                 check(world->find(std::to_string(id))->mState.mAttributes.contains("Dead"),
                     "Ambush death missing for " + std::to_string(id));
+
+        for (const auto& world : { graph, restored.graph() })
+            check(!world->equipped(std::to_string(0x178c4), "CarriedRight"), "Bound mace persisted after death");
 
         // Follow the Blades into the chamber. The authored warning requires a
         // nearby player. Staying at the passage leaves Baurus out of range.
@@ -2080,6 +2153,32 @@ namespace
             session.stepKinematics(movementSeconds);
             session.stepDynamics(movementSeconds);
         }
+        const auto& corpse = graph->find(std::to_string(0x178c4))->mState;
+        const auto attackKeys = session.worldContent()->mLoadAnimationKeys("meshes/characters/_male/onehandattackright.kf");
+        check(std::ranges::any_of(attackKeys.mEvents, [](const auto& event) {
+            return event.second == "Hit" && event.first > 0 && event.first < 1;
+        }), "Missing melee impact marker");
+        check(corpse.mRigidBodies.size() == 18, "Humanoid ragdoll missing");
+        const auto rig = session.worldContent()->mLoadRagdoll("characters/_male/skeleton.nif");
+        const auto jointPoint = [&](const Resource::SwingJoint::End& end) {
+            const auto part = std::ranges::find(rig->mParts, end.mBody, &Resource::RigidPart::mBody);
+            const auto& pose = corpse.mRigidBodies.at(part - rig->mParts.begin()).mPose;
+            const auto& q = pose.mRotation;
+            const auto& p = pose.mPosition;
+            const glm::vec3 local(part->mFrame * glm::vec4(end.mPivot, 1));
+            return glm::vec3(p.mX, p.mY, p.mZ) + glm::quat(q[3], q[0], q[1], q[2]) * local;
+        };
+        float top = 0;
+        for (const auto& joint : rig->mJoints)
+        {
+            const auto point = jointPoint(joint.mA);
+            const float gap = glm::distance(point, jointPoint(joint.mB));
+            check(gap < 10, "Detached ragdoll joint: " + std::to_string(gap));
+            top = std::max(top, point.z - corpse.mPosition.mZ);
+        }
+        check(top < 80, "Corpse remained upright: " + std::to_string(top));
+        check(graph->find(std::to_string(0x32a17))->mState.mAttributes.contains("AttackSequence"),
+            "Baurus never swung his weapon");
         check(bricks.mRigidBodies.size() == 13, "Keyframed bricks were not released to Jolt");
         for (const auto id : { 0x37e42, 0x37e41 })
         {
@@ -2099,6 +2198,7 @@ namespace
                 session.stepDynamics(movementSeconds);
             }
             check(rat->mState.mAttributes.contains("Dead"), "Rat never reached melee range or attack failed");
+            check(actor->mState.mAttributes.contains("AttackSequence"), "Player swing was not published");
             check(!tutorialDone("15"), "Rat tutorial bypassed its authored delay");
         }
         check(std::get<double>(graph->mWorldPages.at("OBDeathCounts/oblivion.esm:0x4e870").mData) == 2,
@@ -2109,6 +2209,7 @@ namespace
             session.stepKinematics(movementSeconds);
             session.stepDynamics(movementSeconds);
         }
+        check(graph->find(std::to_string(0x37e41))->mState.mRigidBodies.size() == 21, "Rat ragdoll missing");
         check(tutorialDone("15"), "Rat death script did not advance the tutorial");
         writeSimulation(store, session);
         writeInventories(store, session);
@@ -2124,6 +2225,8 @@ namespace
         restoreCharacterInventory(store, after, *returning);
         loaded.dispatchWorldEvents();
         loaded.step(movementSeconds);
+        check(after.graph()->find(corpse.mId)->mState.mRigidBodies == corpse.mRigidBodies,
+            "Save lost the fallen actor pose");
         const auto& saved = after.graph()->find(bricks.mId)->mState;
         check(saved.mRigidBodies == bricks.mRigidBodies && saved.mAttributes.contains("Destroyed")
                 && after.worldContent()->sequence(saved)
@@ -2379,6 +2482,13 @@ namespace
             Nif::Reader(*file, nullptr).parse(vfs.get(name));
             return file;
         };
+        for (auto path : { "meshes/characters/_male/skeleton.nif", "meshes/creatures/rat/skeleton.nif" })
+        {
+            auto file = load(path);
+            const auto shape = Nif::CollisionLoader().load(*file);
+            check(!shape->mUnsupportedJoint && shape->mJoints.size() + 1 == shape->mParts.size()
+                    && shape->mParts.size() > 10, "Incomplete skeleton constraints");
+        }
         const auto joints = Nif::describeSkeleton(*load("meshes/characters/_male/skeleton.nif"));
         check(!joints.empty(), "Missing skeleton");
         for (size_t i = 0; i < joints.size(); ++i)
@@ -2425,14 +2535,19 @@ namespace
         check(motion.advance({ 200, 0, 0 }, 0, 1, .01, .05, 128).mReset, "Actor interpolated a teleport");
         for (const auto* path : { "meshes/characters/_male/idle.kf", "meshes/characters/_male/walkforward.kf",
                  "meshes/characters/_male/walkfastforward.kf", "meshes/characters/_male/walkturnleft.kf",
-                 "meshes/characters/_male/walkturnright.kf", "meshes/creatures/horse/forward.kf" })
+                 "meshes/characters/_male/walkturnright.kf", "meshes/creatures/horse/forward.kf",
+                 "meshes/creatures/rat/forward.kf", "meshes/creatures/rat/fastforward.kf",
+                 "meshes/creatures/rat/handtohandforward.kf", "meshes/creatures/rat/handtohandfastforward.kf",
+                 "meshes/characters/_male/onehandattackright.kf", "meshes/characters/_male/handtohandattackleft.kf",
+                 "meshes/characters/_1stperson/handtohandattackright.kf", "meshes/creatures/rat/handtohandattackpower.kf" })
         {
             Nif::LocomotionClip motionClip;
             motionClip.load(load(path), "bip01");
             const auto& clip = motionClip.mClip;
             if (std::string_view(path).ends_with("forward.kf"))
             {
-                check(motionClip.mStride > 50, "Missing authored forward stride");
+                const bool rat = std::string_view(path).starts_with("meshes/creatures/rat/");
+                check(motionClip.mStride > (rat ? 0.f : 50.f), std::string("Missing authored stride in ") + path);
                 const auto& root = *motionClip.mRoot;
                 check(motionClip.sample(root, 0, glm::mat4(1.f))
                         == motionClip.sample(root, clip.mDuration * .9f, glm::mat4(1.f)),
@@ -2451,6 +2566,9 @@ namespace
             }
             check(animated, "Static actor clip");
         }
+        Nif::ActorClip death;
+        death.load(load("meshes/characters/_male/idleanims/deathidle.kf"));
+        check(death.mTracks.contains("bip01 pelvis"), "Missing death pose");
         const auto* emperor = records.find("oblivion.esm:0x23f2e");
         check(emperor && emperor->mArrays.at("SymmetricShapeWeights").size() == 50
                 && emperor->mArrays.at("AsymmetricShapeWeights").size() == 30,

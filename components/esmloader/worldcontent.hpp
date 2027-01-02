@@ -113,6 +113,7 @@ namespace EsmLoader
         std::function<Physics::ActorBounds(const LuaV2::ObjectState&, const LuaV2::RecordCatalog*)> mActorBounds;
         std::function<Physics::Point(std::string_view)> mCollisionHalfExtents;
         Physics::InteractionMeshLoader mLoadInteractionMesh;
+        std::function<std::shared_ptr<const Resource::CollisionShape>(std::string_view)> mLoadRagdoll;
         std::function<std::optional<Physics::Scene::LocalBounds>(std::string_view)> mItemBounds;
         std::optional<LuaV2::ReferenceSnapshot> readPlacement(std::uint32_t id) const;
         std::vector<std::uint32_t> placementsForRecord(std::string_view record) const;

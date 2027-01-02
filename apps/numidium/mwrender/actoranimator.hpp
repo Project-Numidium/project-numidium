@@ -33,6 +33,11 @@ namespace MWRender::Replica
         bool mFirstPerson = false;
         bool mPreview = false;
         bool mAttached = false;
+        bool mDown = false;
+        bool mSwing = false;
+        float mRoll = 0;
+        float mRadius = 0;
+        double mAttackSequence = 0;
         bool mOverlayFinished = false;
         bool mMotionFinished = false;
         float mElapsed = 0;
@@ -81,7 +86,7 @@ namespace MWRender::Replica
         ActorAnimator(lua_State* lua, Render::Hierarchy& parent, float blendSeconds);
         void pose(lua_State* lua, Actor& actor, const Render::ActorMotion::Step& step, float dt, bool running,
             std::string_view stance, bool blocking, bool sneaking = false, bool grounded = true, double vertical = 0,
-            double depth = 0);
+            double depth = 0, std::span<const Physics::RigidState> bodies = {});
     };
 }
 

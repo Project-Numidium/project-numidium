@@ -34,6 +34,7 @@
 #include <components/nif/niffile.hpp>
 #include <components/nif/node.hpp>
 #include <components/nif/animation.hpp>
+#include <components/nif/extra.hpp>
 #include <components/misc/strings/algorithm.hpp>
 #include <components/debug/debuglog.hpp>
 #include <cmath>
@@ -193,6 +194,19 @@ namespace Network::Content
                     return result;
                 Nif::NIFFile file(path);
                 Nif::Reader(file, nullptr).parse(std::move(stream));
+                // Gamebryo stores the markers directly on the controller sequence.
+                // Older KF files group their keys on a sequence stream helper.
+                for (const auto* root : file.mRoots)
+                {
+                    const auto* sequence = dynamic_cast<const Nif::NiControllerSequence*>(root);
+                    if (!sequence)
+                        continue;
+                    if (const auto* keys = dynamic_cast<const Nif::NiTextKeyExtraData*>(sequence->mTextKeys.getPtr()))
+                        for (const auto& key : keys->mList)
+                            if (std::isfinite(key.mTime))
+                                result.mEvents.emplace_back(key.mTime, key.mText);
+                    return result;
+                }
                 auto clip = std::make_shared<Clip>();
                 SceneUtil::TextKeyMap textKeys;
                 Nif::readKeyframes(file, textKeys, [&](const std::string& node, const Nif::NiKeyframeController* key) {

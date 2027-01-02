@@ -2,6 +2,8 @@ declare extern type OblivionActorCombat with
     read IsInCombat: boolean
     --- SERVER. The actual opponent, even when several players share the same player FormID.
     read Target: OblivionActor?
+    --- Advances for every accepted swing, including misses.
+    read AttackSequence: number?
     read TargetFormId: number?
     read IgnoresFriendlyHits: boolean
     --- Observe one live field on this component.

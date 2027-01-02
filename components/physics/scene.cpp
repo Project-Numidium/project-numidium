@@ -157,6 +157,7 @@ namespace Physics
         struct Instance
         {
             bool mEnabled = true;
+            bool mRagdoll = false;
             BodyHandle mHandle;
             BodyHandle mQueryBody;
             std::vector<BodyHandle> mParts;
@@ -342,6 +343,50 @@ namespace Physics
     const Scene::RigidPoses& Scene::rigidPoses() const
     {
         return mImpl->mPoses;
+    }
+
+    bool Scene::addRagdoll(const Body& body, std::span<const RigidState> saved)
+    {
+        if (!mImpl->mSimulation || !body.mShape || mImpl->mBodies.contains(body.mId)
+            || !(body.mScale > 0 && body.mScale <= 100))
+            return false;
+        const auto& source = *body.mShape;
+        if (source.mUnsupportedJoint || source.mParts.size() < 2 || source.mParts.size() > 256
+            || source.mJoints.size() + 1 != source.mParts.size())
+            return false;
+        auto shape = source;
+        for (auto& part : shape.mParts)
+        {
+            if (!mImpl->mSimulation->mLayers[part.mLayer] || !(part.mMass > 0 && std::isfinite(part.mMass)))
+                return false;
+            part.mMovable = true;
+        }
+        auto parts = mImpl->mQueries->addAssembly(body.mId, shape, body.mTransform, body.mScale, true, true);
+        auto& instance = mImpl->mBodies[body.mId];
+        instance.mRagdoll = true;
+        instance.mLayer = Layer::Dynamic;
+        instance.mHandle = { static_cast<std::uint32_t>(mImpl->mPlacements.size()), mImpl->mGeneration };
+        mImpl->mPlacements.push_back(body.mId);
+        instance.mQueryBody = parts.front();
+        instance.mMoving = parts;
+        instance.mParts = std::move(parts);
+        auto& poses = mImpl->mPoses[body.mId];
+        for (const auto& part : shape.mParts)
+            poses.push_back({ part.mNode, body.mTransform });
+        if (std::ranges::equal(saved, poses, {}, &RigidState::mNode, &RigidState::mNode))
+            setRigidPoses(body.mId, saved);
+        return true;
+    }
+
+    void Scene::removeRagdoll(std::uint32_t id)
+    {
+        const auto it = mImpl->mBodies.find(id);
+        if (it == mImpl->mBodies.end() || !it->second.mRagdoll)
+            return;
+        for (const auto handle : it->second.mParts)
+            mImpl->mQueries->remove(handle);
+        mImpl->mBodies.erase(it);
+        mImpl->mPoses.erase(id);
     }
 
     bool Scene::articulated(std::uint32_t id) const

@@ -41,9 +41,9 @@ local character = table.freeze({
 
 -- Legacy material layers that can yield to a walking actor. Fixed and
 -- keyframed parts keep their authored motion even in a movable assembly.
-local clutter, weapon, prop = 4, 5, 10
+local clutter, weapon, articulated, prop = 4, 5, 8, 10
 local dynamics = table.freeze({
-    Layers = table.freeze({ clutter, weapon, prop }),
+    Layers = table.freeze({ clutter, weapon, articulated, prop }),
     Gravity = character.Gravity,
     Settle = true,
     ActorRadiusScale = 0.92,

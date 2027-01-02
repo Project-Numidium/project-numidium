@@ -26,7 +26,7 @@ namespace MWRender::Replica
 
     void ActorAnimator::pose(lua_State* lua, Actor& actor, const Render::ActorMotion::Step& step, float dt,
         bool running, std::string_view stance, bool blocking, bool sneaking, bool grounded, double vertical,
-        double depth)
+        double depth, std::span<const Physics::RigidState> bodies)
     {
         const auto& rig = *actor.mRig;
         const auto& mBones = rig.mBones;
@@ -39,7 +39,12 @@ namespace MWRender::Replica
         pushString(lua, actor.mOverlay);
         lua_pushboolean(lua, actor.mOverlayFinished);
         rig.mAvailable.push(lua);
-        call(lua, 6, 4);
+        if (actor.mSwing)
+            lua_pushnumber(lua, actor.mAttackSequence);
+        else
+            lua_pushnil(lua);
+        lua_pushboolean(lua, actor.mDown);
+        call(lua, 8, 4);
         std::string overlay;
         if (!lua_isnil(lua, -4) && rig.mPoses.contains(checkString(lua, -4)))
             overlay = checkString(lua, -4);
@@ -53,13 +58,15 @@ namespace MWRender::Replica
             if (overlay.empty())
                 overlay = actor.mOverlay;
         }
-        const bool changed = actor.mOverlay != overlay;
+        const bool swing = actor.mSwing && active;
+        const bool changed = actor.mOverlay != overlay || swing;
+        actor.mSwing = false;
         if (changed)
         {
             actor.mOverlay = overlay;
             actor.mOverlayTime = 0;
             actor.mOverlayFinished = false;
-            if (loop || !active)
+            if (loop || !active || swing)
                 actor.mAttached = active;
         }
 
@@ -95,7 +102,12 @@ namespace MWRender::Replica
             pushString(lua, actor.mIdleMotion);
         else
             lua_pushnil(lua);
-        call(lua, 16, 4);
+        lua_pushboolean(lua, actor.mDown);
+        call(lua, 17, 6);
+        const float roll = lua_isnumber(lua, -1) ? float(lua_tonumber(lua, -1)) : 0.f;
+        const float blendSeconds
+            = lua_isnumber(lua, -2) ? std::max(0.001f, float(lua_tonumber(lua, -2))) : mBlendSeconds;
+        lua_pop(lua, 2);
         const auto& clips = rig.mMotions;
         const auto selected = checkString(lua, -4);
         const std::string_view action = clips.contains(selected) ? selected : std::string_view("Idle");
@@ -104,7 +116,7 @@ namespace MWRender::Replica
         const bool cycle = checkBoolean(lua, -2);
         const int motionPriority = lua_isnil(lua, -1) ? 0 : checkInteger(lua, -1);
         const bool newMotion = actor.mAction != action;
-        if (step.mReset || changed || newMotion)
+        if (step.mReset || changed || newMotion || actor.mRoll != roll)
         {
             const bool transition = !step.mReset && !actor.mAction.empty();
             if (transition)
@@ -115,6 +127,7 @@ namespace MWRender::Replica
                 actor.mTime *= clip.mClip.mDuration / clips.at(actor.mAction).mClip.mDuration;
             else if (step.mReset || newMotion)
                 actor.mTime = 0;
+            actor.mRoll = roll;
             actor.mAction = action;
             actor.mMotionFinished = false;
         }
@@ -124,7 +137,7 @@ namespace MWRender::Replica
         actor.mMotionFinished = !cycle && actor.mTime + advance >= duration;
         actor.mTime = cycle ? static_cast<float>(std::fmod(actor.mTime + advance, duration))
                             : std::min(float(actor.mTime + advance), std::nextafter(duration, 0.f));
-        actor.mBlend = std::min(1.f, actor.mBlend + dt / mBlendSeconds);
+        actor.mBlend = std::min(1.f, actor.mBlend + dt / blendSeconds);
 
         for (size_t i = 0; i < mJoints.size(); ++i)
             actor.mLocal[i] = mJoints[i].mBind;
@@ -171,13 +184,47 @@ namespace MWRender::Replica
                 local = pose.sample(channel, actor.mOverlayTime, local);
             }
         }
+        if (roll != 0 && bodies.empty())
+        {
+            const auto lift = glm::translate(glm::mat4(1), glm::vec3(0, 0, actor.mRadius * std::abs(std::sin(roll))));
+            const auto tilt = glm::rotate(lift, roll, glm::vec3(0, 1, 0));
+            for (size_t i = 0; i < mJoints.size(); ++i)
+                if (mJoints[i].mParent == Render::NoParent)
+                    actor.mLocal[i] = tilt * actor.mLocal[i];
+        }
         if (actor.mBlend < 1)
             for (size_t i = 0; i < mJoints.size(); ++i)
                 actor.mLocal[i] = Render::blendJoint(actor.mBlendFrom[i], actor.mLocal[i], actor.mBlend);
+        // Each Jolt body retains its collision primitive in skeleton bind space.
+        // Transform driven joints back into actor space. Unsimulated descendants
+        // (fingers, facial bones and equipment sockets) still inherit their parent.
+        std::map<size_t, glm::mat4> drivenJoints;
+        if (actor.mDown && !bodies.empty())
+        {
+            const auto inverseRoot = glm::inverse(mParent.mNodes[actor.mRoot].mLocal.value_or(glm::dmat4(1)));
+            for (const auto& body : bodies)
+            {
+                const auto joint = rig.mJointByNode.find(body.mNode);
+                if (joint == rig.mJointByNode.end())
+                    continue;
+                const auto& p = body.mPose.mPosition;
+                const auto& q = body.mPose.mRotation;
+                auto transform = glm::mat4_cast(glm::dquat(q[3], q[0], q[1], q[2]));
+                transform[3] = glm::dvec4(p.mX, p.mY, p.mZ, 1);
+                drivenJoints[joint->second] = glm::mat4(inverseRoot * glm::scale(transform, actor.mScale))
+                    * rig.mBindWorld[joint->second];
+            }
+        }
         for (size_t i = 0; i < mJoints.size(); ++i)
         {
             const auto parent = mJoints[i].mParent;
             auto& world = actor.mWorld[i];
+            if (const auto joint = drivenJoints.find(i); joint != drivenJoints.end())
+            {
+                const float weight = step.mReset ? 1.f : 1.f - std::exp(-25.f * dt);
+                world = Render::blendJoint(world, joint->second, weight);
+                continue;
+            }
             world = parent == Render::NoParent ? actor.mLocal[i] : actor.mWorld[parent] * actor.mLocal[i];
             if (i != actor.mHead)
                 continue;

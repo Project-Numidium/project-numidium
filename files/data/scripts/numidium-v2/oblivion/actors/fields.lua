@@ -16,6 +16,7 @@ local Fields = {
     },
     Combat = {
         IsInCombat = {Key = 'InCombat', Type = 'boolean'},
+        AttackSequence = {Key = 'AttackSequence', Type = 'number'},
         TargetFormId = {Key = 'CombatTarget', Type = 'number'},
         IgnoresFriendlyHits = {Key = 'IgnoreFriendlyHits', Type = 'boolean'},
     },

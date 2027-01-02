@@ -234,6 +234,23 @@ namespace Nif
 
         for (const auto& link : body->mConstraints)
         {
+            // TES4 wraps knee and elbow hinges in a malleable constraint. The outer
+            // constraint owns the resolved endpoints. Lock both swing axes and
+            // retain the authored hinge limits around the twist axis.
+            if (const auto* wrap = dynamic_cast<const bhkMalleableConstraint*>(link.getPtr());
+                wrap && wrap->mConstraint.mType == HkConstraintType::LimitedHinge
+                && !wrap->mInfo.mEntityA.empty() && !wrap->mInfo.mEntityB.empty())
+            {
+                const auto& hinge = wrap->mConstraint.mLimitedHingeInfo;
+                const auto end = [](const auto& entity, const auto& frame) {
+                    return Resource::SwingJoint::End{ entity->mRecordIndex, glm::vec3(frame.mPivot) * units,
+                        glm::vec3(frame.mAxis), glm::vec3(frame.mPerpAxis2) };
+                };
+                result.mJoints.push_back({ end(wrap->mInfo.mEntityA, hinge.mDataA),
+                    end(wrap->mInfo.mEntityB, hinge.mDataB), 0, 0, 0, hinge.mMinAngle, hinge.mMaxAngle,
+                    hinge.mMaxFriction * units * units });
+                continue;
+            }
             const auto* joint = dynamic_cast<const bhkRagdollConstraint*>(link.getPtr());
             if (!joint || joint->mInfo.mEntityA.empty() || joint->mInfo.mEntityB.empty())
             {

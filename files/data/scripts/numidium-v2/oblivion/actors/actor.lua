@@ -8,6 +8,7 @@ Actor.__index = Actor
 
 function Actors.new(services, bridge, clock, simulation, move, vector)
     local self = setmetatable({}, Actors)
+    BoundEquipment.Register(services.ItemService)
     self.Services = services
     self.Bridge = bridge
     self.Clock = clock
@@ -108,6 +109,12 @@ function Actor:Observe()
     end
     self.Observed = true
     self.Life:Initialize()
+    if not self.Life:IsDead() then
+        BoundEquipment.Apply(self)
+        if self.Object.Combat.IsInCombat then
+            self.Combat:Ready()
+        end
+    end
     self.AI:RestoreFlags()
 end
 
@@ -117,7 +124,7 @@ function Actors:Update(delta)
         if not actor.Object.IsValid then
             self.Players[id] = nil
         elseif actor.Combat.Cooldown then
-            actor.Combat.Cooldown = math.max(0, actor.Combat.Cooldown - delta)
+            actor.Combat:UpdatePlayer(delta)
         end
     end
     for _, actor in self.Active do

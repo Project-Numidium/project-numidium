@@ -323,6 +323,10 @@ namespace EsmLoader
             }
             if constexpr (std::is_same_v<T, Npc> || std::is_same_v<T, Creature>)
             {
+                auto& spells = record.mArrays["SpellIds"];
+                for (auto spell : value.mSpell)
+                    if (spell.mIndex && size_t(spell.mContentFile) < index.mNames.size())
+                        spells.emplace_back(index.key(spell));
                 for (const auto& membership : value.mFactions)
                 {
                     const auto form = ESM::FormId::fromUint32(membership.faction);
@@ -352,9 +356,6 @@ namespace EsmLoader
                     record.mFields["LevelOffset"] = bool(value.mBaseConfig.tes4.flags & Npc::TES4_PCLevelOffset);
                     record.mFields["MinLevel"] = double(value.mBaseConfig.tes4.calcMin);
                     record.mFields["MaxLevel"] = double(value.mBaseConfig.tes4.calcMax);
-                    auto& spells = record.mArrays["SpellIds"];
-                    for (auto spell : value.mSpell)
-                        spells.emplace_back(reference(spell));
                     record.mFields["HairId"] = reference(value.mHair);
                     record.mFields["EyesId"] = reference(value.mEyes);
                     record.mFields["IsFemale"] = bool(value.mBaseConfig.tes4.flags & Npc::TES4_Female);
@@ -456,9 +457,15 @@ namespace EsmLoader
             {
                 std::string mEditorId, mName;
                 std::vector<std::string> mEffects;
+                std::uint32_t mType = 0;
+            };
+            struct Effect
+            {
+                std::string mCode, mIcon, mItem;
+                std::uint32_t mFlags = 0;
             };
             std::map<std::string, Spell> mSpells;
-            std::map<std::string, std::pair<std::string, std::string>> mEffects;
+            std::map<std::string, Effect> mEffects;
 
             void read(Reader& reader, const Tes4Index& index)
             {
@@ -475,14 +482,29 @@ namespace EsmLoader
                 }
                 reader.getRecordData();
                 Spell spell;
-                std::string icon;
+                Effect definition;
                 while (reader.getSubRecordHeader())
                 {
                     const auto& sub = reader.subRecordHeader();
                     if (sub.typeId == ESM::fourCC("EDID"))
                         reader.getZString(spell.mEditorId);
                     else if (effect && sub.typeId == ESM::fourCC("ICON"))
-                        reader.getZString(icon);
+                        reader.getZString(definition.mIcon);
+                    else if (effect && sub.typeId == ESM::fourCC("DATA") && sub.dataSize >= 12)
+                    {
+                        reader.get(definition.mFlags);
+                        reader.skipSubRecordData(4);
+                        ESM::FormId form;
+                        reader.getFormId(form);
+                        if (definition.mFlags & 0x30000) // UsesWeapon or UsesArmor
+                            definition.mItem = index.key(form);
+                        reader.skipSubRecordData(sub.dataSize - 12);
+                    }
+                    else if (!effect && sub.typeId == ESM::fourCC("SPIT") && sub.dataSize >= 4)
+                    {
+                        reader.get(spell.mType);
+                        reader.skipSubRecordData(sub.dataSize - 4);
+                    }
                     else if (!effect && sub.typeId == ESM::fourCC("FULL") && spell.mEffects.empty())
                         reader.getLocalizedString(spell.mName);
                     else if (!effect && sub.typeId == ESM::fourCC("EFID") && sub.dataSize == 4)
@@ -495,7 +517,10 @@ namespace EsmLoader
                         reader.skipSubRecordData();
                 }
                 if (effect)
-                    mEffects[id] = { std::move(spell.mEditorId), std::move(icon) };
+                {
+                    definition.mCode = std::move(spell.mEditorId);
+                    mEffects[id] = std::move(definition);
+                }
                 else
                     mSpells[id] = std::move(spell);
             }
@@ -503,17 +528,22 @@ namespace EsmLoader
             void publish(LuaV2::RecordCatalog& records) const
             {
                 static constexpr LuaV2::RecordType type{ "SPEL", "TES4SpellRecord", &LuaV2::recordBase };
-                std::map<std::string, std::string> icons;
+                std::map<std::string, Effect> definitions;
                 for (const auto& [id, effect] : mEffects)
-                    icons[effect.first] = effect.second;
+                    definitions[effect.mCode] = effect;
                 for (const auto& [id, spell] : mSpells)
                 {
                     LuaV2::RecordDefinition record{ &type, id };
                     record.mName = spell.mName;
                     record.mFields["EditorId"] = spell.mEditorId;
+                    record.mFields["SpellType"] = double(spell.mType);
                     auto& effects = record.mRows["Effects"];
                     for (const auto& code : spell.mEffects)
-                        effects.push_back({ { "Code", code }, { "Icon", icons[code] } });
+                    {
+                        const auto& effect = definitions[code];
+                        effects.push_back({ { "Code", code }, { "Icon", effect.mIcon },
+                            { "Flags", double(effect.mFlags) }, { "AssociatedItemId", effect.mItem } });
+                    }
                     records.insert(std::move(record));
                 }
             }

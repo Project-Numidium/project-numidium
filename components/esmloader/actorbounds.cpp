@@ -98,6 +98,26 @@ namespace EsmLoader
         };
         if (LuaV2::sessionRules(content.mRecords))
         {
+            content.mLoadRagdoll = [&vfs, cache = std::map<VFS::Path::Normalized,
+                std::shared_ptr<const Resource::CollisionShape>>{}](std::string_view model) mutable {
+                const auto path = Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(model));
+                auto [it, inserted] = cache.try_emplace(path);
+                if (inserted && vfs.exists(path))
+                {
+                    try
+                    {
+                        ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);
+                        Resource::NifFileManager files(&vfs, &encoder.getStatelessEncoder());
+                        Resource::CollisionShapeManager shapes(&vfs, files, 0);
+                        it->second = shapes.getShape(path);
+                    }
+                    catch (const std::exception& error)
+                    {
+                        Log(Debug::Warning) << "Cannot read ragdoll " << path.value() << ": " << error.what();
+                    }
+                }
+                return it->second;
+            };
             content.mActorBounds = [models = std::move(models)](
                                        const LuaV2::ObjectState& actor, const LuaV2::RecordCatalog* records) mutable {
                 if (actor.mKind != LuaV2::Kind::Creature || !records || !actor.mRecord.starts_with("record:"))

@@ -52,6 +52,8 @@ namespace Physics
             std::optional<DynamicsSettings> dynamics = {}, bool simulate = false);
         using RigidPoses = std::map<std::uint32_t, std::vector<RigidState>>;
         const RigidPoses& rigidPoses() const;
+        bool addRagdoll(const Body& body, std::span<const RigidState> saved);
+        void removeRagdoll(std::uint32_t id);
         bool articulated(std::uint32_t id) const;
         bool hasTrack(std::uint32_t id) const;
         std::vector<RigidState> setProgress(std::uint32_t id, float progress, bool closing = false,

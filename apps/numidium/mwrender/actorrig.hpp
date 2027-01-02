@@ -17,6 +17,8 @@ namespace MWRender::Replica
     struct ActorRig
     {
         std::vector<Render::Joint> mJoints;
+        std::vector<glm::mat4> mBindWorld;
+        std::map<std::uint32_t, size_t> mJointByNode;
         std::map<std::string, size_t, std::less<>> mBones;
         std::map<std::string, Nif::ActorClip, std::less<>> mPoses;
         std::vector<bool> mOverlay;

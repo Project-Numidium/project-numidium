@@ -82,7 +82,7 @@ local function Resolve(id, reference, getRecord, attributes, firstPerson, slots)
         local outfit = {
             Body = {}, Sockets = {}, Head = {}, Textures = {}, Replacements = {}, Tints = {}, Strands = {},
             Scale = {scale, scale, scale},
-            Rig = Animation.Rig(npc.Model, directory, true),
+            ActorRig = Animation.Rig(npc.Model, directory, true),
         }
         for _, part in npc.Parts do
             AddPart(outfit, outfit.Body, directory .. part)
@@ -134,7 +134,7 @@ local function Resolve(id, reference, getRecord, attributes, firstPerson, slots)
     end
 
     if not firstPerson and npc.Model ~= '' then
-        outfit.Rig = Animation.Rig(npc.Model, '', false)
+        outfit.ActorRig = Animation.Rig(npc.Model, '', false)
     end
     local covered = Wear(outfit, slots, getRecord, female, firstPerson)
     local weaponId = slots.CarriedRight or attributes.EquippedWeaponId
@@ -247,7 +247,7 @@ return {
         'Flush', 'Chin', 'Nose', 'EyesHeight', 'FaceAxes', 'EquippedWeaponId'},
     ViewLower = 55,
     FaceControls = 'facegen/si.ctl',
-    Skeleton = 'characters/_male/skeleton.nif',
+    Skeleton = Animation.Skeleton,
     HeadBone = 'Bip01 Head',
     Phonemes = {'Aah', 'BigAah', 'BMP', 'ChJSh', 'DST', 'Eee', 'Eh', 'FV',
         'I', 'K', 'N', 'Oh', 'OohQ', 'R', 'Th', 'W'},

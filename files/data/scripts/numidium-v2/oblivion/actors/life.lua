@@ -62,11 +62,27 @@ function Life:Maximum()
     return (actor.Object and actor.Object.Life.MaxHealth) or math.max(1, actor.Record and actor.Record.BaseHealth or 1)
 end
 
+-- An actor's gameplay cylinder is replaced by the articulated collision in
+-- the same skeleton the client skins. The physics server owns the final pose.
+function Life:UpdateRagdoll(dead)
+    local actor = self.Actor
+    if actor.Form == 0x14 then
+        return
+    end
+    local creature = actor.Record:IsA('TES4CreatureRecord')
+    local model = if creature then actor.Record.Model else ActorAnimation.Skeleton
+    local scale = (actor:Get('Scale') or 1) * (if creature then actor.Record.BaseScale else 1)
+    actor.Object:SetAttribute('RagdollUnavailable', nil, false)
+    actor.Object:SetAttribute('RagdollModel', if dead then model else nil, false)
+    actor.Object:SetAttribute('RagdollScale', if dead then scale else nil, false)
+end
+
 function Life:ObserveDeath()
     local dead = self:IsDead()
     if dead and not self.WasDead then
         self:CountDeath()
     end
+    self:UpdateRagdoll(dead)
     self.WasDead = dead
 end
 
@@ -81,6 +97,9 @@ function Life:Initialize()
 
     -- Seeing an authored corpse or restoring a save is not a new kill.
     self.WasDead = self:IsDead()
+    if self.WasDead then
+        self:UpdateRagdoll(true)
+    end
     object.Life:GetPropertyChangedSignal('IsDead'):Connect(function()
         if object.IsValid then
             self:ObserveDeath()
@@ -133,6 +152,7 @@ function Life:Kill(killer)
         if actor.Observed then
             self:ObserveDeath()
         end
+        BoundEquipment.Remove(actor)
         world.Bridge:Emit(actor, 'OnDeath', filter)
     end
     return true
@@ -153,6 +173,7 @@ function Life:Resurrect()
         ObjectFields.Write(object, ObjectFields.Life.RecoverAt, nil)
         ObjectFields.Write(object, ObjectFields.Life.IsDead, nil)
         self.WasDead = false
+        BoundEquipment.Apply(actor)
     elseif not SetDistant(actor, false, self:Maximum()) then
         return false
     end

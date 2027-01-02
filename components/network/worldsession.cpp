@@ -976,6 +976,36 @@ namespace Network
         mObjects->activated(door, std::move(actor), open ? "Open" : "Close", door.mPosition);
     }
 
+    namespace
+    {
+        void startRagdoll(Physics::Scene& scene, const EsmLoader::WorldContent& content, LuaV2::Node& actor)
+        {
+            const auto model = actor.mPrivate.find("RagdollModel");
+            const auto* path = model == actor.mPrivate.end() ? nullptr : std::get_if<std::string>(&model->second);
+            if (!path || actor.mPrivate.contains("RagdollUnavailable"))
+                return;
+
+            const auto& state = actor.mState;
+            Physics::Body body{ state.mNetworkId, content.mLoadRagdoll(*path), {} };
+            body.mTransform.mPosition = state.mPosition;
+            body.mTransform.mRotation[2] = std::sin(-0.5f * state.mRotation.mZ);
+            body.mTransform.mRotation[3] = std::cos(-0.5f * state.mRotation.mZ);
+            if (const auto it = actor.mPrivate.find("RagdollScale"); it != actor.mPrivate.end())
+                if (const auto* scale = std::get_if<double>(&it->second))
+                    body.mScale = static_cast<float>(*scale);
+            try
+            {
+                if (scene.addRagdoll(body, state.mRigidBodies))
+                    return;
+            }
+            catch (const std::exception& error)
+            {
+                Log(Debug::Warning) << "Cannot simulate " << *path << ": " << error.what();
+            }
+            actor.mPrivate["RagdollUnavailable"] = true;
+        }
+    }
+
     void WorldSession::stepDynamics(double seconds)
     {
         if (!mObjects->mDynamics || seconds <= 0)
@@ -983,13 +1013,29 @@ namespace Network
         decltype(mPreviousFeet) next;
         for (const auto& [cell, scene] : mScenes)
         {
-            if (scene->rigidPoses().empty())
-                continue;
             std::vector<Physics::Pusher> actors;
             for (const auto& [key, actor] : mObjects->actors())
             {
                 const auto& state = actor->mState;
-                if (state.mParent != cell || !LuaV2::isSolidActor(state))
+                if (state.mParent != cell)
+                    continue;
+                if (mWorldContent && mWorldContent->mLoadRagdoll && state.mNetworkId
+                    && (state.mKind == LuaV2::Kind::NPC || state.mKind == LuaV2::Kind::Creature))
+                {
+                    if (!state.mRigidBodies.empty() && LuaV2::isSolidActor(state))
+                    {
+                        scene->removeRagdoll(state.mNetworkId);
+                        auto live = state;
+                        live.mRigidBodies.clear();
+                        ++live.mRevision;
+                        mObjects->put(std::move(live));
+                        continue;
+                    }
+                    if (state.mAttributes.contains("Dead") && !mDisabledBodies.contains(state.mNetworkId)
+                        && !scene->rigidPoses().contains(state.mNetworkId))
+                        startRagdoll(*scene, *mWorldContent, *actor);
+                }
+                if (!LuaV2::isSolidActor(state))
                     continue;
                 const auto old = mPreviousFeet.find(state.mId);
                 const auto previous

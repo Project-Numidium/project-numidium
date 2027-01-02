@@ -3,6 +3,7 @@
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/lower.hpp>
 #include <components/nif/extra.hpp>
+#include <components/nif/node.hpp>
 #include <components/resource/niffilemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/vfs/manager.hpp>
@@ -88,14 +89,20 @@ namespace MWRender::Replica
         std::string_view upper)
     {
         auto& files = *resources.getNifFileManager();
-        mJoints = Nif::describeSkeleton(*files.get(skeleton));
+        const auto file = files.get(skeleton);
+        mJoints = Nif::describeSkeleton(*file);
         for (size_t i = 0; i < mJoints.size(); ++i)
         {
             const auto name = Misc::StringUtils::lowerCase(mJoints[i].mName);
             mBones.emplace(name, i);
             const auto parent = mJoints[i].mParent;
+            mBindWorld.push_back(parent == Render::NoParent ? mJoints[i].mBind : mBindWorld[parent] * mJoints[i].mBind);
             mOverlay.push_back(upper.empty() || name == upper || (parent < i && mOverlay[parent]));
         }
+        for (const auto& record : file->mRecords)
+            if (const auto* node = dynamic_cast<const Nif::NiNode*>(record.get()); node && !node->mCollision.empty())
+                if (const auto it = mBones.find(Misc::StringUtils::lowerCase(node->mName)); it != mBones.end())
+                    mJointByNode.emplace(node->mRecordIndex, it->second);
         lua_rawgetfield(lua, -1, poses);
         lua_pushnil(lua);
         while (lua_next(lua, -2))

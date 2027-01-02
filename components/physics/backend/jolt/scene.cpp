@@ -329,70 +329,80 @@ namespace Physics::Jolt
     {
         auto& bodies = mImpl->mSystem.GetBodyInterface();
         std::vector<BodyHandle> handles;
-        for (const auto& part : shape.mParts)
+        handles.reserve(shape.mParts.size());
+        try
         {
-            Resource::CollisionShape source;
-            for (const auto& child : shape.mChildren)
-                if (child.mRecordIndex == static_cast<int>(part.mNode))
-                    source.mChildren.push_back(child);
-            const auto handle = add(placementId, source, transform, part.mMovable ? Layer::Dynamic : Layer::World,
-                scale, Usage::All, simulate && part.mMovable ? &part : nullptr);
-            handles.push_back(handle);
-            if (simulate && settle && part.mMovable)
-                bodies.ActivateBody(mImpl->get(handle).mId);
-        }
-        if (!simulate || shape.mJoints.empty())
-            return handles;
+            for (const auto& part : shape.mParts)
+            {
+                Resource::CollisionShape source;
+                for (const auto& child : shape.mChildren)
+                    if (child.mRecordIndex == static_cast<int>(part.mNode))
+                        source.mChildren.push_back(child);
+                const auto handle = add(placementId, source, transform, part.mMovable ? Layer::Dynamic : Layer::World,
+                    scale, Usage::All, simulate && part.mMovable ? &part : nullptr);
+                handles.push_back(handle);
+                if (simulate && settle && part.mMovable)
+                    bodies.ActivateBody(mImpl->get(handle).mId);
+            }
+            if (!simulate || shape.mJoints.empty())
+                return handles;
 
-        JPH::Ref<JPH::GroupFilterTable> filter = new JPH::GroupFilterTable(static_cast<unsigned>(handles.size()));
-        for (unsigned i = 0; i < handles.size(); ++i)
-            bodies.SetCollisionGroup(mImpl->get(handles[i]).mId, JPH::CollisionGroup(filter, placementId, i));
+            JPH::Ref<JPH::GroupFilterTable> filter = new JPH::GroupFilterTable(static_cast<unsigned>(handles.size()));
+            for (unsigned i = 0; i < handles.size(); ++i)
+                bodies.SetCollisionGroup(mImpl->get(handles[i]).mId, JPH::CollisionGroup(filter, placementId, i));
 
-        const auto& q = transform.mRotation;
-        const JPH::Quat rotation(q[0], q[1], q[2], q[3]);
-        const auto frame
-            = [&](const Resource::SwingJoint::End& end, JPH::RVec3& pivot, JPH::Vec3& twist, JPH::Vec3& plane) {
-                  const auto it = std::ranges::find(shape.mParts, end.mBody, &Resource::RigidPart::mBody);
-                  if (it == shape.mParts.end())
-                      throw std::invalid_argument("Joint endpoint missing");
-                  const auto axis = [&](const glm::vec3& v, float w) {
-                      const auto local = it->mFrame * glm::vec4(v, w);
-                      return rotation * JPH::Vec3(local.x, local.y, local.z);
+            const auto& q = transform.mRotation;
+            const JPH::Quat rotation(q[0], q[1], q[2], q[3]);
+            const auto frame
+                = [&](const Resource::SwingJoint::End& end, JPH::RVec3& pivot, JPH::Vec3& twist, JPH::Vec3& plane) {
+                      const auto it = std::ranges::find(shape.mParts, end.mBody, &Resource::RigidPart::mBody);
+                      if (it == shape.mParts.end())
+                          throw std::invalid_argument("Joint endpoint missing");
+                      const auto axis = [&](const glm::vec3& v, float w) {
+                          const auto local = it->mFrame * glm::vec4(v, w);
+                          return rotation * JPH::Vec3(local.x, local.y, local.z);
+                      };
+                      pivot = position(transform.mPosition) + axis(end.mPivot, 1.f) * scale;
+                      twist = axis(end.mTwist, 0.f).NormalizedOr(JPH::Vec3::sZero());
+                      plane = axis(end.mPlane, 0.f);
+                      plane = (plane - twist * plane.Dot(twist)).NormalizedOr(JPH::Vec3::sZero());
+                      if (!(pivot.LengthSq() <= 1e16) || !twist.IsNormalized() || !plane.IsNormalized())
+                          throw std::invalid_argument("Degenerate joint axes");
+                      return static_cast<unsigned>(it - shape.mParts.begin());
                   };
-                  pivot = position(transform.mPosition) + axis(end.mPivot, 1.f) * scale;
-                  twist = axis(end.mTwist, 0.f).NormalizedOr(JPH::Vec3::sZero());
-                  plane = axis(end.mPlane, 0.f);
-                  plane = (plane - twist * plane.Dot(twist)).NormalizedOr(JPH::Vec3::sZero());
-                  if (!(pivot.LengthSq() <= 1e16) || !twist.IsNormalized() || !plane.IsNormalized())
-                      throw std::invalid_argument("Degenerate joint axes");
-                  return static_cast<unsigned>(it - shape.mParts.begin());
-              };
 
-        for (const auto& joint : shape.mJoints)
-        {
-            for (float value :
-                { joint.mCone, joint.mPlaneMin, joint.mPlaneMax, joint.mTwistMin, joint.mTwistMax, joint.mFriction })
-                if (!std::isfinite(value))
-                    throw std::invalid_argument("Invalid joint limits");
-            JPH::SwingTwistConstraintSettings settings;
-            const auto a = frame(joint.mA, settings.mPosition1, settings.mTwistAxis1, settings.mPlaneAxis1);
-            const auto b = frame(joint.mB, settings.mPosition2, settings.mTwistAxis2, settings.mPlaneAxis2);
-            if (a == b || (!shape.mParts[a].mMovable && !shape.mParts[b].mMovable))
-                throw std::invalid_argument("Invalid joint endpoints");
-            filter->DisableCollision(a, b);
-            // Jolt uses a symmetric swing cone about the authored twist axis.
-            constexpr float pi = std::numbers::pi_v<float>;
-            settings.mNormalHalfConeAngle = std::clamp(joint.mCone, 0.f, pi);
-            settings.mPlaneHalfConeAngle = std::min(pi, std::max(std::abs(joint.mPlaneMin), std::abs(joint.mPlaneMax)));
-            settings.mTwistMinAngle = std::clamp(joint.mTwistMin, -pi, pi);
-            settings.mTwistMaxAngle = std::clamp(joint.mTwistMax, settings.mTwistMinAngle, pi);
-            settings.mMaxFrictionTorque = std::max(0.f, joint.mFriction) * scale * scale;
-            JPH::Ref<JPH::TwoBodyConstraint> constraint
-                = bodies.CreateConstraint(&settings, mImpl->get(handles[a]).mId, mImpl->get(handles[b]).mId);
-            mImpl->mSystem.AddConstraint(constraint);
-            mImpl->mJoints[placementId].push_back(constraint);
+            for (const auto& joint : shape.mJoints)
+            {
+                for (float value :
+                    { joint.mCone, joint.mPlaneMin, joint.mPlaneMax, joint.mTwistMin, joint.mTwistMax, joint.mFriction })
+                    if (!std::isfinite(value))
+                        throw std::invalid_argument("Invalid joint limits");
+                JPH::SwingTwistConstraintSettings settings;
+                const auto a = frame(joint.mA, settings.mPosition1, settings.mTwistAxis1, settings.mPlaneAxis1);
+                const auto b = frame(joint.mB, settings.mPosition2, settings.mTwistAxis2, settings.mPlaneAxis2);
+                if (a == b || (!shape.mParts[a].mMovable && !shape.mParts[b].mMovable))
+                    throw std::invalid_argument("Invalid joint endpoints");
+                filter->DisableCollision(a, b);
+                // Jolt uses a symmetric swing cone about the authored twist axis.
+                constexpr float pi = std::numbers::pi_v<float>;
+                settings.mNormalHalfConeAngle = std::clamp(joint.mCone, 0.f, pi);
+                settings.mPlaneHalfConeAngle = std::min(pi, std::max(std::abs(joint.mPlaneMin), std::abs(joint.mPlaneMax)));
+                settings.mTwistMinAngle = std::clamp(joint.mTwistMin, -pi, pi);
+                settings.mTwistMaxAngle = std::clamp(joint.mTwistMax, settings.mTwistMinAngle, pi);
+                settings.mMaxFrictionTorque = std::max(0.f, joint.mFriction) * scale * scale;
+                JPH::Ref<JPH::TwoBodyConstraint> constraint
+                    = bodies.CreateConstraint(&settings, mImpl->get(handles[a]).mId, mImpl->get(handles[b]).mId);
+                mImpl->mSystem.AddConstraint(constraint);
+                mImpl->mJoints[placementId].push_back(constraint);
+            }
+            return handles;
         }
-        return handles;
+        catch (...)
+        {
+            for (const auto handle : handles)
+                remove(handle);
+            throw;
+        }
     }
 
     RigidState Scene::readBody(BodyHandle handle) const

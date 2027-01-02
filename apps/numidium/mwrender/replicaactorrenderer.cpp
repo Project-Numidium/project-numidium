@@ -335,11 +335,26 @@ namespace MWRender
                 view.mAnimator.pose(lua, actor, {}, dt, false, "Nothing", false);
                 continue;
             }
+            actor.mRadius = state.mBounds.mRadius;
+            actor.mDown = flag("Dead") || flag("KnockedDown");
+            const auto attack = attributes.find("AttackSequence");
+            const auto* sequence = attack == attributes.end() ? nullptr : std::get_if<double>(&attack->second);
+            if (sequence && *sequence != actor.mAttackSequence)
+            {
+                // Do not replay a historical swing on spawn, restore or view changes.
+                actor.mSwing = !added && !reset;
+                actor.mAttackSequence = *sequence;
+            }
             const bool running = id == local ? movement.mRun && !movement.mSneak : flag("Running");
             const bool blocking = id == local ? movement.mBlocking : flag("Blocking");
+            const auto& p = state.mPosition;
+            const auto previous = actor.mMotion.mFeet;
+            auto step = actor.mMotion.advance(id == local ? feet : glm::dvec3(p.mX, p.mY, p.mZ),
+                id == local ? yaw : state.mRotation.mZ, state.mTravelSequence, dt,
+                id == local ? std::max(double(dt), 1e-8) : snapshotInterval, view.mSnapDistance);
             if (firstPerson)
             {
-                view.mAnimator.pose(lua, actor, {}, dt, running, stance, blocking, movement.mSneak, grounded,
+                view.mAnimator.pose(lua, actor, step, dt, running, stance, blocking, movement.mSneak, grounded,
                     verticalVelocity, water - feet.z);
                 auto offset = view.mViewOffset * actor.mScale;
                 offset.z -= (1 - actor.mRaise) * view.mLower;
@@ -347,11 +362,6 @@ namespace MWRender
                 view.mParent.mNodes[actor.mRoot].mLocal = glm::scale(glm::translate(scaled, offset), actor.mScale);
                 continue;
             }
-            const auto& p = state.mPosition;
-            const auto previous = actor.mMotion.mFeet;
-            auto step = actor.mMotion.advance(id == local ? feet : glm::dvec3(p.mX, p.mY, p.mZ),
-                id == local ? yaw : state.mRotation.mZ, state.mTravelSequence, dt,
-                id == local ? std::max(double(dt), 1e-8) : snapshotInterval, view.mSnapDistance);
             // Face the local listener without changing replicated rotation or locomotion.
             double facing = actor.mMotion.mYaw;
             if (focused)
@@ -390,14 +400,16 @@ namespace MWRender
                 if (forward > 0 && glm::length(offset) < view.mLookDistance)
                     actor.mLookAt = feet + glm::dvec3(0, 0, view.mLookHeight);
             }
-            if (face)
+            if (actor.mDown)
+                actor.mLookAt.reset();
+            if (face && !actor.mDown)
                 view.mAppearance.animateFace(actor, face->mLip, face->mSeconds, face->mExpression,
                     face->mStrength, elapsed);
             else if (actor.mSpeaking)
                 view.mAppearance.animateFace(actor, {}, 0, {}, 0, elapsed);
             view.mAnimator.pose(lua, actor, step, elapsed, running, stance, blocking,
                 id == local ? movement.mSneak : flag("Sneaking"), id == local ? grounded : state.mGrounded,
-                id == local ? verticalVelocity : state.mInertia.mZ, water - actor.mMotion.mFeet.z);
+                id == local ? verticalVelocity : state.mInertia.mZ, water - actor.mMotion.mFeet.z, state.mRigidBodies);
         }
         std::erase_if(view.mActors, [&](const auto& entry) {
             if (visible.contains(entry.first))
