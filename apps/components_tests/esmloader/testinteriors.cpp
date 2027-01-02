@@ -2023,12 +2023,23 @@ namespace
             session.stepKinematics(movementSeconds);
         }
         check(fighting() && stage() < 26, "Missing live combat checkpoint");
+        bool mutualCombat = false;
         for (const auto id : { 0x178c4, 0x178c3, 0x14a30, 0x14a2c })
         {
             const auto key = std::to_string(id);
             const auto& state = graph->find(key)->mState;
             if (!state.mAttributes.contains("CombatTarget"))
                 continue;
+            const auto form = static_cast<int>(std::get<double>(state.mAttributes.at("CombatTarget")));
+            if (form != 0x14)
+            {
+                const auto& defender = graph->find(std::to_string(form))->mState.mAttributes;
+                check(defender.contains("CombatTarget") && std::get<bool>(defender.at("InCombat"))
+                        && std::get<std::string>(defender.at("Stance")) == "Weapon",
+                    "Defender waited for a hit before entering combat");
+                if (std::get<double>(defender.at("CombatTarget")) == id && !state.mAttributes.contains("AttackSequence"))
+                    mutualCombat = true;
+            }
             check(std::get<bool>(state.mAttributes.at("Running")), "Combat pursuit did not request running");
             check(state.mAttributes.at("Stance") == LuaV2::Value(std::string("Weapon")), "Missing combat stance");
             for (const auto& [slot, record] : std::map<std::string, std::string>{
@@ -2038,6 +2049,7 @@ namespace
                 check(item && item->mState.mRecord.ends_with(record), "Missing bound equipment in " + slot);
             }
         }
+        check(mutualCombat, "No reciprocal combat target before the first swing");
         const auto checkpoint = stage();
         auto db = Persistence::openDatabase(":memory:");
         Persistence::Store store(*db);

@@ -28,14 +28,17 @@ function Combat:Ready()
     end
 end
 
-function Combat:Start(target)
+-- Enter combat on one side only. OnStartCombat may stop or redirect it.
+local function Engage(self, target)
     local actor = self.Actor
     local object = actor.Object
-    if not object or not target or not target.Object or target.Object == object
+    if not object or not object.IsValid or object.IsDisabled or not target or not target.Object
+        or not target.Object.IsValid or target.Object.IsDisabled or target.Object == object
         or actor.Life:IsDead() or target.Life:IsDead() or object.Parent ~= target.Object.Parent
         or (actor.Object.Combat.TargetFormId == target.Form and self.Victim == target.Object) then
-        return
+        return false
     end
+
     ObjectFields.Write(object, ObjectFields.Combat.IsInCombat, true)
     ObjectFields.Write(object, ObjectFields.Combat.TargetFormId, target.Form)
     self:Ready()
@@ -44,6 +47,20 @@ function Combat:Start(target)
     self.Victim = target.Object
     local bridge = actor.World.Bridge
     bridge:Emit(actor, 'OnStartCombat', bridge:Filter(target))
+    return self.Victim == target.Object
+end
+
+function Combat:Start(target)
+    if not Engage(self, target) or target.Form == 0x14 then
+        return
+    end
+
+    -- A new attacker must not displace an existing opponent or reset a swing.
+    local defender = target.Object
+    if defender.IsValid and not defender.Combat.IsInCombat and not defender.AI.IsUnconscious
+        and not defender.Life.IsKnockedDown then
+        Engage(target.Combat, self.Actor)
+    end
 end
 
 function Combat:Swing(weapon)
@@ -85,7 +102,7 @@ function Combat:Strike(target, weapon)
     if target.Life:Health() <= 0 then
         target.Life:Kill(actor)
     elseif target.Form ~= 0x14 and not target.Object.Combat.IsInCombat then
-        target.Combat:Start(actor)
+        Engage(target.Combat, actor)
     end
 end
 
