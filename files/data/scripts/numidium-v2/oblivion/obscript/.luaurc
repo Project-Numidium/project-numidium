@@ -1,0 +1,17 @@
+{
+    "globals": [
+        "ActorBridge",
+        "ActorFactions",
+        "ActorLife",
+        "Actors",
+        "Dialogue",
+        "InventoryScripts",
+        "Lifecycle",
+        "Matches",
+        "PickIdle",
+        "Queries",
+        "RegisterActorCommands",
+        "RegisterCommands",
+        "RegisterWorldCommands"
+    ]
+}

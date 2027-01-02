@@ -1,5 +1,7 @@
 -- Trusted modules shared by the client and dedicated server. Dependencies are
 -- private to their entry point, including when no world scripts are installed.
+-- The analyzer checks each file separately. When adding a dependency used
+-- as a local by the assembled script, list it in the nearest .luaurc too.
 local function WithMovement(modules)
     local dependencies = {
         'Mastery', 'oblivion/skills/mastery.lua',

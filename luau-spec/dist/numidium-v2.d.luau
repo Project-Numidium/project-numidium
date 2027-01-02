@@ -175,6 +175,7 @@ export type InputEvent = {
     KeyCode: number?,
     KeyName: string?,
     IsRepeat: boolean?,
+    --- Shift modifier for key and pointer button events.
     Shift: boolean?,
     Control: boolean?,
     Alt: boolean?,
@@ -1023,7 +1024,10 @@ declare extern type DialogueInfoRecord extends Record with
     read ResponseEmotions: {number}?
     read ResponseIntensities: {number}?
     read ResponseNumbers: {number}?
+    --- Outgoing TES4 topic links (TCLT), in authored order.
     read ChoiceTopicIds: {string}?
+    --- Incoming TES4 topic links (TCLF) restricting which topics may precede this response.
+    read PreviousTopicIds: {string}?
     read QuestId: string?
     read Programs: {{Bytecode: string, Stage: number, Entry: number, Offset: number, Count: number?}}?
     read Operands: {{Id: string?, Form: number?, Variable: number?}}?
@@ -1286,6 +1290,7 @@ export type InventoryTransaction = {
     --- An empty string indicates no corresponding stack or parent, for example on creation or destruction.
     --- SERVER only. Includes automatic unequips in commit order even if the item has been destroyed.
     EquipmentChanges: { { ActorId: string, ItemId: string, RecordId: string, Action: "Equip" | "Unequip" } }?,
+    --- Server-approved in-place Use has identical source and destination IDs and preserves the stack.
     Items: { { Record: ItemRecord?, Count: number, Item: Item?, RecordId: string?, ItemId: string?,
         SourceItemId: string?, SourceId: string?, DestinationId: string? } },
 }
@@ -1735,11 +1740,14 @@ declare extern type OblivionActorCombat with
     read IsInCombat: boolean
     --- SERVER. The actual opponent, even when several players share the same player FormID.
     read Target: OblivionActor?
+    --- Advances for every accepted swing, including misses.
+    read AttackSequence: number?
     read TargetFormId: number?
     read IgnoresFriendlyHits: boolean
     --- Observe one live field on this component.
     function GetPropertyChangedSignal(self, property: string): Signal<>
     --- SERVER. Start combat against a live target in the same cell.
+    --- An idle, conscious NPC or creature responds immediately without waiting for a hit.
     function Start(self, target: OblivionActor): ()
     --- SERVER. Clear the target and request package evaluation.
     function Stop(self): ()
@@ -1796,6 +1804,7 @@ declare extern type OblivionActorMovement with
     read IsSwimming: boolean
     read IsRunning: boolean
     read IsSneaking: boolean
+    read IsBlocking: boolean
     read Stance: string?
     --- Observe one live field on this component.
     function GetPropertyChangedSignal(self, property: string): Signal<>
@@ -2177,6 +2186,7 @@ export type TES4Condition = {
 
 -- src/classes/TES4CreatureRecord.d.luau
 declare extern type TES4CreatureRecord extends ActorRecord with
+    read SpellIds: {string}
     read Factions: {{Id: string, Rank: number}}?
     read Speed: number
     read Strength: number
@@ -2370,6 +2380,8 @@ export type TES4RegionSound = {
 
 -- src/classes/TES4ScriptRecord.d.luau
 declare extern type TES4ScriptRecord extends Record with
+    --- Compiled blocks. Filter is a one-based operand index for reference events or a MenuMode ID.
+    read Events: {{Name: string, Filter: number?}}?
     read Programs: {{Bytecode: string, Stage: number, Entry: number, Offset: number, Count: number?}}?
     read Operands: {{Id: string?, Form: number?, Variable: number?}}?
     read Variables: {{Index: number, Name: string}}?
@@ -2406,8 +2418,9 @@ end
 
 -- src/classes/TES4SpellRecord.d.luau
 declare extern type TES4SpellRecord extends Record with
+    read SpellType: number
     --- Ordered effect codes and icon paths relative to the game's icon directory.
-    read Effects: {{Code: string, Icon: string}}
+    read Effects: {{Code: string, Icon: string, Flags: number, AssociatedItemId: string}}
 end
 
 -- src/classes/TES4WeaponRecord.d.luau
@@ -2614,6 +2627,7 @@ end
 --- Mutating methods marked SERVER are absent on clients. Optional values depend on replication and initialization.
 declare extern type OblivionActor extends Actor with
     read ReferenceId: string?
+    read IsDestroyed: boolean
     read IsDisabled: boolean
     read OwnerId: string?
     read IsScripted: boolean
@@ -2638,6 +2652,7 @@ end
 -- src/classes/OblivionItem.d.luau
 declare extern type OblivionItem extends Item with
     read ReferenceId: string?
+    read IsDestroyed: boolean
     read IsDisabled: boolean
     read OwnerId: string?
     read IsScripted: boolean
@@ -2691,6 +2706,7 @@ end
 -- src/classes/OblivionActivator.d.luau
 declare extern type OblivionActivator extends Activator with
     read ReferenceId: string?
+    read IsDestroyed: boolean
     read IsDisabled: boolean
     read OwnerId: string?
     read IsScripted: boolean
@@ -2710,6 +2726,7 @@ end
 -- src/classes/OblivionContainer.d.luau
 declare extern type OblivionContainer extends Container with
     read ReferenceId: string?
+    read IsDestroyed: boolean
     read IsDisabled: boolean
     read OwnerId: string?
     read IsScripted: boolean
@@ -2723,6 +2740,7 @@ end
 -- src/classes/OblivionDoor.d.luau
 declare extern type OblivionDoor extends Door with
     read ReferenceId: string?
+    read IsDestroyed: boolean
     read IsDisabled: boolean
     read OwnerId: string?
     read IsScripted: boolean
@@ -2802,6 +2820,11 @@ export type ActorMovementService = {
 -- src/classes/services/AnimationService.d.luau
 --- CLIENT presentation and SERVER keyframe sampling. Check role-specific methods before use.
 export type AnimationService = {
+    --- SERVER. Play a placed activator's named NIF sequence once. Returns false for missing or busy targets.
+    --- Restart replaces a running named sequence. The final pose persists until another sequence plays.
+    PlaySequence: ((self: AnimationService, target: Activator, name: string, restart: boolean?) -> boolean)?,
+    --- SERVER. Let eligible keyframed parts fall under gravity after the named clip finishes.
+    SetReleaseAfterSequence: ((self: AnimationService, target: Activator, release: boolean) -> ())?,
     --- Text keys in seconds relative to the beginning of the placed model's named clip.
     GetSequenceEvents: ((self: AnimationService, targetId: string, sequence: string) -> {{Time: number, Text: string}}?)?,
     --- Replica scenes only. Pass just the actor to release its local gaze and speech pose.
@@ -3915,6 +3938,8 @@ export type SaveService = {
     --- Restore the world and its only character together. Omit snapshot to resume the latest save.
     PlayWorld: (self: SaveService, world: string, character: string, snapshot: string?) -> (boolean, string?),
     CanSnapshot: (self: SaveService) -> boolean,
+    --- True while an accepted automatic snapshot is pending, including the frame before the write.
+    IsAutosaving: (self: SaveService) -> boolean,
     SaveSnapshot: (self: SaveService, name: string, kind: "Manual" | "Quick" | "Auto", overwrite: string?) -> (SaveRequest | false, string?),
     DeleteSnapshot: (self: SaveService, world: string, character: string, snapshot: string) -> (boolean, string?),
     GetSuggestedName: (self: SaveService) -> string?,

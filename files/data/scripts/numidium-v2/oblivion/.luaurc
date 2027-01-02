@@ -1,0 +1,16 @@
+{
+    "globals": [
+        "ActorActions",
+        "Animation",
+        "Appearance",
+        "EquipmentSlots",
+        "FallDamage",
+        "HeavyArmor",
+        "LightArmor",
+        "MovementSpeed",
+        "ObjectFields",
+        "Quests",
+        "Session",
+        "Skills"
+    ]
+}

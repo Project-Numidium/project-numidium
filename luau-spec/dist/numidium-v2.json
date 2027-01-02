@@ -1425,8 +1425,9 @@
           "name": "Shift",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 13
+            "line": 14
           },
+          "description": "Shift modifier for key and pointer button events.",
           "type": {
             "kind": "Optional",
             "value": {
@@ -1437,20 +1438,6 @@
         },
         {
           "name": "Control",
-          "source": {
-            "file": "src/datatypes/InputEvent.d.luau",
-            "line": 14
-          },
-          "type": {
-            "kind": "Optional",
-            "value": {
-              "kind": "Primitive",
-              "name": "boolean"
-            }
-          }
-        },
-        {
-          "name": "Alt",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
             "line": 15
@@ -1464,7 +1451,7 @@
           }
         },
         {
-          "name": "Super",
+          "name": "Alt",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
             "line": 16
@@ -1478,10 +1465,24 @@
           }
         },
         {
-          "name": "Text",
+          "name": "Super",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
             "line": 17
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          }
+        },
+        {
+          "name": "Text",
+          "source": {
+            "file": "src/datatypes/InputEvent.d.luau",
+            "line": 18
           },
           "type": {
             "kind": "Optional",
@@ -1495,7 +1496,7 @@
           "name": "Start",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 18
+            "line": 19
           },
           "type": {
             "kind": "Optional",
@@ -1509,7 +1510,7 @@
           "name": "Length",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 19
+            "line": 20
           },
           "type": {
             "kind": "Optional",
@@ -1523,7 +1524,7 @@
           "name": "X",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 20
+            "line": 21
           },
           "type": {
             "kind": "Optional",
@@ -1537,7 +1538,7 @@
           "name": "Y",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 21
+            "line": 22
           },
           "type": {
             "kind": "Optional",
@@ -1551,7 +1552,7 @@
           "name": "UiX",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 22
+            "line": 23
           },
           "type": {
             "kind": "Optional",
@@ -1565,7 +1566,7 @@
           "name": "UiY",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 23
+            "line": 24
           },
           "type": {
             "kind": "Optional",
@@ -1579,7 +1580,7 @@
           "name": "LocalX",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 24
+            "line": 25
           },
           "type": {
             "kind": "Optional",
@@ -1593,7 +1594,7 @@
           "name": "LocalY",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 25
+            "line": 26
           },
           "type": {
             "kind": "Optional",
@@ -1607,7 +1608,7 @@
           "name": "DeltaX",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 26
+            "line": 27
           },
           "type": {
             "kind": "Optional",
@@ -1621,7 +1622,7 @@
           "name": "DeltaY",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 27
+            "line": 28
           },
           "type": {
             "kind": "Optional",
@@ -1635,7 +1636,7 @@
           "name": "Button",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 28
+            "line": 29
           },
           "type": {
             "kind": "Optional",
@@ -1649,7 +1650,7 @@
           "name": "ButtonName",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 29
+            "line": 30
           },
           "type": {
             "kind": "Optional",
@@ -1663,7 +1664,7 @@
           "name": "ButtonLabel",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 30
+            "line": 31
           },
           "type": {
             "kind": "Optional",
@@ -1677,7 +1678,7 @@
           "name": "Clicks",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 31
+            "line": 32
           },
           "type": {
             "kind": "Optional",
@@ -1691,7 +1692,7 @@
           "name": "Emulated",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 32
+            "line": 33
           },
           "type": {
             "kind": "Optional",
@@ -1705,7 +1706,7 @@
           "name": "FingerId",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 33
+            "line": 34
           },
           "type": {
             "kind": "Optional",
@@ -1728,7 +1729,7 @@
           "name": "Touchpad",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 34
+            "line": 35
           },
           "type": {
             "kind": "Optional",
@@ -1742,7 +1743,7 @@
           "name": "Pressure",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 35
+            "line": 36
           },
           "type": {
             "kind": "Optional",
@@ -1756,7 +1757,7 @@
           "name": "Axis",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 36
+            "line": 37
           },
           "type": {
             "kind": "Optional",
@@ -1770,7 +1771,7 @@
           "name": "AxisName",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 37
+            "line": 38
           },
           "type": {
             "kind": "Optional",
@@ -1784,7 +1785,7 @@
           "name": "Value",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 38
+            "line": 39
           },
           "type": {
             "kind": "Optional",
@@ -1798,7 +1799,7 @@
           "name": "Sensor",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 39
+            "line": 40
           },
           "type": {
             "kind": "Optional",
@@ -1812,7 +1813,7 @@
           "name": "Z",
           "source": {
             "file": "src/datatypes/InputEvent.d.luau",
-            "line": 40
+            "line": 41
           },
           "type": {
             "kind": "Optional",
@@ -10211,8 +10212,28 @@
           "name": "ChoiceTopicIds",
           "source": {
             "file": "src/classes/DialogueInfoRecord.d.luau",
-            "line": 29
+            "line": 30
           },
+          "description": "Outgoing TES4 topic links (TCLT), in authored order.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          }
+        },
+        {
+          "name": "PreviousTopicIds",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 32
+          },
+          "description": "Incoming TES4 topic links (TCLF) restricting which topics may precede this response.",
           "readOnly": true,
           "type": {
             "kind": "Optional",
@@ -10229,7 +10250,7 @@
           "name": "QuestId",
           "source": {
             "file": "src/classes/DialogueInfoRecord.d.luau",
-            "line": 30
+            "line": 33
           },
           "readOnly": true,
           "type": {
@@ -10244,7 +10265,7 @@
           "name": "Programs",
           "source": {
             "file": "src/classes/DialogueInfoRecord.d.luau",
-            "line": 31
+            "line": 34
           },
           "readOnly": true,
           "type": {
@@ -10301,7 +10322,7 @@
           "name": "Operands",
           "source": {
             "file": "src/classes/DialogueInfoRecord.d.luau",
-            "line": 32
+            "line": 35
           },
           "readOnly": true,
           "type": {
@@ -10350,7 +10371,7 @@
           "name": "TES4Conditions",
           "source": {
             "file": "src/classes/DialogueInfoRecord.d.luau",
-            "line": 33
+            "line": 36
           },
           "readOnly": true,
           "type": {
@@ -12630,8 +12651,9 @@
           "name": "Items",
           "source": {
             "file": "src/classes/InventoryTransaction.d.luau",
-            "line": 16
+            "line": 17
           },
+          "description": "Server-approved in-place Use has identical source and destination IDs and preserves the stack.",
           "type": {
             "kind": "Array",
             "element": {
@@ -17431,10 +17453,26 @@
           }
         },
         {
+          "name": "AttackSequence",
+          "source": {
+            "file": "src/classes/OblivionActorCombat.d.luau",
+            "line": 6
+          },
+          "description": "Advances for every accepted swing, including misses.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
           "name": "TargetFormId",
           "source": {
             "file": "src/classes/OblivionActorCombat.d.luau",
-            "line": 5
+            "line": 7
           },
           "readOnly": true,
           "type": {
@@ -17449,7 +17487,7 @@
           "name": "IgnoresFriendlyHits",
           "source": {
             "file": "src/classes/OblivionActorCombat.d.luau",
-            "line": 6
+            "line": 8
           },
           "readOnly": true,
           "type": {
@@ -17463,7 +17501,7 @@
           "name": "GetPropertyChangedSignal",
           "source": {
             "file": "src/classes/OblivionActorCombat.d.luau",
-            "line": 8
+            "line": 10
           },
           "description": "Observe one live field on this component.",
           "parameters": [
@@ -17487,9 +17525,9 @@
           "name": "Start",
           "source": {
             "file": "src/classes/OblivionActorCombat.d.luau",
-            "line": 10
+            "line": 13
           },
-          "description": "SERVER. Start combat against a live target in the same cell.",
+          "description": "SERVER. Start combat against a live target in the same cell.\nAn idle, conscious NPC or creature responds immediately without waiting for a hit.",
           "parameters": [
             {
               "name": "target",
@@ -17505,7 +17543,7 @@
           "name": "Stop",
           "source": {
             "file": "src/classes/OblivionActorCombat.d.luau",
-            "line": 12
+            "line": 15
           },
           "description": "SERVER. Clear the target and request package evaluation.",
           "parameters": [],
@@ -18016,10 +18054,22 @@
           }
         },
         {
-          "name": "Stance",
+          "name": "IsBlocking",
           "source": {
             "file": "src/classes/OblivionActorMovement.d.luau",
             "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "Stance",
+          "source": {
+            "file": "src/classes/OblivionActorMovement.d.luau",
+            "line": 8
           },
           "readOnly": true,
           "type": {
@@ -18036,7 +18086,7 @@
           "name": "GetPropertyChangedSignal",
           "source": {
             "file": "src/classes/OblivionActorMovement.d.luau",
-            "line": 9
+            "line": 10
           },
           "description": "Observe one live field on this component.",
           "parameters": [
@@ -21424,10 +21474,25 @@
       "extends": "ActorRecord",
       "properties": [
         {
-          "name": "Factions",
+          "name": "SpellIds",
           "source": {
             "file": "src/classes/TES4CreatureRecord.d.luau",
             "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "Factions",
+          "source": {
+            "file": "src/classes/TES4CreatureRecord.d.luau",
+            "line": 3
           },
           "readOnly": true,
           "type": {
@@ -21460,7 +21525,7 @@
           "name": "Speed",
           "source": {
             "file": "src/classes/TES4CreatureRecord.d.luau",
-            "line": 3
+            "line": 4
           },
           "readOnly": true,
           "type": {
@@ -21472,7 +21537,7 @@
           "name": "Strength",
           "source": {
             "file": "src/classes/TES4CreatureRecord.d.luau",
-            "line": 4
+            "line": 5
           },
           "readOnly": true,
           "type": {
@@ -21484,7 +21549,7 @@
           "name": "Essential",
           "source": {
             "file": "src/classes/TES4CreatureRecord.d.luau",
-            "line": 5
+            "line": 6
           },
           "readOnly": true,
           "type": {
@@ -21496,7 +21561,7 @@
           "name": "BaseHealth",
           "source": {
             "file": "src/classes/TES4CreatureRecord.d.luau",
-            "line": 6
+            "line": 7
           },
           "readOnly": true,
           "type": {
@@ -21508,7 +21573,7 @@
           "name": "PackageIds",
           "source": {
             "file": "src/classes/TES4CreatureRecord.d.luau",
-            "line": 7
+            "line": 8
           },
           "readOnly": true,
           "type": {
@@ -21526,7 +21591,7 @@
           "name": "BaseScale",
           "source": {
             "file": "src/classes/TES4CreatureRecord.d.luau",
-            "line": 8
+            "line": 9
           },
           "readOnly": true,
           "type": {
@@ -21538,7 +21603,7 @@
           "name": "Parts",
           "source": {
             "file": "src/classes/TES4CreatureRecord.d.luau",
-            "line": 9
+            "line": 10
           },
           "readOnly": true,
           "type": {
@@ -23653,10 +23718,47 @@
       "extends": "Record",
       "properties": [
         {
+          "name": "Events",
+          "source": {
+            "file": "src/classes/TES4ScriptRecord.d.luau",
+            "line": 3
+          },
+          "description": "Compiled blocks. Filter is a one-based operand index for reference events or a MenuMode ID.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "Name",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  },
+                  {
+                    "name": "Filter",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "number"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
           "name": "Programs",
           "source": {
             "file": "src/classes/TES4ScriptRecord.d.luau",
-            "line": 2
+            "line": 4
           },
           "readOnly": true,
           "type": {
@@ -23713,7 +23815,7 @@
           "name": "Operands",
           "source": {
             "file": "src/classes/TES4ScriptRecord.d.luau",
-            "line": 3
+            "line": 5
           },
           "readOnly": true,
           "type": {
@@ -23762,7 +23864,7 @@
           "name": "Variables",
           "source": {
             "file": "src/classes/TES4ScriptRecord.d.luau",
-            "line": 4
+            "line": 6
           },
           "readOnly": true,
           "type": {
@@ -24096,10 +24198,22 @@
       "extends": "Record",
       "properties": [
         {
+          "name": "SpellType",
+          "source": {
+            "file": "src/classes/TES4SpellRecord.d.luau",
+            "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
           "name": "Effects",
           "source": {
             "file": "src/classes/TES4SpellRecord.d.luau",
-            "line": 3
+            "line": 4
           },
           "description": "Ordered effect codes and icon paths relative to the game's icon directory.",
           "readOnly": true,
@@ -24117,6 +24231,20 @@
                 },
                 {
                   "name": "Icon",
+                  "type": {
+                    "kind": "Primitive",
+                    "name": "string"
+                  }
+                },
+                {
+                  "name": "Flags",
+                  "type": {
+                    "kind": "Primitive",
+                    "name": "number"
+                  }
+                },
+                {
+                  "name": "AssociatedItemId",
                   "type": {
                     "kind": "Primitive",
                     "name": "string"
@@ -26268,7 +26396,7 @@
           }
         },
         {
-          "name": "IsDisabled",
+          "name": "IsDestroyed",
           "source": {
             "file": "src/classes/OblivionActor.d.luau",
             "line": 6
@@ -26280,10 +26408,22 @@
           }
         },
         {
-          "name": "OwnerId",
+          "name": "IsDisabled",
           "source": {
             "file": "src/classes/OblivionActor.d.luau",
             "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "OwnerId",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 8
           },
           "readOnly": true,
           "type": {
@@ -26298,7 +26438,7 @@
           "name": "IsScripted",
           "source": {
             "file": "src/classes/OblivionActor.d.luau",
-            "line": 8
+            "line": 9
           },
           "readOnly": true,
           "type": {
@@ -26310,7 +26450,7 @@
           "name": "CharacterName",
           "source": {
             "file": "src/classes/OblivionActor.d.luau",
-            "line": 9
+            "line": 10
           },
           "readOnly": true,
           "type": {
@@ -26325,7 +26465,7 @@
           "name": "IsCreatingCharacter",
           "source": {
             "file": "src/classes/OblivionActor.d.luau",
-            "line": 10
+            "line": 11
           },
           "readOnly": true,
           "type": {
@@ -26337,7 +26477,7 @@
           "name": "ControlsDisabled",
           "source": {
             "file": "src/classes/OblivionActor.d.luau",
-            "line": 11
+            "line": 12
           },
           "readOnly": true,
           "type": {
@@ -26349,7 +26489,7 @@
           "name": "LookingDisabled",
           "source": {
             "file": "src/classes/OblivionActor.d.luau",
-            "line": 12
+            "line": 13
           },
           "readOnly": true,
           "type": {
@@ -26361,7 +26501,7 @@
           "name": "IsGodMode",
           "source": {
             "file": "src/classes/OblivionActor.d.luau",
-            "line": 13
+            "line": 14
           },
           "readOnly": true,
           "type": {
@@ -26371,21 +26511,6 @@
         },
         {
           "name": "SelectedSpellId",
-          "source": {
-            "file": "src/classes/OblivionActor.d.luau",
-            "line": 14
-          },
-          "readOnly": true,
-          "type": {
-            "kind": "Optional",
-            "value": {
-              "kind": "Primitive",
-              "name": "string"
-            }
-          }
-        },
-        {
-          "name": "EquippedWeaponId",
           "source": {
             "file": "src/classes/OblivionActor.d.luau",
             "line": 15
@@ -26400,10 +26525,25 @@
           }
         },
         {
-          "name": "Life",
+          "name": "EquippedWeaponId",
           "source": {
             "file": "src/classes/OblivionActor.d.luau",
             "line": 16
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "Life",
+          "source": {
+            "file": "src/classes/OblivionActor.d.luau",
+            "line": 17
           },
           "readOnly": true,
           "type": {
@@ -26415,7 +26555,7 @@
           "name": "Attributes",
           "source": {
             "file": "src/classes/OblivionActor.d.luau",
-            "line": 17
+            "line": 18
           },
           "readOnly": true,
           "type": {
@@ -26427,7 +26567,7 @@
           "name": "Skills",
           "source": {
             "file": "src/classes/OblivionActor.d.luau",
-            "line": 18
+            "line": 19
           },
           "readOnly": true,
           "type": {
@@ -26439,7 +26579,7 @@
           "name": "AI",
           "source": {
             "file": "src/classes/OblivionActor.d.luau",
-            "line": 19
+            "line": 20
           },
           "readOnly": true,
           "type": {
@@ -26451,7 +26591,7 @@
           "name": "Combat",
           "source": {
             "file": "src/classes/OblivionActor.d.luau",
-            "line": 20
+            "line": 21
           },
           "readOnly": true,
           "type": {
@@ -26463,7 +26603,7 @@
           "name": "Movement",
           "source": {
             "file": "src/classes/OblivionActor.d.luau",
-            "line": 21
+            "line": 22
           },
           "readOnly": true,
           "type": {
@@ -26475,7 +26615,7 @@
           "name": "Factions",
           "source": {
             "file": "src/classes/OblivionActor.d.luau",
-            "line": 22
+            "line": 23
           },
           "readOnly": true,
           "type": {
@@ -26487,7 +26627,7 @@
           "name": "Dialogue",
           "source": {
             "file": "src/classes/OblivionActor.d.luau",
-            "line": 23
+            "line": 24
           },
           "readOnly": true,
           "type": {
@@ -26499,7 +26639,7 @@
           "name": "Equipment",
           "source": {
             "file": "src/classes/OblivionActor.d.luau",
-            "line": 24
+            "line": 25
           },
           "readOnly": true,
           "type": {
@@ -26541,7 +26681,7 @@
           }
         },
         {
-          "name": "IsDisabled",
+          "name": "IsDestroyed",
           "source": {
             "file": "src/classes/OblivionItem.d.luau",
             "line": 3
@@ -26553,10 +26693,22 @@
           }
         },
         {
-          "name": "OwnerId",
+          "name": "IsDisabled",
           "source": {
             "file": "src/classes/OblivionItem.d.luau",
             "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "OwnerId",
+          "source": {
+            "file": "src/classes/OblivionItem.d.luau",
+            "line": 5
           },
           "readOnly": true,
           "type": {
@@ -26571,7 +26723,7 @@
           "name": "IsScripted",
           "source": {
             "file": "src/classes/OblivionItem.d.luau",
-            "line": 5
+            "line": 6
           },
           "readOnly": true,
           "type": {
@@ -26583,7 +26735,7 @@
           "name": "IsEquipLocked",
           "source": {
             "file": "src/classes/OblivionItem.d.luau",
-            "line": 6
+            "line": 7
           },
           "readOnly": true,
           "type": {
@@ -26857,7 +27009,7 @@
           }
         },
         {
-          "name": "IsDisabled",
+          "name": "IsDestroyed",
           "source": {
             "file": "src/classes/OblivionActivator.d.luau",
             "line": 3
@@ -26869,10 +27021,22 @@
           }
         },
         {
-          "name": "OwnerId",
+          "name": "IsDisabled",
           "source": {
             "file": "src/classes/OblivionActivator.d.luau",
             "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "OwnerId",
+          "source": {
+            "file": "src/classes/OblivionActivator.d.luau",
+            "line": 5
           },
           "readOnly": true,
           "type": {
@@ -26887,7 +27051,7 @@
           "name": "IsScripted",
           "source": {
             "file": "src/classes/OblivionActivator.d.luau",
-            "line": 5
+            "line": 6
           },
           "readOnly": true,
           "type": {
@@ -26899,7 +27063,7 @@
           "name": "DefaultAction",
           "source": {
             "file": "src/classes/OblivionActivator.d.luau",
-            "line": 6
+            "line": 7
           },
           "readOnly": true,
           "type": {
@@ -26998,7 +27162,7 @@
           }
         },
         {
-          "name": "IsDisabled",
+          "name": "IsDestroyed",
           "source": {
             "file": "src/classes/OblivionContainer.d.luau",
             "line": 3
@@ -27010,10 +27174,22 @@
           }
         },
         {
-          "name": "OwnerId",
+          "name": "IsDisabled",
           "source": {
             "file": "src/classes/OblivionContainer.d.luau",
             "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "OwnerId",
+          "source": {
+            "file": "src/classes/OblivionContainer.d.luau",
+            "line": 5
           },
           "readOnly": true,
           "type": {
@@ -27028,7 +27204,7 @@
           "name": "IsScripted",
           "source": {
             "file": "src/classes/OblivionContainer.d.luau",
-            "line": 5
+            "line": 6
           },
           "readOnly": true,
           "type": {
@@ -27095,7 +27271,7 @@
           }
         },
         {
-          "name": "IsDisabled",
+          "name": "IsDestroyed",
           "source": {
             "file": "src/classes/OblivionDoor.d.luau",
             "line": 3
@@ -27107,10 +27283,22 @@
           }
         },
         {
-          "name": "OwnerId",
+          "name": "IsDisabled",
           "source": {
             "file": "src/classes/OblivionDoor.d.luau",
             "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "OwnerId",
+          "source": {
+            "file": "src/classes/OblivionDoor.d.luau",
+            "line": 5
           },
           "readOnly": true,
           "type": {
@@ -27125,7 +27313,7 @@
           "name": "IsScripted",
           "source": {
             "file": "src/classes/OblivionDoor.d.luau",
-            "line": 5
+            "line": 6
           },
           "readOnly": true,
           "type": {
@@ -27137,7 +27325,7 @@
           "name": "KeyId",
           "source": {
             "file": "src/classes/OblivionDoor.d.luau",
-            "line": 6
+            "line": 7
           },
           "readOnly": true,
           "type": {
@@ -27152,7 +27340,7 @@
           "name": "DestinationYaw",
           "source": {
             "file": "src/classes/OblivionDoor.d.luau",
-            "line": 7
+            "line": 8
           },
           "readOnly": true,
           "type": {
@@ -27167,7 +27355,7 @@
           "name": "DestinationX",
           "source": {
             "file": "src/classes/OblivionDoor.d.luau",
-            "line": 8
+            "line": 9
           },
           "readOnly": true,
           "type": {
@@ -27182,7 +27370,7 @@
           "name": "DestinationY",
           "source": {
             "file": "src/classes/OblivionDoor.d.luau",
-            "line": 9
+            "line": 10
           },
           "readOnly": true,
           "type": {
@@ -27197,7 +27385,7 @@
           "name": "DestinationZ",
           "source": {
             "file": "src/classes/OblivionDoor.d.luau",
-            "line": 10
+            "line": 11
           },
           "readOnly": true,
           "type": {
@@ -27926,10 +28114,101 @@
       "exported": true,
       "properties": [
         {
+          "name": "PlaySequence",
+          "source": {
+            "file": "src/classes/services/AnimationService.d.luau",
+            "line": 5
+          },
+          "description": "SERVER. Play a placed activator's named NIF sequence once. Returns false for missing or busy targets.\nRestart replaces a running named sequence. The final pose persists until another sequence plays.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Function",
+              "parameters": [
+                {
+                  "name": "self",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "AnimationService"
+                  }
+                },
+                {
+                  "name": "target",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "Activator"
+                  }
+                },
+                {
+                  "name": "name",
+                  "type": {
+                    "kind": "Primitive",
+                    "name": "string"
+                  }
+                },
+                {
+                  "name": "restart",
+                  "type": {
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Primitive",
+                      "name": "boolean"
+                    }
+                  }
+                }
+              ],
+              "returns": [
+                {
+                  "kind": "Primitive",
+                  "name": "boolean"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "SetReleaseAfterSequence",
+          "source": {
+            "file": "src/classes/services/AnimationService.d.luau",
+            "line": 7
+          },
+          "description": "SERVER. Let eligible keyframed parts fall under gravity after the named clip finishes.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Function",
+              "parameters": [
+                {
+                  "name": "self",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "AnimationService"
+                  }
+                },
+                {
+                  "name": "target",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "Activator"
+                  }
+                },
+                {
+                  "name": "release",
+                  "type": {
+                    "kind": "Primitive",
+                    "name": "boolean"
+                  }
+                }
+              ],
+              "returns": []
+            }
+          }
+        },
+        {
           "name": "GetSequenceEvents",
           "source": {
             "file": "src/classes/services/AnimationService.d.luau",
-            "line": 4
+            "line": 9
           },
           "description": "Text keys in seconds relative to the beginning of the placed model's named clip.",
           "type": {
@@ -27993,7 +28272,7 @@
           "name": "SetFacePose",
           "source": {
             "file": "src/classes/services/AnimationService.d.luau",
-            "line": 6
+            "line": 11
           },
           "description": "Replica scenes only. Pass just the actor to release its local gaze and speech pose.",
           "type": {
@@ -28074,7 +28353,7 @@
           "name": "BlendMask",
           "source": {
             "file": "src/classes/services/AnimationService.d.luau",
-            "line": 8
+            "line": 13
           },
           "description": "Combine individual body regions with bit32.bor. UpperBody includes the torso and both arms.",
           "type": {
@@ -28132,7 +28411,7 @@
           "name": "GetAnimators",
           "source": {
             "file": "src/classes/services/AnimationService.d.luau",
-            "line": 9
+            "line": 14
           },
           "type": {
             "kind": "Optional",
@@ -28163,7 +28442,7 @@
           "name": "AnimationMarker",
           "source": {
             "file": "src/classes/services/AnimationService.d.luau",
-            "line": 11
+            "line": 16
           },
           "description": "SERVER only.",
           "type": {
@@ -28184,7 +28463,7 @@
           "name": "GetAnimationKeys",
           "source": {
             "file": "src/classes/services/AnimationService.d.luau",
-            "line": 13
+            "line": 18
           },
           "description": "SERVER. Lowercase marker names and absolute times in seconds from a VFS keyframe file.",
           "type": {
@@ -28237,7 +28516,7 @@
           "name": "GetAnimationEvents",
           "source": {
             "file": "src/classes/services/AnimationService.d.luau",
-            "line": 14
+            "line": 19
           },
           "type": {
             "kind": "Optional",
@@ -28304,7 +28583,7 @@
           "name": "GetAnimationVelocity",
           "source": {
             "file": "src/classes/services/AnimationService.d.luau",
-            "line": 16
+            "line": 21
           },
           "description": "Horizontal speed of a bone in model units per second.",
           "type": {
@@ -28361,7 +28640,7 @@
           "name": "SampleAttachment",
           "source": {
             "file": "src/classes/services/AnimationService.d.luau",
-            "line": 18
+            "line": 23
           },
           "description": "Sample a bone or attached model socket in model space at an absolute clip time.",
           "type": {
@@ -41695,10 +41974,25 @@
           ]
         },
         {
+          "name": "IsAutosaving",
+          "source": {
+            "file": "src/classes/services/SaveService.d.luau",
+            "line": 13
+          },
+          "description": "True while an accepted automatic snapshot is pending, including the frame before the write.",
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
           "name": "SaveSnapshot",
           "source": {
             "file": "src/classes/services/SaveService.d.luau",
-            "line": 12
+            "line": 14
           },
           "parameters": [
             {
@@ -41766,7 +42060,7 @@
           "name": "DeleteSnapshot",
           "source": {
             "file": "src/classes/services/SaveService.d.luau",
-            "line": 13
+            "line": 15
           },
           "parameters": [
             {
@@ -41809,7 +42103,7 @@
           "name": "GetSuggestedName",
           "source": {
             "file": "src/classes/services/SaveService.d.luau",
-            "line": 14
+            "line": 16
           },
           "parameters": [],
           "returns": [

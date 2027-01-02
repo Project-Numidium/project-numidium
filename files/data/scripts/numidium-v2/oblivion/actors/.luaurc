@@ -1,0 +1,13 @@
+{
+    "globals": [
+        "ActorAI",
+        "ActorAnimation",
+        "ActorAttributes",
+        "ActorCombat",
+        "ActorFactions",
+        "ActorLife",
+        "ActorMovement",
+        "ActorSkills",
+        "BoundEquipment"
+    ]
+}
