@@ -6,7 +6,7 @@ local Request = Services.ReplicationService:CreateEvent('Oblivion.Interaction')
 local vm = Quests.Configure(context, Services, clock, Simulation, Move, Vector3)
 vm.Vector3 = Vector3
 ActorActions.Bind(actions, vm.Actors)
-FallDamage.Connect(Services.ActorMovementService, Services.RecordService, vm.Actors)
+FallDamage.Connect(Services.ActorMovementService, Services.RecordService)
 
 local function InitializeLoadout(actor, profile)
     local race = Services.RecordService:GetRecord(Appearance.RaceId(profile.Race))

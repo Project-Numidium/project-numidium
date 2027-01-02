@@ -1631,16 +1631,32 @@ namespace
         check(stat("Health") == health, "Level jump inflicted fall damage");
 
         // Multiple accepted substeps in one simulation tick must each contribute their own time.
-        const auto drop = [&](float dt) {
+        const auto drop = [&](const LuaV2::ObjectPtr& subject, float dt, float speed) {
             for (int i = 0; i < 5; ++i)
-                graph->mAirborneSteps.push_back({ actor, actor->mState.mTravelSequence, -20.f, dt, i == 0, i == 4, false });
+                graph->mAirborneSteps.push_back(
+                    { subject, subject->mState.mTravelSequence, -speed * dt, dt, i == 0, i == 4, false });
             scripts.step(movementSeconds);
         };
-        drop(.03f);
+        drop(actor, .03f, 650);
         check(stat("Health") == health, "Fall under time threshold inflicted damage");
-        drop(.1f);
+        drop(actor, .1f, 540);
+        check(stat("Health") == health, "Slow descent inflicted fall damage");
+        drop(actor, .1f, 650);
         const double damage = (.5 - .2) * 80 * (1.25 - .01 * 5 / 100);
         check(std::abs(health - stat("Health") - damage) < .001, "Fall time or Acrobatics scaling was lost");
+
+        // Placed NPCs and creatures use their own effective Acrobatics, independent of the player.
+        for (const auto form : { 0x32a15, 0x37e41 })
+        {
+            const auto placed = graph->find(std::to_string(form));
+            graph->setAttribute(placed, "Health", 100., true);
+            graph->setAttribute(placed, "Acrobatics", 75., true);
+            graph->setAttribute(placed, "AcrobaticsModifier", 25., true);
+            drop(placed, .1f, 540);
+            drop(placed, .1f, 650);
+            const auto remaining = std::get<double>(placed->mState.mAttributes.at("Health"));
+            check(std::abs(remaining - (100 - 24 * 1.24)) < .001, "Incorrect placed actor fall damage");
+        }
     }
 
     void testOpening(Network::WorldSession session)
