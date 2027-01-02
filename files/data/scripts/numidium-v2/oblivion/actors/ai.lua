@@ -39,6 +39,8 @@ end
 local find, follow, escort, travel, activate, dialogue = 0, 1, 2, 6, 8, 9
 local nearReference, currentLocation, editorLocation = 0, 2, 3
 local headingMarker = 'oblivion.esm:0x34'
+local activationReach = 160
+local facingCone = math.cos(math.rad(45))
 
 local monthLengths = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 
@@ -150,6 +152,59 @@ function AI:Finish(package)
     end
 end
 
+function AI:ArrivalHeading(package, yaw)
+    if yaw ~= nil then
+        local marker = self.Bridge:Snapshot({Form = package.LocationForm})
+        if marker and marker.RecordId == headingMarker then
+            return yaw
+        end
+    end
+end
+
+function AI:AdvanceActivation(package, target, delta, point, yaw, radius)
+    local actor = self.Actor
+    local object = target and target.Object
+    if not object or not object.IsValid or object.IsDisabled or object.Parent ~= actor.Object.Parent then
+        return
+    end
+
+    local movement = actor.Movement
+    local position = actor.Object.Position
+    local offset = object.Position - position
+    if point and (point - position).Magnitude >= radius then
+        movement:Walk(package.RecordId, delta, point, radius, false, object)
+        return
+    end
+
+    -- A standing marker and the thing being activated are separate references.
+    -- If the edge of the arrival area is obstructed, move closer to its center.
+    -- Without a marker, test reach from the eyes instead of trying to walk
+    -- the actor's feet to the height of a switch.
+    local horizontal = math.sqrt(offset.X * offset.X + offset.Y * offset.Y)
+    if horizontal > activationReach or not movement:CanReach(object, activationReach) then
+        movement:Walk(package.RecordId, delta, point or object.Position, math.min(radius, 16), not point, object)
+        return
+    end
+    movement.Route = nil
+
+    local heading = self:ArrivalHeading(package, yaw)
+    -- Keep the authored pose when the target is in front. A moved target
+    -- outside that cone takes priority over a stale marker orientation.
+    if heading and offset.X * math.sin(heading) + offset.Y * math.cos(heading) >= horizontal * facingCone then
+        if not movement:FaceHeading(heading, delta) then
+            return
+        end
+    elseif horizontal > 0 then
+        local remaining = movement:Turn(object.Position, delta, 90)
+        if not remaining or remaining > math.rad(5) then
+            return
+        end
+    end
+    if self:Interact(target) then
+        self:Finish(package)
+    end
+end
+
 function AI:Interact(target)
     local actor = self.Actor
     local object = target.Object
@@ -230,12 +285,7 @@ function AI:Advance(package, delta)
             return
         end
     elseif kind == activate then
-        if not target or not target.Object or target.Object.IsDisabled then
-            return
-        end
-        if not point then
-            point, radius = target.Object.Position, 96
-        end
+        return self:AdvanceActivation(package, target, delta, point, yaw, radius)
     elseif kind ~= travel then
         self.Bridge:Unsupported(package, actor)
         return
@@ -244,16 +294,9 @@ function AI:Advance(package, delta)
     if not point or not actor.Movement:Walk(package.RecordId, delta, point, radius) then
         return
     end
-    if kind == travel and yaw ~= nil then
-        -- Only XMarkerHeading specifies arrival facing. Ordinary markers
-        -- may have a rotation even when the actor should keep its bearing.
-        local marker = self.Bridge:Snapshot({Form = package.LocationForm})
-        if marker and marker.RecordId == headingMarker and not actor.Movement:FaceHeading(yaw, delta) then
-            return
-        end
-    end
-    if kind == activate then
-        if not Approach(actor, target, delta, 160) or not self:Interact(target) then
+    if kind == travel then
+        local heading = self:ArrivalHeading(package, yaw)
+        if heading and not actor.Movement:FaceHeading(heading, delta) then
             return
         end
     end

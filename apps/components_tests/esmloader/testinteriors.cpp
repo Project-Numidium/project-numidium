@@ -1884,6 +1884,41 @@ namespace
         check(std::get<std::string>(dialogue.at("DialogueChoices")).empty(), "Unexpected additional dialogue");
         send({ "Answer", "Finish", revision() });
         advance(18);
+        const auto captain = graph->find(std::to_string(0x32a15));
+        const auto switchMarker = session.worldContent()->markerTransform("CGMarkerBRenote");
+        const auto wall = graph->find(std::to_string(0x1fc41));
+        check(captain && switchMarker && wall, "Missing activation package fixtures");
+        const auto markerDistance = [&] {
+            const auto& p = captain->mState.mPosition;
+            return std::hypot(p.mX - switchMarker->pos[0], p.mY - switchMarker->pos[1]);
+        };
+        // Block the captain's interaction rays briefly, including alternate
+        // sightlines to the switch mesh. She must wait for a clear surface.
+        const auto ray = graph->mInteractionRay;
+        bool probed = false;
+        graph->mInteractionRay = [&](const LuaV2::ObjectPtr& observer, Physics::Point from, Physics::Point to)
+            -> std::optional<Physics::Hit> {
+            if (observer != captain)
+                return ray(observer, from, to);
+            probed = true;
+            return Physics::Hit{ from, { 0, -1, 0 }, 0.f };
+        };
+        const auto initialDistance = markerDistance();
+        for (int tick = 0; tick < 2 * physicsHz; ++tick)
+        {
+            scripts.step(movementSeconds);
+            session.stepKinematics(movementSeconds);
+            check(markerDistance() <= initialDistance + 4, "Captain detoured away from the nearby switch marker");
+        }
+        check(probed && !wall->mState.mMotion && !wall->mState.mOpen, "Activated the passage through an obstruction");
+        graph->mInteractionRay = ray;
+        for (int tick = 0; tick < 2 * physicsHz && !wall->mState.mMotion; ++tick)
+        {
+            scripts.step(movementSeconds);
+            session.stepKinematics(movementSeconds);
+        }
+        check(wall->mState.mMotion && markerDistance() < 46, "Captain missed the switch activation position");
+        checkHeading(0x32a15, "CGMarkerBRenote");
         advance(20);
         check(!actor->mState.mAttributes.contains("PlayerControlsDisabled"),
             "EnablePlayerControls did not restore gameplay");
@@ -1899,7 +1934,6 @@ namespace
                 && std::get<double>(message.mArguments[1]) == 0x14
                 && std::get<std::string>(message.mArguments[3]) == "oblivion.esm:0x32b13";
         }) == 1, "Baurus did not address the player exactly once at the passage");
-        const auto wall = graph->find(std::to_string(0x1fc41));
         check(wall->mState.mOpen && !wall->mState.mMotion, "Passage did not finish opening");
         // The leader's package advances the quest. The followers still have to walk the remaining distance.
         for (int tick = 0; tick < 30 * physicsHz && emperor->mState.mPosition.mY <= 2000; ++tick)

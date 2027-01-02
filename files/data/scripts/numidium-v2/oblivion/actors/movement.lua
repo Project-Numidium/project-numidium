@@ -36,7 +36,7 @@ function Movement:Authorized(door)
         or (key and self.Actor:HasItem(key))
 end
 
-function Movement:OpenDoor(destination)
+function Movement:OpenDoor(destination, activationTarget)
     local actor = self.Actor.Object
     local world = self.Actor.World
     local Vector3 = world.Vector
@@ -50,7 +50,7 @@ function Movement:OpenDoor(destination)
     local hit = actor.Parent.Physics:Raycast(start, start + ahead, {Observer = actor})
     local door = hit and hit.Object
 
-    if not door or not door:IsA('Door') or door.IsDisabled then
+    if not door or door == activationTarget or not door:IsA('Door') or door.IsDisabled then
         return
     end
     return self:UseDoor(door, destination)
@@ -95,7 +95,51 @@ function Movement:UseDoor(door, destination)
     end
 end
 
-function Movement:Walk(marker, delta, point, radius, moving)
+-- Prefer the local navmesh for a short clear approach. Keep collision and
+-- floor checks in the normal mover, with the pathgrid available on stalls.
+function Movement:ClearApproach(point)
+    local actor = self.Actor.Object
+    local offset = point - actor.Position
+    if offset.Magnitude > 192 or math.abs(offset.Z) > 32 then
+        return false
+    end
+    local lift = self.Actor.World.Vector.new(0, 0, actor.CollisionHeight * 0.5)
+    return not actor.Parent.Physics:Spherecast(actor.Position + lift, point + lift,
+        actor.CollisionRadius, {Observer = actor})
+end
+
+function Movement:CanReach(object, reach)
+    local actor = self.Actor.Object
+    local Vector3 = self.Actor.World.Vector
+    local eyes = actor.Position + Vector3.new(0, 0, actor.CollisionHeight * 0.875)
+    local point = object.Position
+    local hit = actor:RaycastInteraction(eyes, point)
+    if not hit then
+        return (point - eyes).Magnitude <= reach
+    end
+    if hit.Object == object then
+        return hit.Distance <= reach
+    end
+
+    -- A wall switch's pivot can be inside the wall. Compare a point on
+    -- the interaction mesh with the first surface on the same sightline.
+    if object:IsA('Activator') then
+        local options = {Visual = true, Observer = actor, Include = {object}}
+        for _, height in {16, 32, 48, 64} do
+            local sample = point + Vector3.new(0, 0, height)
+            local surface = actor.Parent.Physics:Raycast(eyes, sample, options)
+            if surface and surface.Distance <= reach then
+                local first = actor:RaycastInteraction(eyes, sample)
+                if not first or first.Object == object or (not first.Object and surface.Distance - first.Distance <= 1) then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+function Movement:Walk(marker, delta, point, radius, moving, activationTarget)
     local actor = self.Actor.Object
     local world = self.Actor.World
     local Vector3 = world.Vector
@@ -115,7 +159,11 @@ function Movement:Walk(marker, delta, point, radius, moving)
     local restart = not route or route.Marker ~= marker
 
     if restart then
-        route = {Marker = marker, Position = actor.Position, Goal = point, Wait = 0, Pathgrid = not moving}
+        local pathgrid = not moving
+        if activationTarget then
+            pathgrid = not self:ClearApproach(point)
+        end
+        route = {Marker = marker, Position = actor.Position, Goal = point, Wait = 0, Pathgrid = pathgrid}
         self.Route = route
     elseif moving and (point - route.Goal).Magnitude > math.max(32, (radius or 46) * 0.5) then
         route.Goal = point
@@ -127,7 +175,7 @@ function Movement:Walk(marker, delta, point, radius, moving)
     route.Probe = (route.Probe or 0) - delta
     if route.Probe <= 0 then
         route.Probe = 0.25
-        local door, traveled = self:OpenDoor(point)
+        local door, traveled = self:OpenDoor(point, activationTarget)
         if traveled then
             self.Route = nil
             return false
