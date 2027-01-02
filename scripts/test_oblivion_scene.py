@@ -400,7 +400,20 @@ def finish_creation(profile, *, shared=False):
                 assert(not hud.Interaction.Notice.Pause)
                 print('QUEST_UNPAUSED')
             end
-            hud.Interaction.Notice.Continue:FireActivated()
+            local button = hud.Interaction.Notice.Continue
+            local color = button.Label.TextColor
+            button.Focused = false
+            button.Hovered = true
+            button:UpdateState()
+            assert(button.Highlight.Visible and button.Label.TextColor == color)
+            button.Hovered = false
+            button:UpdateState()
+            assert(not button.Highlight.Visible)
+            button.Hovered = true
+            button:OnPointerDown({ButtonName = 'Left', DeviceId = 1})
+            button:OnPointerUp({ButtonName = 'Left', DeviceId = 1})
+            button.Hovered = false
+            button:UpdateState()
             if SHARED_WORLD then
                 local dialog = hud.Interaction.Menu
                 local function Close() dialog:Close() end

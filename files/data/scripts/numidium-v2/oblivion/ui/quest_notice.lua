@@ -67,6 +67,7 @@ function QuestNotice.new(owner)
     self.Body.TextWrapped = true
     self.Body.TextAlignV = Alignment.Start
     self.Continue = Button.new('Continue', 'Continue')
+    self.Continue.Root.ZIndex = 1
     self.Continue.Root.Parent = self.Content
     self.Continue.Activated:Connect(function() self:Close() end)
     return self
@@ -98,8 +99,8 @@ function QuestNotice:Resize(width, height)
     Artwork.Place(self.Name, Pixels(126), Pixels(111), Pixels(706), Pixels(38))
     Artwork.Place(self.Date, Pixels(126), Pixels(147), Pixels(706), Pixels(26))
     Artwork.Place(self.Body, Pixels(54), Pixels(190), Pixels(780), Pixels(147))
-    local buttonWidth = Button.ResizeFloating(self.Continue, Pixels(28), scale)
-    self.Continue.Root.Position = UI.LayoutVector.new(0, math.floor((w - buttonWidth) / 2), 0, Pixels(330))
+    local buttonWidth = Button.ResizeChoice(self.Continue, Pixels(28), scale)
+    self.Continue.Root.Position = UI.LayoutVector.new(0, math.floor((w - buttonWidth) / 2), 0, Pixels(335))
 end
 
 function QuestNotice:Enqueue(id, stage, status, day, month, year, index)

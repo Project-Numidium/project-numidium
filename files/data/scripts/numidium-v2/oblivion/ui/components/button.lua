@@ -14,8 +14,8 @@ local function UpdateAppearance(button)
     local device = Input:GetLastInputDevice()
     local navigating = device == InputDevice.Keyboard or device == InputDevice.Controller
 
-    button.Highlight.Visible = button.Root.Enabled and (button.Pressed
-        or (if navigating then button.Focused else button.Hovered))
+    button.Highlight.Visible = button.Root.Enabled and (button.Pressed or button.Hovered
+        or (navigating and button.Focused))
 end
 
 function Button.new(name, text)
