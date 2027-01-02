@@ -75,7 +75,9 @@ function Quests:Position(ref)
         return actual.Object.Position
     end
     local cell = self.Player and self.Player.Parent
-    return cell and self.Simulation:GetMarkerPlacement(cell.Id:sub(6), ref.Id)
+    if cell then
+        return self.Simulation:GetMarkerPlacement(cell.Id:sub(6), ref.Id)
+    end
 end
 
 function Quests:UpdateTargets(player, record)

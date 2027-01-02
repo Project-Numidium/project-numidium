@@ -18,6 +18,12 @@ function Movement:Turn(point, delta, speed)
     return self.Actor.World.Services.ActorMovementService:TurnTowards(self.Actor.Object, point, delta, speed)
 end
 
+function Movement:FaceHeading(yaw, delta)
+    local forward = self.Actor.World.Vector.new(math.sin(yaw), math.cos(yaw), 0)
+    local remaining = self:Turn(self.Actor.Object.Position + forward * 128, delta, 90)
+    return remaining ~= nil and remaining <= math.rad(1)
+end
+
 function Movement:Authorized(door)
     local actor = self.Actor.Object
     if not door.Locked then

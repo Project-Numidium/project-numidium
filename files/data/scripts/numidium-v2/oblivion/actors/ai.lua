@@ -38,6 +38,7 @@ end
 
 local find, follow, escort, travel, activate, dialogue = 0, 1, 2, 6, 8, 9
 local nearReference, currentLocation, editorLocation = 0, 2, 3
+local headingMarker = 'oblivion.esm:0x34'
 
 local monthLengths = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 
@@ -182,7 +183,7 @@ function AI:Advance(package, delta)
         return
     end
 
-    local point = self:Destination(package)
+    local point, yaw = self:Destination(package)
     local radius = Range(package.LocationRadius, 46)
     local spacing = Range(package.TargetRadius, 128)
     if kind == find then
@@ -243,8 +244,13 @@ function AI:Advance(package, delta)
     if not point or not actor.Movement:Walk(package.RecordId, delta, point, radius) then
         return
     end
-    if self.Bridge:InExchange(actor) then
-        return
+    if kind == travel and yaw ~= nil then
+        -- Only XMarkerHeading specifies arrival facing. Ordinary markers
+        -- may have a rotation even when the actor should keep its bearing.
+        local marker = self.Bridge:Snapshot({Form = package.LocationForm})
+        if marker and marker.RecordId == headingMarker and not actor.Movement:FaceHeading(yaw, delta) then
+            return
+        end
     end
     if kind == activate then
         if not Approach(actor, target, delta, 160) or not self:Interact(target) then

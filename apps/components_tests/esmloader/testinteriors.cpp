@@ -1802,6 +1802,15 @@ namespace
         for (int tick = 0; tick < physicsHz; ++tick)
             scripts.step(movementSeconds);
         check(stage() == 13, "Player outside the trigger advanced the scene");
+        const auto checkHeading = [&](int id, std::string_view name) {
+            const auto marker = session.worldContent()->markerTransform(name);
+            const auto& state = graph->find(std::to_string(id))->mState;
+            check(marker && std::cos(state.mRotation.mZ - marker->rot[2]) > 0.9998f,
+                "Incorrect arrival facing at " + std::string(name) + " yaw " + std::to_string(state.mRotation.mZ));
+        };
+        checkHeading(0x32a15, "CGMarkerARenote");
+        checkHeading(0x32a16, "CGMarkerAGlenroy");
+        checkHeading(0x32a18, "CGMarkerAEmperor");
         const auto trigger = graph->find(std::to_string(0x97a3b));
         check(trigger && session.worldContent()->mTriggers, "Missing authored trigger volume");
         for (unsigned seq = 16; seq < 180 && stage() == 13; ++seq)

@@ -57,10 +57,6 @@ function Bridge:Position(location)
     return self.Context:Position(location)
 end
 
-function Bridge:InExchange(actor)
-    return self.Context:InExchange(actor.Reference)
-end
-
 function Bridge:AwaitExchange(actor, target)
     return self.Context:AwaitExchange(actor.Reference, target)
 end

@@ -86,6 +86,12 @@ local function CheckTaunts()
     local nord = Services.RecordService:GetByEditorId('RACE', 'Nord')
     assert(nord.ArmorerBonus == 5)
     local Appearance = require('scripts.numidium-v2.oblivion.appearance')
+    local ObjectFields = (function()
+        -- INSERT_FIELDS
+    end)()
+    local InventoryScripts = (function()
+        -- INSERT_INVENTORY
+    end)()
     local Queries = (function()
         -- INSERT_QUERIES
     end)()
@@ -110,7 +116,14 @@ local function CheckTaunts()
     }
     for race, starts in branches do
         for index, sex in {'Male', 'Female'} do
-            test.Player = {GetAttribute = function(_, key) return if key == 'Sex' then sex else race end}
+            test.Player = {Attributes = {
+                Race = function() return Appearance.RaceId(race) end,
+                Sex = function() return index - 1 end,
+            }}
+            test.Actors = {Resolve = function(_, ref)
+                assert(ref.Object == test.Player)
+                return test.Player
+            end}
             local taunts = {}
             for i = 1, 4 do
                 count = i - 1
@@ -159,7 +172,7 @@ local function CheckTaunts()
     local greeting = Services.RecordService:GetByEditorId('DIAL', 'GREETING')
     assert(table.find(greeting.QuestIds, quest.Id))
     local Packages = (function()
-        -- INSERT_PACKAGES
+        -- INSERT_AI
     end)()
     local date = {Month = 1, Day = 1, DaysPassed = 2, Hour = 1}
     local calendar = {GetAttribute = function(_, key) return date[key] end}
@@ -207,6 +220,11 @@ local function CheckTaunts()
     assert(Queries[1].Run(spatial, origin, target) > 1000000)
     assert(Queries[1].Run(spatial, origin, nil) == nil)
     local member = {Record = {Factions = {{Id = 'a', Rank = 1}, {Id = 'b', Rank = 3}}}}
+    local Factions = (function()
+        -- INSERT_FACTIONS
+    end)()
+    member.Factions = Factions.new(member)
+    test.Actors.Resolve = function(_, ref) return ref end
     assert(Queries[73].Run(test, member, {Id = 'b'}) == 3)
     assert(not Queries[71].Run(test, member, {Id = 'c'}))
     local PickIdle = (function()
@@ -220,6 +238,7 @@ local function CheckTaunts()
     local attrs = {}
     local object = {
         Record = {Model = 'Characters/_Male/Skeleton.nif'},
+        AI = attrs,
         GetAttribute = function(_, name) return attrs[name] end,
         SetAttribute = function(_, name, value) attrs[name] = value end,
     }
@@ -250,7 +269,7 @@ local function CheckTaunts()
     }
     local function Session()
         local vm = setmetatable({
-            Player = actor, Quests = {}, Matches = Matches, Clock = calendar,
+            Player = actor, Quests = {}, Matches = Matches, Clock = calendar, Actors = {},
             Players = {GetPlayers = function() return {owner} end},
             Records = {
                 GetAll = function() return table.freeze({sample}) end,
@@ -276,12 +295,12 @@ local function CheckTaunts()
     end
     -- Server-side activation belongs to a placement, never to a player or a scan.
     do
-        local disabled, calls, restored = true, 0, false
+        local calls, restored = 0, false
         local cell = {Id = 'cell:sample'}
         local placement = {
             Id = '42', Parent = cell, Record = {ScriptId = 'test'}, IsValid = true,
             IsA = function() return false end,
-            GetAttribute = function(_, key) return key == 'Disabled' and disabled end,
+            IsDisabled = true,
         }
         function cell:GetChildren() return {placement} end
         local function NewWorld()
@@ -316,7 +335,7 @@ local function CheckTaunts()
         local world = NewWorld()
         Scan(world)
         assert(calls == 0)
-        disabled = false
+        placement.IsDisabled = false
         Scan(world)
         Scan(world)
         assert(calls == 1)
@@ -426,6 +445,11 @@ Run.PreRender:Connect(function(dt)
     local current = hud.Interaction.Speaking
     if current and current ~= lastLine and current.Path:find('chargenmain') and nextLine < 14 then
         lastLine = current
+        -- Renault's arrival starts the cell exchange even if the last
+        -- question or reply on the stairs hasn't started yet.
+        if (nextLine == 6 or nextLine == 7) and current.Path:find('00032b0b_1.mp3', 1, true) then
+            nextLine = 8
+        end
         print('STAIR_LINE', nextLine, current.Speaker, current.Path, current.Audio, elapsed)
         assert(current.Path:find(string.format('%08x_1.mp3', 0x32b03 + nextLine), 1, true))
         if nextLine == 4 then
@@ -688,16 +712,23 @@ end)
 
 
 def check_speech(text, log):
+    lines = [int(i) for i in re.findall(r"STAIR_LINE\t(\d+)\t", text)]
+    if lines not in [list(range(end)) + list(range(8, 14)) for end in (6, 7, 8)]:
+        raise SystemExit(f"Unexpected staircase sequence {lines}. See {log}")
+    arrival = text.find("OPENING_STAGE\t12\t")
+    last_stairs = lines[lines.index(8) - 1]
+    if not text.index(f"STAIR_LINE\t{last_stairs}\t") < arrival < text.index("STAIR_LINE\t8\t"):
+        raise SystemExit(f"Cell dialogue did not follow the captain's arrival. See {log}")
     if 'STAIR_DIALOGUE_COMPLETE' not in text or ('  Renderer: OpenAL' in text
-            and len(re.findall(r"STAIR_LINE[^\n]+\ttrue\t", text)) != 14):
+            and len(re.findall(r"STAIR_LINE[^\n]+\ttrue\t", text)) != len(lines)):
         raise SystemExit(f"Missing staircase dialogue. See {log}")
     tracks = re.findall(r"Actor speech .*chargenmain_(\w+)_1.lip frames=([1-9]\d*) meshes=([1-9]\d*) gaze=(\d)", text)
     ids = [key for key, _, _, _ in tracks]
-    if ids[:14] != [f"{i:08x}" for i in range(0x32b03, 0x32b11)]:
+    if ids[:len(lines)] != [f"{0x32b03 + i:08x}" for i in lines]:
         raise SystemExit(f"Missing facial tracks {ids}. See {log}")
     if text.count("Actor speech sound/voice/oblivion.esm/redguard/m/charactergen_chargenvoice_00032b13_1.lip") != 1:
         raise SystemExit(f"Missing or repeated passage dialogue. See {log}")
-    if any(gaze != '1' for _, _, _, gaze in tracks[1:13]) or 'expression=Sad strength=0.8' not in text:
+    if any(gaze != '1' for _, _, _, gaze in tracks[1:len(lines)-1]) or 'expression=Sad strength=0.8' not in text:
         raise SystemExit(f"Missing conversation target or emotion. See {log}")
 
 
@@ -734,12 +765,11 @@ def run(binary, data, renderer="vulkan"):
     conditions = scripts / "oblivion/obscript/conditions.lua"
     queries = conditions.with_name("queries.lua").read_text(encoding="utf-8")
     check = TAUNTS.replace("-- INSERT_QUERIES", queries).replace("-- INSERT_CONDITIONS", conditions.read_text(encoding="utf-8")) + CHECK
-    for module in ("lifecycle", "quests"):
+    for module in ("lifecycle", "quests", "inventory", "idles", "dialogue"):
         check = check.replace(f"-- INSERT_{module.upper()}", conditions.with_name(f"{module}.lua").read_text(encoding="utf-8"))
-    check = check.replace("-- INSERT_IDLES", conditions.with_name("idles.lua").read_text(encoding="utf-8"))
-    check = check.replace("-- INSERT_PACKAGES", conditions.with_name("packages.lua").read_text(encoding="utf-8"))
-    dialogue = scripts / "oblivion/obscript/dialogue.lua"
-    check = check.replace("-- INSERT_DIALOGUE", dialogue.read_text(encoding="utf-8"))
+    for module in ("ai", "fields", "factions"):
+        source = (scripts / f"oblivion/actors/{module}.lua").read_text(encoding="utf-8")
+        check = check.replace(f"-- INSERT_{module.upper()}", source)
     hud = scripts / "oblivion/startup.lua"
     # The scene test's HUD assertions assume its own locked-gate approach and camera sweep.
     original = binary.parent / "resources/vfs/scripts/numidium-v2/oblivion/startup.lua"

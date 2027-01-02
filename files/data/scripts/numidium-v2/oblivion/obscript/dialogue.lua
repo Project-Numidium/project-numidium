@@ -205,9 +205,8 @@ function Dialogue:UpdateExchange(owner)
     return true
 end
 
--- A travel fragment can replace the variables driving an exchange. Let
--- the current speakers finish before reporting arrival. Other actors and
--- movement continue independently, including during unrelated dialogue.
+-- Reserve participants for competing greetings only. Travel completion
+-- scripts may redirect the conversation while a SayTo timer is running.
 function Dialogue:InExchange(actor)
     local now = self.Clock:GetAttribute('Seconds')
     local exchange = actor.Exchange
